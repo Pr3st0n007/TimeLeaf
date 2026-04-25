@@ -1,0 +1,20 @@
+{
+  "name": "timeleaf",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "dev:backend": "pnpm --filter @timeleaf/backend dev",
+    "dev:web": "pnpm --filter @timeleaf/web dev"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "eslint": "^9.0.0"
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=9"
+  }
+}
