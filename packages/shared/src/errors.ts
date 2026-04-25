@@ -30,11 +30,11 @@ export function successResponse<T>(data: T): ApiResponse<T> {
   return { data, error: null };
 }
 
-export function errorResponse(code: ErrorCode | string, message: string, details?: Record<string, unknown>): ApiResponse<never> {
+export function errorResponse(code: ErrorCode | string, message: string, details?: Record<string, unknown>): ApiResponse<null> {
   return { data: null, error: { code, message, details } };
 }
 
-export function conflictResponse(message: string, details: ConflictDetails): ApiResponse<never> {
+export function conflictResponse(message: string, details: ConflictDetails): ApiResponse<null> {
   return {
     data: null,
     error: {
