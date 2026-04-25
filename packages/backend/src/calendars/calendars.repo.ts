@@ -80,7 +80,7 @@ export async function updateCalendar(id: string, params: {
     UPDATE calendars SET
       name = COALESCE(${params.name ?? null}, name),
       color = COALESCE(${params.color ?? null}, color),
-      description = CASE WHEN ${params.description !== undefined ? 'true' : 'false'}::boolean THEN ${params.description ?? null} ELSE description END,
+      description = CASE WHEN ${params.description !== undefined}::boolean THEN ${params.description ?? null} ELSE description END,
       updated_at = now()
     WHERE id = ${id} AND deleted_at IS NULL
     RETURNING *

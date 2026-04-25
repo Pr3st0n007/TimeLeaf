@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
+import rateLimit from '@fastify/rate-limit';
 import { corsPlugin } from './plugins/cors.js';
 import { healthPlugin } from './plugins/health.js';
 import { authRoutes } from './auth/auth.routes.js';
@@ -19,6 +20,11 @@ export async function buildApp() {
 
   await fastify.register(cookie);
   await fastify.register(corsPlugin);
+  await fastify.register(rateLimit, {
+    max: 100,
+    timeWindow: '1 minute',
+    keyGenerator: (req) => req.ip,
+  });
   await fastify.register(healthPlugin);
   await fastify.register(authRoutes);
   await fastify.register(calendarsRoutes);
