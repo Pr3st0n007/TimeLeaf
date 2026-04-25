@@ -20,11 +20,15 @@ export async function buildApp() {
 
   await fastify.register(cookie);
   await fastify.register(corsPlugin);
-  await fastify.register(rateLimit, {
-    max: 100,
-    timeWindow: '1 minute',
-    keyGenerator: (req) => req.ip,
-  });
+  // Keep strict throttling outside local development to avoid blocking auth flows
+  // during iterative manual testing (register/login retries, e2e runs, etc.).
+  if (config.NODE_ENV !== 'development') {
+    await fastify.register(rateLimit, {
+      max: 100,
+      timeWindow: '1 minute',
+      keyGenerator: (req) => req.ip,
+    });
+  }
   await fastify.register(healthPlugin);
   await fastify.register(authRoutes);
   await fastify.register(calendarsRoutes);

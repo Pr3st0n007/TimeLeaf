@@ -1,5 +1,31 @@
 import type { ApiResponse } from './errors.js';
 
+type FetchRequestInit = {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  credentials?: 'omit' | 'same-origin' | 'include';
+};
+
+type FetchResponse = {
+  status: number;
+  ok: boolean;
+  headers: {
+    get: (name: string) => string | null;
+  };
+  json: () => Promise<unknown>;
+};
+
+type FetchFn = (input: string, init?: FetchRequestInit) => Promise<FetchResponse>;
+
+const fetchFn: FetchFn = async (input, init) => {
+  const runtimeFetch = (globalThis as { fetch?: FetchFn }).fetch;
+  if (!runtimeFetch) {
+    throw new Error('Fetch API is not available in this runtime');
+  }
+  return runtimeFetch(input, init);
+};
+
 export interface ApiClientOptions {
   baseUrl: string;
   getAccessToken?: () => string | null;
@@ -23,7 +49,7 @@ export class ApiClient {
 
   private async doFetch<T>(
     path: string,
-    init: RequestInit = {},
+    init: FetchRequestInit = {},
     retry = true,
   ): Promise<ApiResponse<T>> {
     const token = this.getAccessToken?.();
@@ -35,7 +61,18 @@ export class ApiClient {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const res = await fetch(`${this.baseUrl}${path}`, { ...init, headers, credentials: 'include' });
+    let res: FetchResponse;
+    try {
+      res = await fetchFn(`${this.baseUrl}${path}`, { ...init, headers, credentials: 'include' });
+    } catch (error) {
+      return {
+        data: null,
+        error: {
+          code: 'NETWORK_ERROR',
+          message: error instanceof Error ? error.message : 'Failed to reach server',
+        },
+      };
+    }
 
     if (res.status === 401 && retry) {
       const newToken = await this.refreshToken();
@@ -47,24 +84,71 @@ export class ApiClient {
       }
     }
 
-    const body = await res.json() as ApiResponse<T>;
-    return body;
+    return this.parseApiResponse<T>(res);
+  }
+
+  private async parseApiResponse<T>(res: FetchResponse): Promise<ApiResponse<T>> {
+    const contentType = res.headers.get('content-type') ?? '';
+    const isJson = contentType.toLowerCase().includes('application/json');
+
+    if (!isJson) {
+      if (res.ok) {
+        return { data: null as T | null, error: null };
+      }
+      return {
+        data: null,
+        error: {
+          code: `HTTP_${res.status}`,
+          message: `Request failed with status ${res.status}`,
+        },
+      };
+    }
+
+    try {
+      const body = await res.json() as ApiResponse<T>;
+      if (body && typeof body === 'object' && 'data' in body && 'error' in body) {
+        return body;
+      }
+      if (res.ok) {
+        return { data: null as T | null, error: null };
+      }
+      return {
+        data: null,
+        error: {
+          code: `HTTP_${res.status}`,
+          message: `Request failed with status ${res.status}`,
+        },
+      };
+    } catch {
+      if (res.ok) {
+        return { data: null as T | null, error: null };
+      }
+      return {
+        data: null,
+        error: {
+          code: `HTTP_${res.status}`,
+          message: `Request failed with status ${res.status}`,
+        },
+      };
+    }
   }
 
   private async refreshToken(): Promise<string | null> {
     if (this.refreshPromise) return this.refreshPromise;
     this.refreshPromise = (async () => {
       try {
-        const res = await fetch(`${this.baseUrl}/api/v1/auth/refresh`, {
+        const res = await fetchFn(`${this.baseUrl}/api/v1/auth/refresh`, {
           method: 'POST',
           credentials: 'include',
         });
         if (!res.ok) return null;
-        const body = await res.json() as ApiResponse<{ access_token: string }>;
+        const body = await this.parseApiResponse<{ access_token: string }>(res);
         if (body.data?.access_token) {
           this.onTokenRefresh?.(body.data.access_token);
           return body.data.access_token;
         }
+        return null;
+      } catch {
         return null;
       } finally {
         this.refreshPromise = null;

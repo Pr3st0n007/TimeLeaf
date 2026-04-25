@@ -7,11 +7,13 @@ import { AppError, ErrorCodes } from '@timeleaf/shared';
 import { config } from '../config.js';
 
 export const authRoutes: FastifyPluginAsync = async (fastify) => {
-  await fastify.register(rateLimit, {
-    max: 5,
-    timeWindow: '15 minutes',
-    keyGenerator: (req) => req.ip,
-  });
+  if (config.NODE_ENV !== 'development') {
+    await fastify.register(rateLimit, {
+      max: 5,
+      timeWindow: '15 minutes',
+      keyGenerator: (req) => req.ip,
+    });
+  }
 
   fastify.post('/api/v1/auth/register', async (request, reply) => {
     const parsed = CreateUserSchema.safeParse(request.body);
