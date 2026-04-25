@@ -21,7 +21,7 @@ export interface ApiResponse<T> {
   error: ApiError | null;
 }
 
-export interface ConflictDetails {
+export interface ConflictDetails extends Record<string, unknown> {
   your_changes: Record<string, unknown>;
   current_server_state: Record<string, unknown>;
 }

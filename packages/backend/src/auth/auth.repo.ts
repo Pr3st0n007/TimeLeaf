@@ -1,0 +1,101 @@
+import { getDb } from '../db/index.js';
+
+export interface DbUser {
+  id: string;
+  email: string;
+  password_hash: string;
+  display_name: string;
+  avatar_url: string | null;
+  timezone: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface DbRefreshToken {
+  id: string;
+  user_id: string;
+  token_hash: string;
+  issued_at: Date;
+  expires_at: Date;
+  revoked_at: Date | null;
+  user_agent: string | null;
+  ip_addr: string | null;
+  replaced_by_token_id: string | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export async function findUserByEmail(email: string): Promise<DbUser | null> {
+  const sql = getDb();
+  const rows = await sql<DbUser[]>`SELECT * FROM users WHERE email = ${email} LIMIT 1`;
+  return rows[0] ?? null;
+}
+
+export async function findUserById(id: string): Promise<DbUser | null> {
+  const sql = getDb();
+  const rows = await sql<DbUser[]>`SELECT * FROM users WHERE id = ${id} LIMIT 1`;
+  return rows[0] ?? null;
+}
+
+export async function createUser(params: {
+  email: string;
+  password_hash: string;
+  display_name: string;
+  timezone: string;
+}): Promise<DbUser> {
+  const sql = getDb();
+  const rows = await sql<DbUser[]>`
+    INSERT INTO users (email, password_hash, display_name, timezone)
+    VALUES (${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone})
+    RETURNING *
+  `;
+  return rows[0];
+}
+
+export async function createRefreshToken(params: {
+  user_id: string;
+  token_hash: string;
+  expires_at: Date;
+  user_agent: string | null;
+  ip_addr: string | null;
+}): Promise<DbRefreshToken> {
+  const sql = getDb();
+  const rows = await sql<DbRefreshToken[]>`
+    INSERT INTO refresh_tokens (user_id, token_hash, expires_at, user_agent, ip_addr)
+    VALUES (${params.user_id}, ${params.token_hash}, ${params.expires_at}, ${params.user_agent}, ${params.ip_addr})
+    RETURNING *
+  `;
+  return rows[0];
+}
+
+export async function findRefreshToken(tokenHash: string): Promise<DbRefreshToken | null> {
+  const sql = getDb();
+  const rows = await sql<DbRefreshToken[]>`SELECT * FROM refresh_tokens WHERE token_hash = ${tokenHash} LIMIT 1`;
+  return rows[0] ?? null;
+}
+
+export async function revokeRefreshToken(id: string, replacedById?: string): Promise<void> {
+  const sql = getDb();
+  if (replacedById) {
+    await sql`
+      UPDATE refresh_tokens
+      SET revoked_at = now(), replaced_by_token_id = ${replacedById}, updated_at = now()
+      WHERE id = ${id}
+    `;
+  } else {
+    await sql`
+      UPDATE refresh_tokens
+      SET revoked_at = now(), updated_at = now()
+      WHERE id = ${id}
+    `;
+  }
+}
+
+export async function revokeAllTokensForUser(userId: string): Promise<void> {
+  const sql = getDb();
+  await sql`
+    UPDATE refresh_tokens
+    SET revoked_at = now(), updated_at = now()
+    WHERE user_id = ${userId} AND revoked_at IS NULL
+  `;
+}

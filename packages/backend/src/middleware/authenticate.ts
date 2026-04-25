@@ -1,0 +1,35 @@
+import type { FastifyRequest, FastifyReply } from 'fastify';
+import jwt from 'jsonwebtoken';
+import { config } from '../config.js';
+import { AppError, ErrorCodes } from '@timeleaf/shared';
+
+export interface JwtPayload {
+  sub: string;
+  email: string;
+  iat: number;
+  exp: number;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    user: JwtPayload;
+  }
+}
+
+export async function authenticate(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  try {
+    const authHeader = request.headers.authorization;
+    const tokenParam = (request.query as Record<string, string>)?.token;
+    const raw = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : tokenParam;
+    if (!raw) {
+      throw new AppError(ErrorCodes.UNAUTHORIZED, 'Missing authorization token', 401);
+    }
+    const payload = jwt.verify(raw, config.JWT_PUBLIC_KEY, { algorithms: ['RS256'] }) as JwtPayload;
+    request.user = payload;
+  } catch (err) {
+    if (err instanceof AppError) {
+      return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+    }
+    return reply.status(401).send({ data: null, error: { code: ErrorCodes.UNAUTHORIZED, message: 'Invalid or expired token' } });
+  }
+}

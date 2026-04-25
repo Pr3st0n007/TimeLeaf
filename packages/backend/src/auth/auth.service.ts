@@ -1,0 +1,137 @@
+import crypto from 'crypto';
+import argon2 from 'argon2';
+import jwt from 'jsonwebtoken';
+import { config } from '../config.js';
+import { AppError, ErrorCodes } from '@timeleaf/shared';
+import * as repo from './auth.repo.js';
+
+const ARGON2_OPTIONS = {
+  type: argon2.argon2id,
+  memoryCost: 65536,
+  timeCost: 3,
+};
+
+function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function generateAccessToken(userId: string, email: string): string {
+  return jwt.sign({ sub: userId, email }, config.JWT_PRIVATE_KEY, {
+    algorithm: 'RS256',
+    expiresIn: config.JWT_ACCESS_EXPIRY,
+  });
+}
+
+export interface AuthTokens {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+}
+
+export async function register(params: {
+  email: string;
+  password: string;
+  display_name: string;
+  timezone?: string;
+}): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
+  const existing = await repo.findUserByEmail(params.email);
+  if (existing) {
+    throw new AppError(ErrorCodes.CONFLICT, 'Email already registered', 409);
+  }
+  const password_hash = await argon2.hash(params.password, ARGON2_OPTIONS);
+  const user = await repo.createUser({
+    email: params.email,
+    password_hash,
+    display_name: params.display_name,
+    timezone: params.timezone ?? 'UTC',
+  });
+  const tokens = await issueTokens(user.id, user.email, null, null);
+  const { password_hash: _, ...safeUser } = user;
+  return { user: safeUser, tokens };
+}
+
+export async function login(
+  email: string,
+  password: string,
+  userAgent: string | null,
+  ipAddr: string | null,
+): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
+  const user = await repo.findUserByEmail(email);
+  if (!user) {
+    throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid credentials', 401);
+  }
+  const valid = await argon2.verify(user.password_hash, password);
+  if (!valid) {
+    throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid credentials', 401);
+  }
+  const tokens = await issueTokens(user.id, user.email, userAgent, ipAddr);
+  const { password_hash: _, ...safeUser } = user;
+  return { user: safeUser, tokens };
+}
+
+export async function refresh(
+  rawToken: string,
+  userAgent: string | null,
+  ipAddr: string | null,
+): Promise<AuthTokens> {
+  const hash = hashToken(rawToken);
+  const stored = await repo.findRefreshToken(hash);
+
+  if (!stored) {
+    throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid refresh token', 401);
+  }
+
+  if (stored.revoked_at !== null) {
+    // Replay attack detected - revoke entire family
+    await repo.revokeAllTokensForUser(stored.user_id);
+    throw new AppError(ErrorCodes.UNAUTHORIZED, 'Refresh token reuse detected', 401);
+  }
+
+  if (new Date(stored.expires_at) < new Date()) {
+    throw new AppError(ErrorCodes.UNAUTHORIZED, 'Refresh token expired', 401);
+  }
+
+  const user = await repo.findUserById(stored.user_id);
+  if (!user) {
+    throw new AppError(ErrorCodes.UNAUTHORIZED, 'User not found', 401);
+  }
+
+  const tokens = await issueTokens(user.id, user.email, userAgent, ipAddr);
+  const newHash = hashToken(tokens.refresh_token);
+  const newToken = await repo.findRefreshToken(newHash);
+  await repo.revokeRefreshToken(stored.id, newToken?.id);
+
+  return tokens;
+}
+
+export async function logout(rawToken: string): Promise<void> {
+  const hash = hashToken(rawToken);
+  const stored = await repo.findRefreshToken(hash);
+  if (stored && !stored.revoked_at) {
+    await repo.revokeRefreshToken(stored.id);
+  }
+}
+
+async function issueTokens(
+  userId: string,
+  email: string,
+  userAgent: string | null,
+  ipAddr: string | null,
+): Promise<AuthTokens> {
+  const access_token = generateAccessToken(userId, email);
+  const rawRefresh = crypto.randomUUID() + crypto.randomUUID();
+  const tokenHash = hashToken(rawRefresh);
+  const expiresAt = new Date(Date.now() + config.JWT_REFRESH_EXPIRY * 1000);
+  await repo.createRefreshToken({
+    user_id: userId,
+    token_hash: tokenHash,
+    expires_at: expiresAt,
+    user_agent: userAgent,
+    ip_addr: ipAddr,
+  });
+  return {
+    access_token,
+    refresh_token: rawRefresh,
+    expires_in: config.JWT_ACCESS_EXPIRY,
+  };
+}
