@@ -79,7 +79,7 @@ export async function updateEvent(
   userId: string,
   version: number,
   params: Record<string, unknown>,
-  _scope: string = 'this',
+  scope: string = 'this',
 ) {
   const existing = await repo.findEventById(id);
   if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);

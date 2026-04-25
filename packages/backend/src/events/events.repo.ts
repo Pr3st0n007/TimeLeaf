@@ -104,7 +104,7 @@ export async function updateEventWithVersionCheck(
       description = CASE WHEN ${params.description !== undefined}::boolean THEN ${params.description ?? null} ELSE description END,
       start_at = COALESCE(${params.start_at ?? null}, start_at),
       end_at = COALESCE(${params.end_at ?? null}, end_at),
-      all_day = COALESCE(${params.all_day !== undefined ? params.all_day : null}, all_day),
+      all_day = CASE WHEN ${params.all_day !== undefined}::boolean THEN ${params.all_day ?? false} ELSE all_day END,
       location = CASE WHEN ${params.location !== undefined}::boolean THEN ${params.location ?? null} ELSE location END,
       recurrence_rule = CASE WHEN ${params.recurrence_rule !== undefined}::boolean THEN ${params.recurrence_rule ?? null} ELSE recurrence_rule END,
       recurrence_until = CASE WHEN ${params.recurrence_until !== undefined}::boolean THEN ${params.recurrence_until ?? null} ELSE recurrence_until END,
