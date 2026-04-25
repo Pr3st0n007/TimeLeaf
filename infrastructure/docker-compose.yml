@@ -1,0 +1,53 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: timeleaf
+      POSTGRES_USER: timeleaf
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-timeleaf_dev}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+
+  backend:
+    build:
+      context: ..
+      dockerfile: packages/backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://timeleaf:${POSTGRES_PASSWORD:-timeleaf_dev}@postgres:5432/timeleaf
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY}
+      JWT_ACCESS_EXPIRY: 900
+      JWT_REFRESH_EXPIRY: 2592000
+      NODE_ENV: development
+      PORT: 3000
+      CORS_ORIGINS: http://localhost:3001
+      NTFY_BASE_URL: ${NTFY_BASE_URL:-http://ntfy:80}
+      NTFY_ACCESS_TOKEN: ${NTFY_ACCESS_TOKEN:-}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - postgres
+    volumes:
+      - ../packages/backend/src:/app/packages/backend/src
+
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    restart: unless-stopped
+    command: serve
+    environment:
+      NTFY_BASE_URL: ${NTFY_BASE_URL:-http://localhost}
+    ports:
+      - "8080:80"
+    volumes:
+      - ntfy_data:/var/lib/ntfy
+
+volumes:
+  postgres_data:
+  ntfy_data:

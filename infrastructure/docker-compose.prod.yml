@@ -1,0 +1,101 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: timeleaf
+      POSTGRES_USER: timeleaf
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U timeleaf"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    image: ghcr.io/${GITHUB_REPOSITORY}/timeleaf-backend:${IMAGE_TAG:-latest}
+    restart: always
+    environment:
+      DATABASE_URL: postgres://timeleaf:${POSTGRES_PASSWORD}@postgres:5432/timeleaf
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY}
+      JWT_ACCESS_EXPIRY: 900
+      JWT_REFRESH_EXPIRY: 2592000
+      NODE_ENV: production
+      PORT: 3000
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      NTFY_BASE_URL: ${NTFY_BASE_URL}
+      NTFY_ACCESS_TOKEN: ${NTFY_ACCESS_TOKEN}
+      WEB_HOST: ${WEB_HOST}
+      TAILSCALE_HOST: ${TAILSCALE_HOST}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    image: ghcr.io/${GITHUB_REPOSITORY}/timeleaf-web:${IMAGE_TAG:-latest}
+    restart: always
+    environment:
+      NEXT_PUBLIC_API_URL: ${API_URL}
+    depends_on:
+      - backend
+
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    restart: always
+    command: serve
+    environment:
+      NTFY_BASE_URL: ${NTFY_BASE_URL}
+    volumes:
+      - ntfy_data:/var/lib/ntfy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+      - web
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    restart: always
+    volumes:
+      - uptime_data:/app/data
+    ports:
+      - "3002:3001"
+
+  backup:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGHOST: postgres
+      PGUSER: timeleaf
+      PGDATABASE: timeleaf
+    volumes:
+      - backup_data:/backups
+      - ./scripts/backup.sh:/backup.sh
+    entrypoint: ["/bin/sh", "-c", "crond -f -d 8"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  ntfy_data:
+  caddy_data:
+  caddy_config:
+  uptime_data:
+  backup_data:

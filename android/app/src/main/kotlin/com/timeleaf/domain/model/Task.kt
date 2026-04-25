@@ -1,0 +1,19 @@
+package com.timeleaf.domain.model
+
+import java.time.LocalDate
+
+data class Task(
+    val id: String,
+    val calendarId: String?,
+    val createdBy: String,
+    val assignedTo: String?,
+    val title: String,
+    val description: String?,
+    val priority: TaskPriority,
+    val dueDate: LocalDate?,
+    val status: TaskStatus,
+    val version: Int,
+)
+
+enum class TaskPriority { LOW, MEDIUM, HIGH, URGENT }
+enum class TaskStatus { OPEN, IN_PROGRESS, DONE, CANCELLED }
