@@ -1,14 +1,41 @@
-.github
-node_modules/
-dist/
-build/
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment files
 .env
 .env.local
 .env.*.local
-*.sql.gz
-*.log
-.DS_Store
-.next/
+
+# Node / TypeScript / build outputs
+node_modules/
+dist/
+build/
 coverage/
-pnpm-lock.yaml
 *.tsbuildinfo
+
+# Next.js
+.next/
+out/
+
+# Turbo / cache
+.turbo/
+
+# Android / Gradle
+android/.gradle/
+android/**/build/
+android/local.properties
+
+# Data / backups
+*.sql.gz
+
+# Local package manager store
+.pnpm-store/
