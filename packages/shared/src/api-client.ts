@@ -29,7 +29,7 @@ export class ApiClient {
     const token = this.getAccessToken?.();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      ...(init.headers as Record<string, string> ?? {}),
+      ...(init.headers as Record<string, string>),
     };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
