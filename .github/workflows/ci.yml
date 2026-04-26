@@ -70,6 +70,6 @@ jobs:
         run: pnpm --filter @timeleaf/backend test
 
       - name: Build web
-        run: pnpm --filter @timeleaf/web build
+        run: rm -rf apps/web/.next && pnpm --filter @timeleaf/web build
         env:
           NEXT_PUBLIC_API_URL: http://localhost:3000
