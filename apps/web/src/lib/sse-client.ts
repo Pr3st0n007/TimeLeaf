@@ -7,20 +7,29 @@ export interface SseMessage {
 
 type SseHandler = (message: SseMessage) => void;
 
+interface SseClientOptions {
+  refreshAccessToken?: () => Promise<string | null>;
+}
+
 export class SseClient {
   private eventSource: EventSource | null = null;
   private handlers = new Set<SseHandler>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private accessToken: string;
   private baseUrl: string;
+  private refreshAccessToken?: () => Promise<string | null>;
+  private reconnectDelayMs = 5000;
+  private readonly maxReconnectDelayMs = 60000;
 
-  constructor(baseUrl: string, accessToken: string) {
+  constructor(baseUrl: string, accessToken: string, options: SseClientOptions = {}) {
     this.baseUrl = baseUrl;
     this.accessToken = accessToken;
+    this.refreshAccessToken = options.refreshAccessToken;
   }
 
   connect(): void {
     if (this.eventSource) return;
+    if (!this.accessToken) return;
     const url = `${this.baseUrl}/api/v1/sync/stream?token=${encodeURIComponent(this.accessToken)}`;
     this.eventSource = new EventSource(url);
 
@@ -36,8 +45,37 @@ export class SseClient {
     this.eventSource.onerror = () => {
       this.eventSource?.close();
       this.eventSource = null;
-      this.reconnectTimer = setTimeout(() => this.connect(), 5000);
+      this.scheduleReconnect();
     };
+
+    this.eventSource.onopen = () => {
+      this.reconnectDelayMs = 5000;
+    };
+  }
+
+  private scheduleReconnect(): void {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+    }
+
+    const delay = this.reconnectDelayMs;
+    this.reconnectTimer = setTimeout(async () => {
+      const refreshedToken = this.refreshAccessToken ? await this.refreshAccessToken() : null;
+      if (refreshedToken) {
+        this.accessToken = refreshedToken;
+        this.connect();
+        return;
+      }
+
+      if (this.refreshAccessToken) {
+        this.scheduleReconnect();
+        return;
+      }
+
+      this.connect();
+    }, delay);
+
+    this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, this.maxReconnectDelayMs);
   }
 
   disconnect(): void {

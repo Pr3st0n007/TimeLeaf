@@ -54,9 +54,12 @@ export class ApiClient {
   ): Promise<ApiResponse<T>> {
     const token = this.getAccessToken?.();
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
       ...(init.headers as Record<string, string>),
     };
+    const hasContentTypeHeader = Object.keys(headers).some((key) => key.toLowerCase() === 'content-type');
+    if (init.body !== undefined && !hasContentTypeHeader) {
+      headers['Content-Type'] = 'application/json';
+    }
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }

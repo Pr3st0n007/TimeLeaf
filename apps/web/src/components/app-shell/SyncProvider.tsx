@@ -9,6 +9,33 @@ function getAccessTokenFromCookie(): string {
   return match ? decodeURIComponent(match[1]) : '';
 }
 
+function setAccessTokenCookie(token: string): void {
+  document.cookie = `access_token=${encodeURIComponent(token)}; path=/; max-age=900`;
+}
+
+async function refreshAccessToken(baseUrl: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      return null;
+    }
+
+    const body = await res.json() as { data?: { access_token?: string } };
+    const nextToken = body.data?.access_token;
+    if (!nextToken) {
+      return null;
+    }
+
+    setAccessTokenCookie(nextToken);
+    return nextToken;
+  } catch {
+    return null;
+  }
+}
+
 function resolveApiBase(): string {
   const env = process.env['NEXT_PUBLIC_API_URL'];
   if (env) return env;
@@ -23,7 +50,10 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const sseRef = useRef<SseClient | null>(null);
 
   useEffect(() => {
-    const client = new SseClient(resolveApiBase(), getAccessTokenFromCookie());
+    const apiBase = resolveApiBase();
+    const client = new SseClient(apiBase, getAccessTokenFromCookie(), {
+      refreshAccessToken: () => refreshAccessToken(apiBase),
+    });
     sseRef.current = client;
     client.connect();
 
