@@ -140,6 +140,14 @@ export async function softDeleteEventsByParent(parentId: string, fromDate?: Date
   }
 }
 
+export async function upsertEventReminders(eventId: string, userId: string, offsets: number[]): Promise<void> {
+  const sql = getDb();
+  await sql`DELETE FROM event_reminders WHERE event_id = ${eventId} AND user_id = ${userId}`;
+  if (offsets.length === 0) return;
+  const rows = offsets.map((offset_min) => ({ event_id: eventId, user_id: userId, offset_min }));
+  await sql`INSERT INTO event_reminders ${sql(rows)}`;
+}
+
 export async function addAttendee(params: {
   event_id: string;
   user_id: string;

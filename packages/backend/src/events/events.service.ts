@@ -58,10 +58,11 @@ export async function createEvent(userId: string, params: {
   recurrence_rule?: string | null;
   recurrence_until?: string | null;
   status?: string;
+  reminder_offsets?: number[];
 }) {
   const member = await findMemberByCalendarAndUser(params.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
-  return repo.createEvent({
+  const event = await repo.createEvent({
     calendar_id: params.calendar_id,
     created_by: userId,
     title: params.title,
@@ -76,6 +77,10 @@ export async function createEvent(userId: string, params: {
     recurrence_until: params.recurrence_until ? new Date(params.recurrence_until) : null,
     status: params.status,
   });
+  if (params.reminder_offsets && params.reminder_offsets.length > 0) {
+    await repo.upsertEventReminders(event.id, userId, params.reminder_offsets);
+  }
+  return event;
 }
 
 export async function updateEvent(
@@ -168,6 +173,9 @@ export async function updateEvent(
       your_changes: params,
       current_server_state: current as unknown as Record<string, unknown>,
     });
+  }
+  if (Array.isArray(params.reminder_offsets)) {
+    await repo.upsertEventReminders(updated.id, userId, params.reminder_offsets as number[]);
   }
   return updated;
 }
