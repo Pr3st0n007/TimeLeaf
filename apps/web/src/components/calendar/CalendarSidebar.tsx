@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { useState } from 'react';
@@ -53,7 +54,7 @@ export function CalendarSidebar() {
         <div className="p-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">My Calendars</span>
-            <a href="/settings/calendars/new" className="text-green-600 hover:text-green-700 text-lg leading-none" title="New calendar">+</a>
+            <Link href="/settings" className="text-green-600 hover:text-green-700 text-lg leading-none" title="New calendar">+</Link>
           </div>
 
           <ul className="space-y-0.5">

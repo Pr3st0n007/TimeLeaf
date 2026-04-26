@@ -31,23 +31,23 @@ export async function configureCors(fastify: FastifyInstance) {
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 
+  // Streaming responses (SSE) can bypass onSend in some code paths, so set
+  // allowed origin headers as early as possible.
   fastify.addHook('onRequest', async (request, reply) => {
     const allowedOrigin = resolveAllowedOrigin(request.headers.origin);
-    if (!allowedOrigin) {
-      return;
+    if (allowedOrigin) {
+      reply.header('access-control-allow-origin', allowedOrigin);
+      reply.header('access-control-allow-credentials', 'true');
+      reply.header('vary', 'Origin');
     }
+  });
 
-    reply.header('access-control-allow-origin', allowedOrigin);
-    reply.header('access-control-allow-credentials', 'true');
-    const varyHeader = reply.getHeader('vary');
-    const varyValue = Array.isArray(varyHeader)
-      ? varyHeader.join(', ')
-      : typeof varyHeader === 'string'
-        ? varyHeader
-        : '';
-
-    if (!varyValue.toLowerCase().split(',').map((value) => value.trim()).includes('origin')) {
-      reply.header('vary', varyValue ? `${varyValue}, Origin` : 'Origin');
+  // Global hook to ensure CORS headers are set on ALL responses, including errors
+  fastify.addHook('onSend', async (request, reply) => {
+    const allowedOrigin = resolveAllowedOrigin(request.headers.origin);
+    if (allowedOrigin) {
+      reply.header('access-control-allow-origin', allowedOrigin);
+      reply.header('access-control-allow-credentials', 'true');
     }
   });
 }

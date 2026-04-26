@@ -1,15 +1,36 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { authenticate } from '../middleware/authenticate.js';
 import { addConnection, removeConnection } from './sse.js';
 import { getDb } from '../db/index.js';
 import { ErrorCodes } from '@timeleaf/shared';
+import { config } from '../config.js';
+
+function applySseCorsHeaders(request: FastifyRequest, reply: FastifyReply): void {
+  const originHeader = request.headers.origin;
+  if (!originHeader) {
+    return;
+  }
+
+  const allowedOrigins = config.CORS_ORIGINS.split(',').map((origin) => origin.trim());
+  const isAllowed = config.NODE_ENV === 'development' || allowedOrigins.includes(originHeader);
+  if (!isAllowed) {
+    return;
+  }
+
+  // For SSE responses, set headers directly on the stream response path.
+  reply.raw.setHeader('Access-Control-Allow-Origin', originHeader);
+  reply.raw.setHeader('Access-Control-Allow-Credentials', 'true');
+  reply.raw.setHeader('Vary', 'Origin');
+}
 
 export const syncRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/api/v1/sync/stream', { preHandler: [authenticate] }, async (request, reply) => {
+    applySseCorsHeaders(request, reply);
     reply.raw.setHeader('Content-Type', 'text/event-stream');
     reply.raw.setHeader('Cache-Control', 'no-cache');
     reply.raw.setHeader('Connection', 'keep-alive');
     reply.raw.setHeader('X-Accel-Buffering', 'no');
+    reply.raw.flushHeaders();
     reply.raw.write('data: {"type":"connected"}\n\n');
 
     const userId = request.user.sub;
