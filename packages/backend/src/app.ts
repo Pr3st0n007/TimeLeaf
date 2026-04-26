@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
-import { corsPlugin } from './plugins/cors.js';
+import { configureCors } from './plugins/cors.js';
 import { healthPlugin } from './plugins/health.js';
 import { authRoutes } from './auth/auth.routes.js';
 import { calendarsRoutes } from './calendars/calendars.routes.js';
@@ -19,7 +19,7 @@ export async function buildApp() {
   });
 
   await fastify.register(cookie);
-  await fastify.register(corsPlugin);
+  await configureCors(fastify);
   // Keep strict throttling outside local development to avoid blocking auth flows
   // during iterative manual testing (register/login retries, e2e runs, etc.).
   if (config.NODE_ENV !== 'development') {

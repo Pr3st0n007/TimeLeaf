@@ -32,8 +32,6 @@ services:
       - "3000:3000"
     depends_on:
       - postgres
-    volumes:
-      - ../packages/backend/src:/app/packages/backend/src
 
   ntfy:
     image: binwiederhier/ntfy:latest

@@ -6,12 +6,16 @@
 .env.*
 !.env.example
 node_modules
+**/node_modules
 dist
+**/dist
 build
 .next
+**/.next
 .nuxt
 coverage
 .nyc_output
+test-results
 *.test.ts
 *.test.tsx
 *.spec.ts

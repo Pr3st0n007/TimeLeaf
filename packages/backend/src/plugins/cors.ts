@@ -1,12 +1,53 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import { config } from '../config.js';
 
-export const corsPlugin: FastifyPluginAsync = async (fastify) => {
-  const origins = config.CORS_ORIGINS.split(',').map((o) => o.trim());
+export async function configureCors(fastify: FastifyInstance) {
+  const allowedOrigins = config.CORS_ORIGINS.split(',').map((origin) => origin.trim());
+
+  function resolveAllowedOrigin(originHeader?: string): string | null {
+    if (!originHeader) {
+      return null;
+    }
+
+    if (config.NODE_ENV === 'development') {
+      return originHeader;
+    }
+
+    return allowedOrigins.includes(originHeader) ? originHeader : null;
+  }
+
+  // In development, reflect any incoming Origin so that different local ports
+  // (e.g. devcontainer port-forwarding, changed Next.js port) never block auth
+  // flows. In production we enforce the explicit allow-list.
+  const origin =
+    config.NODE_ENV === 'development'
+      ? true
+      : allowedOrigins;
+
   await fastify.register(cors, {
-    origin: origins,
+    origin,
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   });
-};
+
+  fastify.addHook('onRequest', async (request, reply) => {
+    const allowedOrigin = resolveAllowedOrigin(request.headers.origin);
+    if (!allowedOrigin) {
+      return;
+    }
+
+    reply.header('access-control-allow-origin', allowedOrigin);
+    reply.header('access-control-allow-credentials', 'true');
+    const varyHeader = reply.getHeader('vary');
+    const varyValue = Array.isArray(varyHeader)
+      ? varyHeader.join(', ')
+      : typeof varyHeader === 'string'
+        ? varyHeader
+        : '';
+
+    if (!varyValue.toLowerCase().split(',').map((value) => value.trim()).includes('origin')) {
+      reply.header('vary', varyValue ? `${varyValue}, Origin` : 'Origin');
+    }
+  });
+}

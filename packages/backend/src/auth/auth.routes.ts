@@ -7,6 +7,14 @@ import { AppError, ErrorCodes } from '@timeleaf/shared';
 import { config } from '../config.js';
 
 export const authRoutes: FastifyPluginAsync = async (fastify) => {
+  const refreshCookieOptions = {
+    httpOnly: true,
+    secure: config.NODE_ENV === 'production',
+    sameSite: 'strict' as const,
+    path: '/api/v1/auth',
+    maxAge: config.JWT_REFRESH_EXPIRY,
+  };
+
   if (config.NODE_ENV !== 'development') {
     await fastify.register(rateLimit, {
       max: 5,
@@ -22,10 +30,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     }
     try {
       const { user, tokens } = await service.register(parsed.data);
-      reply.setCookie('refresh_token', tokens.refresh_token, {
-        httpOnly: true, secure: true, sameSite: 'strict', path: '/api/v1/auth',
-        maxAge: config.JWT_REFRESH_EXPIRY,
-      });
+      reply.setCookie('refresh_token', tokens.refresh_token, refreshCookieOptions);
       return reply.status(201).send({ data: { user, access_token: tokens.access_token, expires_in: tokens.expires_in }, error: null });
     } catch (err) {
       if (err instanceof AppError) {
@@ -44,10 +49,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       const userAgent = request.headers['user-agent'] ?? null;
       const ipAddr = request.ip ?? null;
       const { user, tokens } = await service.login(parsed.data.email, parsed.data.password, userAgent, ipAddr);
-      reply.setCookie('refresh_token', tokens.refresh_token, {
-        httpOnly: true, secure: true, sameSite: 'strict', path: '/api/v1/auth',
-        maxAge: config.JWT_REFRESH_EXPIRY,
-      });
+      reply.setCookie('refresh_token', tokens.refresh_token, refreshCookieOptions);
       return reply.send({ data: { user, access_token: tokens.access_token, expires_in: tokens.expires_in }, error: null });
     } catch (err) {
       if (err instanceof AppError) {
@@ -69,10 +71,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       const userAgent = request.headers['user-agent'] ?? null;
       const ipAddr = request.ip ?? null;
       const tokens = await service.refresh(rawToken, userAgent, ipAddr);
-      reply.setCookie('refresh_token', tokens.refresh_token, {
-        httpOnly: true, secure: true, sameSite: 'strict', path: '/api/v1/auth',
-        maxAge: config.JWT_REFRESH_EXPIRY,
-      });
+      reply.setCookie('refresh_token', tokens.refresh_token, refreshCookieOptions);
       return reply.send({ data: { access_token: tokens.access_token, expires_in: tokens.expires_in }, error: null });
     } catch (err) {
       if (err instanceof AppError) {
