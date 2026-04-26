@@ -15,13 +15,12 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     maxAge: config.JWT_REFRESH_EXPIRY,
   };
 
-  if (config.NODE_ENV === 'production') {
-    await fastify.register(rateLimit, {
-      max: 5,
-      timeWindow: '15 minutes',
-      keyGenerator: (req) => req.ip,
-    });
-  }
+  // Tighter rate limit on auth endpoints — strict in production, relaxed in dev/test.
+  await fastify.register(rateLimit, {
+    max: config.NODE_ENV === 'production' ? 5 : 100,
+    timeWindow: '15 minutes',
+    keyGenerator: (req) => req.ip,
+  });
 
   fastify.post('/api/v1/auth/register', async (request, reply) => {
     const parsed = CreateUserSchema.safeParse(request.body);

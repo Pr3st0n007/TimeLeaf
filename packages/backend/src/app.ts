@@ -21,15 +21,13 @@ export async function buildApp() {
 
   await fastify.register(cookie);
   await configureCors(fastify);
-  // Keep strict throttling in production; disable it in development/test to avoid
-  // blocking iterative local and integration-test auth flows.
-  if (config.NODE_ENV === 'production') {
-    await fastify.register(rateLimit, {
-      max: 100,
-      timeWindow: '1 minute',
-      keyGenerator: (req) => req.ip,
-    });
-  }
+  // Global rate limit — tighter in production, relaxed in development/test to avoid
+  // blocking iterative local and integration-test flows.
+  await fastify.register(rateLimit, {
+    max: config.NODE_ENV === 'production' ? 100 : 1000,
+    timeWindow: '1 minute',
+    keyGenerator: (req) => req.ip,
+  });
   await fastify.register(healthPlugin);
   await fastify.register(authRoutes);
   await fastify.register(calendarsRoutes);
