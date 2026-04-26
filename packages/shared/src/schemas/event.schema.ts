@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const EventStatusSchema = z.enum(['confirmed', 'tentative', 'cancelled']);
+const HexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Must be a valid hex color');
 
 export const EventSchema = z.object({
   id: z.string().uuid(),
@@ -12,6 +13,8 @@ export const EventSchema = z.object({
   end_at: z.string().datetime(),
   all_day: z.boolean().default(false),
   location: z.string().nullable(),
+  label_color: HexColorSchema.nullable().default(null),
+  url: z.string().url().nullable().default(null),
   recurrence_rule: z.string().nullable(),
   recurrence_until: z.string().datetime().nullable(),
   parent_event_id: z.string().uuid().nullable(),
@@ -30,6 +33,8 @@ export const CreateEventSchema = z.object({
   end_at: z.string().datetime(),
   all_day: z.boolean().optional().default(false),
   location: z.string().optional().nullable(),
+  label_color: HexColorSchema.optional().nullable(),
+  url: z.string().url().optional().nullable(),
   recurrence_rule: z.string().optional().nullable(),
   recurrence_until: z.string().datetime().optional().nullable(),
   status: EventStatusSchema.optional().default('confirmed'),
@@ -42,6 +47,8 @@ export const UpdateEventSchema = z.object({
   end_at: z.string().datetime().optional(),
   all_day: z.boolean().optional(),
   location: z.string().nullable().optional(),
+  label_color: HexColorSchema.nullable().optional(),
+  url: z.string().url().nullable().optional(),
   recurrence_rule: z.string().nullable().optional(),
   recurrence_until: z.string().datetime().nullable().optional(),
   status: EventStatusSchema.optional(),

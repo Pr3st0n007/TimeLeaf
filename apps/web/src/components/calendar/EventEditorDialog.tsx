@@ -18,6 +18,8 @@ interface EventData {
   end_at: string;
   all_day: boolean;
   location?: string;
+  label_color?: string | null;
+  url?: string | null;
   recurrence_rule?: string;
   status?: string;
   version?: number;
@@ -52,6 +54,9 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [endAt, setEndAt] = useState(toDatetimeLocal(event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString()));
   const [allDay, setAllDay] = useState(event?.all_day ?? false);
   const [location, setLocation] = useState(event?.location ?? '');
+  const [url, setUrl] = useState(event?.url ?? '');
+  const [useLabelColor, setUseLabelColor] = useState(Boolean(event?.label_color));
+  const [labelColor, setLabelColor] = useState(event?.label_color ?? '#2E6F40');
   const [recurrence, setRecurrence] = useState(event?.recurrence_rule ?? '');
   const [error, setError] = useState<string | null>(null);
 
@@ -65,6 +70,8 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           end_at: fromDatetimeLocal(endAt),
           all_day: allDay,
           location: location || null,
+          url: url || null,
+          label_color: useLabelColor ? labelColor : null,
           recurrence_rule: recurrence || null,
           version: event.version,
         });
@@ -77,6 +84,8 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         end_at: fromDatetimeLocal(endAt),
         all_day: allDay,
         location: location || null,
+        url: url || null,
+        label_color: useLabelColor ? labelColor : null,
         recurrence_rule: recurrence || null,
       });
     },
@@ -187,6 +196,36 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               onChange={(e) => setLocation(e.target.value)}
               placeholder="Optional location"
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">URL</label>
+            <input
+              type="url"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://example.com"
+              className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-medium text-gray-600">Custom label color</label>
+              <input
+                type="checkbox"
+                checked={useLabelColor}
+                onChange={(e) => setUseLabelColor(e.target.checked)}
+                className="rounded"
+              />
+            </div>
+            <input
+              type="color"
+              value={labelColor}
+              onChange={(e) => setLabelColor(e.target.value)}
+              disabled={!useLabelColor}
+              className="h-10 w-full border border-gray-300 rounded p-1 disabled:opacity-50"
             />
           </div>
 

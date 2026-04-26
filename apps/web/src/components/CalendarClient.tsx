@@ -88,14 +88,15 @@ export function CalendarClient() {
 
   const events: CalendarEvent[] = (eventsRes ?? []).map((e) => {
     const color = calendarColorMap[(e as Event & { _calendarId: string })._calendarId ?? e.calendar_id] ?? '#2E6F40';
+    const eventColor = e.label_color ?? color;
     return {
       id: e.id,
       title: e.title,
       start: typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString(),
       end: typeof e.end_at === 'string' ? e.end_at : (e.end_at as Date).toISOString(),
       allDay: e.all_day,
-      backgroundColor: color,
-      borderColor: color,
+      backgroundColor: eventColor,
+      borderColor: eventColor,
       extendedProps: { raw: e, calendarColor: color },
     };
   });

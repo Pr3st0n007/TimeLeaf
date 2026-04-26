@@ -10,6 +10,8 @@ export interface DbEvent {
   end_at: Date;
   all_day: boolean;
   location: string | null;
+  label_color: string | null;
+  url: string | null;
   recurrence_rule: string | null;
   recurrence_until: Date | null;
   parent_event_id: string | null;
@@ -65,17 +67,19 @@ export async function createEvent(params: {
   end_at: Date;
   all_day?: boolean;
   location?: string | null;
+  label_color?: string | null;
+  url?: string | null;
   recurrence_rule?: string | null;
   recurrence_until?: Date | null;
   status?: string;
 }): Promise<DbEvent> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`
-    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, recurrence_rule, recurrence_until, status)
+    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status)
     VALUES (
       ${params.calendar_id}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
       ${params.start_at}, ${params.end_at}, ${params.all_day ?? false},
-      ${params.location ?? null}, ${params.recurrence_rule ?? null}, ${params.recurrence_until ?? null},
+      ${params.location ?? null}, ${params.label_color ?? null}, ${params.url ?? null}, ${params.recurrence_rule ?? null}, ${params.recurrence_until ?? null},
       ${params.status ?? 'confirmed'}
     )
     RETURNING *
@@ -93,6 +97,8 @@ export async function updateEventWithVersionCheck(
     end_at?: Date;
     all_day?: boolean;
     location?: string | null;
+    label_color?: string | null;
+    url?: string | null;
     recurrence_rule?: string | null;
     recurrence_until?: Date | null;
     status?: string;
@@ -107,6 +113,8 @@ export async function updateEventWithVersionCheck(
       end_at = COALESCE(${params.end_at ?? null}, end_at),
       all_day = CASE WHEN ${params.all_day !== undefined}::boolean THEN ${params.all_day ?? false} ELSE all_day END,
       location = CASE WHEN ${params.location !== undefined}::boolean THEN ${params.location ?? null} ELSE location END,
+      label_color = CASE WHEN ${params.label_color !== undefined}::boolean THEN ${params.label_color ?? null} ELSE label_color END,
+      url = CASE WHEN ${params.url !== undefined}::boolean THEN ${params.url ?? null} ELSE url END,
       recurrence_rule = CASE WHEN ${params.recurrence_rule !== undefined}::boolean THEN ${params.recurrence_rule ?? null} ELSE recurrence_rule END,
       recurrence_until = CASE WHEN ${params.recurrence_until !== undefined}::boolean THEN ${params.recurrence_until ?? null} ELSE recurrence_until END,
       status = COALESCE(${params.status ?? null}, status),

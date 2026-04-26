@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS events (
   end_at TIMESTAMPTZ NOT NULL,
   all_day BOOLEAN NOT NULL DEFAULT FALSE,
   location TEXT,
+  label_color VARCHAR(16),
+  url TEXT,
   recurrence_rule TEXT,
   recurrence_until TIMESTAMPTZ,
   parent_event_id UUID REFERENCES events(id),
@@ -55,6 +57,9 @@ CREATE TABLE IF NOT EXISTS events (
   deleted_at TIMESTAMPTZ,
   CHECK (end_at > start_at)
 );
+
+ALTER TABLE events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16);
+ALTER TABLE events ADD COLUMN IF NOT EXISTS url TEXT;
 
 CREATE TABLE IF NOT EXISTS event_attendees (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
