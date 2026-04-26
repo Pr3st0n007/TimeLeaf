@@ -94,6 +94,9 @@ export class SseClient {
     if (this.eventSource) {
       this.disconnect();
       this.connect();
+    } else if (token) {
+      // No active connection yet — now that we have a token, establish one
+      this.connect();
     }
   }
 }

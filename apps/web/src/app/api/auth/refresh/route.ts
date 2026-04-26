@@ -22,20 +22,17 @@ export async function POST() {
   const data = await res.json() as { data: { access_token: string; expires_in: number } };
   const response = NextResponse.json(data);
 
-  const setCookie = res.headers.get('set-cookie');
-  if (setCookie) {
-    response.headers.set('set-cookie', setCookie);
+  // Forward all Set-Cookie headers from the backend (e.g., rotated refresh_token).
+  // Use getSetCookie() to preserve every individual header when multiple cookies are set.
+  const setCookieValues: string[] =
+    typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : ([res.headers.get('set-cookie')].filter((v): v is string => v !== null));
+
+  for (const cookie of setCookieValues) {
+    response.headers.append('set-cookie', cookie);
   }
 
-  if (data.data?.access_token) {
-    response.cookies.set('access_token', data.data.access_token, {
-      httpOnly: false,
-      secure: process.env['NODE_ENV'] === 'production',
-      sameSite: 'strict',
-      maxAge: data.data.expires_in,
-      path: '/',
-    });
-  }
-
+  // The access token is kept in memory only (Zustand); do not store it in any cookie.
   return response;
 }

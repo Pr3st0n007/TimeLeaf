@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS notifications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id),
-  reference_type VARCHAR(16) NOT NULL CHECK (reference_type IN ('event', 'task')),
+  reference_type VARCHAR(16) NOT NULL CHECK (reference_type IN ('event', 'task', 'calendar')),
   reference_id UUID NOT NULL,
   type VARCHAR(16) NOT NULL CHECK (type IN ('reminder', 'invite', 'update')),
   channel VARCHAR(16) NOT NULL CHECK (channel IN ('push', 'browser', 'email')),

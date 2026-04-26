@@ -86,6 +86,60 @@ export async function updateEvent(
   const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
 
+  // Apply recurrence-aware scope logic for recurring events
+  if (existing.recurrence_rule && scope !== 'all') {
+    const occurrenceStart = params.start_at
+      ? new Date(params.start_at as string)
+      : new Date(existing.start_at);
+    const duration = new Date(existing.end_at).getTime() - new Date(existing.start_at).getTime();
+
+    if (scope === 'this') {
+      // Create a single-occurrence child override; leave the parent series unchanged
+      const overrideEnd = params.end_at
+        ? new Date(params.end_at as string)
+        : new Date(occurrenceStart.getTime() + duration);
+      return repo.createEvent({
+        calendar_id: existing.calendar_id,
+        created_by: userId,
+        parent_event_id: id,
+        title: (params.title as string | undefined) ?? existing.title,
+        description: (params.description as string | null | undefined) ?? existing.description,
+        start_at: occurrenceStart,
+        end_at: overrideEnd,
+        all_day: (params.all_day as boolean | undefined) ?? existing.all_day,
+        location: (params.location as string | null | undefined) ?? existing.location,
+        recurrence_rule: null,
+        recurrence_until: null,
+        status: (params.status as string | undefined) ?? existing.status,
+      });
+    }
+
+    if (scope === 'this_and_future') {
+      // Truncate the parent's recurrence one millisecond before this occurrence,
+      // then create a new series starting from this occurrence with the updated fields.
+      const truncateAt = new Date(occurrenceStart.getTime() - 1);
+      await repo.updateEventWithVersionCheck(id, version, { recurrence_until: truncateAt });
+      const newEnd = params.end_at
+        ? new Date(params.end_at as string)
+        : new Date(occurrenceStart.getTime() + duration);
+      return repo.createEvent({
+        calendar_id: existing.calendar_id,
+        created_by: userId,
+        parent_event_id: id,
+        title: (params.title as string | undefined) ?? existing.title,
+        description: (params.description as string | null | undefined) ?? existing.description,
+        start_at: occurrenceStart,
+        end_at: newEnd,
+        all_day: (params.all_day as boolean | undefined) ?? existing.all_day,
+        location: (params.location as string | null | undefined) ?? existing.location,
+        recurrence_rule: existing.recurrence_rule,
+        recurrence_until: existing.recurrence_until,
+        status: (params.status as string | undefined) ?? existing.status,
+      });
+    }
+  }
+
+  // 'all' scope or non-recurring: update the master event directly
   const updateParams: Parameters<typeof repo.updateEventWithVersionCheck>[2] = {};
   if (params.title !== undefined) updateParams.title = params.title as string;
   if (params.description !== undefined) updateParams.description = params.description as string | null;

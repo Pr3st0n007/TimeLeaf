@@ -6,8 +6,8 @@ import { BootstrapProvider } from '@/components/app-shell/BootstrapProvider';
 
 export default async function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies();
-  const token = cookieStore.get('access_token');
-  if (!token) {
+  const hasSession = cookieStore.has('refresh_token');
+  if (!hasSession) {
     redirect('/login');
   }
   return (

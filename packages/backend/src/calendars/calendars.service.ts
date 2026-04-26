@@ -119,7 +119,7 @@ export async function inviteUserWithNotification(calendarId: string, email: stri
   try {
     await notificationsRepo.createNotification({
       user_id: member.user_id,
-      reference_type: 'event',
+      reference_type: 'calendar',
       reference_id: calendarId,
       type: 'invite',
       channel: 'browser',

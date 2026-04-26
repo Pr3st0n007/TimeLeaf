@@ -58,6 +58,7 @@ export async function findEventById(id: string): Promise<DbEvent | null> {
 export async function createEvent(params: {
   calendar_id: string;
   created_by: string;
+  parent_event_id?: string | null;
   title: string;
   description?: string | null;
   start_at: Date;
@@ -70,9 +71,9 @@ export async function createEvent(params: {
 }): Promise<DbEvent> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`
-    INSERT INTO events (calendar_id, created_by, title, description, start_at, end_at, all_day, location, recurrence_rule, recurrence_until, status)
+    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, recurrence_rule, recurrence_until, status)
     VALUES (
-      ${params.calendar_id}, ${params.created_by}, ${params.title}, ${params.description ?? null},
+      ${params.calendar_id}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
       ${params.start_at}, ${params.end_at}, ${params.all_day ?? false},
       ${params.location ?? null}, ${params.recurrence_rule ?? null}, ${params.recurrence_until ?? null},
       ${params.status ?? 'confirmed'}

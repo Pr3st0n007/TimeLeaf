@@ -1,4 +1,5 @@
 import { ApiClient } from '@timeleaf/shared';
+import { useAuthStore } from '@/store/auth.store';
 
 let _client: ApiClient | null = null;
 
@@ -20,16 +21,13 @@ export function getApiClient(): ApiClient {
   if (!_client) {
     _client = new ApiClient({
       baseUrl: resolveApiBaseUrl(),
-      getAccessToken: () => {
-        if (typeof document === 'undefined') return null;
-        const match = document.cookie.match(/(?:^|; )access_token=([^;]*)/);
-        return match ? decodeURIComponent(match[1]) : null;
-      },
-      onTokenRefresh: (token) => {
-        document.cookie = `access_token=${encodeURIComponent(token)}; path=/; max-age=900`;
-      },
+      getAccessToken: () => useAuthStore.getState().accessToken,
+      onTokenRefresh: (token) => useAuthStore.getState().setAccessToken(token),
       onUnauthorized: () => {
-        window.location.href = '/login';
+        useAuthStore.getState().logout();
+        if (typeof window !== 'undefined') {
+          window.location.href = '/login';
+        }
       },
     });
   }

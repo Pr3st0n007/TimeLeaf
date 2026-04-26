@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const NotificationSchema = z.object({
   id: z.string().uuid(),
   user_id: z.string().uuid(),
-  reference_type: z.enum(['event', 'task']),
+  reference_type: z.enum(['event', 'task', 'calendar']),
   reference_id: z.string().uuid(),
   type: z.enum(['reminder', 'invite', 'update']),
   channel: z.enum(['push', 'browser', 'email']),

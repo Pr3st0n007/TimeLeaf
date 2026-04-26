@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { authenticate } from '../middleware/authenticate.js';
+import { authenticate, authenticateSse } from '../middleware/authenticate.js';
 import { addConnection, removeConnection } from './sse.js';
 import { getDb } from '../db/index.js';
 import { ErrorCodes } from '@timeleaf/shared';
@@ -24,7 +24,7 @@ function applySseCorsHeaders(request: FastifyRequest, reply: FastifyReply): void
 }
 
 export const syncRoutes: FastifyPluginAsync = async (fastify) => {
-  fastify.get('/api/v1/sync/stream', { preHandler: [authenticate] }, async (request, reply) => {
+  fastify.get('/api/v1/sync/stream', { preHandler: [authenticateSse] }, async (request, reply) => {
     applySseCorsHeaders(request, reply);
     reply.raw.setHeader('Content-Type', 'text/event-stream');
     reply.raw.setHeader('Cache-Control', 'no-cache');

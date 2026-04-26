@@ -54,6 +54,18 @@ export async function updateTask(id: string, userId: string, version: number, pa
   const existing = await repo.findTaskById(id);
   if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Task not found', 404);
 
+  // Authorization check — same logic as getTask
+  if (existing.calendar_id) {
+    const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
+    if (!member || !member.accepted_at) {
+      if (existing.created_by !== userId && existing.assigned_to !== userId) {
+        throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
+      }
+    }
+  } else if (existing.created_by !== userId && existing.assigned_to !== userId) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
+  }
+
   const updateParams: Parameters<typeof repo.updateTaskWithVersionCheck>[2] = {};
   if (params.assigned_to !== undefined) updateParams.assigned_to = params.assigned_to as string | null;
   if (params.title !== undefined) updateParams.title = params.title as string;

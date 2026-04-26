@@ -1,8 +1,8 @@
 'use client';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'; // eslint-disable-line
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import type { Task } from '@timeleaf/shared';
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { ConflictDialog } from './ConflictDialog';
 import { TaskEditorDialog } from './tasks/TaskEditorDialog';
 
@@ -15,6 +15,8 @@ export function TaskBoard() {
     your_changes: Record<string, unknown>;
     current_server_state: Record<string, unknown>;
   } | null>(null);
+  // Keep a reference to the pending mutation so we can retry it on conflict resolution
+  const pendingMutation = useRef<{ id: string; changes: Record<string, unknown> } | null>(null);
 
   const { data: tasksRes } = useQuery({
     queryKey: ['tasks'],
@@ -27,6 +29,7 @@ export function TaskBoard() {
     mutationFn: async ({ id, changes }: { id: string; changes: Record<string, unknown> }) => {
       const res = await getApiClient().patch<Task>(`/api/v1/tasks/${id}`, changes);
       if (res.error?.code === 'CONFLICT') {
+        pendingMutation.current = { id, changes };
         setConflictData(res.error.details as {
           your_changes: Record<string, unknown>;
           current_server_state: Record<string, unknown>;
@@ -40,6 +43,25 @@ export function TaskBoard() {
     },
   });
 
+  function handleKeepYours() {
+    if (!conflictData || !pendingMutation.current) {
+      setConflictData(null);
+      return;
+    }
+    const { id, changes } = pendingMutation.current;
+    const serverVersion = (conflictData.current_server_state as { version?: number }).version;
+    setConflictData(null);
+    pendingMutation.current = null;
+    // Re-submit with the server's current version so optimistic lock succeeds
+    updateMutation.mutate({ id, changes: { ...changes, version: serverVersion } });
+  }
+
+  function handleAcceptServer() {
+    setConflictData(null);
+    pendingMutation.current = null;
+    queryClient.invalidateQueries({ queryKey: ['tasks'] });
+  }
+
   const tasksByStatus = STATUS_COLUMNS.reduce((acc, status) => {
     acc[status] = tasks.filter((t) => t.status === status);
     return acc;
@@ -51,9 +73,9 @@ export function TaskBoard() {
         <ConflictDialog
           yourChanges={conflictData.your_changes}
           serverState={conflictData.current_server_state}
-          onAcceptServer={() => setConflictData(null)}
-          onKeepYours={() => setConflictData(null)}
-          onClose={() => setConflictData(null)}
+          onAcceptServer={handleAcceptServer}
+          onKeepYours={handleKeepYours}
+          onClose={() => { setConflictData(null); pendingMutation.current = null; }}
         />
       )}
       {editingTask !== null && (
@@ -99,5 +121,3 @@ export function TaskBoard() {
     </>
   );
 }
-
-

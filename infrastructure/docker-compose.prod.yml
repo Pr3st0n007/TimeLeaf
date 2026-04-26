@@ -85,7 +85,7 @@ services:
     volumes:
       - backup_data:/backups
       - ./scripts/backup.sh:/backup.sh
-    entrypoint: ["/bin/sh", "-c", "crond -f -d 8"]
+    entrypoint: ["/bin/sh", "-c", "echo '0 3 * * * /backup.sh' > /etc/crontabs/root && chmod +x /backup.sh && crond -f -d 8"]
     depends_on:
       postgres:
         condition: service_healthy

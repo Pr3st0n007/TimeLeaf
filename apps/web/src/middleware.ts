@@ -6,9 +6,12 @@ const PUBLIC_PATHS = ['/login', '/register', '/api/auth'];
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
-  const token = request.cookies.get('access_token')?.value;
+  // Use the httpOnly refresh_token cookie as the session signal.
+  // The access token lives only in memory (Zustand); it is never stored in a
+  // JS-readable cookie so it cannot be exfiltrated by XSS.
+  const hasSession = request.cookies.has('refresh_token');
 
-  if (!isPublic && !token) {
+  if (!isPublic && !hasSession) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     url.searchParams.set('from', pathname);

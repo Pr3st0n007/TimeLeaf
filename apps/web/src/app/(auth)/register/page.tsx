@@ -25,7 +25,6 @@ export default function RegisterPage() {
     if (res.data) {
       setUser(res.data.user);
       setToken(res.data.access_token);
-      document.cookie = `access_token=${encodeURIComponent(res.data.access_token)}; path=/; max-age=${res.data.expires_in}`;
       router.push('/calendar');
     }
   };

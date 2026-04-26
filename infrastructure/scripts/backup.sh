@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"

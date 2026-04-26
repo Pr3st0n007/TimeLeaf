@@ -83,13 +83,13 @@ jobs:
         run: pnpm --filter @timeleaf/shared build
 
       - name: Lint shared
-        run: pnpm --filter @timeleaf/shared lint || true
+        run: pnpm --filter @timeleaf/shared lint
 
       - name: Lint backend
-        run: pnpm --filter @timeleaf/backend lint || true
+        run: pnpm --filter @timeleaf/backend lint
 
       - name: Lint web
-        run: pnpm --filter @timeleaf/web lint || true
+        run: pnpm --filter @timeleaf/web lint
 
       - name: Build backend
         run: pnpm --filter @timeleaf/backend build
