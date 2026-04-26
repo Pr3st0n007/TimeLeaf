@@ -120,4 +120,5 @@ export async function deleteEvent(id: string, userId: string, scope: string = 't
     await repo.softDeleteEventsByParent(event.parent_event_id, event.start_at);
   }
   await repo.softDeleteEvent(id);
+  return event;
 }

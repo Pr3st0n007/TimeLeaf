@@ -111,3 +111,56 @@ export async function updateMemberAcceptedAt(memberId: string, accepted: boolean
   `;
   return rows[0] ?? null;
 }
+
+export interface DbCalendarMemberWithUser extends DbCalendarMember {
+  display_name: string;
+  email: string;
+  avatar_url: string | null;
+}
+
+export async function listCalendarMembers(calendarId: string): Promise<DbCalendarMemberWithUser[]> {
+  const sql = getDb();
+  return sql<DbCalendarMemberWithUser[]>`
+    SELECT cm.*, u.display_name, u.email, u.avatar_url
+    FROM calendar_members cm
+    JOIN users u ON u.id = cm.user_id
+    WHERE cm.calendar_id = ${calendarId}
+    ORDER BY cm.created_at ASC
+  `;
+}
+
+export async function findMemberById(memberId: string): Promise<DbCalendarMember | null> {
+  const sql = getDb();
+  const rows = await sql<DbCalendarMember[]>`
+    SELECT * FROM calendar_members WHERE id = ${memberId} LIMIT 1
+  `;
+  return rows[0] ?? null;
+}
+
+export async function updateMemberRole(memberId: string, role: string): Promise<DbCalendarMember | null> {
+  const sql = getDb();
+  const rows = await sql<DbCalendarMember[]>`
+    UPDATE calendar_members SET role = ${role}, updated_at = now()
+    WHERE id = ${memberId}
+    RETURNING *
+  `;
+  return rows[0] ?? null;
+}
+
+export async function removeMember(memberId: string): Promise<void> {
+  const sql = getDb();
+  await sql`DELETE FROM calendar_members WHERE id = ${memberId}`;
+}
+
+export async function listPendingInvitesForUser(userId: string): Promise<(DbCalendarMemberWithUser & { calendar_name: string; calendar_color: string })[]> {
+  const sql = getDb();
+  return sql<(DbCalendarMemberWithUser & { calendar_name: string; calendar_color: string })[]>`
+    SELECT cm.*, u.display_name, u.email, u.avatar_url,
+           c.name AS calendar_name, c.color AS calendar_color
+    FROM calendar_members cm
+    JOIN users u ON u.id = cm.user_id
+    JOIN calendars c ON c.id = cm.calendar_id
+    WHERE cm.user_id = ${userId} AND cm.accepted_at IS NULL AND c.deleted_at IS NULL
+    ORDER BY cm.invited_at DESC
+  `;
+}

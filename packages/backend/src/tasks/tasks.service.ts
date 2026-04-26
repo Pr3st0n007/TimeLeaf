@@ -87,4 +87,5 @@ export async function deleteTask(id: string, userId: string) {
     }
   }
   await repo.softDeleteTask(id);
+  return task;
 }

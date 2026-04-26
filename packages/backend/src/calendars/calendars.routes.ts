@@ -1,9 +1,12 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { z } from 'zod';
 import { CreateCalendarSchema, UpdateCalendarSchema, InviteUserSchema, RespondToInviteSchema, ErrorCodes } from '@timeleaf/shared';
 import { authenticate } from '../middleware/authenticate.js';
 import { authorizeCalendarOwner } from '../middleware/authorize.js';
 import * as service from './calendars.service.js';
 import { AppError } from '@timeleaf/shared';
+import { broadcastToUser } from '../sync/sse.js';
+import { listCalendarMembers } from './calendars.repo.js';
 
 export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', authenticate);
@@ -68,7 +71,9 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
     }
     try {
-      const member = await service.inviteUser(request.params.id, parsed.data.email);
+      const member = await service.inviteUserWithNotification(request.params.id, parsed.data.email, request.user.sub);
+      // Notify invited user via SSE
+      broadcastToUser(member.user_id, { type: 'notification_created', payload: { type: 'invite', calendar_id: request.params.id } });
       return reply.status(201).send({ data: member, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
@@ -84,6 +89,54 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
     try {
       const result = await service.respondToInvite(request.params.id, request.params.inviteId, request.user.sub, parsed.data.action);
       return reply.send({ data: result, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  // GET /api/v1/calendars/invites/pending — list pending invites for current user
+  fastify.get('/api/v1/calendars/invites/pending', async (request, reply) => {
+    const invites = await service.listPendingInvites(request.user.sub);
+    return reply.send({ data: { items: invites }, error: null });
+  });
+
+  // GET /api/v1/calendars/:id/members
+  fastify.get<{ Params: { id: string } }>('/api/v1/calendars/:id/members', async (request, reply) => {
+    try {
+      const result = await service.listMembers(request.params.id, request.user.sub);
+      return reply.send({ data: result, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  // PATCH /api/v1/calendars/:id/members/:memberId (owner only)
+  fastify.patch<{ Params: { id: string; memberId: string } }>('/api/v1/calendars/:id/members/:memberId', {
+    preHandler: [authorizeCalendarOwner],
+  }, async (request, reply) => {
+    const UpdateRoleSchema = z.object({ role: z.enum(['owner', 'member']) });
+    const parsed = UpdateRoleSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(422).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
+    }
+    try {
+      const member = await service.updateMemberRole(request.params.id, request.params.memberId, parsed.data.role, request.user.sub);
+      return reply.send({ data: member, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  // DELETE /api/v1/calendars/:id/members/:memberId (owner only)
+  fastify.delete<{ Params: { id: string; memberId: string } }>('/api/v1/calendars/:id/members/:memberId', {
+    preHandler: [authorizeCalendarOwner],
+  }, async (request, reply) => {
+    try {
+      await service.removeMember(request.params.id, request.params.memberId, request.user.sub);
+      return reply.status(204).send();
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
       throw err;

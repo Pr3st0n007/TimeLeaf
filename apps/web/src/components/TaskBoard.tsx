@@ -1,14 +1,16 @@
 'use client';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'; // eslint-disable-line
 import { getApiClient } from '@/lib/api';
 import type { Task } from '@timeleaf/shared';
 import { useState } from 'react';
 import { ConflictDialog } from './ConflictDialog';
+import { TaskEditorDialog } from './tasks/TaskEditorDialog';
 
 const STATUS_COLUMNS = ['open', 'in_progress', 'done', 'cancelled'] as const;
 
 export function TaskBoard() {
   const queryClient = useQueryClient();
+  const [editingTask, setEditingTask] = useState<Task | null | 'new'>(null);
   const [conflictData, setConflictData] = useState<{
     your_changes: Record<string, unknown>;
     current_server_state: Record<string, unknown>;
@@ -54,15 +56,31 @@ export function TaskBoard() {
           onClose={() => setConflictData(null)}
         />
       )}
+      {editingTask !== null && (
+        <TaskEditorDialog
+          task={editingTask === 'new' ? null : editingTask}
+          onClose={() => setEditingTask(null)}
+        />
+      )}
       <div className="grid grid-cols-4 gap-4">
         {STATUS_COLUMNS.map((status) => (
           <div key={status} className="bg-white rounded-lg shadow p-4">
-            <h3 className="font-semibold text-gray-700 mb-3 capitalize">{status.replace('_', ' ')}</h3>
+            <h3 className="font-semibold text-gray-700 mb-3 capitalize flex justify-between items-center">
+              {status.replace('_', ' ')}
+              {status === 'open' && (
+                <button
+                  onClick={() => setEditingTask('new')}
+                  className="text-green-600 hover:text-green-800 text-sm font-normal"
+                  title="New task"
+                >+</button>
+              )}
+            </h3>
             <div className="space-y-2">
               {tasksByStatus[status]?.map((task) => (
                 <div
                   key={task.id}
                   className="p-3 bg-gray-50 rounded border border-gray-200 cursor-pointer hover:bg-gray-100"
+                  onClick={() => setEditingTask(task)}
                 >
                   <p className="text-sm font-medium text-gray-800">{task.title}</p>
                   {task.due_date && <p className="text-xs text-gray-500 mt-1">Due: {task.due_date}</p>}
@@ -81,3 +99,5 @@ export function TaskBoard() {
     </>
   );
 }
+
+

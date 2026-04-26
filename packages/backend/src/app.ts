@@ -9,6 +9,7 @@ import { eventsRoutes } from './events/events.routes.js';
 import { tasksRoutes } from './tasks/tasks.routes.js';
 import { notificationsRoutes } from './notifications/notifications.routes.js';
 import { syncRoutes } from './sync/sync.routes.js';
+import { usersRoutes } from './users/users.routes.js';
 import { config } from './config.js';
 
 export async function buildApp() {
@@ -36,6 +37,7 @@ export async function buildApp() {
   await fastify.register(tasksRoutes);
   await fastify.register(notificationsRoutes);
   await fastify.register(syncRoutes);
+  await fastify.register(usersRoutes);
 
   fastify.setErrorHandler((error, _request, reply) => {
     fastify.log.error(error);

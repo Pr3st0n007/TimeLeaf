@@ -3,6 +3,21 @@ import { CreateEventSchema, UpdateEventSchema, AddAttendeeSchema, UpdateAttendee
 import { authenticate } from '../middleware/authenticate.js';
 import * as service from './events.service.js';
 import { AppError, ConflictError } from '@timeleaf/shared';
+import { broadcastToUser } from '../sync/sse.js';
+import { listCalendarMembers } from '../calendars/calendars.repo.js';
+
+async function broadcastEventUpdate(calendarId: string, payload: unknown) {
+  try {
+    const members = await listCalendarMembers(calendarId);
+    for (const m of members) {
+      if (m.accepted_at) {
+        broadcastToUser(m.user_id, { type: 'calendar_event_updated', payload });
+      }
+    }
+  } catch {
+    // broadcast failure must not crash the request
+  }
+}
 
 export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', authenticate);
@@ -28,6 +43,7 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     }
     try {
       const event = await service.createEvent(request.user.sub, parsed.data);
+      void broadcastEventUpdate(event.calendar_id, { action: 'created', event });
       return reply.status(201).send({ data: event, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
@@ -54,6 +70,7 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     const scope = request.query.scope ?? 'this';
     try {
       const updated = await service.updateEvent(request.params.id, request.user.sub, version, rest, scope);
+      void broadcastEventUpdate(updated.calendar_id, { action: 'updated', event: updated });
       return reply.send({ data: updated, error: null });
     } catch (err) {
       if (err instanceof ConflictError) {
@@ -67,7 +84,8 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.delete<{ Params: { id: string }; Querystring: { scope?: string } }>('/api/v1/events/:id', async (request, reply) => {
     const scope = request.query.scope ?? 'this';
     try {
-      await service.deleteEvent(request.params.id, request.user.sub, scope);
+      const deletedEvent = await service.deleteEvent(request.params.id, request.user.sub, scope);
+      if (deletedEvent) void broadcastEventUpdate(deletedEvent.calendar_id, { action: 'deleted', event_id: request.params.id });
       return reply.send({ data: { message: 'Event deleted' }, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
