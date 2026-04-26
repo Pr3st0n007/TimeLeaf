@@ -29,8 +29,6 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/timeleaf_test
       NODE_ENV: test
-      JWT_PRIVATE_KEY: ${{ secrets.JWT_PRIVATE_KEY_TEST }}
-      JWT_PUBLIC_KEY: ${{ secrets.JWT_PUBLIC_KEY_TEST }}
 
     steps:
       - uses: actions/checkout@v4
@@ -50,6 +48,36 @@ jobs:
       - name: Run migration
         run: |
           psql "${DATABASE_URL}" < packages/backend/src/db/migrations/001_init.sql
+
+      - name: Configure JWT keys for tests
+        env:
+          JWT_PRIVATE_KEY_TEST: ${{ secrets.JWT_PRIVATE_KEY_TEST }}
+          JWT_PUBLIC_KEY_TEST: ${{ secrets.JWT_PUBLIC_KEY_TEST }}
+        run: |
+          set -euo pipefail
+
+          if [[ -n "${JWT_PRIVATE_KEY_TEST}" && -n "${JWT_PUBLIC_KEY_TEST}" ]]; then
+            {
+              echo "JWT_PRIVATE_KEY<<EOF"
+              echo "${JWT_PRIVATE_KEY_TEST}"
+              echo "EOF"
+              echo "JWT_PUBLIC_KEY<<EOF"
+              echo "${JWT_PUBLIC_KEY_TEST}"
+              echo "EOF"
+            } >> "$GITHUB_ENV"
+          else
+            openssl genrsa 2048 > /tmp/timeleaf-jwt-private.pem
+            openssl rsa -in /tmp/timeleaf-jwt-private.pem -pubout > /tmp/timeleaf-jwt-public.pem
+
+            {
+              echo "JWT_PRIVATE_KEY<<EOF"
+              cat /tmp/timeleaf-jwt-private.pem
+              echo "EOF"
+              echo "JWT_PUBLIC_KEY<<EOF"
+              cat /tmp/timeleaf-jwt-public.pem
+              echo "EOF"
+            } >> "$GITHUB_ENV"
+          fi
 
       - name: Build shared
         run: pnpm --filter @timeleaf/shared build
