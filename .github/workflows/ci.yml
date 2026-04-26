@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    name: Lint, Build & Test
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: timeleaf_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/timeleaf_test
+      NODE_ENV: test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run migration
+        run: |
+          awk '/^-- down:/{exit} {print}' packages/backend/src/db/migrations/001_init.sql | psql "${DATABASE_URL}"
+
+      - name: Configure JWT keys for tests
+        env:
+          JWT_PRIVATE_KEY_TEST: ${{ secrets.JWT_PRIVATE_KEY_TEST }}
+          JWT_PUBLIC_KEY_TEST: ${{ secrets.JWT_PUBLIC_KEY_TEST }}
+        run: |
+          set -euo pipefail
+
+          if [[ -n "${JWT_PRIVATE_KEY_TEST}" && -n "${JWT_PUBLIC_KEY_TEST}" ]]; then
+            {
+              echo "JWT_PRIVATE_KEY<<EOF"
+              echo "${JWT_PRIVATE_KEY_TEST}"
+              echo "EOF"
+              echo "JWT_PUBLIC_KEY<<EOF"
+              echo "${JWT_PUBLIC_KEY_TEST}"
+              echo "EOF"
+            } >> "$GITHUB_ENV"
+          else
+            openssl genrsa 2048 > /tmp/timeleaf-jwt-private.pem
+            openssl rsa -in /tmp/timeleaf-jwt-private.pem -pubout > /tmp/timeleaf-jwt-public.pem
+
+            {
+              echo "JWT_PRIVATE_KEY<<EOF"
+              cat /tmp/timeleaf-jwt-private.pem
+              echo "EOF"
+              echo "JWT_PUBLIC_KEY<<EOF"
+              cat /tmp/timeleaf-jwt-public.pem
+              echo "EOF"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Build shared
+        run: pnpm --filter @timeleaf/shared build
+
+      - name: Lint shared
+        run: pnpm --filter @timeleaf/shared lint
+
+      - name: Lint backend
+        run: pnpm --filter @timeleaf/backend lint
+
+      - name: Lint web
+        run: pnpm --filter @timeleaf/web lint
+
+      - name: Build backend
+        run: pnpm --filter @timeleaf/backend build
+
+      - name: Test backend
+        run: pnpm --filter @timeleaf/backend test
+
+      - name: Build web
+        run: rm -rf apps/web/.next && pnpm --filter @timeleaf/web build
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:3000

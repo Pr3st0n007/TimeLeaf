@@ -1,0 +1,75 @@
+package com.timeleaf.domain.usecase
+
+import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.db.entity.EventEntity
+import com.timeleaf.data.network.TimeLeafApi
+import java.time.Instant
+import java.util.UUID
+import javax.inject.Inject
+
+data class CreateEventParams(
+    val calendarId: String,
+    val title: String,
+    val description: String?,
+    val startAt: Instant,
+    val endAt: Instant,
+    val allDay: Boolean = false,
+    val location: String? = null,
+    val recurrenceRule: String? = null,
+)
+
+class CreateEventUseCase @Inject constructor(
+    private val api: TimeLeafApi,
+    private val eventDao: EventDao,
+) {
+    suspend operator fun invoke(params: CreateEventParams) {
+        val tempId = UUID.randomUUID().toString()
+        val now = Instant.now()
+        val entity = EventEntity(
+            id = tempId,
+            calendarId = params.calendarId,
+            createdBy = "",
+            title = params.title,
+            description = params.description,
+            startAt = params.startAt,
+            endAt = params.endAt,
+            allDay = params.allDay,
+            location = params.location,
+            recurrenceRule = params.recurrenceRule,
+            status = "confirmed",
+            version = 1,
+            syncedAt = null,
+            isDirty = true,
+            createdAt = now,
+            updatedAt = now,
+        )
+        eventDao.upsert(entity)
+
+        try {
+            val response = api.createEvent(
+                mapOf(
+                    "calendar_id" to params.calendarId,
+                    "title" to params.title,
+                    "description" to params.description,
+                    "start_at" to params.startAt.toString(),
+                    "end_at" to params.endAt.toString(),
+                    "all_day" to params.allDay,
+                    "location" to params.location,
+                    "recurrence_rule" to params.recurrenceRule,
+                )
+            )
+            if (response.data != null) {
+                eventDao.delete(tempId)
+                eventDao.upsert(entity.copy(
+                    id = response.data.id,
+                    createdBy = response.data.created_by,
+                    version = response.data.version,
+                    isDirty = false,
+                    syncedAt = now,
+                ))
+            }
+        } catch (_: Exception) {
+            // Keep local with isDirty=true for retry
+        }
+    }
+}

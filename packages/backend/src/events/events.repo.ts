@@ -1,0 +1,157 @@
+import { getDb } from '../db/index.js';
+
+export interface DbEvent {
+  id: string;
+  calendar_id: string;
+  created_by: string;
+  title: string;
+  description: string | null;
+  start_at: Date;
+  end_at: Date;
+  all_day: boolean;
+  location: string | null;
+  recurrence_rule: string | null;
+  recurrence_until: Date | null;
+  parent_event_id: string | null;
+  status: string;
+  version: number;
+  created_at: Date;
+  updated_at: Date;
+  deleted_at: Date | null;
+}
+
+export interface DbEventAttendee {
+  id: string;
+  event_id: string;
+  user_id: string;
+  response_status: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export async function listEvents(params: {
+  calendarIds: string[];
+  start: Date;
+  end: Date;
+}): Promise<DbEvent[]> {
+  const sql = getDb();
+  return sql<DbEvent[]>`
+    SELECT * FROM events
+    WHERE calendar_id = ANY(${params.calendarIds}::uuid[])
+      AND deleted_at IS NULL
+      AND (
+        (start_at >= ${params.start} AND start_at < ${params.end})
+        OR (end_at > ${params.start} AND end_at <= ${params.end})
+        OR (start_at <= ${params.start} AND end_at >= ${params.end})
+        OR recurrence_rule IS NOT NULL
+      )
+    ORDER BY start_at ASC
+  `;
+}
+
+export async function findEventById(id: string): Promise<DbEvent | null> {
+  const sql = getDb();
+  const rows = await sql<DbEvent[]>`SELECT * FROM events WHERE id = ${id} AND deleted_at IS NULL LIMIT 1`;
+  return rows[0] ?? null;
+}
+
+export async function createEvent(params: {
+  calendar_id: string;
+  created_by: string;
+  parent_event_id?: string | null;
+  title: string;
+  description?: string | null;
+  start_at: Date;
+  end_at: Date;
+  all_day?: boolean;
+  location?: string | null;
+  recurrence_rule?: string | null;
+  recurrence_until?: Date | null;
+  status?: string;
+}): Promise<DbEvent> {
+  const sql = getDb();
+  const rows = await sql<DbEvent[]>`
+    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, recurrence_rule, recurrence_until, status)
+    VALUES (
+      ${params.calendar_id}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
+      ${params.start_at}, ${params.end_at}, ${params.all_day ?? false},
+      ${params.location ?? null}, ${params.recurrence_rule ?? null}, ${params.recurrence_until ?? null},
+      ${params.status ?? 'confirmed'}
+    )
+    RETURNING *
+  `;
+  return rows[0];
+}
+
+export async function updateEventWithVersionCheck(
+  id: string,
+  version: number,
+  params: {
+    title?: string;
+    description?: string | null;
+    start_at?: Date;
+    end_at?: Date;
+    all_day?: boolean;
+    location?: string | null;
+    recurrence_rule?: string | null;
+    recurrence_until?: Date | null;
+    status?: string;
+  },
+): Promise<DbEvent | null> {
+  const sql = getDb();
+  const rows = await sql<DbEvent[]>`
+    UPDATE events SET
+      title = COALESCE(${params.title ?? null}, title),
+      description = CASE WHEN ${params.description !== undefined}::boolean THEN ${params.description ?? null} ELSE description END,
+      start_at = COALESCE(${params.start_at ?? null}, start_at),
+      end_at = COALESCE(${params.end_at ?? null}, end_at),
+      all_day = CASE WHEN ${params.all_day !== undefined}::boolean THEN ${params.all_day ?? false} ELSE all_day END,
+      location = CASE WHEN ${params.location !== undefined}::boolean THEN ${params.location ?? null} ELSE location END,
+      recurrence_rule = CASE WHEN ${params.recurrence_rule !== undefined}::boolean THEN ${params.recurrence_rule ?? null} ELSE recurrence_rule END,
+      recurrence_until = CASE WHEN ${params.recurrence_until !== undefined}::boolean THEN ${params.recurrence_until ?? null} ELSE recurrence_until END,
+      status = COALESCE(${params.status ?? null}, status),
+      version = version + 1,
+      updated_at = now()
+    WHERE id = ${id} AND version = ${version} AND deleted_at IS NULL
+    RETURNING *
+  `;
+  return rows[0] ?? null;
+}
+
+export async function softDeleteEvent(id: string): Promise<void> {
+  const sql = getDb();
+  await sql`UPDATE events SET deleted_at = now(), updated_at = now() WHERE id = ${id}`;
+}
+
+export async function softDeleteEventsByParent(parentId: string, fromDate?: Date): Promise<void> {
+  const sql = getDb();
+  if (fromDate) {
+    await sql`UPDATE events SET deleted_at = now(), updated_at = now() WHERE parent_event_id = ${parentId} AND start_at >= ${fromDate}`;
+  } else {
+    await sql`UPDATE events SET deleted_at = now(), updated_at = now() WHERE parent_event_id = ${parentId}`;
+  }
+}
+
+export async function addAttendee(params: {
+  event_id: string;
+  user_id: string;
+}): Promise<DbEventAttendee> {
+  const sql = getDb();
+  const rows = await sql<DbEventAttendee[]>`
+    INSERT INTO event_attendees (event_id, user_id)
+    VALUES (${params.event_id}, ${params.user_id})
+    ON CONFLICT (event_id, user_id) DO UPDATE SET updated_at = now()
+    RETURNING *
+  `;
+  return rows[0];
+}
+
+export async function updateAttendeeResponse(eventId: string, userId: string, responseStatus: string): Promise<DbEventAttendee | null> {
+  const sql = getDb();
+  const rows = await sql<DbEventAttendee[]>`
+    UPDATE event_attendees SET response_status = ${responseStatus}, updated_at = now()
+    WHERE event_id = ${eventId} AND user_id = ${userId}
+    RETURNING *
+  `;
+  return rows[0] ?? null;
+}

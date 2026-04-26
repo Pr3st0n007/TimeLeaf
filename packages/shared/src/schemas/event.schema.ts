@@ -1,0 +1,68 @@
+import { z } from 'zod';
+
+export const EventStatusSchema = z.enum(['confirmed', 'tentative', 'cancelled']);
+
+export const EventSchema = z.object({
+  id: z.string().uuid(),
+  calendar_id: z.string().uuid(),
+  created_by: z.string().uuid(),
+  title: z.string().min(1).max(200),
+  description: z.string().nullable(),
+  start_at: z.string().datetime(),
+  end_at: z.string().datetime(),
+  all_day: z.boolean().default(false),
+  location: z.string().nullable(),
+  recurrence_rule: z.string().nullable(),
+  recurrence_until: z.string().datetime().nullable(),
+  parent_event_id: z.string().uuid().nullable(),
+  status: EventStatusSchema.default('confirmed'),
+  version: z.number().int().positive(),
+  created_at: z.string().datetime(),
+  updated_at: z.string().datetime(),
+  deleted_at: z.string().datetime().nullable(),
+});
+
+export const CreateEventSchema = z.object({
+  calendar_id: z.string().uuid(),
+  title: z.string().min(1).max(200),
+  description: z.string().optional().nullable(),
+  start_at: z.string().datetime(),
+  end_at: z.string().datetime(),
+  all_day: z.boolean().optional().default(false),
+  location: z.string().optional().nullable(),
+  recurrence_rule: z.string().optional().nullable(),
+  recurrence_until: z.string().datetime().optional().nullable(),
+  status: EventStatusSchema.optional().default('confirmed'),
+});
+
+export const UpdateEventSchema = z.object({
+  title: z.string().min(1).max(200).optional(),
+  description: z.string().nullable().optional(),
+  start_at: z.string().datetime().optional(),
+  end_at: z.string().datetime().optional(),
+  all_day: z.boolean().optional(),
+  location: z.string().nullable().optional(),
+  recurrence_rule: z.string().nullable().optional(),
+  recurrence_until: z.string().datetime().nullable().optional(),
+  status: EventStatusSchema.optional(),
+  version: z.number().int().positive(),
+});
+
+export const EventScopeSchema = z.enum(['this', 'this_and_future', 'all']);
+
+export const EventAttendeeSchema = z.object({
+  id: z.string().uuid(),
+  event_id: z.string().uuid(),
+  user_id: z.string().uuid(),
+  response_status: z.enum(['accepted', 'declined', 'tentative', 'pending']).default('pending'),
+  created_at: z.string().datetime(),
+  updated_at: z.string().datetime(),
+});
+
+export const AddAttendeeSchema = z.object({
+  user_id: z.string().uuid(),
+});
+
+export const UpdateAttendeeResponseSchema = z.object({
+  response_status: z.enum(['accepted', 'declined', 'tentative']),
+});

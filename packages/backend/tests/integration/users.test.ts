@@ -1,0 +1,96 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { buildApp } from '../../src/app.js';
+import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import type { FastifyInstance } from 'fastify';
+
+let app: FastifyInstance;
+
+async function registerAndLogin(app: FastifyInstance, email: string, password = 'Password123!') {
+  await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/register',
+    payload: { email, password, display_name: email.split('@')[0] },
+  });
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: { email, password },
+  });
+  const body = JSON.parse(res.body);
+  return body.data.access_token as string;
+}
+
+beforeAll(async () => {
+  app = await buildApp();
+  await app.ready();
+});
+
+afterAll(async () => {
+  await app.close();
+  await closeTestDb();
+});
+
+beforeEach(async () => {
+  await cleanupTestDb();
+});
+
+describe('GET /api/v1/users/me', () => {
+  it('returns current user profile', async () => {
+    const token = await registerAndLogin(app, 'me@example.com');
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/users/me',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.data.email).toBe('me@example.com');
+    expect(body.data.password_hash).toBeUndefined();
+  });
+
+  it('returns 401 without token', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/v1/users/me' });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('PATCH /api/v1/users/me', () => {
+  it('updates display name and timezone', async () => {
+    const token = await registerAndLogin(app, 'patch@example.com');
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { display_name: 'Updated Name', timezone: 'Europe/Berlin' },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.data.display_name).toBe('Updated Name');
+    expect(body.data.timezone).toBe('Europe/Berlin');
+  });
+});
+
+describe('GET /api/v1/users/search', () => {
+  it('searches users by display name', async () => {
+    const token = await registerAndLogin(app, 'search@example.com');
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/users/search?query=search',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.data.items).toBeInstanceOf(Array);
+    expect(body.data.items.some((u: { email: string }) => u.email === 'search@example.com')).toBe(true);
+  });
+
+  it('returns 422 for too short query', async () => {
+    const token = await registerAndLogin(app, 'short@example.com');
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/users/search?query=a',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(422);
+  });
+});

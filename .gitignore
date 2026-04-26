@@ -1,1 +1,87 @@
-.github
+# === OS & IDE ===
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.env.local
+.env.*.local
+
+# === Version Control & CI/CD ===
+.git
+.gitignore
+.github/workflows/*/artifacts/
+
+# === Logs ===
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# === Environment & Secrets ===
+.env
+.env.local
+.env.*.local
+!.env.example
+!.env.production.example
+
+# === Node / pnpm / npm ===
+node_modules/
+.pnpm-store/
+dist/
+build/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+
+# === Next.js (Frontend) ===
+apps/web/.next/
+apps/web/out/
+apps/web/.vercel/
+
+# === Turbo / Monorepo Cache ===
+.turbo/
+.cache/
+
+# === Android / Gradle ===
+android/.gradle/
+android/build/
+android/**/build/
+android/local.properties
+android/*.jks
+android/*.keystore
+
+# === Backend / Node ===
+packages/backend/dist/
+packages/backend/coverage/
+packages/shared/dist/
+
+# === Test Results & Coverage ===
+test-results/
+.nyc_output/
+coverage/
+**/*.spec.js
+**/*.test.js
+
+# === Docker & Deployment ===
+Dockerfile.local
+docker-compose.local.yml
+.dockerignore.local
+
+# === Temporary & IDE Metadata ===
+.DS_Store
+Thumbs.db
+*.sublime-*
+.IntelliJIdea*
+*.swp
+*.swo
+
+# === Database ===
+*.sql
+*.sql.gz
+*.dump
+postgres/data/

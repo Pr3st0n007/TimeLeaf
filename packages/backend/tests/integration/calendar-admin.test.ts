@@ -1,0 +1,165 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { buildApp } from '../../src/app.js';
+import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import type { FastifyInstance } from 'fastify';
+
+let app: FastifyInstance;
+
+async function registerAndLogin(app: FastifyInstance, email: string) {
+  await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/register',
+    payload: { email, password: 'Password123!', display_name: email.split('@')[0] },
+  });
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: { email, password: 'Password123!' },
+  });
+  return JSON.parse(res.body).data.access_token as string;
+}
+
+async function createCalendar(app: FastifyInstance, token: string, name = 'Test Calendar') {
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/v1/calendars',
+    headers: { authorization: `Bearer ${token}` },
+    payload: { name, color: '#2E6F40' },
+  });
+  return JSON.parse(res.body).data as { id: string; name: string };
+}
+
+beforeAll(async () => {
+  app = await buildApp();
+  await app.ready();
+});
+
+afterAll(async () => {
+  await app.close();
+  await closeTestDb();
+});
+
+beforeEach(async () => {
+  await cleanupTestDb();
+});
+
+describe('GET /api/v1/calendars/:id/members', () => {
+  it('returns calendar members for a member', async () => {
+    const ownerToken = await registerAndLogin(app, 'owner@example.com');
+    const cal = await createCalendar(app, ownerToken);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/v1/calendars/${cal.id}/members`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.data.members).toHaveLength(1);
+    expect(body.data.members[0].role).toBe('owner');
+  });
+
+  it('returns 403 for non-members', async () => {
+    const ownerToken = await registerAndLogin(app, 'owner2@example.com');
+    const outsiderToken = await registerAndLogin(app, 'outsider@example.com');
+    const cal = await createCalendar(app, ownerToken);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/v1/calendars/${cal.id}/members`,
+      headers: { authorization: `Bearer ${outsiderToken}` },
+    });
+    expect(res.statusCode).toBe(403);
+  });
+});
+
+describe('POST /api/v1/calendars/:id/invites and accept flow', () => {
+  it('owner can invite a user, user can accept', async () => {
+    const ownerToken = await registerAndLogin(app, 'inviter@example.com');
+    const memberToken = await registerAndLogin(app, 'invitee@example.com');
+    const cal = await createCalendar(app, ownerToken);
+
+    // Invite
+    const inviteRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/calendars/${cal.id}/invites`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { email: 'invitee@example.com' },
+    });
+    expect(inviteRes.statusCode).toBe(201);
+    const inviteBody = JSON.parse(inviteRes.body);
+    const inviteId = inviteBody.data.id;
+    expect(inviteBody.data.accepted_at).toBeNull();
+
+    // Check pending invites
+    const pendingRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/calendars/invites/pending',
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    expect(pendingRes.statusCode).toBe(200);
+    const pendingBody = JSON.parse(pendingRes.body);
+    expect(pendingBody.data.items.length).toBeGreaterThan(0);
+
+    // Accept
+    const acceptRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/calendars/${cal.id}/invites/${inviteId}`,
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { action: 'accept' },
+    });
+    expect(acceptRes.statusCode).toBe(200);
+    const acceptBody = JSON.parse(acceptRes.body);
+    expect(acceptBody.data.accepted_at).toBeTruthy();
+
+    // Now the member should see the calendar
+    const calListRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/calendars',
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    expect(calListRes.statusCode).toBe(200);
+    const calListBody = JSON.parse(calListRes.body);
+    expect(calListBody.data.some((c: { id: string }) => c.id === cal.id)).toBe(true);
+  });
+});
+
+describe('DELETE /api/v1/calendars/:id/members/:memberId', () => {
+  it('owner can remove a member', async () => {
+    const ownerToken = await registerAndLogin(app, 'owner3@example.com');
+    const memberToken = await registerAndLogin(app, 'member3@example.com');
+    const cal = await createCalendar(app, ownerToken);
+
+    // Invite and accept
+    const inviteRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/calendars/${cal.id}/invites`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { email: 'member3@example.com' },
+    });
+    const inviteId = JSON.parse(inviteRes.body).data.id;
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/calendars/${cal.id}/invites/${inviteId}`,
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { action: 'accept' },
+    });
+
+    // Remove member
+    const removeRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/calendars/${cal.id}/members/${inviteId}`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(removeRes.statusCode).toBe(204);
+
+    // Member should no longer see the calendar
+    const calListRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/calendars',
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    const calListBody = JSON.parse(calListRes.body);
+    expect(calListBody.data.some((c: { id: string }) => c.id === cal.id)).toBe(false);
+  });
+});
