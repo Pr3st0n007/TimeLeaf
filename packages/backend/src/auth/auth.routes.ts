@@ -15,7 +15,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     maxAge: config.JWT_REFRESH_EXPIRY,
   };
 
-  if (config.NODE_ENV !== 'development') {
+  if (config.NODE_ENV === 'production') {
     await fastify.register(rateLimit, {
       max: 5,
       timeWindow: '15 minutes',

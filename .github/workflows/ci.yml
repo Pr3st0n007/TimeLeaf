@@ -47,7 +47,7 @@ jobs:
 
       - name: Run migration
         run: |
-          psql "${DATABASE_URL}" < packages/backend/src/db/migrations/001_init.sql
+          awk '/^-- down:/{exit} {print}' packages/backend/src/db/migrations/001_init.sql | psql "${DATABASE_URL}"
 
       - name: Configure JWT keys for tests
         env:

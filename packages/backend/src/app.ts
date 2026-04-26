@@ -21,9 +21,9 @@ export async function buildApp() {
 
   await fastify.register(cookie);
   await configureCors(fastify);
-  // Keep strict throttling outside local development to avoid blocking auth flows
-  // during iterative manual testing (register/login retries, e2e runs, etc.).
-  if (config.NODE_ENV !== 'development') {
+  // Keep strict throttling in production; disable it in development/test to avoid
+  // blocking iterative local and integration-test auth flows.
+  if (config.NODE_ENV === 'production') {
     await fastify.register(rateLimit, {
       max: 100,
       timeWindow: '1 minute',
