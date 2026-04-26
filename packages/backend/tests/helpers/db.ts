@@ -12,7 +12,7 @@ export function getTestDb(): ReturnType<typeof postgres> {
 
 export async function cleanupTestDb(): Promise<void> {
   if (testSql) {
-    await testSql`TRUNCATE TABLE refresh_tokens, notifications, tasks, event_attendees, events, calendar_members, calendars, users CASCADE`;
+    await testSql`TRUNCATE TABLE refresh_tokens, notifications, tasks, event_attendees, event_reminders, events, calendar_members, calendars, users CASCADE`;
   }
 }
 

@@ -95,7 +95,6 @@ describe('Events', () => {
     expect(create.statusCode).toBe(400);
   });
 
-  it('creates and retrieves an event', async () => {
   it('creates an event with reminder_offsets', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(user.email, user.password);
