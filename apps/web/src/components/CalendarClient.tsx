@@ -60,13 +60,19 @@ export function CalendarClient() {
   const calendars = calendarsRes?.data ?? [];
   const calendarColorMap = Object.fromEntries(calendars.map((c) => [c.id, c.color]));
 
+  const buildEventsPath = useCallback((calendarId: string, start: string, end: string) => {
+    const params = new URLSearchParams({
+      calendar_id: calendarId,
+      start,
+      end,
+    });
+    return `/api/v1/events?${params.toString()}`;
+  }, []);
+
   // Fetch events for all accessible calendars
   const allEventQueries = calendars.map((cal) => ({
     queryKey: ['events', cal.id, dateRange.start, dateRange.end],
-    queryFn: () =>
-      getApiClient().get<Event[]>(
-        `/api/v1/events?calendar_id=${cal.id}&start=${dateRange.start}&end=${dateRange.end}`,
-      ),
+    queryFn: () => getApiClient().get<Event[]>(buildEventsPath(cal.id, dateRange.start, dateRange.end)),
   }));
 
   // Use first calendar for simplicity, but display all
@@ -77,7 +83,7 @@ export function CalendarClient() {
       const results = await Promise.all(
         calendars.map((cal) =>
           getApiClient()
-            .get<Event[]>(`/api/v1/events?calendar_id=${cal.id}&start=${dateRange.start}&end=${dateRange.end}`)
+            .get<Event[]>(buildEventsPath(cal.id, dateRange.start, dateRange.end))
             .then((r) => (r.data ?? []).map((e) => ({ ...e, _calendarId: cal.id }))),
         ),
       );
