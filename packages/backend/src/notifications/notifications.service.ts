@@ -2,6 +2,14 @@ import { AppError, ErrorCodes } from '@timeleaf/shared';
 import * as repo from './notifications.repo.js';
 import { sendPushNotification } from './ntfy.js';
 
+const NOTIFICATION_MESSAGES: Record<string, { title: string; message: string }> = {
+  invite: { title: 'Calendar Invite', message: 'You have been invited to a shared calendar' },
+  reminder: { title: 'Reminder', message: 'You have an upcoming event' },
+  update: { title: 'Calendar Update', message: 'A shared calendar has been updated' },
+};
+
+const DEFAULT_NOTIFICATION_MESSAGE = { title: 'TimeLeaf', message: 'You have a new notification' };
+
 export async function listNotifications(userId: string) {
   return repo.listNotifications(userId);
 }
@@ -16,19 +24,7 @@ export async function createAndDispatch(params: Parameters<typeof repo.createNot
   const notification = await repo.createNotification(params);
 
   // Best-effort push notification via ntfy
-  let title = 'TimeLeaf';
-  let message = 'You have a new notification';
-  if (notification.type === 'invite') {
-    title = 'Calendar Invite';
-    message = 'You have been invited to a shared calendar';
-  } else if (notification.type === 'reminder') {
-    title = 'Reminder';
-    message = 'You have an upcoming event';
-  } else if (notification.type === 'update') {
-    title = 'Calendar Update';
-    message = 'A shared calendar has been updated';
-  }
-
+  const { title, message } = NOTIFICATION_MESSAGES[notification.type] ?? DEFAULT_NOTIFICATION_MESSAGE;
   await sendPushNotification(notification.user_id, { title, message, priority: 3 });
 
   return notification;
