@@ -49,7 +49,13 @@ const WEEKDAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 
 function detectRecurrencePreset(rrule: string | null | undefined): string {
   if (!rrule) return '';
   if (rrule === 'FREQ=DAILY') return 'daily';
-  if (/^FREQ=WEEKLY;BYDAY=/.test(rrule)) return 'weekly';
+  if (/^FREQ=WEEKLY;BYDAY=/.test(rrule)) {
+    // Only treat as the simple 'weekly' preset when a single weekday is specified.
+    // Multi-day rules (e.g. BYDAY=MO,WE) or extra params are preserved as 'custom'
+    // so they are not silently collapsed to a single day on save.
+    const match = rrule.match(/^FREQ=WEEKLY;BYDAY=([A-Z]{2})$/);
+    return match ? 'weekly' : 'custom';
+  }
   if (rrule === 'FREQ=MONTHLY') return 'monthly';
   if (rrule === 'FREQ=YEARLY') return 'yearly';
   return 'custom';
@@ -85,6 +91,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
     () => detectRecurrencePreset(event?.recurrence_rule) === 'custom' ? (event?.recurrence_rule ?? '') : '',
   );
   const [reminderOffset, setReminderOffset] = useState('');
+  const [reminderChanged, setReminderChanged] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const saveMut = useMutation({
@@ -100,7 +107,9 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           url: url || null,
           label_color: useLabelColor ? labelColor : null,
           recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
-          reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
+          // Only include reminder_offsets when the user explicitly changed the reminder
+          // to avoid inadvertently clearing existing reminders on the backend.
+          ...(reminderChanged && { reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [] }),
           version: event.version,
         });
       }
@@ -299,7 +308,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             <label className="block text-xs font-medium text-gray-600 mb-1">Reminder</label>
             <select
               value={reminderOffset}
-              onChange={(e) => setReminderOffset(e.target.value)}
+              onChange={(e) => { setReminderOffset(e.target.value); setReminderChanged(true); }}
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
             >
               <option value="">None</option>
