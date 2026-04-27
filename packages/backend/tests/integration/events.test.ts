@@ -38,6 +38,102 @@ async function createCalendar(token: string, name: string): Promise<string> {
 }
 
 describe('Events', () => {
+  it('creates and updates an event with label color and url', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(user.email, user.password);
+    const calId = await createCalendar(token, 'Work');
+
+    const create = await app.inject({
+      method: 'POST', url: '/api/v1/events',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        calendar_id: calId,
+        title: 'Color Event',
+        start_at: '2025-06-02T10:00:00Z',
+        end_at: '2025-06-02T11:00:00Z',
+        label_color: '#FF6B6B',
+        url: 'https://example.com/meeting',
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    const createdEvent = JSON.parse(create.body).data;
+    expect(createdEvent.label_color).toBe('#FF6B6B');
+    expect(createdEvent.url).toBe('https://example.com/meeting');
+
+    const update = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/events/${createdEvent.id}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        label_color: '#1188EE',
+        url: 'https://example.com/updated',
+        version: createdEvent.version,
+      },
+    });
+    expect(update.statusCode).toBe(200);
+    const updatedEvent = JSON.parse(update.body).data;
+    expect(updatedEvent.label_color).toBe('#1188EE');
+    expect(updatedEvent.url).toBe('https://example.com/updated');
+  });
+
+  it('rejects invalid label color', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(user.email, user.password);
+    const calId = await createCalendar(token, 'Work');
+
+    const create = await app.inject({
+      method: 'POST', url: '/api/v1/events',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        calendar_id: calId,
+        title: 'Invalid Color Event',
+        start_at: '2025-06-03T10:00:00Z',
+        end_at: '2025-06-03T11:00:00Z',
+        label_color: 'notacolor',
+      },
+    });
+    expect(create.statusCode).toBe(400);
+  });
+
+  it('creates an event with reminder_offsets', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(user.email, user.password);
+    const calId = await createCalendar(token, 'Work');
+
+    const create = await app.inject({
+      method: 'POST', url: '/api/v1/events',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        calendar_id: calId,
+        title: 'Reminder Event',
+        start_at: '2025-06-05T09:00:00Z',
+        end_at: '2025-06-05T10:00:00Z',
+        reminder_offsets: [15, 60],
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    expect(JSON.parse(create.body).data.id).toBeDefined();
+  });
+
+  it('rejects reminder_offsets with more than 3 entries', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(user.email, user.password);
+    const calId = await createCalendar(token, 'Work');
+
+    const create = await app.inject({
+      method: 'POST', url: '/api/v1/events',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        calendar_id: calId,
+        title: 'Too Many Reminders',
+        start_at: '2025-06-05T09:00:00Z',
+        end_at: '2025-06-05T10:00:00Z',
+        reminder_offsets: [5, 15, 30, 60],
+      },
+    });
+    expect(create.statusCode).toBe(400);
+  });
+
   it('creates and retrieves an event', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(user.email, user.password);

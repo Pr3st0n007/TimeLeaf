@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import type { User } from '@timeleaf/shared';

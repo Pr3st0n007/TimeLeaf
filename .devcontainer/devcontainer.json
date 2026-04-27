@@ -9,6 +9,11 @@
   "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
   "updateRemoteUserUID": true,
   "postCreateCommand": "sudo corepack enable && pnpm install",
+  // Connect this dev container to the docker compose network so the Next.js
+  // dev server (running here) can reach the backend container by service name
+  // (`http://backend:3000`). Safe to re-run; ignores "already connected" and
+  // missing-network errors so the container still starts when compose is down.
+  "postStartCommand": "docker network connect infrastructure_default \"$(hostname)\" 2>/dev/null || true",
   "customizations": {
     "vscode": {
       "settings": {

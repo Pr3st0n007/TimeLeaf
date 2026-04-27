@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { authenticate } from '../middleware/authenticate.js';
 import * as service from './notifications.service.js';
-import { AppError, ErrorCodes } from '@timeleaf/shared';
+import { AppError } from '@timeleaf/shared';
 import * as repo from './notifications.repo.js';
 
 export const notificationsRoutes: FastifyPluginAsync = async (fastify) => {

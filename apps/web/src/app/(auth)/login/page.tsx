@@ -4,9 +4,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { LoginSchema } from '@timeleaf/shared';
 import type { Login } from '@timeleaf/shared';
 import { useRouter } from 'next/navigation';
-import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
-import type { User } from '@timeleaf/shared';
+import type { User, ApiResponse } from '@timeleaf/shared';
+
+type LoginResponse = { user: User; access_token: string; expires_in: number };
 
 export default function LoginPage() {
   const router = useRouter();
@@ -17,14 +18,28 @@ export default function LoginPage() {
   });
 
   const onSubmit = async (data: Login) => {
-    const res = await getApiClient().post<{ user: User; access_token: string; expires_in: number }>('/api/v1/auth/login', data);
-    if (res.error) {
-      setError('root', { message: res.error.message });
+    // Call the same-origin proxy so the refresh_token cookie is bound to the
+    // Next.js host (the middleware reads it to gate protected routes).
+    let body: ApiResponse<LoginResponse>;
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(data),
+        credentials: 'include',
+      });
+      body = await res.json() as ApiResponse<LoginResponse>;
+    } catch {
+      setError('root', { message: 'Network error. Please try again.' });
       return;
     }
-    if (res.data) {
-      setUser(res.data.user);
-      setToken(res.data.access_token);
+    if (body.error) {
+      setError('root', { message: body.error.message });
+      return;
+    }
+    if (body.data) {
+      setUser(body.data.user);
+      setToken(body.data.access_token);
       router.push('/calendar');
     }
   };

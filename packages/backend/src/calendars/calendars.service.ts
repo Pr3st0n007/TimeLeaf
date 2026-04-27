@@ -1,7 +1,7 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import * as repo from './calendars.repo.js';
 import { findUserByEmail } from '../auth/auth.repo.js';
-import * as notificationsRepo from '../notifications/notifications.repo.js';
+import { createAndDispatch } from '../notifications/notifications.service.js';
 
 export async function listCalendars(userId: string) {
   return repo.listCalendarsForUser(userId);
@@ -115,9 +115,9 @@ export async function listPendingInvites(userId: string) {
 
 export async function inviteUserWithNotification(calendarId: string, email: string, invitingUserId: string) {
   const member = await inviteUser(calendarId, email);
-  // Create invite notification for the invited user
+  // Create invite notification for the invited user (best-effort; also triggers ntfy push)
   try {
-    await notificationsRepo.createNotification({
+    await createAndDispatch({
       user_id: member.user_id,
       reference_type: 'calendar',
       reference_id: calendarId,

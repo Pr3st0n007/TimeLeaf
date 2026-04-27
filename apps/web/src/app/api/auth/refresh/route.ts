@@ -9,7 +9,11 @@ export async function POST() {
     return NextResponse.json({ error: 'No refresh token' }, { status: 401 });
   }
 
-  const apiUrl = process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:3000';
+  // Server-side URL — see ../login/route.ts for the rationale.
+  const apiUrl =
+    process.env['INTERNAL_API_URL'] ??
+    process.env['NEXT_PUBLIC_API_URL'] ??
+    'http://backend:3000';
   const res = await fetch(`${apiUrl}/api/v1/auth/refresh`, {
     method: 'POST',
     headers: { Cookie: `refresh_token=${refreshToken}` },
@@ -30,7 +34,12 @@ export async function POST() {
       : ([res.headers.get('set-cookie')].filter((v): v is string => v !== null));
 
   for (const cookie of setCookieValues) {
-    response.headers.append('set-cookie', cookie);
+    // The backend issues the cookie with `Path=/api/v1/auth`; rewrite to `/`
+    // so it is sent to every Next.js request (middleware + proxy routes).
+    const rewritten = /;\s*Path=/i.test(cookie)
+      ? cookie.replace(/;\s*Path=[^;]*/i, '; Path=/')
+      : `${cookie}; Path=/`;
+    response.headers.append('set-cookie', rewritten);
   }
 
   // The access token is kept in memory only (Zustand); do not store it in any cookie.

@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS events (
   end_at TIMESTAMPTZ NOT NULL,
   all_day BOOLEAN NOT NULL DEFAULT FALSE,
   location TEXT,
+  label_color VARCHAR(16),
+  url TEXT,
   recurrence_rule TEXT,
   recurrence_until TIMESTAMPTZ,
   parent_event_id UUID REFERENCES events(id),
@@ -56,6 +58,22 @@ CREATE TABLE IF NOT EXISTS events (
   deleted_at TIMESTAMPTZ,
   CHECK (end_at > start_at)
 );
+
+ALTER TABLE events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16);
+ALTER TABLE events ADD COLUMN IF NOT EXISTS url TEXT;
+
+CREATE TABLE IF NOT EXISTS event_reminders (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id    UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  offset_min  INTEGER NOT NULL,
+  sent_at     TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (event_id, user_id, offset_min)
+);
+
+CREATE INDEX IF NOT EXISTS idx_event_reminders_event_id ON event_reminders(event_id);
+CREATE INDEX IF NOT EXISTS idx_event_reminders_unsent ON event_reminders(sent_at) WHERE sent_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS event_attendees (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

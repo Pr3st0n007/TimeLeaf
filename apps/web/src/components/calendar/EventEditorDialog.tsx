@@ -18,6 +18,8 @@ interface EventData {
   end_at: string;
   all_day: boolean;
   location?: string;
+  label_color?: string | null;
+  url?: string | null;
   recurrence_rule?: string;
   status?: string;
   version?: number;
@@ -41,6 +43,35 @@ function fromDatetimeLocal(value: string): string {
   return value ? new Date(value).toISOString() : '';
 }
 
+const WEEKDAY_NAMES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
+const WEEKDAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+function detectRecurrencePreset(rrule: string | null | undefined): string {
+  if (!rrule) return '';
+  if (rrule === 'FREQ=DAILY') return 'daily';
+  if (/^FREQ=WEEKLY;BYDAY=/.test(rrule)) {
+    // Only treat as the simple 'weekly' preset when a single weekday is specified.
+    // Multi-day rules (e.g. BYDAY=MO,WE) or extra params are preserved as 'custom'
+    // so they are not silently collapsed to a single day on save.
+    const match = rrule.match(/^FREQ=WEEKLY;BYDAY=([A-Z]{2})$/);
+    return match ? 'weekly' : 'custom';
+  }
+  if (rrule === 'FREQ=MONTHLY') return 'monthly';
+  if (rrule === 'FREQ=YEARLY') return 'yearly';
+  return 'custom';
+}
+
+function buildRrule(preset: string, startAt: string): string {
+  if (preset === 'daily') return 'FREQ=DAILY';
+  if (preset === 'weekly') {
+    const day = startAt ? new Date(startAt).getDay() : 1;
+    return `FREQ=WEEKLY;BYDAY=${WEEKDAY_NAMES[day]}`;
+  }
+  if (preset === 'monthly') return 'FREQ=MONTHLY';
+  if (preset === 'yearly') return 'FREQ=YEARLY';
+  return '';
+}
+
 export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCalendarId, calendars, onClose }: Props) {
   const queryClient = useQueryClient();
   const isEdit = !!event?.id;
@@ -52,7 +83,15 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [endAt, setEndAt] = useState(toDatetimeLocal(event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString()));
   const [allDay, setAllDay] = useState(event?.all_day ?? false);
   const [location, setLocation] = useState(event?.location ?? '');
-  const [recurrence, setRecurrence] = useState(event?.recurrence_rule ?? '');
+  const [url, setUrl] = useState(event?.url ?? '');
+  const [useLabelColor, setUseLabelColor] = useState(Boolean(event?.label_color));
+  const [labelColor, setLabelColor] = useState(event?.label_color ?? '#2E6F40');
+  const [recurrencePreset, setRecurrencePreset] = useState(() => detectRecurrencePreset(event?.recurrence_rule));
+  const [customRrule, setCustomRrule] = useState(
+    () => detectRecurrencePreset(event?.recurrence_rule) === 'custom' ? (event?.recurrence_rule ?? '') : '',
+  );
+  const [reminderOffset, setReminderOffset] = useState('');
+  const [reminderChanged, setReminderChanged] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const saveMut = useMutation({
@@ -65,7 +104,12 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           end_at: fromDatetimeLocal(endAt),
           all_day: allDay,
           location: location || null,
-          recurrence_rule: recurrence || null,
+          url: url || null,
+          label_color: useLabelColor ? labelColor : null,
+          recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
+          // Only include reminder_offsets when the user explicitly changed the reminder
+          // to avoid inadvertently clearing existing reminders on the backend.
+          ...(reminderChanged && { reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [] }),
           version: event.version,
         });
       }
@@ -77,7 +121,10 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         end_at: fromDatetimeLocal(endAt),
         all_day: allDay,
         location: location || null,
-        recurrence_rule: recurrence || null,
+        url: url || null,
+        label_color: useLabelColor ? labelColor : null,
+        recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
+        reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
       });
     },
     onSuccess: () => {
@@ -191,6 +238,36 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           </div>
 
           <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">URL</label>
+            <input
+              type="url"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://example.com"
+              className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-medium text-gray-600">Custom label color</label>
+              <input
+                type="checkbox"
+                checked={useLabelColor}
+                onChange={(e) => setUseLabelColor(e.target.checked)}
+                className="rounded"
+              />
+            </div>
+            <input
+              type="color"
+              value={labelColor}
+              onChange={(e) => setLabelColor(e.target.value)}
+              disabled={!useLabelColor}
+              className="h-10 w-full border border-gray-300 rounded p-1 disabled:opacity-50"
+            />
+          </div>
+
+          <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Description</label>
             <textarea
               value={description}
@@ -202,13 +279,46 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Recurrence (RRULE)</label>
-            <input
-              value={recurrence}
-              onChange={(e) => setRecurrence(e.target.value)}
-              placeholder="e.g. FREQ=WEEKLY;BYDAY=MO"
-              className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
-            />
+            <label className="block text-xs font-medium text-gray-600 mb-1">Recurrence</label>
+            <select
+              value={recurrencePreset}
+              onChange={(e) => setRecurrencePreset(e.target.value)}
+              className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            >
+              <option value="">Does not repeat</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">
+                {startAt ? `Weekly on ${WEEKDAY_LABELS[new Date(startAt).getDay()]}` : 'Weekly'}
+              </option>
+              <option value="monthly">Monthly</option>
+              <option value="yearly">Yearly</option>
+              <option value="custom">Custom (RRULE)…</option>
+            </select>
+            {recurrencePreset === 'custom' && (
+              <input
+                value={customRrule}
+                onChange={(e) => setCustomRrule(e.target.value)}
+                placeholder="e.g. FREQ=WEEKLY;BYDAY=MO,WE"
+                className="mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
+              />
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">Reminder</label>
+            <select
+              value={reminderOffset}
+              onChange={(e) => { setReminderOffset(e.target.value); setReminderChanged(true); }}
+              className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            >
+              <option value="">None</option>
+              <option value="5">5 minutes before</option>
+              <option value="15">15 minutes before</option>
+              <option value="30">30 minutes before</option>
+              <option value="60">1 hour before</option>
+              <option value="1440">1 day before</option>
+              <option value="10080">1 week before</option>
+            </select>
           </div>
 
           <div className="flex gap-2 pt-2">

@@ -53,13 +53,16 @@ export async function createEvent(userId: string, params: {
   end_at: string;
   all_day?: boolean;
   location?: string | null;
+  label_color?: string | null;
+  url?: string | null;
   recurrence_rule?: string | null;
   recurrence_until?: string | null;
   status?: string;
+  reminder_offsets?: number[];
 }) {
   const member = await findMemberByCalendarAndUser(params.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
-  return repo.createEvent({
+  const event = await repo.createEvent({
     calendar_id: params.calendar_id,
     created_by: userId,
     title: params.title,
@@ -68,10 +71,16 @@ export async function createEvent(userId: string, params: {
     end_at: new Date(params.end_at),
     all_day: params.all_day,
     location: params.location,
+    label_color: params.label_color,
+    url: params.url,
     recurrence_rule: params.recurrence_rule,
     recurrence_until: params.recurrence_until ? new Date(params.recurrence_until) : null,
     status: params.status,
   });
+  if (params.reminder_offsets && params.reminder_offsets.length > 0) {
+    await repo.upsertEventReminders(event.id, userId, params.reminder_offsets);
+  }
+  return event;
 }
 
 export async function updateEvent(
@@ -108,6 +117,8 @@ export async function updateEvent(
         end_at: overrideEnd,
         all_day: (params.all_day as boolean | undefined) ?? existing.all_day,
         location: (params.location as string | null | undefined) ?? existing.location,
+        label_color: (params.label_color as string | null | undefined) ?? existing.label_color,
+        url: (params.url as string | null | undefined) ?? existing.url,
         recurrence_rule: null,
         recurrence_until: null,
         status: (params.status as string | undefined) ?? existing.status,
@@ -132,6 +143,8 @@ export async function updateEvent(
         end_at: newEnd,
         all_day: (params.all_day as boolean | undefined) ?? existing.all_day,
         location: (params.location as string | null | undefined) ?? existing.location,
+        label_color: (params.label_color as string | null | undefined) ?? existing.label_color,
+        url: (params.url as string | null | undefined) ?? existing.url,
         recurrence_rule: existing.recurrence_rule,
         recurrence_until: existing.recurrence_until,
         status: (params.status as string | undefined) ?? existing.status,
@@ -147,6 +160,8 @@ export async function updateEvent(
   if (params.end_at !== undefined) updateParams.end_at = new Date(params.end_at as string);
   if (params.all_day !== undefined) updateParams.all_day = params.all_day as boolean;
   if (params.location !== undefined) updateParams.location = params.location as string | null;
+  if (params.label_color !== undefined) updateParams.label_color = params.label_color as string | null;
+  if (params.url !== undefined) updateParams.url = params.url as string | null;
   if (params.recurrence_rule !== undefined) updateParams.recurrence_rule = params.recurrence_rule as string | null;
   if (params.recurrence_until !== undefined) updateParams.recurrence_until = params.recurrence_until ? new Date(params.recurrence_until as string) : null;
   if (params.status !== undefined) updateParams.status = params.status as string;
@@ -158,6 +173,9 @@ export async function updateEvent(
       your_changes: params,
       current_server_state: current as unknown as Record<string, unknown>,
     });
+  }
+  if (Array.isArray(params.reminder_offsets)) {
+    await repo.upsertEventReminders(updated.id, userId, params.reminder_offsets as number[]);
   }
   return updated;
 }
