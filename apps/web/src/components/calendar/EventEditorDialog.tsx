@@ -3,11 +3,21 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import type { EventAttachment } from '@timeleaf/shared';
+import {
+  TIMEZONES,
+  getBrowserTimezone,
+  utcToWallClock,
+  wallClockToUtc,
+  wallDateToUtc,
+} from '@/lib/timezones';
 
 interface Calendar {
   id: string;
   name: string;
   color: string;
+  timezone?: string;
+  default_event_duration_minutes?: number;
+  default_event_start_hour?: number;
 }
 
 interface EventData {
@@ -23,6 +33,7 @@ interface EventData {
   url?: string | null;
   recurrence_rule?: string;
   status?: string;
+  timezone?: string | null;
   version?: number;
 }
 
@@ -39,43 +50,7 @@ function pad2(n: number): string {
   return n < 10 ? `0${n}` : `${n}`;
 }
 
-/**
- * Convert an ISO timestamp (UTC) into a `YYYY-MM-DDTHH:MM` string in the
- * user's local timezone — the format expected by both `<input type="datetime-local">`
- * and (after slicing) `<input type="date">`. Returns '' on invalid input so the
- * inputs render empty rather than showing "Invalid Date".
- */
-function isoToLocalInput(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-}
-
-/**
- * Convert a `YYYY-MM-DDTHH:MM` local datetime-local input value back to an
- * ISO 8601 UTC timestamp for the API. Empty input → empty string.
- */
-function localInputToIso(value: string): string {
-  if (!value) return '';
-  const d = new Date(value); // datetime-local strings are parsed as local time
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toISOString();
-}
-
-/**
- * Convert a `YYYY-MM-DD` date-only string + clock components to an ISO UTC
- * timestamp anchored at the local time-of-day. Used for all-day events so the
- * start/end land on the user's local midnight (and end-of-day) rather than UTC.
- */
-function localDateToIso(dateStr: string, hour: number, minute: number): string {
-  if (!dateStr) return '';
-  const [y, m, d] = dateStr.split('-').map(Number);
-  if (!y || !m || !d) return '';
-  return new Date(y, m - 1, d, hour, minute, 0, 0).toISOString();
-}
-
-/** Difference in minutes between two `YYYY-MM-DDTHH:MM` local strings. */
+/** Difference in minutes between two `YYYY-MM-DDTHH:MM` wall-clock strings. */
 function minutesBetween(startLocal: string, endLocal: string): number {
   const s = new Date(startLocal).getTime();
   const e = new Date(endLocal).getTime();
@@ -83,7 +58,7 @@ function minutesBetween(startLocal: string, endLocal: string): number {
   return Math.round((e - s) / 60000);
 }
 
-/** Add `minutes` to a `YYYY-MM-DDTHH:MM` local string, preserving the format. */
+/** Add `minutes` to a `YYYY-MM-DDTHH:MM` wall-clock string, preserving the format. */
 function addMinutesLocal(local: string, minutes: number): string {
   const d = new Date(local);
   if (Number.isNaN(d.getTime())) return local;
@@ -141,14 +116,29 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const isEdit = !!event?.id;
 
   const [calendarId, setCalendarId] = useState(event?.calendar_id ?? defaultCalendarId ?? calendars[0]?.id ?? '');
+  // Resolve the active timezone: explicit on event > selected calendar > browser.
+  const browserTz = getBrowserTimezone();
+  const initialCalendar = calendars.find((c) => c.id === (event?.calendar_id ?? defaultCalendarId ?? calendars[0]?.id));
+  const [timezone, setTimezone] = useState<string>(
+    event?.timezone ?? initialCalendar?.timezone ?? browserTz,
+  );
+  // Track whether the user explicitly chose a timezone (so changing the calendar
+  // doesn't silently overwrite their choice).
+  const [tzManuallySet, setTzManuallySet] = useState<boolean>(Boolean(event?.timezone));
+  const [showDetails, setShowDetails] = useState<boolean>(Boolean(event?.timezone));
+
   const [title, setTitle] = useState(event?.title ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
-  const [startAt, setStartAt] = useState(() =>
-    isoToLocalInput(event?.start_at ?? defaultStart ?? new Date().toISOString()),
-  );
-  const [endAt, setEndAt] = useState(() =>
-    isoToLocalInput(event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString()),
-  );
+  const [startAt, setStartAt] = useState(() => {
+    const tz = event?.timezone ?? initialCalendar?.timezone ?? browserTz;
+    const iso = event?.start_at ?? defaultStart ?? new Date().toISOString();
+    return utcToWallClock(iso, tz);
+  });
+  const [endAt, setEndAt] = useState(() => {
+    const tz = event?.timezone ?? initialCalendar?.timezone ?? browserTz;
+    const iso = event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString();
+    return utcToWallClock(iso, tz);
+  });
   // Tracks whether the user has manually edited the end time. While false, we
   // auto-shift the end by the same delta as the start so the duration stays
   // stable when the user picks a new start.
@@ -181,16 +171,17 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
   const saveMut = useMutation({
     mutationFn: () => {
-      // For all-day events, anchor start at local 00:00 and end at local 23:59
-      // of the chosen dates so they fall on the correct calendar day in any
-      // timezone. For timed events, the local datetime-local string is parsed
-      // as local time and converted to UTC ISO.
+      // Convert the wall-clock inputs to UTC using the chosen timezone. For
+      // all-day events, anchor at 00:00 / 23:59 in that timezone.
       const startIso = allDay
-        ? localDateToIso(startAt.slice(0, 10), 0, 0)
-        : localInputToIso(startAt);
+        ? wallDateToUtc(startAt.slice(0, 10), 0, 0, timezone)
+        : wallClockToUtc(startAt, timezone);
       const endIso = allDay
-        ? localDateToIso(endAt.slice(0, 10), 23, 59)
-        : localInputToIso(endAt);
+        ? wallDateToUtc(endAt.slice(0, 10), 23, 59, timezone)
+        : wallClockToUtc(endAt, timezone);
+      // Only send timezone when it differs from the browser's, so we don't
+      // pollute the DB for users who didn't override anything.
+      const tzPayload = timezone && timezone !== browserTz ? timezone : null;
       if (isEdit && event?.id) {
         return getApiClient().patch(`/api/v1/events/${event.id}`, {
           title,
@@ -205,6 +196,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           // Only include reminder_offsets when the user explicitly changed the reminder
           // to avoid inadvertently clearing existing reminders on the backend.
           ...(reminderChanged && { reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [] }),
+          timezone: tzPayload,
           version: event.version,
         });
       }
@@ -220,6 +212,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         label_color: useLabelColor ? labelColor : null,
         recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
         reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
+        timezone: tzPayload,
       });
     },
     onSuccess: () => {
@@ -378,7 +371,14 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               <label className="block text-xs font-medium text-gray-600 mb-1">Calendar</label>
               <select
                 value={calendarId}
-                onChange={(e) => setCalendarId(e.target.value)}
+                onChange={(e) => {
+                  const newId = e.target.value;
+                  setCalendarId(newId);
+                  if (!tzManuallySet) {
+                    const cal = calendars.find((c) => c.id === newId);
+                    if (cal?.timezone) setTimezone(cal.timezone);
+                  }
+                }}
                 className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
               >
                 {calendars.map((c) => (
@@ -426,6 +426,10 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               />
             </div>
           </div>
+          <p className="text-xs text-gray-500">
+            Times in <span className="font-medium">{timezone}</span>
+            {timezone !== browserTz && <> · your browser is {browserTz}</>}
+          </p>
 
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Location</label>
@@ -580,6 +584,36 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               <option value="1440">1 day before</option>
               <option value="10080">1 week before</option>
             </select>
+          </div>
+
+          <div className="border-t border-gray-200 pt-3">
+            <button
+              type="button"
+              onClick={() => setShowDetails((v) => !v)}
+              className="flex w-full items-center justify-between text-xs font-medium text-gray-600 hover:text-gray-800"
+              aria-expanded={showDetails}
+            >
+              <span>Details</span>
+              <span aria-hidden="true">{showDetails ? '−' : '+'}</span>
+            </button>
+            {showDetails && (
+              <div className="mt-2">
+                <label className="block text-xs font-medium text-gray-600 mb-1">Timezone</label>
+                <select
+                  value={timezone}
+                  onChange={(e) => { setTimezone(e.target.value); setTzManuallySet(true); }}
+                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                >
+                  {TIMEZONES.includes(timezone) ? null : <option value={timezone}>{timezone}</option>}
+                  {TIMEZONES.map((tz) => (
+                    <option key={tz} value={tz}>{tz}</option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-gray-500">
+                  Stored as UTC; displayed wall-clock matches the selected timezone.
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="flex gap-2 pt-2">

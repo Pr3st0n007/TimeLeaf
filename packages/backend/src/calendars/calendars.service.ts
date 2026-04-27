@@ -1,6 +1,6 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import * as repo from './calendars.repo.js';
-import { findUserByEmail } from '../auth/auth.repo.js';
+import { findUserByEmail, findUserById } from '../auth/auth.repo.js';
 import { createAndDispatch } from '../notifications/notifications.service.js';
 
 export async function listCalendars(userId: string) {
@@ -20,13 +20,21 @@ export async function createCalendar(userId: string, params: {
   color?: string;
   description?: string | null;
   is_default?: boolean;
+  timezone?: string;
+  default_event_duration_minutes?: number;
+  default_event_start_hour?: number;
 }) {
+  const user = await findUserById(userId);
+  const defaultTz = params.timezone ?? user?.timezone ?? 'UTC';
   const calendar = await repo.createCalendar({
     owner_id: userId,
     name: params.name,
     color: params.color ?? '#2E6F40',
     description: params.description ?? null,
     is_default: params.is_default ?? false,
+    timezone: defaultTz,
+    default_event_duration_minutes: params.default_event_duration_minutes ?? 60,
+    default_event_start_hour: params.default_event_start_hour ?? 12,
   });
   await repo.addCalendarMember({
     calendar_id: calendar.id,
@@ -41,6 +49,9 @@ export async function updateCalendar(id: string, params: {
   name?: string;
   color?: string;
   description?: string | null;
+  timezone?: string;
+  default_event_duration_minutes?: number;
+  default_event_start_hour?: number;
 }) {
   const updated = await repo.updateCalendar(id, params);
   if (!updated) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
