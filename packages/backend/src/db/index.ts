@@ -23,8 +23,8 @@ export async function ensureSchemaCompatibility(): Promise<void> {
   const sql = getDb();
 
   // Keep startup resilient for existing volumes created from older schemas.
-  await sql`ALTER TABLE events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16)`;
-  await sql`ALTER TABLE events ADD COLUMN IF NOT EXISTS url TEXT`;
+  await sql`ALTER TABLE IF EXISTS events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16)`;
+  await sql`ALTER TABLE IF EXISTS events ADD COLUMN IF NOT EXISTS url TEXT`;
 
   await sql`
     CREATE TABLE IF NOT EXISTS event_attachments (
