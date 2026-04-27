@@ -1,8 +1,38 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
+import { useAuthStore } from '@/store/auth.store';
 import type { EventAttachment } from '@timeleaf/shared';
+
+function resolveApiBaseUrl(): string {
+  const configured = process.env['NEXT_PUBLIC_API_URL'];
+  if (configured) return configured;
+  if (typeof window !== 'undefined') {
+    const { protocol, hostname } = window.location;
+    return `${protocol}//${hostname}:3000`;
+  }
+  return 'http://localhost:3000';
+}
+
+/**
+ * Fetch an attachment as a Blob using the current access token. Used for
+ * in-app previews (e.g. PDF viewer) where an <iframe> cannot send the
+ * Authorization header itself.
+ */
+async function fetchAttachmentBlob(eventId: string, attachmentId: string): Promise<Blob> {
+  const token = useAuthStore.getState().accessToken;
+  const url = `${resolveApiBaseUrl()}/api/v1/events/${eventId}/attachments/${attachmentId}/download`;
+  const res = await fetch(url, {
+    method: 'GET',
+    credentials: 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to load attachment (HTTP ${res.status})`);
+  }
+  return res.blob();
+}
 
 interface Calendar {
   id: string;
@@ -100,6 +130,20 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [reminderOffset, setReminderOffset] = useState('');
   const [reminderChanged, setReminderChanged] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Files queued by the user before the event has been saved. They are uploaded
+  // sequentially after the create POST returns the new event id.
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  // Authenticated blob preview state (PDF only for now).
+  const [preview, setPreview] = useState<{ name: string; url: string } | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+
+  // Revoke any object URL when the preview closes / dialog unmounts to avoid
+  // leaking blob references in memory.
+  useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview.url);
+    };
+  }, [preview]);
 
   const attachmentsQuery = useQuery({
     queryKey: ['event-attachments', event?.id],
@@ -115,7 +159,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   });
 
   const saveMut = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (isEdit && event?.id) {
         return getApiClient().patch(`/api/v1/events/${event.id}`, {
           title,
@@ -133,7 +177,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           version: event.version,
         });
       }
-      return getApiClient().post('/api/v1/events', {
+      const createRes = await getApiClient().post<{ id: string }>('/api/v1/events', {
         calendar_id: calendarId,
         title,
         description: description || null,
@@ -146,6 +190,26 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
         reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
       });
+      if (createRes.error) {
+        throw new Error(createRes.error.message);
+      }
+      // Upload any files the user attached before saving. Sequential to keep
+      // backend pressure low and to surface the first failure clearly.
+      const newId = createRes.data?.id;
+      if (newId && pendingFiles.length > 0) {
+        for (const file of pendingFiles) {
+          const fd = new FormData();
+          fd.append('file', file);
+          const upRes = await getApiClient().postForm<EventAttachment>(
+            `/api/v1/events/${newId}/attachments`,
+            fd,
+          );
+          if (upRes.error) {
+            throw new Error(`Event saved, but upload of "${file.name}" failed: ${upRes.error.message}`);
+          }
+        }
+      }
+      return createRes;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['events'] });
@@ -215,6 +279,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   }
 
   return (
+    <>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
       <div
         className="bg-white rounded-xl shadow-xl w-full max-w-md p-6"
@@ -339,7 +404,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             />
           </div>
 
-          {isEdit && event?.id && (
+          {isEdit && event?.id ? (
             <div className="space-y-2 rounded border border-gray-200 bg-gray-50 p-3">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-gray-600">Attachments</label>
@@ -379,17 +444,94 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
               {!attachmentsQuery.isError && (
                 <ul className="space-y-1">
-                  {(attachmentsQuery.data ?? []).map((a) => (
-                    <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
+                  {(attachmentsQuery.data ?? []).map((a) => {
+                    const canPreview = a.mime_type === 'application/pdf';
+                    const isLoadingPreview = previewLoadingId === a.id;
+                    return (
+                      <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-gray-700">{a.original_name}</p>
+                          <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {canPreview && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!event?.id) return;
+                                setPreviewLoadingId(a.id);
+                                setError(null);
+                                try {
+                                  const blob = await fetchAttachmentBlob(event.id, a.id);
+                                  const url = URL.createObjectURL(blob);
+                                  setPreview({ name: a.original_name, url });
+                                } catch (err) {
+                                  setError((err as Error).message);
+                                } finally {
+                                  setPreviewLoadingId(null);
+                                }
+                              }}
+                              disabled={isLoadingPreview}
+                              className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                            >
+                              {isLoadingPreview ? '…' : 'Preview'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => deleteAttachmentMut.mutate(a.id)}
+                            disabled={deleteAttachmentMut.isPending}
+                            className="rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2 rounded border border-gray-200 bg-gray-50 p-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-gray-600">Attachments</label>
+                <label className="cursor-pointer text-xs text-green-700 hover:text-green-800">
+                  + Add file
+                  <input
+                    type="file"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        setPendingFiles((prev) => [...prev, file]);
+                      }
+                      e.currentTarget.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              {pendingFiles.length === 0 ? (
+                <p className="text-xs text-gray-500">
+                  Files added here are uploaded after the event is created.
+                </p>
+              ) : (
+                <ul className="space-y-1">
+                  {pendingFiles.map((f, idx) => (
+                    <li
+                      key={`${f.name}-${idx}`}
+                      className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs"
+                    >
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-gray-700">{a.original_name}</p>
-                        <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
+                        <p className="truncate font-medium text-gray-700">{f.name}</p>
+                        <p className="text-gray-500">
+                          {formatBytes(f.size)} • {f.type || 'unknown'}
+                        </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => deleteAttachmentMut.mutate(a.id)}
-                        disabled={deleteAttachmentMut.isPending}
-                        className="shrink-0 rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                        onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                        className="shrink-0 rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50"
                       >
                         Remove
                       </button>
@@ -474,5 +616,45 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         </form>
       </div>
     </div>
+    {preview && (
+      <div
+        className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
+        onClick={() => setPreview(null)}
+        role="dialog"
+        aria-label={`Preview ${preview.name}`}
+      >
+        <div
+          className="flex h-full max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between border-b border-gray-200 px-4 py-2">
+            <p className="truncate text-sm font-medium text-gray-700">{preview.name}</p>
+            <div className="flex items-center gap-2">
+              <a
+                href={preview.url}
+                download={preview.name}
+                className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
+              >
+                Download
+              </a>
+              <button
+                type="button"
+                onClick={() => setPreview(null)}
+                className="rounded px-2 py-1 text-xl leading-none text-gray-400 hover:text-gray-600"
+                aria-label="Close preview"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+          <iframe
+            src={preview.url}
+            title={`Preview of ${preview.name}`}
+            className="h-full w-full flex-1 bg-gray-100"
+          />
+        </div>
+      </div>
+    )}
+    </>
   );
 }
