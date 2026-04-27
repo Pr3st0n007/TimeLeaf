@@ -1,33 +1,41 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getApiClient } from '@/lib/api';
+import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import type { EventAttachment } from '@timeleaf/shared';
 
-function resolveApiBaseUrl(): string {
-  const configured = process.env['NEXT_PUBLIC_API_URL'];
-  if (configured) return configured;
-  if (typeof window !== 'undefined') {
-    const { protocol, hostname } = window.location;
-    return `${protocol}//${hostname}:3000`;
-  }
-  return 'http://localhost:3000';
+async function downloadAttachment(
+  eventId: string,
+  attachmentId: string,
+  token?: string | null,
+): Promise<Response> {
+  const url = `${resolveApiBaseUrl()}/api/v1/events/${eventId}/attachments/${attachmentId}/download`;
+  return fetch(url, {
+    method: 'GET',
+    credentials: 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
 }
 
 /**
  * Fetch an attachment as a Blob using the current access token. Used for
  * in-app previews (e.g. PDF viewer) where an <iframe> cannot send the
  * Authorization header itself.
+ *
+ * On a 401 response the access token is refreshed and the request is retried
+ * once, matching the behaviour of `ApiClient.doFetch`.
  */
 async function fetchAttachmentBlob(eventId: string, attachmentId: string): Promise<Blob> {
-  const token = useAuthStore.getState().accessToken;
-  const url = `${resolveApiBaseUrl()}/api/v1/events/${eventId}/attachments/${attachmentId}/download`;
-  const res = await fetch(url, {
-    method: 'GET',
-    credentials: 'include',
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-  });
+  let token = useAuthStore.getState().accessToken;
+  let res = await downloadAttachment(eventId, attachmentId, token);
+
+  if (res.status === 401) {
+    await getApiClient().refreshAccessToken();
+    token = useAuthStore.getState().accessToken;
+    res = await downloadAttachment(eventId, attachmentId, token);
+  }
+
   if (!res.ok) {
     throw new Error(`Failed to load attachment (HTTP ${res.status})`);
   }
@@ -133,6 +141,10 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   // Files queued by the user before the event has been saved. They are uploaded
   // sequentially after the create POST returns the new event id.
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  // Tracks the id of an event that was successfully created in a previous save
+  // attempt but whose file uploads failed. Using this id prevents the mutation
+  // from creating a duplicate event when the user retries the save.
+  const [createdEventId, setCreatedEventId] = useState<string | null>(null);
   // Authenticated blob preview state (PDF only for now).
   const [preview, setPreview] = useState<{ name: string; url: string } | null>(null);
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
@@ -177,39 +189,58 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           version: event.version,
         });
       }
-      const createRes = await getApiClient().post<{ id: string }>('/api/v1/events', {
-        calendar_id: calendarId,
-        title,
-        description: description || null,
-        start_at: fromDatetimeLocal(startAt),
-        end_at: fromDatetimeLocal(endAt),
-        all_day: allDay,
-        location: location || null,
-        url: url || null,
-        label_color: useLabelColor ? labelColor : null,
-        recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
-        reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
-      });
-      if (createRes.error) {
-        throw new Error(createRes.error.message);
+
+      // Snapshot the pending files at the time of submit so that any files the
+      // user queues while the mutation is in-flight are not silently dropped.
+      const filesToUpload = [...pendingFiles];
+
+      // If the event was already created in a previous attempt (but uploads
+      // failed), skip re-creating it to prevent duplicate events.
+      let targetEventId = createdEventId;
+
+      if (!targetEventId) {
+        const createRes = await getApiClient().post<{ id: string }>('/api/v1/events', {
+          calendar_id: calendarId,
+          title,
+          description: description || null,
+          start_at: fromDatetimeLocal(startAt),
+          end_at: fromDatetimeLocal(endAt),
+          all_day: allDay,
+          location: location || null,
+          url: url || null,
+          label_color: useLabelColor ? labelColor : null,
+          recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
+          reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
+        });
+        if (createRes.error) {
+          throw new Error(createRes.error.message);
+        }
+        targetEventId = createRes.data?.id ?? null;
+        // Record the id immediately so that a subsequent retry (after a failed
+        // upload) skips event creation and only retries the uploads.
+        if (targetEventId) {
+          setCreatedEventId(targetEventId);
+        }
       }
+
       // Upload any files the user attached before saving. Sequential to keep
       // backend pressure low and to surface the first failure clearly.
-      const newId = createRes.data?.id;
-      if (newId && pendingFiles.length > 0) {
-        for (const file of pendingFiles) {
+      if (targetEventId && filesToUpload.length > 0) {
+        for (const file of filesToUpload) {
           const fd = new FormData();
           fd.append('file', file);
           const upRes = await getApiClient().postForm<EventAttachment>(
-            `/api/v1/events/${newId}/attachments`,
+            `/api/v1/events/${targetEventId}/attachments`,
             fd,
           );
           if (upRes.error) {
             throw new Error(`Event saved, but upload of "${file.name}" failed: ${upRes.error.message}`);
           }
+          // Remove successfully uploaded files from the queue so they are not
+          // re-uploaded if the user retries after a subsequent failure.
+          setPendingFiles((prev) => prev.filter((f) => f !== file));
         }
       }
-      return createRes;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['events'] });
@@ -508,6 +539,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                       }
                       e.currentTarget.value = '';
                     }}
+                    disabled={saveMut.isPending}
                   />
                 </label>
               </div>
