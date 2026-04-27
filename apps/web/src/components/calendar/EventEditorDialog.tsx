@@ -1,46 +1,8 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
-import { useAuthStore } from '@/store/auth.store';
+import { getApiClient } from '@/lib/api';
 import type { EventAttachment } from '@timeleaf/shared';
-
-async function downloadAttachment(
-  eventId: string,
-  attachmentId: string,
-  token?: string | null,
-): Promise<Response> {
-  const url = `${resolveApiBaseUrl()}/api/v1/events/${eventId}/attachments/${attachmentId}/download`;
-  return fetch(url, {
-    method: 'GET',
-    credentials: 'include',
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-  });
-}
-
-/**
- * Fetch an attachment as a Blob using the current access token. Used for
- * in-app previews (e.g. PDF viewer) where an <iframe> cannot send the
- * Authorization header itself.
- *
- * On a 401 response the access token is refreshed and the request is retried
- * once, matching the behaviour of `ApiClient.doFetch`.
- */
-async function fetchAttachmentBlob(eventId: string, attachmentId: string): Promise<Blob> {
-  let token = useAuthStore.getState().accessToken;
-  let res = await downloadAttachment(eventId, attachmentId, token);
-
-  if (res.status === 401) {
-    await getApiClient().refreshAccessToken();
-    token = useAuthStore.getState().accessToken;
-    res = await downloadAttachment(eventId, attachmentId, token);
-  }
-
-  if (!res.ok) {
-    throw new Error(`Failed to load attachment (HTTP ${res.status})`);
-  }
-  return res.blob();
-}
 
 interface Calendar {
   id: string;
@@ -73,13 +35,70 @@ interface Props {
   onClose: () => void;
 }
 
-function toDatetimeLocal(iso: string): string {
-  if (!iso) return '';
-  return iso.slice(0, 16);
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : `${n}`;
 }
 
-function fromDatetimeLocal(value: string): string {
-  return value ? new Date(value).toISOString() : '';
+/**
+ * Convert an ISO timestamp (UTC) into a `YYYY-MM-DDTHH:MM` string in the
+ * user's local timezone — the format expected by both `<input type="datetime-local">`
+ * and (after slicing) `<input type="date">`. Returns '' on invalid input so the
+ * inputs render empty rather than showing "Invalid Date".
+ */
+function isoToLocalInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/**
+ * Convert a `YYYY-MM-DDTHH:MM` local datetime-local input value back to an
+ * ISO 8601 UTC timestamp for the API. Empty input → empty string.
+ */
+function localInputToIso(value: string): string {
+  if (!value) return '';
+  const d = new Date(value); // datetime-local strings are parsed as local time
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toISOString();
+}
+
+/**
+ * Convert a `YYYY-MM-DD` date-only string + clock components to an ISO UTC
+ * timestamp anchored at the local time-of-day. Used for all-day events so the
+ * start/end land on the user's local midnight (and end-of-day) rather than UTC.
+ */
+function localDateToIso(dateStr: string, hour: number, minute: number): string {
+  if (!dateStr) return '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return '';
+  return new Date(y, m - 1, d, hour, minute, 0, 0).toISOString();
+}
+
+/** Difference in minutes between two `YYYY-MM-DDTHH:MM` local strings. */
+function minutesBetween(startLocal: string, endLocal: string): number {
+  const s = new Date(startLocal).getTime();
+  const e = new Date(endLocal).getTime();
+  if (Number.isNaN(s) || Number.isNaN(e)) return 60;
+  return Math.round((e - s) / 60000);
+}
+
+/** Add `minutes` to a `YYYY-MM-DDTHH:MM` local string, preserving the format. */
+function addMinutesLocal(local: string, minutes: number): string {
+  const d = new Date(local);
+  if (Number.isNaN(d.getTime())) return local;
+  d.setMinutes(d.getMinutes() + minutes);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/**
+ * Replace the date portion of a `YYYY-MM-DDTHH:MM` string while preserving
+ * the time. Used by the date-only input so toggling all-day on/off doesn't
+ * destroy the user's chosen time.
+ */
+function replaceDatePart(local: string, dateStr: string): string {
+  const time = local && local.length >= 16 ? local.slice(11, 16) : '00:00';
+  return `${dateStr}T${time}`;
 }
 
 const WEEKDAY_NAMES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
@@ -124,8 +143,16 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [calendarId, setCalendarId] = useState(event?.calendar_id ?? defaultCalendarId ?? calendars[0]?.id ?? '');
   const [title, setTitle] = useState(event?.title ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
-  const [startAt, setStartAt] = useState(toDatetimeLocal(event?.start_at ?? defaultStart ?? new Date().toISOString()));
-  const [endAt, setEndAt] = useState(toDatetimeLocal(event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString()));
+  const [startAt, setStartAt] = useState(() =>
+    isoToLocalInput(event?.start_at ?? defaultStart ?? new Date().toISOString()),
+  );
+  const [endAt, setEndAt] = useState(() =>
+    isoToLocalInput(event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString()),
+  );
+  // Tracks whether the user has manually edited the end time. While false, we
+  // auto-shift the end by the same delta as the start so the duration stays
+  // stable when the user picks a new start.
+  const [endManuallyEdited, setEndManuallyEdited] = useState(false);
   const [allDay, setAllDay] = useState(event?.all_day ?? false);
   const [location, setLocation] = useState(event?.location ?? '');
   const [url, setUrl] = useState(event?.url ?? '');
@@ -138,24 +165,6 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [reminderOffset, setReminderOffset] = useState('');
   const [reminderChanged, setReminderChanged] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Files queued by the user before the event has been saved. They are uploaded
-  // sequentially after the create POST returns the new event id.
-  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
-  // Tracks the id of an event that was successfully created in a previous save
-  // attempt but whose file uploads failed. Using this id prevents the mutation
-  // from creating a duplicate event when the user retries the save.
-  const [createdEventId, setCreatedEventId] = useState<string | null>(null);
-  // Authenticated blob preview state (PDF only for now).
-  const [preview, setPreview] = useState<{ name: string; url: string } | null>(null);
-  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
-
-  // Revoke any object URL when the preview closes / dialog unmounts to avoid
-  // leaking blob references in memory.
-  useEffect(() => {
-    return () => {
-      if (preview) URL.revokeObjectURL(preview.url);
-    };
-  }, [preview]);
 
   const attachmentsQuery = useQuery({
     queryKey: ['event-attachments', event?.id],
@@ -171,13 +180,23 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   });
 
   const saveMut = useMutation({
-    mutationFn: async () => {
+    mutationFn: () => {
+      // For all-day events, anchor start at local 00:00 and end at local 23:59
+      // of the chosen dates so they fall on the correct calendar day in any
+      // timezone. For timed events, the local datetime-local string is parsed
+      // as local time and converted to UTC ISO.
+      const startIso = allDay
+        ? localDateToIso(startAt.slice(0, 10), 0, 0)
+        : localInputToIso(startAt);
+      const endIso = allDay
+        ? localDateToIso(endAt.slice(0, 10), 23, 59)
+        : localInputToIso(endAt);
       if (isEdit && event?.id) {
         return getApiClient().patch(`/api/v1/events/${event.id}`, {
           title,
           description: description || null,
-          start_at: fromDatetimeLocal(startAt),
-          end_at: fromDatetimeLocal(endAt),
+          start_at: startIso,
+          end_at: endIso,
           all_day: allDay,
           location: location || null,
           url: url || null,
@@ -189,58 +208,19 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           version: event.version,
         });
       }
-
-      // Snapshot the pending files at the time of submit so that any files the
-      // user queues while the mutation is in-flight are not silently dropped.
-      const filesToUpload = [...pendingFiles];
-
-      // If the event was already created in a previous attempt (but uploads
-      // failed), skip re-creating it to prevent duplicate events.
-      let targetEventId = createdEventId;
-
-      if (!targetEventId) {
-        const createRes = await getApiClient().post<{ id: string }>('/api/v1/events', {
-          calendar_id: calendarId,
-          title,
-          description: description || null,
-          start_at: fromDatetimeLocal(startAt),
-          end_at: fromDatetimeLocal(endAt),
-          all_day: allDay,
-          location: location || null,
-          url: url || null,
-          label_color: useLabelColor ? labelColor : null,
-          recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
-          reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
-        });
-        if (createRes.error) {
-          throw new Error(createRes.error.message);
-        }
-        targetEventId = createRes.data?.id ?? null;
-        // Record the id immediately so that a subsequent retry (after a failed
-        // upload) skips event creation and only retries the uploads.
-        if (targetEventId) {
-          setCreatedEventId(targetEventId);
-        }
-      }
-
-      // Upload any files the user attached before saving. Sequential to keep
-      // backend pressure low and to surface the first failure clearly.
-      if (targetEventId && filesToUpload.length > 0) {
-        for (const file of filesToUpload) {
-          const fd = new FormData();
-          fd.append('file', file);
-          const upRes = await getApiClient().postForm<EventAttachment>(
-            `/api/v1/events/${targetEventId}/attachments`,
-            fd,
-          );
-          if (upRes.error) {
-            throw new Error(`Event saved, but upload of "${file.name}" failed: ${upRes.error.message}`);
-          }
-          // Remove successfully uploaded files from the queue so they are not
-          // re-uploaded if the user retries after a subsequent failure.
-          setPendingFiles((prev) => prev.filter((f) => f !== file));
-        }
-      }
+      return getApiClient().post('/api/v1/events', {
+        calendar_id: calendarId,
+        title,
+        description: description || null,
+        start_at: startIso,
+        end_at: endIso,
+        all_day: allDay,
+        location: location || null,
+        url: url || null,
+        label_color: useLabelColor ? labelColor : null,
+        recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
+        reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['events'] });
@@ -301,16 +281,72 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
     },
   });
 
+  /**
+   * Update the start and, while the user hasn't manually edited the end, shift
+   * the end by the same delta so the duration stays stable.
+   */
+  function handleStartChange(next: string) {
+    if (!next) {
+      setStartAt(next);
+      return;
+    }
+    if (!endManuallyEdited && startAt && endAt) {
+      const delta = minutesBetween(startAt, endAt);
+      setEndAt(addMinutesLocal(next, delta > 0 ? delta : 60));
+    } else if (endAt && new Date(endAt) <= new Date(next)) {
+      // Even when the user has edited the end, keep it strictly after the start.
+      setEndAt(addMinutesLocal(next, 60));
+    }
+    setStartAt(next);
+  }
+
+  function handleEndChange(next: string) {
+    setEndAt(next);
+    setEndManuallyEdited(true);
+  }
+
+  /**
+   * Toggle "all day" without losing the user's chosen times: when turning it
+   * off we restore the previously typed time portion, when turning it on we
+   * keep the time around (it just isn't shown) so a later toggle-off feels
+   * non-destructive.
+   */
+  function handleAllDayChange(next: boolean) {
+    setAllDay(next);
+    if (next) {
+      // Make sure end-date is on/after start-date so a fresh toggle is sane.
+      if (startAt && endAt && endAt.slice(0, 10) < startAt.slice(0, 10)) {
+        setEndAt(replaceDatePart(endAt, startAt.slice(0, 10)));
+      }
+    }
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim()) { setError('Title is required'); return; }
-    if (!startAt || !endAt) { setError('Start and end times are required'); return; }
+    if (!title.trim()) {
+      setError('Title is required');
+      return;
+    }
+    if (!startAt || !endAt) {
+      setError('Start and end times are required');
+      return;
+    }
+    if (allDay) {
+      const startDate = startAt.slice(0, 10);
+      const endDate = endAt.slice(0, 10);
+      if (endDate < startDate) {
+        setError('End date must be on or after the start date');
+        return;
+      }
+    } else if (new Date(endAt) < new Date(startAt)) {
+      setError('End time must be after the start time');
+      return;
+    }
     setError(null);
     saveMut.mutate();
   }
 
   return (
-    <>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
       <div
         className="bg-white rounded-xl shadow-xl w-full max-w-md p-6"
@@ -357,7 +393,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               id="allDay"
               type="checkbox"
               checked={allDay}
-              onChange={(e) => setAllDay(e.target.checked)}
+              onChange={(e) => handleAllDayChange(e.target.checked)}
               className="rounded"
             />
             <label htmlFor="allDay" className="text-sm text-gray-700">All day</label>
@@ -368,18 +404,25 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               <label className="block text-xs font-medium text-gray-600 mb-1">Start</label>
               <input
                 type={allDay ? 'date' : 'datetime-local'}
-                value={startAt}
-                onChange={(e) => setStartAt(e.target.value)}
+                value={allDay ? startAt.slice(0, 10) : startAt}
+                onChange={(e) =>
+                  handleStartChange(allDay ? replaceDatePart(startAt, e.target.value) : e.target.value)
+                }
                 className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
+                required
               />
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">End</label>
               <input
                 type={allDay ? 'date' : 'datetime-local'}
-                value={endAt}
-                onChange={(e) => setEndAt(e.target.value)}
+                value={allDay ? endAt.slice(0, 10) : endAt}
+                min={allDay ? startAt.slice(0, 10) : startAt}
+                onChange={(e) =>
+                  handleEndChange(allDay ? replaceDatePart(endAt, e.target.value) : e.target.value)
+                }
                 className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
+                required
               />
             </div>
           </div>
@@ -435,7 +478,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             />
           </div>
 
-          {isEdit && event?.id ? (
+          {isEdit && event?.id && (
             <div className="space-y-2 rounded border border-gray-200 bg-gray-50 p-3">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-gray-600">Attachments</label>
@@ -475,95 +518,17 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
               {!attachmentsQuery.isError && (
                 <ul className="space-y-1">
-                  {(attachmentsQuery.data ?? []).map((a) => {
-                    const canPreview = a.mime_type === 'application/pdf';
-                    const isLoadingPreview = previewLoadingId === a.id;
-                    return (
-                      <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-gray-700">{a.original_name}</p>
-                          <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {canPreview && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (!event?.id) return;
-                                setPreviewLoadingId(a.id);
-                                setError(null);
-                                try {
-                                  const blob = await fetchAttachmentBlob(event.id, a.id);
-                                  const url = URL.createObjectURL(blob);
-                                  setPreview({ name: a.original_name, url });
-                                } catch (err) {
-                                  setError((err as Error).message);
-                                } finally {
-                                  setPreviewLoadingId(null);
-                                }
-                              }}
-                              disabled={isLoadingPreview}
-                              className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                            >
-                              {isLoadingPreview ? '…' : 'Preview'}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => deleteAttachmentMut.mutate(a.id)}
-                            disabled={deleteAttachmentMut.isPending}
-                            className="rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-2 rounded border border-gray-200 bg-gray-50 p-3">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-gray-600">Attachments</label>
-                <label className="cursor-pointer text-xs text-green-700 hover:text-green-800">
-                  + Add file
-                  <input
-                    type="file"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        setPendingFiles((prev) => [...prev, file]);
-                      }
-                      e.currentTarget.value = '';
-                    }}
-                    disabled={saveMut.isPending}
-                  />
-                </label>
-              </div>
-              {pendingFiles.length === 0 ? (
-                <p className="text-xs text-gray-500">
-                  Files added here are uploaded after the event is created.
-                </p>
-              ) : (
-                <ul className="space-y-1">
-                  {pendingFiles.map((f, idx) => (
-                    <li
-                      key={`${f.name}-${idx}`}
-                      className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs"
-                    >
+                  {(attachmentsQuery.data ?? []).map((a) => (
+                    <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-gray-700">{f.name}</p>
-                        <p className="text-gray-500">
-                          {formatBytes(f.size)} • {f.type || 'unknown'}
-                        </p>
+                        <p className="truncate font-medium text-gray-700">{a.original_name}</p>
+                        <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
-                        className="shrink-0 rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50"
+                        onClick={() => deleteAttachmentMut.mutate(a.id)}
+                        disabled={deleteAttachmentMut.isPending}
+                        className="shrink-0 rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
                       >
                         Remove
                       </button>
@@ -648,45 +613,5 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         </form>
       </div>
     </div>
-    {preview && (
-      <div
-        className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
-        onClick={() => setPreview(null)}
-        role="dialog"
-        aria-label={`Preview ${preview.name}`}
-      >
-        <div
-          className="flex h-full max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between border-b border-gray-200 px-4 py-2">
-            <p className="truncate text-sm font-medium text-gray-700">{preview.name}</p>
-            <div className="flex items-center gap-2">
-              <a
-                href={preview.url}
-                download={preview.name}
-                className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
-              >
-                Download
-              </a>
-              <button
-                type="button"
-                onClick={() => setPreview(null)}
-                className="rounded px-2 py-1 text-xl leading-none text-gray-400 hover:text-gray-600"
-                aria-label="Close preview"
-              >
-                ×
-              </button>
-            </div>
-          </div>
-          <iframe
-            src={preview.url}
-            title={`Preview of ${preview.name}`}
-            className="h-full w-full flex-1 bg-gray-100"
-          />
-        </div>
-      </div>
-    )}
-    </>
   );
 }
