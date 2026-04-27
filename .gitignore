@@ -40,6 +40,8 @@ coverage/
 
 # === Next.js (Frontend) ===
 apps/web/.next/
+apps/web/.next-dev/
+apps/web/.next-build/
 apps/web/out/
 apps/web/.vercel/
 

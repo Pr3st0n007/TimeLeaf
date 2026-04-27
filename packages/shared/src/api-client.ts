@@ -3,7 +3,7 @@ import type { ApiResponse } from './errors.js';
 type FetchRequestInit = {
   method?: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | FormData;
   credentials?: 'omit' | 'same-origin' | 'include';
 };
 
@@ -57,7 +57,7 @@ export class ApiClient {
       ...(init.headers as Record<string, string>),
     };
     const hasContentTypeHeader = Object.keys(headers).some((key) => key.toLowerCase() === 'content-type');
-    if (init.body !== undefined && !hasContentTypeHeader) {
+    if (typeof init.body === 'string' && !hasContentTypeHeader) {
       headers['Content-Type'] = 'application/json';
     }
     if (token) {
@@ -168,6 +168,13 @@ export class ApiClient {
     return this.doFetch<T>(path, {
       method: 'POST',
       body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  async postForm<T>(path: string, formData: FormData): Promise<ApiResponse<T>> {
+    return this.doFetch<T>(path, {
+      method: 'POST',
+      body: formData,
     });
   }
 
