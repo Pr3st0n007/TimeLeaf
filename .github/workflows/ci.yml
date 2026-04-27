@@ -6,6 +6,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   lint-and-test:
     name: Lint, Build & Test
@@ -50,7 +53,7 @@ jobs:
           set -euo pipefail
           for f in packages/backend/src/db/migrations/*.sql; do
             echo "Applying migration: $f"
-            awk '/^-- down:/{exit} {print}' "$f" | psql "${DATABASE_URL}"
+            awk '/^-- down:/{exit} {print}' "$f" | psql -v ON_ERROR_STOP=1 --single-transaction "${DATABASE_URL}"
           done
 
       - name: Configure JWT keys for tests

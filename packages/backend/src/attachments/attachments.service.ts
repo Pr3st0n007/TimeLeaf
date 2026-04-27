@@ -50,10 +50,25 @@ function buildStoredName(originalName: string): string {
   return `${randomUUID()}${safeExt}`;
 }
 
-function buildStoragePath(eventId: string, storedName: string): string {
-  // Bucket files into per-event sub-directories to keep any single directory
-  // small and to make per-event cleanup straightforward.
-  return path.join(config.ATTACHMENTS_DIR, eventId, storedName);
+/**
+ * Build the relative storage key (event-bucketed) that is persisted in the DB.
+ * The absolute on-disk path is derived at runtime from `config.ATTACHMENTS_DIR`
+ * via `resolveStoragePath`, so the storage root can be changed between
+ * deployments without invalidating existing rows.
+ */
+function buildStorageKey(eventId: string, storedName: string): string {
+  return path.posix.join(eventId, storedName);
+}
+
+function resolveStoragePath(storageKey: string): string {
+  // Defence in depth: ensure the storage_path stored in the DB cannot escape
+  // the configured root, e.g. via a tampered `../` prefix.
+  const root = path.resolve(config.ATTACHMENTS_DIR);
+  const resolved = path.resolve(root, storageKey);
+  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Attachment not found', 404);
+  }
+  return resolved;
 }
 
 async function assertCalendarMember(eventId: string, userId: string) {
@@ -91,9 +106,10 @@ export async function uploadAttachment(input: UploadInput): Promise<DbEventAttac
 
   const originalName = sanitizeOriginalName(input.originalName);
   const storedName = buildStoredName(originalName);
-  const storagePath = buildStoragePath(input.eventId, storedName);
+  const storageKey = buildStorageKey(input.eventId, storedName);
+  const absolutePath = resolveStoragePath(storageKey);
 
-  await mkdir(path.dirname(storagePath), { recursive: true });
+  await mkdir(path.dirname(absolutePath), { recursive: true });
 
   // Stream the upload into memory while enforcing the size limit. We accumulate
   // chunks to compute a SHA-256 and so we only persist a fully-validated buffer
@@ -134,7 +150,7 @@ export async function uploadAttachment(input: UploadInput): Promise<DbEventAttac
   const buffer = Buffer.concat(chunks, total);
   const checksum = hash.digest('hex');
 
-  await writeFile(storagePath, buffer, { mode: 0o640 });
+  await writeFile(absolutePath, buffer, { mode: 0o640 });
 
   try {
     return await repo.insertAttachment({
@@ -144,13 +160,13 @@ export async function uploadAttachment(input: UploadInput): Promise<DbEventAttac
       stored_name: storedName,
       mime_type: mime,
       size_bytes: total,
-      storage_path: storagePath,
+      storage_path: storageKey,
       checksum_sha256: checksum,
     });
   } catch (err) {
     // Roll back the on-disk file if the DB insert fails so we don't accumulate
     // orphaned files.
-    await unlink(storagePath).catch(() => undefined);
+    await unlink(absolutePath).catch(() => undefined);
     throw err;
   }
 }
@@ -180,12 +196,13 @@ export async function getAttachmentForDownload(
     throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Attachment not found', 404);
   }
 
-  // Defence-in-depth: ensure the resolved storage path is still inside the
-  // configured attachments directory before we open it. This protects against a
-  // tampered DB row attempting a path-traversal disclosure.
-  const resolvedRoot = path.resolve(config.ATTACHMENTS_DIR);
-  const resolvedFile = path.resolve(attachment.storage_path);
-  if (!resolvedFile.startsWith(resolvedRoot + path.sep)) {
+  // Defence-in-depth: storage_path is stored as a relative key. Resolve it
+  // against the *current* config and verify the resulting absolute path lives
+  // inside the configured root before opening the file.
+  let resolvedFile: string;
+  try {
+    resolvedFile = resolveStoragePath(attachment.storage_path);
+  } catch {
     throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Attachment not found', 404);
   }
 

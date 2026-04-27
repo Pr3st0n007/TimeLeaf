@@ -25,7 +25,9 @@ function toPublic(a: DbEventAttachment) {
  */
 function buildContentDisposition(originalName: string): string {
   const asciiFallback = originalName.replace(/[^\x20-\x7E]+/g, '_').replace(/"/g, '');
-  const utf8 = encodeURIComponent(originalName).replace(/['()]/g, escape).replace(/\*/g, '%2A');
+  const utf8 = encodeURIComponent(originalName)
+    .replace(/['()]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+    .replace(/\*/g, '%2A');
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8}`;
 }
 
@@ -70,12 +72,18 @@ export const attachmentsRoutes: FastifyPluginAsync = async (fastify) => {
             .status(err.statusCode)
             .send({ data: null, error: { code: err.code, message: err.message } });
         }
-        // Surface @fastify/multipart's size-limit error as 413.
+        // Surface @fastify/multipart validation errors with accurate status codes/messages.
         const code = (err as { code?: string }).code;
-        if (code === 'FST_REQ_FILE_TOO_LARGE' || code === 'FST_FILES_LIMIT') {
+        if (code === 'FST_REQ_FILE_TOO_LARGE') {
           return reply.status(413).send({
             data: null,
             error: { code: ErrorCodes.VALIDATION_ERROR, message: 'File too large' },
+          });
+        }
+        if (code === 'FST_FILES_LIMIT') {
+          return reply.status(400).send({
+            data: null,
+            error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Too many files' },
           });
         }
         throw err;
