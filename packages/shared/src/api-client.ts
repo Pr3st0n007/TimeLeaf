@@ -188,4 +188,12 @@ export class ApiClient {
   async delete<T>(path: string): Promise<ApiResponse<T>> {
     return this.doFetch<T>(path, { method: 'DELETE' });
   }
+
+  /**
+   * Proactively exchange the refresh-token cookie for a new access token.
+   * Returns the new access token, or null if refresh failed (no/invalid cookie).
+   */
+  async refreshAccessToken(): Promise<string | null> {
+    return this.refreshToken();
+  }
 }
