@@ -4,9 +4,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { CreateUserSchema } from '@timeleaf/shared';
 import type { CreateUser } from '@timeleaf/shared';
 import { useRouter } from 'next/navigation';
-import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
-import type { User } from '@timeleaf/shared';
+import type { User, ApiResponse } from '@timeleaf/shared';
+
+type RegisterResponse = { user: User; access_token: string; expires_in: number };
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -17,14 +18,27 @@ export default function RegisterPage() {
   });
 
   const onSubmit = async (data: CreateUser) => {
-    const res = await getApiClient().post<{ user: User; access_token: string; expires_in: number }>('/api/v1/auth/register', data);
-    if (res.error) {
-      setError('root', { message: res.error.message });
+    // Same-origin proxy — see login/page.tsx for rationale.
+    let body: ApiResponse<RegisterResponse>;
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(data),
+        credentials: 'include',
+      });
+      body = await res.json() as ApiResponse<RegisterResponse>;
+    } catch {
+      setError('root', { message: 'Network error. Please try again.' });
       return;
     }
-    if (res.data) {
-      setUser(res.data.user);
-      setToken(res.data.access_token);
+    if (body.error) {
+      setError('root', { message: body.error.message });
+      return;
+    }
+    if (body.data) {
+      setUser(body.data.user);
+      setToken(body.data.access_token);
       router.push('/calendar');
     }
   };

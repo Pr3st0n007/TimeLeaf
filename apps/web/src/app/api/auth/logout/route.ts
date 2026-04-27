@@ -7,7 +7,11 @@ export async function POST() {
   const accessToken = cookieStore.get('access_token')?.value;
 
   if (refreshToken && accessToken) {
-    const apiUrl = process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:3000';
+    // Server-side URL — see ../login/route.ts for the rationale.
+    const apiUrl =
+      process.env['INTERNAL_API_URL'] ??
+      process.env['NEXT_PUBLIC_API_URL'] ??
+      'http://backend:3000';
     await fetch(`${apiUrl}/api/v1/auth/logout`, {
       method: 'POST',
       headers: {
