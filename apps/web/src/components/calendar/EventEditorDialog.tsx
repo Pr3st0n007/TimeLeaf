@@ -1,7 +1,8 @@
 'use client';
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
+import type { EventAttachment } from '@timeleaf/shared';
 
 interface Calendar {
   id: string;
@@ -45,6 +46,12 @@ function fromDatetimeLocal(value: string): string {
 
 const WEEKDAY_NAMES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
 const WEEKDAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function detectRecurrencePreset(rrule: string | null | undefined): string {
   if (!rrule) return '';
@@ -93,6 +100,19 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [reminderOffset, setReminderOffset] = useState('');
   const [reminderChanged, setReminderChanged] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const attachmentsQuery = useQuery({
+    queryKey: ['event-attachments', event?.id],
+    queryFn: async () => {
+      if (!event?.id) return [] as EventAttachment[];
+      const res = await getApiClient().get<EventAttachment[]>(`/api/v1/events/${event.id}/attachments`);
+      if (res.error) {
+        throw new Error(res.error.message);
+      }
+      return res.data ?? [];
+    },
+    enabled: Boolean(event?.id),
+  });
 
   const saveMut = useMutation({
     mutationFn: () => {
@@ -143,6 +163,47 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
       onClose();
     },
     onError: () => setError('Failed to delete event'),
+  });
+
+  const uploadAttachmentMut = useMutation({
+    mutationFn: async (file: File) => {
+      if (!event?.id) {
+        throw new Error('Please save the event before uploading attachments');
+      }
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await getApiClient().postForm<EventAttachment>(`/api/v1/events/${event.id}/attachments`, formData);
+      if (res.error) {
+        throw new Error(res.error.message);
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['event-attachments', event?.id] });
+    },
+    onError: (err: unknown) => {
+      setError((err as { message?: string })?.message ?? 'Failed to upload attachment');
+    },
+  });
+
+  const deleteAttachmentMut = useMutation({
+    mutationFn: async (attachmentId: string) => {
+      if (!event?.id) {
+        throw new Error('Missing event id');
+      }
+      const res = await getApiClient().delete<{ message: string }>(
+        `/api/v1/events/${event.id}/attachments/${attachmentId}`,
+      );
+      if (res.error) {
+        throw new Error(res.error.message);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['event-attachments', event?.id] });
+    },
+    onError: (err: unknown) => {
+      setError((err as { message?: string })?.message ?? 'Failed to delete attachment');
+    },
   });
 
   function handleSubmit(e: React.FormEvent) {
@@ -277,6 +338,67 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm resize-none"
             />
           </div>
+
+          {isEdit && event?.id && (
+            <div className="space-y-2 rounded border border-gray-200 bg-gray-50 p-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-gray-600">Attachments</label>
+                <label className="cursor-pointer text-xs text-green-700 hover:text-green-800">
+                  + Add file
+                  <input
+                    type="file"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        uploadAttachmentMut.mutate(file);
+                      }
+                      e.currentTarget.value = '';
+                    }}
+                    disabled={uploadAttachmentMut.isPending}
+                  />
+                </label>
+              </div>
+
+              {attachmentsQuery.isLoading && <p className="text-xs text-gray-500">Loading attachments…</p>}
+
+              {attachmentsQuery.isError && (
+                <p className="text-xs text-red-600">
+                  Failed to load attachments
+                  {attachmentsQuery.error instanceof Error && attachmentsQuery.error.message
+                    ? `: ${attachmentsQuery.error.message}`
+                    : '.'}
+                </p>
+              )}
+
+              {!attachmentsQuery.isLoading &&
+                !attachmentsQuery.isError &&
+                (attachmentsQuery.data?.length ?? 0) === 0 && (
+                  <p className="text-xs text-gray-500">No attachments yet.</p>
+                )}
+
+              {!attachmentsQuery.isError && (
+                <ul className="space-y-1">
+                  {(attachmentsQuery.data ?? []).map((a) => (
+                    <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-gray-700">{a.original_name}</p>
+                        <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => deleteAttachmentMut.mutate(a.id)}
+                        disabled={deleteAttachmentMut.isPending}
+                        className="shrink-0 rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Recurrence</label>

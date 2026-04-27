@@ -1,8 +1,9 @@
 import { buildApp } from './app.js';
 import { config } from './config.js';
-import { closeDb } from './db/index.js';
+import { closeDb, ensureSchemaCompatibility } from './db/index.js';
 
 async function main() {
+  await ensureSchemaCompatibility();
   const app = await buildApp();
 
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];

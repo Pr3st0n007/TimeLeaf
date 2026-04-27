@@ -3,9 +3,9 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3001",
-    "build": "rm -rf .next && next build",
-    "start": "next start -p 3001",
+    "dev": "NEXT_DIST_DIR=.next-dev next dev -p 3001",
+    "build": "NEXT_DIST_DIR=.next-build next build",
+    "start": "NEXT_DIST_DIR=.next-build next start -p 3001",
     "lint": "next lint"
   },
   "dependencies": {
@@ -27,11 +27,14 @@
     "zustand": "^5.0.0"
   },
   "devDependencies": {
+    "@eslint/js": "^9.0.0",
     "@hookform/resolvers": "^3.0.0",
     "@tailwindcss/postcss": "^4.0.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "eslint": "^9.0.0",
+    "typescript-eslint": "^8.59.0",
     "typescript": "^5.5.0"
   }
 }

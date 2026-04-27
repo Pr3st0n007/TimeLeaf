@@ -3,7 +3,7 @@ import type { ApiResponse } from './errors.js';
 type FetchRequestInit = {
   method?: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | FormData;
   credentials?: 'omit' | 'same-origin' | 'include';
 };
 
@@ -57,7 +57,7 @@ export class ApiClient {
       ...(init.headers as Record<string, string>),
     };
     const hasContentTypeHeader = Object.keys(headers).some((key) => key.toLowerCase() === 'content-type');
-    if (init.body !== undefined && !hasContentTypeHeader) {
+    if (typeof init.body === 'string' && !hasContentTypeHeader) {
       headers['Content-Type'] = 'application/json';
     }
     if (token) {
@@ -171,6 +171,13 @@ export class ApiClient {
     });
   }
 
+  async postForm<T>(path: string, formData: FormData): Promise<ApiResponse<T>> {
+    return this.doFetch<T>(path, {
+      method: 'POST',
+      body: formData,
+    });
+  }
+
   async patch<T>(path: string, body?: unknown): Promise<ApiResponse<T>> {
     return this.doFetch<T>(path, {
       method: 'PATCH',
@@ -180,5 +187,13 @@ export class ApiClient {
 
   async delete<T>(path: string): Promise<ApiResponse<T>> {
     return this.doFetch<T>(path, { method: 'DELETE' });
+  }
+
+  /**
+   * Proactively exchange the refresh-token cookie for a new access token.
+   * Returns the new access token, or null if refresh failed (no/invalid cookie).
+   */
+  async refreshAccessToken(): Promise<string | null> {
+    return this.refreshToken();
   }
 }
