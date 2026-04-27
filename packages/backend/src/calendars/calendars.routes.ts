@@ -6,7 +6,6 @@ import { authorizeCalendarOwner } from '../middleware/authorize.js';
 import * as service from './calendars.service.js';
 import { AppError } from '@timeleaf/shared';
 import { broadcastToUser } from '../sync/sse.js';
-import { listCalendarMembers } from './calendars.repo.js';
 
 export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', authenticate);

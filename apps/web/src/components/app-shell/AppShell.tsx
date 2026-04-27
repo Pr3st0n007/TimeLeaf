@@ -1,9 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/auth.store';
-import { getApiClient } from '@/lib/api';
 import { CalendarSidebar } from '@/components/calendar/CalendarSidebar';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { useState } from 'react';

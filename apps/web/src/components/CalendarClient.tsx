@@ -70,12 +70,6 @@ export function CalendarClient() {
   }, []);
 
   // Fetch events for all accessible calendars
-  const allEventQueries = calendars.map((cal) => ({
-    queryKey: ['events', cal.id, dateRange.start, dateRange.end],
-    queryFn: () => getApiClient().get<Event[]>(buildEventsPath(cal.id, dateRange.start, dateRange.end)),
-  }));
-
-  // Use first calendar for simplicity, but display all
   const { data: eventsRes } = useQuery({
     queryKey: ['events', 'all', dateRange.start, dateRange.end],
     queryFn: async () => {
