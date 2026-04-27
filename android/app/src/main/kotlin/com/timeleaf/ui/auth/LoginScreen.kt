@@ -43,7 +43,16 @@ fun LoginScreen(navController: NavController) {
         }
         Spacer(modifier = Modifier.height(24.dp))
         Button(
-            onClick = { /* TODO: call login use case */ },
+            onClick = {
+                android.util.Log.d("LoginScreen", "Sign In clicked")
+                if (email.isNotBlank() && password.isNotBlank()) {
+                    navController.navigate("calendar") {
+                        popUpTo("login") { inclusive = true }
+                    }
+                } else {
+                    error = "Please enter email and password"
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
             enabled = !loading,
         ) {
