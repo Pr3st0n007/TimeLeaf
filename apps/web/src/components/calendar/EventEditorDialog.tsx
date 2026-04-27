@@ -362,28 +362,41 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
               {attachmentsQuery.isLoading && <p className="text-xs text-gray-500">Loading attachments…</p>}
 
-              {!attachmentsQuery.isLoading && (attachmentsQuery.data?.length ?? 0) === 0 && (
-                <p className="text-xs text-gray-500">No attachments yet.</p>
+              {attachmentsQuery.isError && (
+                <p className="text-xs text-red-600">
+                  Failed to load attachments
+                  {attachmentsQuery.error instanceof Error && attachmentsQuery.error.message
+                    ? `: ${attachmentsQuery.error.message}`
+                    : '.'}
+                </p>
               )}
 
-              <ul className="space-y-1">
-                {(attachmentsQuery.data ?? []).map((a) => (
-                  <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-gray-700">{a.original_name}</p>
-                      <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => deleteAttachmentMut.mutate(a.id)}
-                      disabled={deleteAttachmentMut.isPending}
-                      className="shrink-0 rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
-                    >
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {!attachmentsQuery.isLoading &&
+                !attachmentsQuery.isError &&
+                (attachmentsQuery.data?.length ?? 0) === 0 && (
+                  <p className="text-xs text-gray-500">No attachments yet.</p>
+                )}
+
+              {!attachmentsQuery.isError && (
+                <ul className="space-y-1">
+                  {(attachmentsQuery.data ?? []).map((a) => (
+                    <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-gray-700">{a.original_name}</p>
+                        <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => deleteAttachmentMut.mutate(a.id)}
+                        disabled={deleteAttachmentMut.isPending}
+                        className="shrink-0 rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 
