@@ -3,7 +3,7 @@ import { useAuthStore } from '@/store/auth.store';
 
 let _client: ApiClient | null = null;
 
-function resolveApiBaseUrl(): string {
+export function resolveApiBaseUrl(): string {
   const configuredUrl = process.env['NEXT_PUBLIC_API_URL'];
   if (configuredUrl) {
     return configuredUrl;
