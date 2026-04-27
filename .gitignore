@@ -85,3 +85,7 @@ Thumbs.db
 *.sql.gz
 *.dump
 postgres/data/
+
+# Re-include checked-in SQL: schema migrations and the init.sql bootstrap.
+!packages/backend/src/db/migrations/*.sql
+!infrastructure/postgres/*.sql
