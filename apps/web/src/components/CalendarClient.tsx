@@ -10,16 +10,16 @@ import { getApiClient } from '@/lib/api';
 import type { Event } from '@timeleaf/shared';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
 import { ConflictDialog } from './ConflictDialog';
-import { wallDateToUtc, utcToWallDate } from '@/lib/timezones';
+import { wallDateToUtc, utcToWallDate, getBrowserTimezone } from '@/lib/timezones';
 
 interface CalendarFC {
   id: string;
   name: string;
   color: string;
   owner_id: string;
-  timezone: string;
-  default_event_duration_minutes: number;
-  default_event_start_hour: number;
+  timezone?: string;
+  default_event_duration_minutes?: number;
+  default_event_start_hour?: number;
 }
 
 interface CalendarEvent {
@@ -109,14 +109,15 @@ export function CalendarClient() {
     (arg: DateSelectArg) => {
       const cal = calendars[0];
       if (!cal) return;
+      const tz = cal.timezone || getBrowserTimezone();
+      const startHour = cal.default_event_start_hour ?? 12;
+      const durationMin = cal.default_event_duration_minutes ?? 60;
       // For all-day selections from FullCalendar, anchor at the calendar's default
       // start hour in the calendar's timezone and apply the default duration.
       if (arg.allDay) {
         const dateStr = arg.startStr.slice(0, 10);
-        const startIso = wallDateToUtc(dateStr, cal.default_event_start_hour, 0, cal.timezone);
-        const endIso = new Date(
-          new Date(startIso).getTime() + cal.default_event_duration_minutes * 60_000,
-        ).toISOString();
+        const startIso = wallDateToUtc(dateStr, startHour, 0, tz);
+        const endIso = new Date(new Date(startIso).getTime() + durationMin * 60_000).toISOString();
         setPendingCreate({ start: startIso, end: endIso, calendarId: cal.id });
         return;
       }
@@ -145,10 +146,13 @@ export function CalendarClient() {
           onClick={() => {
             const cal = calendars[0];
             if (!cal) return;
-            const today = utcToWallDate(new Date().toISOString(), cal.timezone);
-            const startIso = wallDateToUtc(today, cal.default_event_start_hour, 0, cal.timezone);
+            const tz = cal.timezone || getBrowserTimezone();
+            const startHour = cal.default_event_start_hour ?? 12;
+            const durationMin = cal.default_event_duration_minutes ?? 60;
+            const today = utcToWallDate(new Date().toISOString(), tz);
+            const startIso = wallDateToUtc(today, startHour, 0, tz);
             const endIso = new Date(
-              new Date(startIso).getTime() + cal.default_event_duration_minutes * 60_000,
+              new Date(startIso).getTime() + durationMin * 60_000,
             ).toISOString();
             setPendingCreate({ start: startIso, end: endIso, calendarId: cal.id });
           }}

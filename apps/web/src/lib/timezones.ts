@@ -114,6 +114,8 @@ export function utcToWallDate(iso: string, tz: string): string {
 
 // Build an ISO UTC string from a "YYYY-MM-DD" plus hour/minute interpreted in `tz`.
 export function wallDateToUtc(date: string, hour: number, minute: number, tz: string): string {
-  const local = `${date}T${pad2(hour)}:${pad2(minute)}`;
-  return wallClockToUtc(local, tz);
+  const h = Number.isFinite(hour) ? hour : 12;
+  const m = Number.isFinite(minute) ? minute : 0;
+  const local = `${date}T${pad2(h)}:${pad2(m)}`;
+  return wallClockToUtc(local, tz || 'UTC');
 }
