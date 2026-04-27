@@ -28,8 +28,13 @@ services:
       CORS_ORIGINS: http://localhost:3001
       NTFY_BASE_URL: ${NTFY_BASE_URL:-http://ntfy:80}
       NTFY_ACCESS_TOKEN: ${NTFY_ACCESS_TOKEN:-}
+      ATTACHMENTS_DIR: /var/lib/timeleaf/attachments
+      ATTACHMENTS_MAX_FILE_SIZE: ${ATTACHMENTS_MAX_FILE_SIZE:-10485760}
+      ATTACHMENTS_ALLOWED_MIME: ${ATTACHMENTS_ALLOWED_MIME:-application/pdf,image/jpeg,image/png,image/webp,text/plain}
     ports:
       - "3000:3000"
+    volumes:
+      - attachments_data:/var/lib/timeleaf/attachments
     depends_on:
       - postgres
 
@@ -47,3 +52,4 @@ services:
 volumes:
   postgres_data:
   ntfy_data:
+  attachments_data:

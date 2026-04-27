@@ -45,9 +45,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run migration
+      - name: Run migrations
         run: |
-          awk '/^-- down:/{exit} {print}' packages/backend/src/db/migrations/001_init.sql | psql "${DATABASE_URL}"
+          set -euo pipefail
+          for f in packages/backend/src/db/migrations/*.sql; do
+            echo "Applying migration: $f"
+            awk '/^-- down:/{exit} {print}' "$f" | psql "${DATABASE_URL}"
+          done
 
       - name: Configure JWT keys for tests
         env:

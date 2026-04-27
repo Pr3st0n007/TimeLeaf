@@ -1,11 +1,13 @@
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import { configureCors } from './plugins/cors.js';
 import { healthPlugin } from './plugins/health.js';
 import { authRoutes } from './auth/auth.routes.js';
 import { calendarsRoutes } from './calendars/calendars.routes.js';
 import { eventsRoutes } from './events/events.routes.js';
+import { attachmentsRoutes } from './attachments/attachments.routes.js';
 import { tasksRoutes } from './tasks/tasks.routes.js';
 import { notificationsRoutes } from './notifications/notifications.routes.js';
 import { syncRoutes } from './sync/sync.routes.js';
@@ -20,6 +22,12 @@ export async function buildApp() {
   });
 
   await fastify.register(cookie);
+  await fastify.register(multipart, {
+    limits: {
+      fileSize: config.ATTACHMENTS_MAX_FILE_SIZE,
+      files: 1,
+    },
+  });
   await configureCors(fastify);
   // Global rate limit — tighter in production, relaxed in development/test to avoid
   // blocking iterative local and integration-test flows.
@@ -32,6 +40,7 @@ export async function buildApp() {
   await fastify.register(authRoutes);
   await fastify.register(calendarsRoutes);
   await fastify.register(eventsRoutes);
+  await fastify.register(attachmentsRoutes);
   await fastify.register(tasksRoutes);
   await fastify.register(notificationsRoutes);
   await fastify.register(syncRoutes);

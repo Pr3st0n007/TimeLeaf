@@ -13,6 +13,11 @@ const ConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().default(3000),
   CORS_ORIGINS: z.string().default('http://localhost:3001'),
+  ATTACHMENTS_DIR: z.string().default('/var/lib/timeleaf/attachments'),
+  ATTACHMENTS_MAX_FILE_SIZE: z.coerce.number().int().positive().default(10 * 1024 * 1024),
+  ATTACHMENTS_ALLOWED_MIME: z
+    .string()
+    .default('application/pdf,image/jpeg,image/png,image/webp,text/plain'),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
