@@ -26,18 +26,18 @@ TimeLeaf ist eine **selbst-hostbare, datenschutzfreundliche Alternative zu TimeT
 
 ### Kern-Prinzipien
 
-| Prinzip | Konsequenz |
-|---------|------------|
-| Self-hosted first | Docker Compose + Caddy, kein Kubernetes, kein SaaS |
-| Datenschutz | Keine externen Tracking-Dienste, alle Daten on-premise |
-| Feature-Parity mit TimeTree | Alle kostenlosen TimeTree-Features sind Pflicht |
-| Offline-fähig (Android) | Room DB + Mutation Queue + Sync bei Reconnect |
-| Eine Sprache (TypeScript) | Backend, Frontend und Shared-Package teilen Typen/Schemas |
+| Prinzip                     | Konsequenz                                                |
+| --------------------------- | --------------------------------------------------------- |
+| Self-hosted first           | Docker Compose + Caddy, kein Kubernetes, kein SaaS        |
+| Datenschutz                 | Keine externen Tracking-Dienste, alle Daten on-premise    |
+| Feature-Parity mit TimeTree | Alle kostenlosen TimeTree-Features sind Pflicht           |
+| Offline-fähig (Android)     | Room DB + Mutation Queue + Sync bei Reconnect             |
+| Eine Sprache (TypeScript)   | Backend, Frontend und Shared-Package teilen Typen/Schemas |
 
 ### Was explizit OUT OF SCOPE ist
 
 - Dateianhänge / Foto-Albums (Premium-Feature bei TimeTree, S3-Abhängigkeit)
-- Öffentliche Kalender (Public Calendar) 
+- Öffentliche Kalender (Public Calendar)
 - Drittanbieter-Kalender-Sync (Google Calendar, iCal-Import)
 - Sticker / animierte Elemente
 - Werbung / Premium-Tier
@@ -57,6 +57,7 @@ Das Backend muss REST-APIs, JWT-Auth, SSE-Streaming und PostgreSQL-Zugriff berei
 Fastify mit TypeScript. PostgreSQL-Zugriff über raw `pg` (keine ORM-Schicht).
 
 **Reasoning**
+
 - TypeScript in Backend + Frontend + Shared = Typen werden einmal in `packages/shared` definiert und überall wiederverwendet
 - Fastify ist deutlich schneller als Express und hat eingebautes Schema-Validation-System
 - Kein ORM reduziert Komplexität; SQL ist für diesen Scope besser lesbar und debuggbar
@@ -64,11 +65,11 @@ Fastify mit TypeScript. PostgreSQL-Zugriff über raw `pg` (keine ORM-Schicht).
 
 **Alternativen**
 
-| Option | Pro | Kontra |
-|--------|-----|--------|
-| Go (Fiber/Chi) | Kleinstes Docker-Image, hohe Performance | Kein TypeScript-Sharing, zwei Sprachen im Monorepo |
-| Express | Bekannt, riesiges Ökosystem | Langsamer, weniger strukturiert, kein built-in Validation |
-| Prisma + NestJS | Gute DX, Auto-Migrations | Sehr schwer, Prisma-Client-Size, Over-Engineering für MVP |
+| Option          | Pro                                      | Kontra                                                    |
+| --------------- | ---------------------------------------- | --------------------------------------------------------- |
+| Go (Fiber/Chi)  | Kleinstes Docker-Image, hohe Performance | Kein TypeScript-Sharing, zwei Sprachen im Monorepo        |
+| Express         | Bekannt, riesiges Ökosystem              | Langsamer, weniger strukturiert, kein built-in Validation |
+| Prisma + NestJS | Gute DX, Auto-Migrations                 | Sehr schwer, Prisma-Client-Size, Over-Engineering für MVP |
 
 **Consequences**  
 SQL-Migrations müssen manuell geschrieben werden. Kein Auto-Schema-Generation. Dafür: vollständige Kontrolle über Queries, keine N+1-Probleme durch ORM-Magic.
@@ -86,6 +87,7 @@ Die Web-App ist primäre Benutzeroberfläche. SSR ermöglicht schnelle First-Pai
 Next.js 15 (App Router) mit TypeScript. Tailwind CSS für Styling. FullCalendar für Kalenderansichten. TanStack Query für Server-State.
 
 **Reasoning**
+
 - App Router ermöglicht Server Components → weniger Client-Side JavaScript
 - `next/image` und `next/font` für performante Assets out-of-the-box
 - FullCalendar ist die ausgereifteste Open-Source-Kalenderkomponente für React
@@ -93,11 +95,11 @@ Next.js 15 (App Router) mit TypeScript. Tailwind CSS für Styling. FullCalendar 
 
 **Alternativen**
 
-| Option | Pro | Kontra |
-|--------|-----|--------|
-| SvelteKit | Kleinere Bundle, gute DX | Kein React-Ökosystem, FullCalendar nur React-native |
-| Vite + React SPA | Einfacher | Kein SSR, keine Server Components, schlechtere SEO/Performance |
-| Remix | Gutes Data-Loading | Weniger verbreitet, kleineres Ökosystem |
+| Option           | Pro                      | Kontra                                                         |
+| ---------------- | ------------------------ | -------------------------------------------------------------- |
+| SvelteKit        | Kleinere Bundle, gute DX | Kein React-Ökosystem, FullCalendar nur React-native            |
+| Vite + React SPA | Einfacher                | Kein SSR, keine Server Components, schlechtere SEO/Performance |
+| Remix            | Gutes Data-Loading       | Weniger verbreitet, kleineres Ökosystem                        |
 
 ---
 
@@ -112,6 +114,7 @@ Die Android-App muss offline-first sein: Termine erstellen ohne Netzwerk, bei Re
 Kotlin + Jetpack Compose. Room für lokale DB. WorkManager für Hintergrund-Sync. Retrofit für API-Calls.
 
 **Reasoning**
+
 - Native Android = beste Performance, tiefste Integration mit OS-Benachrichtigungen
 - Room + WorkManager ist die Standard-Lösung für offline-first auf Android
 - Kein JS-Bridge-Overhead (React Native), kein Dart (Flutter)
@@ -130,6 +133,7 @@ Selbst-gehostet, stateless API. Kein Session-Store (Redis) gewünscht.
 Access Token (JWT, RS256, 15 Min.) + Refresh Token (opaque, SHA-256-gehashed in DB, 30 Tage). Rotation: altes Refresh Token wird bei jeder Nutzung invalidiert.
 
 **Reasoning**
+
 - Stateless: kein Session-Store notwendig → einfachere Infrastruktur
 - Refresh-Token-Rotation verhindert Token-Replay-Angriffe
 - httpOnly-Cookie für Refresh Token verhindert XSS-Zugriff
@@ -142,6 +146,7 @@ Access Token (JWT, RS256, 15 Min.) + Refresh Token (opaque, SHA-256-gehashed in 
 **Status**: Accepted (bereits implementiert)
 
 **Reasoning**
+
 - Vollständige ACID-Kompatibilität für Konfliktauflösung (optimistic locking via `version`-Spalte)
 - `TIMESTAMPTZ` für korrekte Zeitzonen-Behandlung
 - `JSONB` für flexible Payloads (Notifications)
@@ -161,6 +166,7 @@ Kalender-Mitglieder sollen Änderungen anderer Nutzer in Echtzeit sehen (neue Ev
 SSE (`/api/v1/sync/events`) statt WebSockets.
 
 **Reasoning**
+
 - SSE ist unidirektional (Server → Client) → ausreichend für diesen Use Case
 - Kein WebSocket-Upgrade-Handshake notwendig
 - Funktioniert problemlos hinter Caddy-Reverse-Proxy ohne spezielle Config
@@ -173,6 +179,7 @@ SSE (`/api/v1/sync/events`) statt WebSockets.
 **Status**: Accepted (bereits implementiert)
 
 **Reasoning**
+
 - Docker Compose reicht für 1–20 Benutzer vollständig aus
 - Caddy: automatisches HTTPS, einfaches Caddyfile, kein Zertifikat-Management-Overhead
 - Tailscale-Hostname für sicheren Zugriff ohne Port-Öffnung im Router
@@ -510,92 +517,101 @@ POST /api/v1/auth/logout     → 204                        + Cookie löschen, T
 ### Endpunkte — Übersicht
 
 #### Auth (`/api/v1/auth/...`)
-| Method | Path | Beschreibung | Auth |
-|--------|------|-------------|------|
-| POST | `/auth/register` | Neuen Account erstellen | Nein |
-| POST | `/auth/login` | Login, Tokens ausstellen | Nein |
-| POST | `/auth/refresh` | Access Token erneuern | Cookie |
-| POST | `/auth/logout` | Tokens invalidieren | JWT |
+
+| Method | Path             | Beschreibung             | Auth   |
+| ------ | ---------------- | ------------------------ | ------ |
+| POST   | `/auth/register` | Neuen Account erstellen  | Nein   |
+| POST   | `/auth/login`    | Login, Tokens ausstellen | Nein   |
+| POST   | `/auth/refresh`  | Access Token erneuern    | Cookie |
+| POST   | `/auth/logout`   | Tokens invalidieren      | JWT    |
 
 #### Users (`/api/v1/users/...`)
-| Method | Path | Beschreibung | Auth |
-|--------|------|-------------|------|
-| GET | `/users/me` | Eigenes Profil | JWT |
-| PATCH | `/users/me` | Profil bearbeiten (Name, Timezone, Avatar) | JWT |
-| DELETE | `/users/me` | Account löschen (soft) | JWT |
+
+| Method | Path        | Beschreibung                               | Auth |
+| ------ | ----------- | ------------------------------------------ | ---- |
+| GET    | `/users/me` | Eigenes Profil                             | JWT  |
+| PATCH  | `/users/me` | Profil bearbeiten (Name, Timezone, Avatar) | JWT  |
+| DELETE | `/users/me` | Account löschen (soft)                     | JWT  |
 
 #### Calendars (`/api/v1/calendars/...`)
-| Method | Path | Beschreibung | Auth |
-|--------|------|-------------|------|
-| GET | `/calendars` | Alle zugänglichen Kalender | JWT |
-| POST | `/calendars` | Neuen Kalender erstellen | JWT |
-| GET | `/calendars/:id` | Kalender-Details | JWT + Member |
-| PATCH | `/calendars/:id` | Name/Farbe/Cover bearbeiten | JWT + Owner |
-| DELETE | `/calendars/:id` | Kalender löschen | JWT + Owner |
-| GET | `/calendars/:id/members` | Mitglieder auflisten | JWT + Member |
-| POST | `/calendars/:id/invites` | Mitglied einladen (per E-Mail) | JWT + Owner |
-| DELETE | `/calendars/:id/members/:userId` | Mitglied entfernen | JWT + Owner |
-| PATCH | `/calendars/:id/members/me/mute` | Benachrichtigungen stummschalten | JWT + Member |
-| GET | `/calendars/:id/memos` | Memos auflisten | JWT + Member |
-| POST | `/calendars/:id/memos` | Memo erstellen | JWT + Member |
-| PATCH | `/calendars/:id/memos/:memoId` | Memo bearbeiten | JWT + Author |
-| DELETE | `/calendars/:id/memos/:memoId` | Memo löschen | JWT + Author/Owner |
-| GET | `/calendars/:id/activity` | Aktivitäts-Feed | JWT + Member |
+
+| Method | Path                             | Beschreibung                     | Auth               |
+| ------ | -------------------------------- | -------------------------------- | ------------------ |
+| GET    | `/calendars`                     | Alle zugänglichen Kalender       | JWT                |
+| POST   | `/calendars`                     | Neuen Kalender erstellen         | JWT                |
+| GET    | `/calendars/:id`                 | Kalender-Details                 | JWT + Member       |
+| PATCH  | `/calendars/:id`                 | Name/Farbe/Cover bearbeiten      | JWT + Owner        |
+| DELETE | `/calendars/:id`                 | Kalender löschen                 | JWT + Owner        |
+| GET    | `/calendars/:id/members`         | Mitglieder auflisten             | JWT + Member       |
+| POST   | `/calendars/:id/invites`         | Mitglied einladen (per E-Mail)   | JWT + Owner        |
+| DELETE | `/calendars/:id/members/:userId` | Mitglied entfernen               | JWT + Owner        |
+| PATCH  | `/calendars/:id/members/me/mute` | Benachrichtigungen stummschalten | JWT + Member       |
+| GET    | `/calendars/:id/memos`           | Memos auflisten                  | JWT + Member       |
+| POST   | `/calendars/:id/memos`           | Memo erstellen                   | JWT + Member       |
+| PATCH  | `/calendars/:id/memos/:memoId`   | Memo bearbeiten                  | JWT + Author       |
+| DELETE | `/calendars/:id/memos/:memoId`   | Memo löschen                     | JWT + Author/Owner |
+| GET    | `/calendars/:id/activity`        | Aktivitäts-Feed                  | JWT + Member       |
 
 #### Events (`/api/v1/events/...`)
-| Method | Path | Beschreibung | Auth |
-|--------|------|-------------|------|
-| GET | `/events` | Events im Zeitraum (`?calendar_id&start&end`) | JWT + Member |
-| POST | `/events` | Event erstellen | JWT + Member |
-| GET | `/events/search` | Events suchen (`?q&calendar_ids&from&to`) | JWT |
-| GET | `/events/:id` | Event-Details | JWT + Member |
-| PATCH | `/events/:id` | Event bearbeiten (`?scope=this\|this_and_future\|all`) | JWT + Member |
-| DELETE | `/events/:id` | Event löschen (`?scope=...`) | JWT + Member |
-| POST | `/events/:id/copy` | Event duplizieren | JWT + Member |
-| PATCH | `/events/:id/pin` | Event anheften/lösen | JWT + Member |
-| GET | `/events/:id/attendees` | Teilnehmer auflisten | JWT + Member |
-| POST | `/events/:id/attendees` | Teilnehmer hinzufügen | JWT + Member |
-| PATCH | `/events/:id/attendees/me` | Eigene Teilnahme setzen | JWT + Member |
-| GET | `/events/:id/comments` | Kommentare laden | JWT + Member |
-| POST | `/events/:id/comments` | Kommentar posten | JWT + Member |
-| PATCH | `/events/:id/comments/:commentId` | Kommentar bearbeiten | JWT + Author |
-| DELETE | `/events/:id/comments/:commentId` | Kommentar löschen | JWT + Author/Owner |
+
+| Method | Path                              | Beschreibung                                           | Auth               |
+| ------ | --------------------------------- | ------------------------------------------------------ | ------------------ |
+| GET    | `/events`                         | Events im Zeitraum (`?calendar_id&start&end`)          | JWT + Member       |
+| POST   | `/events`                         | Event erstellen                                        | JWT + Member       |
+| GET    | `/events/search`                  | Events suchen (`?q&calendar_ids&from&to`)              | JWT                |
+| GET    | `/events/:id`                     | Event-Details                                          | JWT + Member       |
+| PATCH  | `/events/:id`                     | Event bearbeiten (`?scope=this\|this_and_future\|all`) | JWT + Member       |
+| DELETE | `/events/:id`                     | Event löschen (`?scope=...`)                           | JWT + Member       |
+| POST   | `/events/:id/copy`                | Event duplizieren                                      | JWT + Member       |
+| PATCH  | `/events/:id/pin`                 | Event anheften/lösen                                   | JWT + Member       |
+| GET    | `/events/:id/attendees`           | Teilnehmer auflisten                                   | JWT + Member       |
+| POST   | `/events/:id/attendees`           | Teilnehmer hinzufügen                                  | JWT + Member       |
+| PATCH  | `/events/:id/attendees/me`        | Eigene Teilnahme setzen                                | JWT + Member       |
+| GET    | `/events/:id/comments`            | Kommentare laden                                       | JWT + Member       |
+| POST   | `/events/:id/comments`            | Kommentar posten                                       | JWT + Member       |
+| PATCH  | `/events/:id/comments/:commentId` | Kommentar bearbeiten                                   | JWT + Author       |
+| DELETE | `/events/:id/comments/:commentId` | Kommentar löschen                                      | JWT + Author/Owner |
 
 #### Tasks (`/api/v1/tasks/...`)
-| Method | Path | Beschreibung | Auth |
-|--------|------|-------------|------|
-| GET | `/tasks` | Tasks auflisten (`?calendar_id&status&assigned_to`) | JWT |
-| POST | `/tasks` | Task erstellen | JWT |
-| GET | `/tasks/:id` | Task-Details | JWT + Member |
-| PATCH | `/tasks/:id` | Task bearbeiten | JWT + Member |
-| DELETE | `/tasks/:id` | Task löschen | JWT + Member |
-| GET | `/tasks/:id/checklists` | Checklisten-Items | JWT + Member |
-| POST | `/tasks/:id/checklists` | Checklist-Item hinzufügen | JWT + Member |
-| PATCH | `/tasks/:id/checklists/:itemId` | Item abhaken/bearbeiten | JWT + Member |
-| DELETE | `/tasks/:id/checklists/:itemId` | Item löschen | JWT + Member |
+
+| Method | Path                            | Beschreibung                                        | Auth         |
+| ------ | ------------------------------- | --------------------------------------------------- | ------------ |
+| GET    | `/tasks`                        | Tasks auflisten (`?calendar_id&status&assigned_to`) | JWT          |
+| POST   | `/tasks`                        | Task erstellen                                      | JWT          |
+| GET    | `/tasks/:id`                    | Task-Details                                        | JWT + Member |
+| PATCH  | `/tasks/:id`                    | Task bearbeiten                                     | JWT + Member |
+| DELETE | `/tasks/:id`                    | Task löschen                                        | JWT + Member |
+| GET    | `/tasks/:id/checklists`         | Checklisten-Items                                   | JWT + Member |
+| POST   | `/tasks/:id/checklists`         | Checklist-Item hinzufügen                           | JWT + Member |
+| PATCH  | `/tasks/:id/checklists/:itemId` | Item abhaken/bearbeiten                             | JWT + Member |
+| DELETE | `/tasks/:id/checklists/:itemId` | Item löschen                                        | JWT + Member |
 
 #### Notifications (`/api/v1/notifications/...`)
-| Method | Path | Beschreibung | Auth |
-|--------|------|-------------|------|
-| GET | `/notifications` | Eigene Benachrichtigungen | JWT |
-| PATCH | `/notifications/:id/read` | Als gelesen markieren | JWT |
-| POST | `/notifications/read-all` | Alle als gelesen markieren | JWT |
+
+| Method | Path                      | Beschreibung               | Auth |
+| ------ | ------------------------- | -------------------------- | ---- |
+| GET    | `/notifications`          | Eigene Benachrichtigungen  | JWT  |
+| PATCH  | `/notifications/:id/read` | Als gelesen markieren      | JWT  |
+| POST   | `/notifications/read-all` | Alle als gelesen markieren | JWT  |
 
 #### Sync (`/api/v1/sync/...`)
-| Method | Path | Beschreibung | Auth |
-|--------|------|-------------|------|
-| GET | `/sync/events` | SSE-Stream für Echtzeit-Updates | JWT |
+
+| Method | Path           | Beschreibung                    | Auth |
+| ------ | -------------- | ------------------------------- | ---- |
+| GET    | `/sync/events` | SSE-Stream für Echtzeit-Updates | JWT  |
 
 #### Health
-| Method | Path | Beschreibung | Auth |
-|--------|------|-------------|------|
-| GET | `/health` | Backend + DB Health Check | Nein |
+
+| Method | Path      | Beschreibung              | Auth |
+| ------ | --------- | ------------------------- | ---- |
+| GET    | `/health` | Backend + DB Health Check | Nein |
 
 ---
 
 ### Request/Response-Beispiele
 
 #### Event erstellen
+
 ```http
 POST /api/v1/events
 Authorization: Bearer <access_token>
@@ -642,6 +658,7 @@ HTTP/1.1 201 Created
 ```
 
 #### Konflikt (409)
+
 ```json
 {
   "data": null,
@@ -658,6 +675,7 @@ HTTP/1.1 201 Created
 ```
 
 #### SSE-Stream
+
 ```
 GET /api/v1/sync/events
 Authorization: Bearer <token>
@@ -671,25 +689,27 @@ data: {"type":"memo_updated","payload":{"calendar_id":"uuid","memo":{...}}}
 
 ### Fehler-Codes
 
-| Code | HTTP | Bedeutung |
-|------|------|-----------|
-| `VALIDATION_ERROR` | 400 | Ungültige Eingabe (Zod-Fehler) |
-| `UNAUTHORIZED` | 401 | Kein oder ungültiger Token |
-| `FORBIDDEN` | 403 | Kein Zugriff auf Ressource |
-| `RESOURCE_NOT_FOUND` | 404 | Ressource nicht gefunden |
-| `CONFLICT` | 409 | Optimistic-Lock-Konflikt |
-| `RATE_LIMITED` | 429 | Zu viele Anfragen |
-| `INTERNAL_ERROR` | 500 | Unerwarteter Fehler |
+| Code                 | HTTP | Bedeutung                      |
+| -------------------- | ---- | ------------------------------ |
+| `VALIDATION_ERROR`   | 400  | Ungültige Eingabe (Zod-Fehler) |
+| `UNAUTHORIZED`       | 401  | Kein oder ungültiger Token     |
+| `FORBIDDEN`          | 403  | Kein Zugriff auf Ressource     |
+| `RESOURCE_NOT_FOUND` | 404  | Ressource nicht gefunden       |
+| `CONFLICT`           | 409  | Optimistic-Lock-Konflikt       |
+| `RATE_LIMITED`       | 429  | Zu viele Anfragen              |
+| `INTERNAL_ERROR`     | 500  | Unerwarteter Fehler            |
 
 ---
 
 ## D — Implementierungsplan
 
 ### Phase 1: MVP Backend (bereits abgeschlossen)
+
 **Ziel**: Stabiles REST-API mit Auth, Kalender, Events, Tasks, SSE, Docker  
 **Status**: ✅ Fertiggestellt
 
 Enthält:
+
 - JWT-Auth mit Refresh-Token-Rotation
 - Kalender CRUD + Mitglieder/Einladungen
 - Events CRUD + Wiederholung + Attendees + Reminders + `label_color` + `url`
@@ -701,10 +721,12 @@ Enthält:
 ---
 
 ### Phase 2: Web Frontend (teilweise abgeschlossen)
+
 **Ziel**: Vollständige Next.js-App mit Kalender, Tasks, Einstellungen  
 **Status**: 🔄 In Arbeit (~70% fertig)
 
 #### ✅ Bereits implementiert
+
 - Login / Registrierung mit JWT
 - Kalenderansicht (Monat/Woche/Tag mit FullCalendar)
 - Event-Editor-Dialog (Erstellen/Bearbeiten)
@@ -719,6 +741,7 @@ Enthält:
 #### ❌ Fehlt (zu implementieren)
 
 **2a — Event Label & Drag-and-Drop** (1–2 Tage)
+
 - [ ] Label-Farbe in `EventEditorDialog` als Farbpicker (8 Vorschläge + Custom)
 - [ ] Recurrence-Picker: Dropdown statt rohem RRULE-Input; "Benutzerdefiniert" zeigt RRULE-Feld
 - [ ] Reminder-Selector: Dropdown (Keine / 5 Min / 15 Min / 30 Min / 1 Std / 1 Tag / 1 Woche)
@@ -734,6 +757,7 @@ Enthält:
   ```
 
 **2b — Event-Detail-Sheet** (1–2 Tage)
+
 - [ ] Neues `EventDetailSheet.tsx` (Side Drawer): read-only Ansicht vor Edit
 - [ ] Teilnahme-Buttons: Zusagen / Vielleicht / Absagen
 - [ ] Teilnehmer-Liste (Avatare + Status-Badge)
@@ -747,6 +771,7 @@ Enthält:
   ```
 
 **2c — Event-Kommentare** (1–2 Tage)
+
 - [ ] Kommentar-Thread-Komponente im EventDetailSheet
 - [ ] Posten, Bearbeiten, Löschen eigener Kommentare
 - [ ] Neue Kommentare via SSE in Echtzeit
@@ -757,6 +782,7 @@ Enthält:
   ```
 
 **2d — Event-Suche** (1 Tag)
+
 - [ ] `EventSearchModal.tsx` mit `Cmd+K`-Shortcut
 - [ ] Debounced Input → `GET /api/v1/events/search?q=...`
 - [ ] Ergebnis-Liste mit Kalenderfarbe, Datum, Ort
@@ -768,6 +794,7 @@ Enthält:
   ```
 
 **2e — Memos** (1–2 Tage)
+
 - [ ] `MemosPanel.tsx` — Inline-Erstellen, Bearbeiten, Sortieren, Löschen
 - [ ] Zugang über Kalender-Sidebar
 - [ ] Memos-Tab in Kalender-Seite
@@ -778,6 +805,7 @@ Enthält:
   ```
 
 **2f — Aktivitäts-Feed** (1 Tag)
+
 - [ ] `ActivityFeed.tsx` — Side-Panel mit letzten 50 Aktionen
 - [ ] SSE-basiert oder 60s-Polling
 - [ ] Anzeige: Avatar, Aktion-Text, Zeitstempel
@@ -788,10 +816,12 @@ Enthält:
   ```
 
 **2g — Task-Checklisten** (1 Tag)
+
 - [ ] Checklist-Items in `TaskEditorDialog`
 - [ ] Abhaken per Checkbox, Hinzufügen per Enter, Löschen per Button
 
 **Acceptance Criteria Phase 2 (komplett):**
+
 - Event erstellen mit Farbe → Chip zeigt Farbe auf Kalender
 - Event per Drag-and-Drop verschieben → Backend wird aktualisiert
 - Event anklicken → Detail-Sheet öffnet (nicht direkt Editor)
@@ -803,11 +833,11 @@ Enthält:
 
 **Risiken Phase 2:**
 
-| Risiko | Wahrscheinlichkeit | Maßnahme |
-|--------|-------------------|----------|
-| FullCalendar Drag-and-Drop + SSE Race Condition | Mittel | Optimistic Update + `version`-Check |
-| EventDetailSheet mobile Layout | Niedrig | Responsive Tailwind-Classes |
-| SSE-Verbindung bricht ab | Mittel | Auto-Reconnect bereits im SSE-Client |
+| Risiko                                          | Wahrscheinlichkeit | Maßnahme                             |
+| ----------------------------------------------- | ------------------ | ------------------------------------ |
+| FullCalendar Drag-and-Drop + SSE Race Condition | Mittel             | Optimistic Update + `version`-Check  |
+| EventDetailSheet mobile Layout                  | Niedrig            | Responsive Tailwind-Classes          |
+| SSE-Verbindung bricht ab                        | Mittel             | Auto-Reconnect bereits im SSE-Client |
 
 ---
 
@@ -830,6 +860,7 @@ Enthält:
 - [ ] SSE-Broadcasts für Kommentare, Memos, Aktivitäten
 
 **Acceptance Criteria:**
+
 - Alle neuen Endpunkte liefern korrekte HTTP-Status-Codes
 - Kommentare werden nur Kalender-Mitgliedern angezeigt (kein IDOR)
 - Activity-Log Cursor-Pagination funktioniert korrekt
@@ -843,6 +874,7 @@ Enthält:
 **Ziel**: Kotlin Compose App mit Offline-First-Architektur
 
 **Deliverables:**
+
 - [ ] Room-DB Entities: `EventEntity`, `TaskEntity`, `CalendarEntity`, `PendingMutationEntity`
 - [ ] Offline Mutation Queue: lokale Änderungen bei fehlender Verbindung speichern
 - [ ] WorkManager Sync Job: Konfliktlösung + Push beim Reconnect
@@ -852,6 +884,7 @@ Enthält:
 - [ ] `label_color`, `url`, `is_pinned` in Room-Entities und UI
 
 **Acceptance Criteria:**
+
 - Offline Event erstellen → bei Sync im Backend und anderen Clients sichtbar
 - Konflikt-Dialog erscheint wenn Server-Version neuer als lokale Version
 - Push-Benachrichtigung für Reminder wird um korrekte Uhrzeit ausgelöst
@@ -859,6 +892,7 @@ Enthält:
 ---
 
 ### Phase 5: Self-Hosting Deployment (bereits großteils vorhanden)
+
 **Status**: ✅ Grundstruktur fertig
 
 - Docker Compose (dev + prod) ✅
@@ -869,6 +903,7 @@ Enthält:
 - CI/CD (GitHub Actions) ✅
 
 **Noch fehlend:**
+
 - [ ] Uptime Kuma Monitoring-Config im Docker Compose
 - [ ] `HEALTHCHECK` im Backend-Dockerfile
 - [ ] Disk-Space-Alert-Script (`df -h` > 80% → ntfy-Alarm)
@@ -1178,16 +1213,16 @@ test('Gleicher Nutzer: Event erstellen → sehen → löschen', ...)
 
 ### Kritische Test-Cases (Sicherheit & Konsistenz)
 
-| Test | Priorität |
-|------|-----------|
-| IDOR: Nicht-Mitglied kann Events anderer Kalender nicht lesen | Kritisch |
-| Mass Assignment: `role`-Feld in invite-Body wird ignoriert | Kritisch |
-| SQL-Injection via Event-Titel in Search | Kritisch |
-| XSS via Kommentar-Body (React auto-escape) | Kritisch |
-| Concurrent Update: zwei Nutzer editieren gleiche Version | Hoch |
-| Wiederkehrendes Event: einzelne Ausnahme editieren | Hoch |
-| Offline Android: Task erstellen → Sync bei Reconnect | Hoch |
-| Rolle: Member kann Kalender nicht löschen | Hoch |
+| Test                                                          | Priorität |
+| ------------------------------------------------------------- | --------- |
+| IDOR: Nicht-Mitglied kann Events anderer Kalender nicht lesen | Kritisch  |
+| Mass Assignment: `role`-Feld in invite-Body wird ignoriert    | Kritisch  |
+| SQL-Injection via Event-Titel in Search                       | Kritisch  |
+| XSS via Kommentar-Body (React auto-escape)                    | Kritisch  |
+| Concurrent Update: zwei Nutzer editieren gleiche Version      | Hoch      |
+| Wiederkehrendes Event: einzelne Ausnahme editieren            | Hoch      |
+| Offline Android: Task erstellen → Sync bei Reconnect          | Hoch      |
+| Rolle: Member kann Kalender nicht löschen                     | Hoch      |
 
 ---
 
@@ -1232,6 +1267,7 @@ healthcheck:
 ```
 
 Backend `/health`-Response:
+
 ```json
 {
   "status": "ok",
@@ -1245,7 +1281,7 @@ Backend `/health`-Response:
 
 - **Uptime Kuma** (Docker Container) überwacht:
   - Backend `/health` alle 60s
-  - Frontend alle 60s  
+  - Frontend alle 60s
   - Postgres über TCP
 - **Alerts via ntfy**: Disk > 80%, Container restart > 3x, DB-Verbindungsfehler
 - **Logging**: Strukturiertes JSON via Pino, Docker log-Rotation (`max-size: 50m, max-file: 3`)
@@ -1284,59 +1320,60 @@ docker compose up -d
 
 ### Kalender & Events
 
-| Feature | Backend | Web | Android | Priorität |
-|---------|---------|-----|---------|-----------|
-| Mehrere Kalender pro Nutzer | ✅ | ✅ | ✅ | - |
-| Kalender-Farbe | ✅ | ✅ | ✅ | - |
-| Kalender-Titelbild | ❌ | ❌ | ❌ | Niedrig |
-| Kalender-Reihenfolge sortieren | ❌ | ❌ | ❌ | Niedrig |
-| Mitglieder einladen | ✅ | ✅ | ✅ | - |
-| Mitglied entfernen | ✅ | ✅ | ❌ | Mittel |
-| Benachrichtigungen stummschalten | ❌ | ❌ | ❌ | Mittel |
-| Event erstellen (Basis) | ✅ | ✅ | ✅ | - |
-| Event bearbeiten / löschen | ✅ | ✅ | ✅ | - |
-| Wiederholende Events (RRULE) | ✅ | ✅ (raw) | ✅ | - |
-| Wiederholung-Dropdown (UX) | ✅ | ❌ | ❌ | Hoch |
-| Event-Label-Farbe | ✅ | ❌ | ❌ | Hoch |
-| Event-URL | ✅ | ❌ | ❌ | Hoch |
-| Event-Reminder | ✅ | ❌ | ❌ | Hoch |
-| Event-Teilnahme-Status | ✅ | ❌ | ❌ | Hoch |
-| Event-Detail-Sheet | - | ❌ | ❌ | Hoch |
-| Event-Drag-and-Drop | - | ❌ | - | Hoch |
-| Event anheften | ❌ | ❌ | ❌ | Mittel |
-| Event duplizieren | ❌ | ❌ | ❌ | Mittel |
-| Event suchen | ❌ | ❌ | ❌ | Hoch |
-| Event-Kommentare | ❌ | ❌ | ❌ | Hoch |
-| Monats-Ansicht | ✅ | ✅ | ✅ | - |
-| Wochen-Ansicht | ✅ | ✅ | ✅ | - |
-| Tag-Ansicht | ✅ | ✅ | ✅ | - |
+| Feature                          | Backend | Web      | Android | Priorität |
+| -------------------------------- | ------- | -------- | ------- | --------- |
+| Mehrere Kalender pro Nutzer      | ✅      | ✅       | ✅      | -         |
+| Kalender-Farbe                   | ✅      | ✅       | ✅      | -         |
+| Kalender-Titelbild               | ❌      | ❌       | ❌      | Niedrig   |
+| Kalender-Reihenfolge sortieren   | ❌      | ❌       | ❌      | Niedrig   |
+| Mitglieder einladen              | ✅      | ✅       | ✅      | -         |
+| Mitglied entfernen               | ✅      | ✅       | ❌      | Mittel    |
+| Benachrichtigungen stummschalten | ❌      | ❌       | ❌      | Mittel    |
+| Event erstellen (Basis)          | ✅      | ✅       | ✅      | -         |
+| Event bearbeiten / löschen       | ✅      | ✅       | ✅      | -         |
+| Wiederholende Events (RRULE)     | ✅      | ✅ (raw) | ✅      | -         |
+| Wiederholung-Dropdown (UX)       | ✅      | ❌       | ❌      | Hoch      |
+| Event-Label-Farbe                | ✅      | ❌       | ❌      | Hoch      |
+| Event-URL                        | ✅      | ❌       | ❌      | Hoch      |
+| Event-Reminder                   | ✅      | ❌       | ❌      | Hoch      |
+| Event-Teilnahme-Status           | ✅      | ❌       | ❌      | Hoch      |
+| Event-Detail-Sheet               | -       | ❌       | ❌      | Hoch      |
+| Event-Drag-and-Drop              | -       | ❌       | -       | Hoch      |
+| Event anheften                   | ❌      | ❌       | ❌      | Mittel    |
+| Event duplizieren                | ❌      | ❌       | ❌      | Mittel    |
+| Event suchen                     | ❌      | ❌       | ❌      | Hoch      |
+| Event-Kommentare                 | ❌      | ❌       | ❌      | Hoch      |
+| Monats-Ansicht                   | ✅      | ✅       | ✅      | -         |
+| Wochen-Ansicht                   | ✅      | ✅       | ✅      | -         |
+| Tag-Ansicht                      | ✅      | ✅       | ✅      | -         |
 
 ### Tasks
 
-| Feature | Backend | Web | Android | Priorität |
-|---------|---------|-----|---------|-----------|
-| Task erstellen / bearbeiten | ✅ | ✅ | ✅ | - |
-| Task-Priorität | ✅ | ✅ | ✅ | - |
-| Task-Status (Kanban) | ✅ | ✅ | ✅ | - |
-| Task-Zuweisung | ✅ | ✅ | ✅ | - |
-| Task mit Event verknüpfen | ✅ | ❌ | ❌ | Mittel |
-| Task-Checklisten | ❌ | ❌ | ❌ | Hoch |
+| Feature                     | Backend | Web | Android | Priorität |
+| --------------------------- | ------- | --- | ------- | --------- |
+| Task erstellen / bearbeiten | ✅      | ✅  | ✅      | -         |
+| Task-Priorität              | ✅      | ✅  | ✅      | -         |
+| Task-Status (Kanban)        | ✅      | ✅  | ✅      | -         |
+| Task-Zuweisung              | ✅      | ✅  | ✅      | -         |
+| Task mit Event verknüpfen   | ✅      | ❌  | ❌      | Mittel    |
+| Task-Checklisten            | ❌      | ❌  | ❌      | Hoch      |
 
 ### Sonstige Features
 
-| Feature | Backend | Web | Android | Priorität |
-|---------|---------|-----|---------|-----------|
-| Memos (datumlose Notizen) | ❌ | ❌ | ❌ | Mittel |
-| Aktivitäts-Feed | ❌ | ❌ | ❌ | Mittel |
-| SSE Echtzeit-Sync | ✅ | ✅ | - | - |
-| Offline-First | - | - | ✅ | - |
-| Push-Benachrichtigungen (ntfy) | ✅ (partial) | ✅ | ✅ | Mittel |
-| Konfliktauflösung | ✅ | ✅ | ✅ | - |
-| JWT Auth + Refresh-Rotation | ✅ | ✅ | ✅ | - |
-| Docker Compose Self-Hosting | ✅ | ✅ | - | - |
-| Backup / Restore | ✅ | - | - | - |
+| Feature                        | Backend      | Web | Android | Priorität |
+| ------------------------------ | ------------ | --- | ------- | --------- |
+| Memos (datumlose Notizen)      | ❌           | ❌  | ❌      | Mittel    |
+| Aktivitäts-Feed                | ❌           | ❌  | ❌      | Mittel    |
+| SSE Echtzeit-Sync              | ✅           | ✅  | -       | -         |
+| Offline-First                  | -            | -   | ✅      | -         |
+| Push-Benachrichtigungen (ntfy) | ✅ (partial) | ✅  | ✅      | Mittel    |
+| Konfliktauflösung              | ✅           | ✅  | ✅      | -         |
+| JWT Auth + Refresh-Rotation    | ✅           | ✅  | ✅      | -         |
+| Docker Compose Self-Hosting    | ✅           | ✅  | -       | -         |
+| Backup / Restore               | ✅           | -   | -       | -         |
 
 ### Legende
+
 - ✅ Implementiert und funktionsfähig
 - ❌ Fehlt, muss implementiert werden
 - \- Nicht zutreffend für diese Plattform
