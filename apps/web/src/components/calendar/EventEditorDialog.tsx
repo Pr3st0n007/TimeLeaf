@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
-import type { EventAttachment } from '@timeleaf/shared';
+import type { EventAttachment, EventScope } from '@timeleaf/shared';
+import { RecurrenceScopeDialog } from './RecurrenceScopeDialog';
 import {
   getPreviewKind,
   TEXT_PREVIEW_MAX_BYTES,
@@ -77,6 +78,7 @@ interface EventData {
   label_color?: string | null;
   url?: string | null;
   recurrence_rule?: string;
+  parent_event_id?: string | null;
   status?: string;
   version?: number;
 }
@@ -171,6 +173,14 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(event?.recurrence_rule ?? null);
   const [reminderOffset, setReminderOffset] = useState('');
   const [reminderChanged, setReminderChanged] = useState(false);
+  // When editing a recurring event we ask the user to choose the scope
+  // (this / this_and_future / all). `scopePrompt` controls which dialog is
+  // active. `null` means no scope dialog is open.
+  const [scopePrompt, setScopePrompt] = useState<'save' | 'delete' | null>(null);
+  // A series instance has either its own RRULE (master) or a parent_event_id
+  // (override). Both should trigger the scope dialog on edit/delete.
+  const isRecurring = isEdit && Boolean(event?.recurrence_rule || event?.parent_event_id);
+  const isOverride = isEdit && Boolean(event?.parent_event_id);
   const [error, setError] = useState<string | null>(null);
   // Authenticated blob preview state. Supports image/pdf/audio/video via the
   // blob URL and text via a pre-decoded `text` payload (capped server-side at
@@ -211,7 +221,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   });
 
   const saveMut = useMutation({
-    mutationFn: () => {
+    mutationFn: (scope?: EventScope) => {
       // Convert the wall-clock inputs to UTC using the calendar's display
       // timezone. For all-day events, anchor at 00:00 / 23:59 in that tz.
       const startIso = allDay
@@ -221,7 +231,8 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         ? wallDateToUtc(endAt.slice(0, 10), 23, 59, tz)
         : wallClockToUtc(endAt, tz);
       if (isEdit && event?.id) {
-        return getApiClient().patch(`/api/v1/events/${event.id}`, {
+        const url = scope ? `/api/v1/events/${event.id}?scope=${scope}` : `/api/v1/events/${event.id}`;
+        return getApiClient().patch(url, {
           title,
           description: description || null,
           start_at: startIso,
@@ -261,7 +272,12 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   });
 
   const deleteMut = useMutation({
-    mutationFn: () => getApiClient().delete(`/api/v1/events/${event!.id}`),
+    mutationFn: (scope?: EventScope) => {
+      const url = scope
+        ? `/api/v1/events/${event!.id}?scope=${scope}`
+        : `/api/v1/events/${event!.id}`;
+      return getApiClient().delete(url);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['events'] });
       onClose();
@@ -372,7 +388,11 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
       return;
     }
     setError(null);
-    saveMut.mutate();
+    if (isRecurring) {
+      setScopePrompt('save');
+      return;
+    }
+    saveMut.mutate(undefined);
   }
 
   return (
@@ -712,7 +732,11 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               <button
                 type="button"
                 onClick={() => {
-                  if (window.confirm('Delete this event?')) deleteMut.mutate();
+                  if (isRecurring) {
+                    setScopePrompt('delete');
+                    return;
+                  }
+                  if (window.confirm('Delete this event?')) deleteMut.mutate(undefined);
                 }}
                 disabled={deleteMut.isPending}
                 className="px-4 border border-red-300 text-red-600 py-2 rounded text-sm hover:bg-red-50 disabled:opacity-50"
@@ -731,6 +755,22 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         </form>
         </div>
       </div>
+      {scopePrompt && (
+        <RecurrenceScopeDialog
+          mode={scopePrompt}
+          isOverride={isOverride}
+          onCancel={() => setScopePrompt(null)}
+          onConfirm={(scope) => {
+            const action = scopePrompt;
+            setScopePrompt(null);
+            if (action === 'save') {
+              saveMut.mutate(scope);
+            } else {
+              deleteMut.mutate(scope);
+            }
+          }}
+        />
+      )}
       {preview && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
