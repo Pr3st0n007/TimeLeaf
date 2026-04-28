@@ -1,0 +1,15 @@
+-- up:
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE events DROP COLUMN IF EXISTS timezone;
+
+ALTER TABLE calendars DROP COLUMN IF EXISTS timezone;
+
+-- down:
+ALTER TABLE calendars
+  ADD COLUMN IF NOT EXISTS timezone VARCHAR(64) NOT NULL DEFAULT 'UTC';
+ALTER TABLE events
+  ADD COLUMN IF NOT EXISTS timezone VARCHAR(64);
+ALTER TABLE users
+  DROP COLUMN IF EXISTS use_browser_timezone;

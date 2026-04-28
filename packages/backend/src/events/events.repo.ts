@@ -17,7 +17,6 @@ export interface DbEvent {
   parent_event_id: string | null;
   status: string;
   version: number;
-  timezone: string | null;
   created_at: Date;
   updated_at: Date;
   deleted_at: Date | null;
@@ -73,16 +72,15 @@ export async function createEvent(params: {
   recurrence_rule?: string | null;
   recurrence_until?: Date | null;
   status?: string;
-  timezone?: string | null;
 }): Promise<DbEvent> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`
-    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, timezone)
+    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status)
     VALUES (
       ${params.calendar_id}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
       ${params.start_at}, ${params.end_at}, ${params.all_day ?? false},
       ${params.location ?? null}, ${params.label_color ?? null}, ${params.url ?? null}, ${params.recurrence_rule ?? null}, ${params.recurrence_until ?? null},
-      ${params.status ?? 'confirmed'}, ${params.timezone ?? null}
+      ${params.status ?? 'confirmed'}
     )
     RETURNING *
   `;
@@ -104,7 +102,6 @@ export async function updateEventWithVersionCheck(
     recurrence_rule?: string | null;
     recurrence_until?: Date | null;
     status?: string;
-    timezone?: string | null;
   },
 ): Promise<DbEvent | null> {
   const sql = getDb();
@@ -121,7 +118,6 @@ export async function updateEventWithVersionCheck(
       recurrence_rule = CASE WHEN ${params.recurrence_rule !== undefined}::boolean THEN ${params.recurrence_rule ?? null} ELSE recurrence_rule END,
       recurrence_until = CASE WHEN ${params.recurrence_until !== undefined}::boolean THEN ${params.recurrence_until ?? null} ELSE recurrence_until END,
       status = COALESCE(${params.status ?? null}, status),
-      timezone = CASE WHEN ${params.timezone !== undefined}::boolean THEN ${params.timezone ?? null} ELSE timezone END,
       version = version + 1,
       updated_at = now()
     WHERE id = ${id} AND version = ${version} AND deleted_at IS NULL

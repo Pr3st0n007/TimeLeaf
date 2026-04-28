@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, useEffect } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -8,16 +8,24 @@ import type { DateSelectArg, EventClickArg } from '@fullcalendar/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import type { Event } from '@timeleaf/shared';
+import { useAuthStore } from '@/store/auth.store';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
 import { ConflictDialog } from './ConflictDialog';
-import { wallDateToUtc, utcToWallDate, getBrowserTimezone } from '@/lib/timezones';
+import {
+  TIMEZONES,
+  wallDateToUtc,
+  utcToWallDate,
+  getBrowserTimezone,
+  getEffectiveDisplayTz,
+  getViewTimezoneOverride,
+  setViewTimezoneOverride,
+} from '@/lib/timezones';
 
 interface CalendarFC {
   id: string;
   name: string;
   color: string;
   owner_id: string;
-  timezone?: string;
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
 }
@@ -45,6 +53,17 @@ interface PendingCreate {
 export function CalendarClient() {
   const calendarRef = useRef<FullCalendar>(null);
   const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const [viewTzOverride, setViewTzOverrideState] = useState<string | null>(null);
+  // Hydrate from LocalStorage on the client only, to avoid SSR/CSR mismatches.
+  useEffect(() => {
+    setViewTzOverrideState(getViewTimezoneOverride());
+  }, []);
+  const displayTz = getEffectiveDisplayTz(user, viewTzOverride);
+  const updateViewTz = useCallback((tz: string | null) => {
+    setViewTimezoneOverride(tz);
+    setViewTzOverrideState(tz);
+  }, []);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(null);
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
   const [conflictData, setConflictData] = useState<{ yourChanges: Record<string, unknown>; serverState: Record<string, unknown> } | null>(null);
@@ -109,11 +128,11 @@ export function CalendarClient() {
     (arg: DateSelectArg) => {
       const cal = calendars[0];
       if (!cal) return;
-      const tz = cal.timezone || getBrowserTimezone();
+      const tz = displayTz;
       const startHour = cal.default_event_start_hour ?? 12;
       const durationMin = cal.default_event_duration_minutes ?? 60;
       // For all-day selections from FullCalendar, anchor at the calendar's default
-      // start hour in the calendar's timezone and apply the default duration.
+      // start hour in the display timezone and apply the default duration.
       if (arg.allDay) {
         const dateStr = arg.startStr.slice(0, 10);
         const startIso = wallDateToUtc(dateStr, startHour, 0, tz);
@@ -127,7 +146,7 @@ export function CalendarClient() {
         calendarId: cal.id,
       });
     },
-    [calendars],
+    [calendars, displayTz],
   );
 
   const handleEventClick = useCallback((arg: EventClickArg) => {
@@ -141,12 +160,31 @@ export function CalendarClient() {
 
   return (
     <div className="bg-white rounded-lg shadow p-4">
-      <div className="flex justify-end mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <label className="flex items-center gap-2 text-xs text-gray-600">
+          <span>Timezone:</span>
+          <select
+            value={viewTzOverride ?? '__auto__'}
+            onChange={(e) => updateViewTz(e.target.value === '__auto__' ? null : e.target.value)}
+            className="border border-gray-300 rounded px-2 py-1 text-xs"
+            aria-label="Display timezone"
+          >
+            <option value="__auto__">
+              Auto ({user?.use_browser_timezone ? getBrowserTimezone() : (user?.timezone ?? getBrowserTimezone())})
+            </option>
+            {TIMEZONES.includes(displayTz) || viewTzOverride ? null : (
+              <option value={displayTz}>{displayTz}</option>
+            )}
+            {TIMEZONES.map((tz) => (
+              <option key={tz} value={tz}>{tz}</option>
+            ))}
+          </select>
+        </label>
         <button
           onClick={() => {
             const cal = calendars[0];
             if (!cal) return;
-            const tz = cal.timezone || getBrowserTimezone();
+            const tz = displayTz;
             const startHour = cal.default_event_start_hour ?? 12;
             const durationMin = cal.default_event_duration_minutes ?? 60;
             const today = utcToWallDate(new Date().toISOString(), tz);
@@ -165,6 +203,7 @@ export function CalendarClient() {
         ref={calendarRef}
         plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
         initialView="dayGridMonth"
+        timeZone={displayTz}
         headerToolbar={{
           left: 'prev,next today',
           center: 'title',
@@ -185,6 +224,7 @@ export function CalendarClient() {
           defaultEnd={pendingCreate.end}
           defaultCalendarId={pendingCreate.calendarId}
           calendars={calendars}
+          displayTz={displayTz}
           onClose={() => setPendingCreate(null)}
         />
       )}
@@ -193,6 +233,7 @@ export function CalendarClient() {
         <EventEditorDialog
           event={editingEvent as unknown as Parameters<typeof EventEditorDialog>[0]['event']}
           calendars={calendars}
+          displayTz={displayTz}
           onClose={() => setEditingEvent(null)}
         />
       )}

@@ -26,6 +26,11 @@ export async function ensureSchemaCompatibility(): Promise<void> {
   await sql`ALTER TABLE IF EXISTS events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16)`;
   await sql`ALTER TABLE IF EXISTS events ADD COLUMN IF NOT EXISTS url TEXT`;
 
+  // 004_simplify_timezones: store everything in UTC; timezone is a display concern.
+  await sql`ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE`;
+  await sql`ALTER TABLE IF EXISTS events DROP COLUMN IF EXISTS timezone`;
+  await sql`ALTER TABLE IF EXISTS calendars DROP COLUMN IF EXISTS timezone`;
+
   await sql`
     CREATE TABLE IF NOT EXISTS event_attachments (
       id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),

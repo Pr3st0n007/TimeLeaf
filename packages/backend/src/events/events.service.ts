@@ -58,7 +58,6 @@ export async function createEvent(userId: string, params: {
   recurrence_rule?: string | null;
   recurrence_until?: string | null;
   status?: string;
-  timezone?: string | null;
   reminder_offsets?: number[];
 }) {
   const member = await findMemberByCalendarAndUser(params.calendar_id, userId);
@@ -77,7 +76,6 @@ export async function createEvent(userId: string, params: {
     recurrence_rule: params.recurrence_rule,
     recurrence_until: params.recurrence_until ? new Date(params.recurrence_until) : null,
     status: params.status,
-    timezone: params.timezone,
   });
   if (params.reminder_offsets && params.reminder_offsets.length > 0) {
     await repo.upsertEventReminders(event.id, userId, params.reminder_offsets);
@@ -167,7 +165,6 @@ export async function updateEvent(
   if (params.recurrence_rule !== undefined) updateParams.recurrence_rule = params.recurrence_rule as string | null;
   if (params.recurrence_until !== undefined) updateParams.recurrence_until = params.recurrence_until ? new Date(params.recurrence_until as string) : null;
   if (params.status !== undefined) updateParams.status = params.status as string;
-  if (params.timezone !== undefined) updateParams.timezone = params.timezone as string | null;
 
   const updated = await repo.updateEventWithVersionCheck(id, version, updateParams);
   if (!updated) {

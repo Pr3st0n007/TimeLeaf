@@ -15,7 +15,6 @@ interface Calendar {
   id: string;
   name: string;
   color: string;
-  timezone?: string;
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
 }
@@ -33,7 +32,6 @@ interface EventData {
   url?: string | null;
   recurrence_rule?: string;
   status?: string;
-  timezone?: string | null;
   version?: number;
 }
 
@@ -43,6 +41,11 @@ interface Props {
   defaultEnd?: string;
   defaultCalendarId?: string;
   calendars: Calendar[];
+  /**
+   * Effective display timezone resolved by the parent (view-override > user
+   * settings > browser). Used as the default input timezone.
+   */
+  displayTz?: string;
   onClose: () => void;
 }
 
@@ -111,33 +114,28 @@ function buildRrule(preset: string, startAt: string): string {
   return '';
 }
 
-export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCalendarId, calendars, onClose }: Props) {
+export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCalendarId, calendars, displayTz, onClose }: Props) {
   const queryClient = useQueryClient();
   const isEdit = !!event?.id;
 
   const [calendarId, setCalendarId] = useState(event?.calendar_id ?? defaultCalendarId ?? calendars[0]?.id ?? '');
-  // Resolve the active timezone: explicit on event > selected calendar > browser.
+  // The input timezone is purely a convenience for entry. Defaults to the
+  // effective display timezone resolved by the parent. Times are always stored
+  // as UTC on the server; this dialog never persists a per-event timezone.
   const browserTz = getBrowserTimezone();
-  const initialCalendar = calendars.find((c) => c.id === (event?.calendar_id ?? defaultCalendarId ?? calendars[0]?.id));
-  const [timezone, setTimezone] = useState<string>(
-    event?.timezone ?? initialCalendar?.timezone ?? browserTz,
-  );
-  // Track whether the user explicitly chose a timezone (so changing the calendar
-  // doesn't silently overwrite their choice).
-  const [tzManuallySet, setTzManuallySet] = useState<boolean>(Boolean(event?.timezone));
-  const [showDetails, setShowDetails] = useState<boolean>(Boolean(event?.timezone));
+  const initialDisplayTz = displayTz ?? browserTz;
+  const [timezone, setTimezone] = useState<string>(initialDisplayTz);
+  const [showDetails, setShowDetails] = useState<boolean>(false);
 
   const [title, setTitle] = useState(event?.title ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
   const [startAt, setStartAt] = useState(() => {
-    const tz = event?.timezone ?? initialCalendar?.timezone ?? browserTz;
     const iso = event?.start_at ?? defaultStart ?? new Date().toISOString();
-    return utcToWallClock(iso, tz);
+    return utcToWallClock(iso, initialDisplayTz);
   });
   const [endAt, setEndAt] = useState(() => {
-    const tz = event?.timezone ?? initialCalendar?.timezone ?? browserTz;
     const iso = event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString();
-    return utcToWallClock(iso, tz);
+    return utcToWallClock(iso, initialDisplayTz);
   });
   // Tracks whether the user has manually edited the end time. While false, we
   // auto-shift the end by the same delta as the start so the duration stays
@@ -171,17 +169,14 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
   const saveMut = useMutation({
     mutationFn: () => {
-      // Convert the wall-clock inputs to UTC using the chosen timezone. For
-      // all-day events, anchor at 00:00 / 23:59 in that timezone.
+      // Convert the wall-clock inputs to UTC using the chosen input timezone.
+      // For all-day events, anchor at 00:00 / 23:59 in that timezone.
       const startIso = allDay
         ? wallDateToUtc(startAt.slice(0, 10), 0, 0, timezone)
         : wallClockToUtc(startAt, timezone);
       const endIso = allDay
         ? wallDateToUtc(endAt.slice(0, 10), 23, 59, timezone)
         : wallClockToUtc(endAt, timezone);
-      // Only send timezone when it differs from the browser's, so we don't
-      // pollute the DB for users who didn't override anything.
-      const tzPayload = timezone && timezone !== browserTz ? timezone : null;
       if (isEdit && event?.id) {
         return getApiClient().patch(`/api/v1/events/${event.id}`, {
           title,
@@ -196,7 +191,6 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           // Only include reminder_offsets when the user explicitly changed the reminder
           // to avoid inadvertently clearing existing reminders on the backend.
           ...(reminderChanged && { reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [] }),
-          timezone: tzPayload,
           version: event.version,
         });
       }
@@ -212,7 +206,6 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         label_color: useLabelColor ? labelColor : null,
         recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
         reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
-        timezone: tzPayload,
       });
     },
     onSuccess: () => {
@@ -340,13 +333,14 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div
-        className="bg-white rounded-xl shadow-xl w-full max-w-md p-6"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-label={isEdit ? 'Edit Event' : 'Create Event'}
-      >
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/40" onClick={onClose}>
+      <div className="flex min-h-full items-center justify-center p-4">
+        <div
+          className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 my-4"
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-label={isEdit ? 'Edit Event' : 'Create Event'}
+        >
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-semibold text-gray-800 text-lg">{isEdit ? 'Edit Event' : 'New Event'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
@@ -371,14 +365,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               <label className="block text-xs font-medium text-gray-600 mb-1">Calendar</label>
               <select
                 value={calendarId}
-                onChange={(e) => {
-                  const newId = e.target.value;
-                  setCalendarId(newId);
-                  if (!tzManuallySet) {
-                    const cal = calendars.find((c) => c.id === newId);
-                    if (cal?.timezone) setTimezone(cal.timezone);
-                  }
-                }}
+                onChange={(e) => setCalendarId(e.target.value)}
                 className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
               >
                 {calendars.map((c) => (
@@ -598,10 +585,10 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             </button>
             {showDetails && (
               <div className="mt-2">
-                <label className="block text-xs font-medium text-gray-600 mb-1">Timezone</label>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Input timezone</label>
                 <select
                   value={timezone}
-                  onChange={(e) => { setTimezone(e.target.value); setTzManuallySet(true); }}
+                  onChange={(e) => setTimezone(e.target.value)}
                   className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
                 >
                   {TIMEZONES.includes(timezone) ? null : <option value={timezone}>{timezone}</option>}
@@ -610,7 +597,8 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                   ))}
                 </select>
                 <p className="mt-1 text-xs text-gray-500">
-                  Stored as UTC; displayed wall-clock matches the selected timezone.
+                  Used only to convert your input to UTC. Always stored as UTC and shown
+                  in the calendar&apos;s display timezone.
                 </p>
               </div>
             )}
@@ -645,6 +633,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             </button>
           </div>
         </form>
+        </div>
       </div>
     </div>
   );

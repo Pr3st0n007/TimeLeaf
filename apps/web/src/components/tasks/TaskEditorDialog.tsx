@@ -79,11 +79,12 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div
-        className="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 m-4"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/40" onClick={onClose}>
+      <div className="flex min-h-full items-center justify-center p-4">
+        <div
+          className="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 my-4"
+          onClick={(e) => e.stopPropagation()}
+        >
         <h2 className="text-lg font-semibold text-gray-800 mb-4">{isEdit ? 'Edit task' : 'New task'}</h2>
 
         {error && <p className="text-red-500 text-sm bg-red-50 p-2 rounded mb-3">{error}</p>}
@@ -202,6 +203,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
               {saveMut.isPending ? 'Saving…' : isEdit ? 'Save' : 'Create'}
             </button>
           </div>
+        </div>
         </div>
       </div>
     </div>

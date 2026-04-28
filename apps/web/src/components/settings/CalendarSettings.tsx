@@ -2,25 +2,20 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import { TIMEZONES } from '@/lib/timezones';
-import { useAuthStore } from '@/store/auth.store';
 
 interface Calendar {
   id: string;
   name: string;
   color: string;
-  timezone: string;
   default_event_duration_minutes: number;
   default_event_start_hour: number;
 }
 
 export function CalendarSettings() {
   const queryClient = useQueryClient();
-  const userTz = useAuthStore((s) => s.user?.timezone) ?? 'UTC';
 
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState('#2E6F40');
-  const [newTimezone, setNewTimezone] = useState(userTz);
   const [newDuration, setNewDuration] = useState(60);
   const [newStartHour, setNewStartHour] = useState(12);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +32,6 @@ export function CalendarSettings() {
       getApiClient().post('/api/v1/calendars', {
         name: newName,
         color: newColor,
-        timezone: newTimezone,
         default_event_duration_minutes: newDuration,
         default_event_start_hour: newStartHour,
       }),
@@ -83,18 +77,6 @@ export function CalendarSettings() {
             />
           </label>
           <label className="flex flex-col gap-1 text-xs text-gray-600">
-            Timezone
-            <select
-              value={newTimezone}
-              onChange={(e) => setNewTimezone(e.target.value)}
-              className="border border-gray-300 rounded px-3 py-2 text-sm"
-            >
-              {TIMEZONES.map((tz) => (
-                <option key={tz} value={tz}>{tz}</option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs text-gray-600">
             Default duration (min)
             <input
               type="number"
@@ -136,7 +118,6 @@ function CalendarRow({ calendar }: { calendar: Calendar }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(calendar.name);
   const [color, setColor] = useState(calendar.color);
-  const [timezone, setTimezone] = useState(calendar.timezone);
   const [duration, setDuration] = useState(calendar.default_event_duration_minutes);
   const [startHour, setStartHour] = useState(calendar.default_event_start_hour);
   const [err, setErr] = useState<string | null>(null);
@@ -146,7 +127,6 @@ function CalendarRow({ calendar }: { calendar: Calendar }) {
       getApiClient().patch(`/api/v1/calendars/${calendar.id}`, {
         name,
         color,
-        timezone,
         default_event_duration_minutes: duration,
         default_event_start_hour: startHour,
       }),
@@ -165,7 +145,7 @@ function CalendarRow({ calendar }: { calendar: Calendar }) {
         <div className="flex-1 min-w-0">
           <div className="text-sm text-gray-800 truncate">{calendar.name}</div>
           <div className="text-xs text-gray-500">
-            {calendar.timezone} · default {calendar.default_event_duration_minutes} min @ {String(calendar.default_event_start_hour).padStart(2, '0')}:00
+            default {calendar.default_event_duration_minutes} min @ {String(calendar.default_event_start_hour).padStart(2, '0')}:00
           </div>
         </div>
         <button
@@ -197,18 +177,6 @@ function CalendarRow({ calendar }: { calendar: Calendar }) {
             onChange={(e) => setColor(e.target.value)}
             className="h-9 w-full cursor-pointer border border-gray-300 rounded"
           />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-gray-600">
-          Timezone
-          <select
-            value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
-            className="border border-gray-300 rounded px-3 py-2 text-sm"
-          >
-            {TIMEZONES.map((tz) => (
-              <option key={tz} value={tz}>{tz}</option>
-            ))}
-          </select>
         </label>
         <label className="flex flex-col gap-1 text-xs text-gray-600">
           Default duration (min)

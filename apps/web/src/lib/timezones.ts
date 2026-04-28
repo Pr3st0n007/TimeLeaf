@@ -119,3 +119,47 @@ export function wallDateToUtc(date: string, hour: number, minute: number, tz: st
   const local = `${date}T${pad2(h)}:${pad2(m)}`;
   return wallClockToUtc(local, tz || 'UTC');
 }
+
+// --- Display-timezone resolution & view override (LocalStorage) ---
+
+const VIEW_TZ_STORAGE_KEY = 'tl.viewTz';
+
+interface UserTzPreference {
+  timezone?: string | null;
+  use_browser_timezone?: boolean | null;
+}
+
+// Resolve the effective display timezone:
+//   1. Explicit view-override (e.g. calendar TZ switcher), if provided
+//   2. user.use_browser_timezone === true → browser tz
+//   3. user.timezone, falling back to browser tz, falling back to 'UTC'
+export function getEffectiveDisplayTz(
+  user: UserTzPreference | null | undefined,
+  viewOverride?: string | null,
+): string {
+  if (viewOverride) return viewOverride;
+  if (user?.use_browser_timezone) return getBrowserTimezone();
+  return user?.timezone || getBrowserTimezone() || 'UTC';
+}
+
+export function getViewTimezoneOverride(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(VIEW_TZ_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setViewTimezoneOverride(tz: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (tz) {
+      window.localStorage.setItem(VIEW_TZ_STORAGE_KEY, tz);
+    } else {
+      window.localStorage.removeItem(VIEW_TZ_STORAGE_KEY);
+    }
+  } catch {
+    // ignore quota / disabled storage
+  }
+}

@@ -13,6 +13,7 @@ export async function updateMe(
     display_name?: string;
     avatar_url?: string | null;
     timezone?: string;
+    use_browser_timezone?: boolean;
   },
 ) {
   const updated = await repo.updateUser(userId, params);

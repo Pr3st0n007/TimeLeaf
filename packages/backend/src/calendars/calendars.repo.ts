@@ -48,7 +48,6 @@ export async function createCalendar(params: {
   color: string;
   description?: string | null;
   is_default: boolean;
-  timezone: string;
   default_event_duration_minutes: number;
   default_event_start_hour: number;
 }): Promise<DbCalendar> {
@@ -56,11 +55,11 @@ export async function createCalendar(params: {
   const rows = await sql<DbCalendar[]>`
     INSERT INTO calendars (
       owner_id, name, color, description, is_default,
-      timezone, default_event_duration_minutes, default_event_start_hour
+      default_event_duration_minutes, default_event_start_hour
     )
     VALUES (
       ${params.owner_id}, ${params.name}, ${params.color}, ${params.description ?? null}, ${params.is_default},
-      ${params.timezone}, ${params.default_event_duration_minutes}, ${params.default_event_start_hour}
+      ${params.default_event_duration_minutes}, ${params.default_event_start_hour}
     )
     RETURNING *
   `;
@@ -86,7 +85,6 @@ export async function updateCalendar(id: string, params: {
   name?: string;
   color?: string;
   description?: string | null;
-  timezone?: string;
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
 }): Promise<DbCalendar | null> {
@@ -96,7 +94,6 @@ export async function updateCalendar(id: string, params: {
       name = COALESCE(${params.name ?? null}, name),
       color = COALESCE(${params.color ?? null}, color),
       description = CASE WHEN ${params.description !== undefined}::boolean THEN ${params.description ?? null} ELSE description END,
-      timezone = COALESCE(${params.timezone ?? null}, timezone),
       default_event_duration_minutes = COALESCE(${params.default_event_duration_minutes ?? null}, default_event_duration_minutes),
       default_event_start_hour = COALESCE(${params.default_event_start_hour ?? null}, default_event_start_hour),
       updated_at = now()

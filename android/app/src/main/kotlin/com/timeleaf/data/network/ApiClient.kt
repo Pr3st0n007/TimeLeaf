@@ -28,6 +28,7 @@ data class UserDto(
     val display_name: String,
     val avatar_url: String?,
     val timezone: String,
+    val use_browser_timezone: Boolean = false,
     val created_at: String,
     val updated_at: String,
 )

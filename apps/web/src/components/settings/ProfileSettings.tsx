@@ -4,26 +4,26 @@ import { useMutation } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import type { User } from '@timeleaf/shared';
-
-const TIMEZONES = [
-  'UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
-  'America/Toronto', 'Europe/London', 'Europe/Berlin', 'Europe/Paris', 'Europe/Amsterdam',
-  'Europe/Madrid', 'Europe/Rome', 'Europe/Warsaw', 'Europe/Stockholm', 'Europe/Zurich',
-  'Asia/Tokyo', 'Asia/Seoul', 'Asia/Shanghai', 'Asia/Kolkata', 'Asia/Dubai',
-  'Australia/Sydney', 'Australia/Melbourne', 'Pacific/Auckland',
-];
+import { TIMEZONES, getBrowserTimezone } from '@/lib/timezones';
 
 export function ProfileSettings() {
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
   const [displayName, setDisplayName] = useState(user?.display_name ?? '');
   const [timezone, setTimezone] = useState(user?.timezone ?? 'UTC');
+  const [useBrowserTz, setUseBrowserTz] = useState<boolean>(user?.use_browser_timezone ?? false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const browserTz = getBrowserTimezone();
+
   const saveMut = useMutation({
     mutationFn: () =>
-      getApiClient().patch<User>('/api/v1/users/me', { display_name: displayName, timezone }),
+      getApiClient().patch<User>('/api/v1/users/me', {
+        display_name: displayName,
+        timezone,
+        use_browser_timezone: useBrowserTz,
+      }),
     onSuccess: (res) => {
       if (res.data) setUser(res.data);
       setSuccess(true);
@@ -62,16 +62,30 @@ export function ProfileSettings() {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Timezone</label>
+          <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
+            <input
+              type="checkbox"
+              checked={useBrowserTz}
+              onChange={(e) => setUseBrowserTz(e.target.checked)}
+              className="h-4 w-4"
+            />
+            Use browser timezone ({browserTz})
+          </label>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Default timezone</label>
           <select
             value={timezone}
             onChange={(e) => setTimezone(e.target.value)}
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            disabled={useBrowserTz}
+            className="w-full border border-gray-300 rounded px-3 py-2 text-sm disabled:bg-gray-50 disabled:text-gray-500"
           >
+            {TIMEZONES.includes(timezone) ? null : <option value={timezone}>{timezone}</option>}
             {TIMEZONES.map((tz) => (
               <option key={tz} value={tz}>{tz}</option>
             ))}
           </select>
+          <p className="mt-1 text-xs text-gray-500">
+            All event times are stored in UTC and shown in your effective timezone.
+          </p>
         </div>
 
         <button

@@ -20,7 +20,6 @@ export const EventSchema = z.object({
   parent_event_id: z.string().uuid().nullable(),
   status: EventStatusSchema.default('confirmed'),
   version: z.number().int().positive(),
-  timezone: z.string().min(1).max(64).nullable().default(null),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
   deleted_at: z.string().datetime().nullable(),
@@ -39,7 +38,6 @@ export const CreateEventSchema = z.object({
   recurrence_rule: z.string().optional().nullable(),
   recurrence_until: z.string().datetime().optional().nullable(),
   status: EventStatusSchema.optional().default('confirmed'),
-  timezone: z.string().min(1).max(64).optional().nullable(),
   reminder_offsets: z.array(z.number().int().min(0)).max(3).optional().default([]),
 });
 
@@ -55,7 +53,6 @@ export const UpdateEventSchema = z.object({
   recurrence_rule: z.string().nullable().optional(),
   recurrence_until: z.string().datetime().nullable().optional(),
   status: EventStatusSchema.optional(),
-  timezone: z.string().min(1).max(64).nullable().optional(),
   reminder_offsets: z.array(z.number().int().min(0)).max(3).optional(),
   version: z.number().int().positive(),
 });

@@ -7,9 +7,12 @@ CREATE TABLE IF NOT EXISTS users (
   display_name VARCHAR(120) NOT NULL,
   avatar_url TEXT,
   timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+  use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS calendars (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -18,7 +21,6 @@ CREATE TABLE IF NOT EXISTS calendars (
   color VARCHAR(16) NOT NULL DEFAULT '#2E6F40',
   description TEXT,
   is_default BOOLEAN NOT NULL DEFAULT FALSE,
-  timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
   default_event_duration_minutes INTEGER NOT NULL DEFAULT 60 CHECK (default_event_duration_minutes > 0 AND default_event_duration_minutes <= 1440),
   default_event_start_hour INTEGER NOT NULL DEFAULT 12 CHECK (default_event_start_hour >= 0 AND default_event_start_hour <= 23),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -27,9 +29,9 @@ CREATE TABLE IF NOT EXISTS calendars (
 );
 
 -- Idempotent additions for existing databases (safe to re-run on upgrades).
-ALTER TABLE calendars ADD COLUMN IF NOT EXISTS timezone VARCHAR(64) NOT NULL DEFAULT 'UTC';
 ALTER TABLE calendars ADD COLUMN IF NOT EXISTS default_event_duration_minutes INTEGER NOT NULL DEFAULT 60;
 ALTER TABLE calendars ADD COLUMN IF NOT EXISTS default_event_start_hour INTEGER NOT NULL DEFAULT 12;
+ALTER TABLE calendars DROP COLUMN IF EXISTS timezone;
 
 CREATE TABLE IF NOT EXISTS calendar_members (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -60,14 +62,13 @@ CREATE TABLE IF NOT EXISTS events (
   parent_event_id UUID REFERENCES events(id),
   status VARCHAR(16) NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'tentative', 'cancelled')),
   version INTEGER NOT NULL DEFAULT 1,
-  timezone VARCHAR(64),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   deleted_at TIMESTAMPTZ,
   CHECK (end_at > start_at)
 );
 
-ALTER TABLE events ADD COLUMN IF NOT EXISTS timezone VARCHAR(64);
+ALTER TABLE events DROP COLUMN IF EXISTS timezone;
 
 ALTER TABLE events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16);
 ALTER TABLE events ADD COLUMN IF NOT EXISTS url TEXT;
