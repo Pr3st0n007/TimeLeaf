@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import type { EventAttachment } from '@timeleaf/shared';
 import {
-  TIMEZONES,
   getBrowserTimezone,
   utcToWallClock,
   wallClockToUtc,
@@ -119,23 +118,20 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const isEdit = !!event?.id;
 
   const [calendarId, setCalendarId] = useState(event?.calendar_id ?? defaultCalendarId ?? calendars[0]?.id ?? '');
-  // The input timezone is purely a convenience for entry. Defaults to the
-  // effective display timezone resolved by the parent. Times are always stored
-  // as UTC on the server; this dialog never persists a per-event timezone.
-  const browserTz = getBrowserTimezone();
-  const initialDisplayTz = displayTz ?? browserTz;
-  const [timezone, setTimezone] = useState<string>(initialDisplayTz);
-  const [showDetails, setShowDetails] = useState<boolean>(false);
+  // Wall-clock inputs are always interpreted in the calendar's effective
+  // display timezone (view-override > user setting > browser). Storage is
+  // always UTC; this dialog never persists a per-event timezone.
+  const tz = displayTz ?? getBrowserTimezone();
 
   const [title, setTitle] = useState(event?.title ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
   const [startAt, setStartAt] = useState(() => {
     const iso = event?.start_at ?? defaultStart ?? new Date().toISOString();
-    return utcToWallClock(iso, initialDisplayTz);
+    return utcToWallClock(iso, tz);
   });
   const [endAt, setEndAt] = useState(() => {
     const iso = event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString();
-    return utcToWallClock(iso, initialDisplayTz);
+    return utcToWallClock(iso, tz);
   });
   // Tracks whether the user has manually edited the end time. While false, we
   // auto-shift the end by the same delta as the start so the duration stays
@@ -169,14 +165,14 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
   const saveMut = useMutation({
     mutationFn: () => {
-      // Convert the wall-clock inputs to UTC using the chosen input timezone.
-      // For all-day events, anchor at 00:00 / 23:59 in that timezone.
+      // Convert the wall-clock inputs to UTC using the calendar's display
+      // timezone. For all-day events, anchor at 00:00 / 23:59 in that tz.
       const startIso = allDay
-        ? wallDateToUtc(startAt.slice(0, 10), 0, 0, timezone)
-        : wallClockToUtc(startAt, timezone);
+        ? wallDateToUtc(startAt.slice(0, 10), 0, 0, tz)
+        : wallClockToUtc(startAt, tz);
       const endIso = allDay
-        ? wallDateToUtc(endAt.slice(0, 10), 23, 59, timezone)
-        : wallClockToUtc(endAt, timezone);
+        ? wallDateToUtc(endAt.slice(0, 10), 23, 59, tz)
+        : wallClockToUtc(endAt, tz);
       if (isEdit && event?.id) {
         return getApiClient().patch(`/api/v1/events/${event.id}`, {
           title,
@@ -414,8 +410,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             </div>
           </div>
           <p className="text-xs text-gray-500">
-            Times in <span className="font-medium">{timezone}</span>
-            {timezone !== browserTz && <> · your browser is {browserTz}</>}
+            Times in <span className="font-medium">{tz}</span>
           </p>
 
           <div>
@@ -571,37 +566,6 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               <option value="1440">1 day before</option>
               <option value="10080">1 week before</option>
             </select>
-          </div>
-
-          <div className="border-t border-gray-200 pt-3">
-            <button
-              type="button"
-              onClick={() => setShowDetails((v) => !v)}
-              className="flex w-full items-center justify-between text-xs font-medium text-gray-600 hover:text-gray-800"
-              aria-expanded={showDetails}
-            >
-              <span>Details</span>
-              <span aria-hidden="true">{showDetails ? '−' : '+'}</span>
-            </button>
-            {showDetails && (
-              <div className="mt-2">
-                <label className="block text-xs font-medium text-gray-600 mb-1">Input timezone</label>
-                <select
-                  value={timezone}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-                >
-                  {TIMEZONES.includes(timezone) ? null : <option value={timezone}>{timezone}</option>}
-                  {TIMEZONES.map((tz) => (
-                    <option key={tz} value={tz}>{tz}</option>
-                  ))}
-                </select>
-                <p className="mt-1 text-xs text-gray-500">
-                  Used only to convert your input to UTC. Always stored as UTC and shown
-                  in the calendar&apos;s display timezone.
-                </p>
-              </div>
-            )}
           </div>
 
           <div className="flex gap-2 pt-2">
