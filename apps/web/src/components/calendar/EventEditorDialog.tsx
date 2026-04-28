@@ -9,6 +9,8 @@ import {
   wallClockToUtc,
   wallDateToUtc,
 } from '@/lib/timezones';
+import { formatWeekday } from '@/lib/formatting';
+import { usePreferences } from '@/lib/usePreferences';
 
 interface Calendar {
   id: string;
@@ -79,7 +81,6 @@ function replaceDatePart(local: string, dateStr: string): string {
 }
 
 const WEEKDAY_NAMES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
-const WEEKDAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -115,6 +116,7 @@ function buildRrule(preset: string, startAt: string): string {
 
 export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCalendarId, calendars, displayTz, onClose }: Props) {
   const queryClient = useQueryClient();
+  const prefs = usePreferences();
   const isEdit = !!event?.id;
 
   const [calendarId, setCalendarId] = useState(event?.calendar_id ?? defaultCalendarId ?? calendars[0]?.id ?? '');
@@ -535,7 +537,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               <option value="">Does not repeat</option>
               <option value="daily">Daily</option>
               <option value="weekly">
-                {startAt ? `Weekly on ${WEEKDAY_LABELS[new Date(startAt).getDay()]}` : 'Weekly'}
+                {startAt ? `Weekly on ${formatWeekday(startAt.slice(0, 10), prefs)}` : 'Weekly'}
               </option>
               <option value="monthly">Monthly</option>
               <option value="yearly">Yearly</option>

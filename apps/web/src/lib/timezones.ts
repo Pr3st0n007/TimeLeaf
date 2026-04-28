@@ -45,7 +45,7 @@ interface DateParts {
   second: number;
 }
 
-function getZonedParts(date: Date, tz: string): DateParts {
+export function getZonedParts(date: Date, tz: string): DateParts {
   const dtf = new Intl.DateTimeFormat('en-US', {
     timeZone: tz,
     year: 'numeric',

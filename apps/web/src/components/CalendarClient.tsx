@@ -21,6 +21,8 @@ import {
   getViewTimezoneOverride,
   setViewTimezoneOverride,
 } from '@/lib/timezones';
+import { getFullCalendarFormats } from '@/lib/formatting';
+import { usePreferences } from '@/lib/usePreferences';
 
 interface CalendarFC {
   id: string;
@@ -55,6 +57,8 @@ export function CalendarClient() {
   const calendarRef = useRef<FullCalendar>(null);
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
+  const prefs = usePreferences();
+  const fcFormats = getFullCalendarFormats(prefs.timeFormat);
   const [viewTzOverride, setViewTzOverrideState] = useState<string | null>(null);
   // Hydrate from LocalStorage on the client only, to avoid SSR/CSR mismatches.
   useEffect(() => {
@@ -205,6 +209,10 @@ export function CalendarClient() {
         plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin, luxon3Plugin]}
         initialView="dayGridMonth"
         timeZone={displayTz}
+        firstDay={prefs.weekStart}
+        eventTimeFormat={fcFormats.eventTimeFormat}
+        slotLabelFormat={fcFormats.slotLabelFormat}
+        locale={prefs.locale}
         headerToolbar={{
           left: 'prev,next today',
           center: 'title',

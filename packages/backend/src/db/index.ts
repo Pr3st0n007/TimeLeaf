@@ -31,6 +31,20 @@ export async function ensureSchemaCompatibility(): Promise<void> {
   await sql`ALTER TABLE IF EXISTS events DROP COLUMN IF EXISTS timezone`;
   await sql`ALTER TABLE IF EXISTS calendars DROP COLUMN IF EXISTS timezone`;
 
+  // 005_user_format_prefs: per-user date/time format and week-start preferences.
+  await sql`ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS date_format VARCHAR(16) NOT NULL DEFAULT 'auto'`;
+  await sql`ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS time_format VARCHAR(8)  NOT NULL DEFAULT 'auto'`;
+  await sql`ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS week_start  SMALLINT    NOT NULL DEFAULT 1`;
+  await sql`ALTER TABLE IF EXISTS users DROP CONSTRAINT IF EXISTS users_date_format_check`;
+  await sql`ALTER TABLE IF EXISTS users DROP CONSTRAINT IF EXISTS users_time_format_check`;
+  await sql`ALTER TABLE IF EXISTS users DROP CONSTRAINT IF EXISTS users_week_start_check`;
+  await sql`ALTER TABLE IF EXISTS users ADD CONSTRAINT users_date_format_check
+    CHECK (date_format IN ('auto','iso','eu_dot','eu_slash','us_slash','long'))`;
+  await sql`ALTER TABLE IF EXISTS users ADD CONSTRAINT users_time_format_check
+    CHECK (time_format IN ('auto','h24','h12'))`;
+  await sql`ALTER TABLE IF EXISTS users ADD CONSTRAINT users_week_start_check
+    CHECK (week_start IN (0, 1))`;
+
   await sql`
     CREATE TABLE IF NOT EXISTS event_attachments (
       id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
