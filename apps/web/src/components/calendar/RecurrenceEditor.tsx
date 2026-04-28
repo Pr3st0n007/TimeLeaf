@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { RRule, Frequency, Weekday, type Options } from 'rrule';
 import type { UserDisplayPreferences } from '@/lib/usePreferences';
 
-type Mode = '' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'weekdays';
+type Mode = '' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 type MonthlyKind = 'day' | 'nth';
 type YearlyKind = 'date' | 'nth';
 type EndKind = 'never' | 'on' | 'after';
@@ -110,11 +110,7 @@ function parseValue(value: string | null | undefined, start: Date): { spec: Spec
         spec.mode = 'daily';
         return { spec, ok: true };
       case Frequency.WEEKLY: {
-        // "Every weekday" = MO,TU,WE,TH,FR with interval 1
         const days = byweekday.map(rruleWeekdayToJsDay);
-        const isWeekdays = spec.interval === 1 && days.length === 5 &&
-          [1,2,3,4,5].every((d) => days.includes(d));
-        if (isWeekdays) { spec.mode = 'weekdays'; return { spec, ok: true }; }
         spec.mode = 'weekly';
         if (days.length > 0) spec.weeklyDays = new Set(days);
         return { spec, ok: true };
@@ -163,10 +159,6 @@ function buildRRule(spec: Spec, start: Date): string | null {
       opts.byweekday = sorted;
       break;
     }
-    case 'weekdays':
-      opts.freq = Frequency.WEEKLY;
-      opts.byweekday = [RRule.MO, RRule.TU, RRule.WE, RRule.TH, RRule.FR];
-      break;
     case 'monthly':
       opts.freq = Frequency.MONTHLY;
       if (spec.monthlyKind === 'nth') {
@@ -212,9 +204,6 @@ function summarize(spec: Spec, start: Date, locale: string | undefined): string 
   switch (spec.mode) {
     case 'daily':
       core = `${spec.interval > 1 ? `Every ${spec.interval} days` : 'Daily'}`;
-      break;
-    case 'weekdays':
-      core = 'Every weekday (Mon–Fri)';
       break;
     case 'weekly': {
       const days = [...spec.weeklyDays].sort();
@@ -333,7 +322,6 @@ export function RecurrenceEditor({ value, onChange, startAt, prefs }: Props) {
         <option value="weekly">Weekly</option>
         <option value="monthly">Monthly</option>
         <option value="yearly">Yearly</option>
-        <option value="weekdays">Every weekday (Mon–Fri)</option>
       </select>
 
       {parseFailed && (
