@@ -58,7 +58,7 @@ export function CalendarClient() {
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const prefs = usePreferences();
-  const fcFormats = getFullCalendarFormats(prefs.timeFormat);
+  const fcFormats = getFullCalendarFormats(prefs.timeFormat, prefs.dateFormat);
   const [viewTzOverride, setViewTzOverrideState] = useState<string | null>(null);
   // Hydrate from LocalStorage on the client only, to avoid SSR/CSR mismatches.
   useEffect(() => {
@@ -212,6 +212,8 @@ export function CalendarClient() {
         firstDay={prefs.weekStart}
         eventTimeFormat={fcFormats.eventTimeFormat}
         slotLabelFormat={fcFormats.slotLabelFormat}
+        {...(fcFormats.dayHeaderFormat ? { dayHeaderFormat: fcFormats.dayHeaderFormat } : {})}
+        {...(fcFormats.titleFormat ? { titleFormat: fcFormats.titleFormat } : {})}
         locale={prefs.locale}
         headerToolbar={{
           left: 'prev,next today',

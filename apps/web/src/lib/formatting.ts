@@ -118,10 +118,11 @@ export function formatWeekday(input: string | Date, opts: FormatOptions): string
 }
 
 /**
- * Build FullCalendar format objects from the user's `time_format` preference.
- * Returned objects can be spread into `<FullCalendar>` props.
+ * Build FullCalendar format objects from the user's `time_format` and
+ * `date_format` preferences. Returned objects can be spread into `<FullCalendar>`
+ * props.
  */
-export function getFullCalendarFormats(timeFormat: TimeFormat) {
+export function getFullCalendarFormats(timeFormat: TimeFormat, dateFormat: DateFormat = 'auto') {
   const hour12 = timeFormat === 'h12' ? true : timeFormat === 'h24' ? false : undefined;
   // FullCalendar supports Intl-style format options.
   const eventTimeFormat = {
@@ -139,5 +140,56 @@ export function getFullCalendarFormats(timeFormat: TimeFormat) {
       | 'short' | 'narrow' | 'lowercase' | boolean | undefined,
     hour12,
   };
-  return { eventTimeFormat, slotLabelFormat };
+  // dayHeaderFormat: short weekday + numeric day; in week/day views.
+  // For US-style, prefer `M/D`. For ISO/EU, prefer `D.M`. Auto/long fall back
+  // to FullCalendar's locale-driven default.
+  let dayHeaderFormat: Record<string, unknown> | undefined;
+  switch (dateFormat) {
+    case 'iso':
+    case 'eu_dot':
+      dayHeaderFormat = { weekday: 'short', day: '2-digit', month: '2-digit', omitCommas: true };
+      break;
+    case 'eu_slash':
+      dayHeaderFormat = { weekday: 'short', day: '2-digit', month: '2-digit', omitCommas: true };
+      break;
+    case 'us_slash':
+      dayHeaderFormat = { weekday: 'short', month: 'numeric', day: 'numeric', omitCommas: true };
+      break;
+    case 'long':
+      dayHeaderFormat = { weekday: 'long', month: 'long', day: 'numeric', omitCommas: true };
+      break;
+    default:
+      dayHeaderFormat = undefined;
+  }
+  // titleFormat for week/day views: a single date — use the user's chosen format.
+  // Month view default (year + month) is already locale-aware.
+  const titleFormat = dateFormat === 'long'
+    ? { year: 'numeric' as const, month: 'long' as const, day: 'numeric' as const }
+    : undefined;
+  return { eventTimeFormat, slotLabelFormat, dayHeaderFormat, titleFormat };
+}
+
+/**
+ * Format a wall-clock string ("YYYY-MM-DDTHH:MM") or date-only string
+ * ("YYYY-MM-DD") according to the user's preferences without applying any
+ * timezone conversion. Use this for previews of input fields whose value is
+ * already in the user's wall-clock.
+ */
+export function formatWallClock(input: string, opts: FormatOptions): string {
+  if (!input) return '';
+  const dateMatch = input.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/);
+  if (!dateMatch) return input;
+  const [, y, mo, d, h, mi] = dateMatch;
+  const fakeIso = `${y}-${mo}-${d}T${h ?? '00'}:${mi ?? '00'}:00.000Z`;
+  const date = new Date(fakeIso);
+  const datePart = formatDate(`${y}-${mo}-${d}`, opts);
+  if (h == null) return datePart;
+  const hour12 = opts.timeFormat === 'h12' ? true : opts.timeFormat === 'h24' ? false : undefined;
+  const timePart = new Intl.DateTimeFormat(getResolvedLocale(opts.locale), {
+    timeZone: 'UTC',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12,
+  }).format(date);
+  return `${datePart} ${timePart}`;
 }
