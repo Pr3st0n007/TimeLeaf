@@ -1,8 +1,46 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getApiClient } from '@/lib/api';
+import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
+import { useAuthStore } from '@/store/auth.store';
 import type { EventAttachment } from '@timeleaf/shared';
+
+async function downloadAttachment(
+  eventId: string,
+  attachmentId: string,
+  token?: string | null,
+): Promise<Response> {
+  const url = `${resolveApiBaseUrl()}/api/v1/events/${eventId}/attachments/${attachmentId}/download`;
+  return fetch(url, {
+    method: 'GET',
+    credentials: 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+}
+
+/**
+ * Fetch an attachment as a Blob using the current access token. Used for
+ * in-app previews (e.g. PDF viewer) where an <iframe> cannot send the
+ * Authorization header itself.
+ *
+ * On a 401 response the access token is refreshed and the request is retried
+ * once, matching the behaviour of `ApiClient.doFetch`.
+ */
+async function fetchAttachmentBlob(eventId: string, attachmentId: string): Promise<Blob> {
+  let token = useAuthStore.getState().accessToken;
+  let res = await downloadAttachment(eventId, attachmentId, token);
+
+  if (res.status === 401) {
+    await getApiClient().refreshAccessToken();
+    token = useAuthStore.getState().accessToken;
+    res = await downloadAttachment(eventId, attachmentId, token);
+  }
+
+  if (!res.ok) {
+    throw new Error(`Failed to load attachment (HTTP ${res.status})`);
+  }
+  return res.blob();
+}
 import {
   getBrowserTimezone,
   utcToWallClock,
@@ -159,6 +197,17 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [reminderOffset, setReminderOffset] = useState('');
   const [reminderChanged, setReminderChanged] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Authenticated blob preview state (PDF / images).
+  const [preview, setPreview] = useState<{ name: string; url: string; mime: string } | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+
+  // Revoke any object URL when the preview closes / dialog unmounts to avoid
+  // leaking blob references in memory.
+  useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview.url);
+    };
+  }, [preview]);
 
   const attachmentsQuery = useQuery({
     queryKey: ['event-attachments', event?.id],
@@ -552,22 +601,52 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
               {!attachmentsQuery.isError && (
                 <ul className="space-y-1">
-                  {(attachmentsQuery.data ?? []).map((a) => (
-                    <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-gray-700">{a.original_name}</p>
-                        <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => deleteAttachmentMut.mutate(a.id)}
-                        disabled={deleteAttachmentMut.isPending}
-                        className="shrink-0 rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
-                      >
-                        Remove
-                      </button>
-                    </li>
-                  ))}
+                  {(attachmentsQuery.data ?? []).map((a) => {
+                    const canPreview =
+                      a.mime_type === 'application/pdf' || a.mime_type.startsWith('image/');
+                    const isLoadingPreview = previewLoadingId === a.id;
+                    return (
+                      <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-gray-700">{a.original_name}</p>
+                          <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {canPreview && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!event?.id) return;
+                                setPreviewLoadingId(a.id);
+                                setError(null);
+                                try {
+                                  const blob = await fetchAttachmentBlob(event.id, a.id);
+                                  const url = URL.createObjectURL(blob);
+                                  setPreview({ name: a.original_name, url, mime: a.mime_type });
+                                } catch (err) {
+                                  setError((err as Error).message);
+                                } finally {
+                                  setPreviewLoadingId(null);
+                                }
+                              }}
+                              disabled={isLoadingPreview}
+                              className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                            >
+                              {isLoadingPreview ? '…' : 'Preview'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => deleteAttachmentMut.mutate(a.id)}
+                            disabled={deleteAttachmentMut.isPending}
+                            className="rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -647,6 +726,56 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         </form>
         </div>
       </div>
+      {preview && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setPreview(null)}
+          role="dialog"
+          aria-label={`Preview ${preview.name}`}
+        >
+          <div
+            className="flex h-full max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-gray-200 px-4 py-2">
+              <p className="truncate text-sm font-medium text-gray-700">{preview.name}</p>
+              <div className="flex items-center gap-2">
+                <a
+                  href={preview.url}
+                  download={preview.name}
+                  className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
+                >
+                  Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreview(null)}
+                  className="rounded px-2 py-1 text-xl leading-none text-gray-400 hover:text-gray-600"
+                  aria-label="Close preview"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            {preview.mime.startsWith('image/') ? (
+              <div className="flex flex-1 items-center justify-center overflow-auto bg-gray-100 p-4">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={preview.url}
+                  alt={preview.name}
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
+            ) : (
+              <iframe
+                src={preview.url}
+                title={`Preview of ${preview.name}`}
+                className="h-full w-full flex-1 bg-gray-100"
+              />
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
