@@ -52,9 +52,9 @@ import {
   wallClockToUtc,
   wallDateToUtc,
 } from '@/lib/timezones';
-import { formatWallClock } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
 import { WallTimePicker } from './WallTimePicker';
+import { WallDatePicker } from './WallDatePicker';
 import { RecurrenceEditor } from './RecurrenceEditor';
 
 interface Calendar {
@@ -429,26 +429,28 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             <label htmlFor="allDay" className="text-sm text-gray-700">All day</label>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Start</label>
-              {allDay ? (
-                <input
-                  type="date"
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-gray-600">When</span>
+              <span
+                className="text-xs px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full"
+                title="Timezone used for this event's wall-clock times"
+              >
+                {tz}
+              </span>
+            </div>
+            <div className="grid grid-cols-[3rem_1fr] items-center gap-x-3 gap-y-2">
+              <label htmlFor="event-start-date" className="text-xs text-gray-600">Start</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <WallDatePicker
                   value={startAt.slice(0, 10)}
-                  onChange={(e) => handleStartChange(replaceDatePart(startAt, e.target.value))}
-                  className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
+                  onChange={(d) => handleStartChange(replaceDatePart(startAt, d))}
+                  dateFormat={prefs.dateFormat}
+                  locale={prefs.locale}
+                  ariaLabel="Start date"
                   required
                 />
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="date"
-                    value={startAt.slice(0, 10)}
-                    onChange={(e) => handleStartChange(replaceDatePart(startAt, e.target.value))}
-                    className="border border-gray-300 rounded px-2 py-1.5 text-sm"
-                    required
-                  />
+                {!allDay && (
                   <WallTimePicker
                     value={startAt.slice(11, 16)}
                     onChange={(t) => handleStartChange(replaceTimePart(startAt, t))}
@@ -456,30 +458,20 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                     locale={prefs.locale}
                     ariaLabel="Start time"
                   />
-                </div>
-              )}
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">End</label>
-              {allDay ? (
-                <input
-                  type="date"
+                )}
+              </div>
+              <label htmlFor="event-end-date" className="text-xs text-gray-600">End</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <WallDatePicker
                   value={endAt.slice(0, 10)}
+                  onChange={(d) => handleEndChange(replaceDatePart(endAt, d))}
+                  dateFormat={prefs.dateFormat}
+                  locale={prefs.locale}
                   min={startAt.slice(0, 10)}
-                  onChange={(e) => handleEndChange(replaceDatePart(endAt, e.target.value))}
-                  className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
+                  ariaLabel="End date"
                   required
                 />
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="date"
-                    value={endAt.slice(0, 10)}
-                    min={startAt.slice(0, 10)}
-                    onChange={(e) => handleEndChange(replaceDatePart(endAt, e.target.value))}
-                    className="border border-gray-300 rounded px-2 py-1.5 text-sm"
-                    required
-                  />
+                {!allDay && (
                   <WallTimePicker
                     value={endAt.slice(11, 16)}
                     onChange={(t) => handleEndChange(replaceTimePart(endAt, t))}
@@ -487,16 +479,10 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                     locale={prefs.locale}
                     ariaLabel="End time"
                   />
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
-          <p className="text-xs text-gray-500">
-            <span>{formatWallClock(allDay ? startAt.slice(0, 10) : startAt, prefs)}</span>
-            <span className="mx-1">→</span>
-            <span>{formatWallClock(allDay ? endAt.slice(0, 10) : endAt, prefs)}</span>
-            <span className="ml-2">({tz})</span>
-          </p>
 
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Location</label>
