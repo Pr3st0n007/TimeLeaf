@@ -47,9 +47,10 @@ import {
   wallClockToUtc,
   wallDateToUtc,
 } from '@/lib/timezones';
-import { formatWeekday, formatWallClock } from '@/lib/formatting';
+import { formatWallClock } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
 import { WallTimePicker } from './WallTimePicker';
+import { RecurrenceEditor } from './RecurrenceEditor';
 
 interface Calendar {
   id: string;
@@ -126,38 +127,10 @@ function replaceTimePart(local: string, timeStr: string): string {
   return `${date}T${time}`;
 }
 
-const WEEKDAY_NAMES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
-
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function detectRecurrencePreset(rrule: string | null | undefined): string {
-  if (!rrule) return '';
-  if (rrule === 'FREQ=DAILY') return 'daily';
-  if (/^FREQ=WEEKLY;BYDAY=/.test(rrule)) {
-    // Only treat as the simple 'weekly' preset when a single weekday is specified.
-    // Multi-day rules (e.g. BYDAY=MO,WE) or extra params are preserved as 'custom'
-    // so they are not silently collapsed to a single day on save.
-    const match = rrule.match(/^FREQ=WEEKLY;BYDAY=([A-Z]{2})$/);
-    return match ? 'weekly' : 'custom';
-  }
-  if (rrule === 'FREQ=MONTHLY') return 'monthly';
-  if (rrule === 'FREQ=YEARLY') return 'yearly';
-  return 'custom';
-}
-
-function buildRrule(preset: string, startAt: string): string {
-  if (preset === 'daily') return 'FREQ=DAILY';
-  if (preset === 'weekly') {
-    const day = startAt ? new Date(startAt).getDay() : 1;
-    return `FREQ=WEEKLY;BYDAY=${WEEKDAY_NAMES[day]}`;
-  }
-  if (preset === 'monthly') return 'FREQ=MONTHLY';
-  if (preset === 'yearly') return 'FREQ=YEARLY';
-  return '';
 }
 
 export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCalendarId, calendars, displayTz, onClose }: Props) {
@@ -190,10 +163,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [url, setUrl] = useState(event?.url ?? '');
   const [useLabelColor, setUseLabelColor] = useState(Boolean(event?.label_color));
   const [labelColor, setLabelColor] = useState(event?.label_color ?? '#2E6F40');
-  const [recurrencePreset, setRecurrencePreset] = useState(() => detectRecurrencePreset(event?.recurrence_rule));
-  const [customRrule, setCustomRrule] = useState(
-    () => detectRecurrencePreset(event?.recurrence_rule) === 'custom' ? (event?.recurrence_rule ?? '') : '',
-  );
+  const [recurrenceRule, setRecurrenceRule] = useState<string | null>(event?.recurrence_rule ?? null);
   const [reminderOffset, setReminderOffset] = useState('');
   const [reminderChanged, setReminderChanged] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -242,7 +212,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           location: location || null,
           url: url || null,
           label_color: useLabelColor ? labelColor : null,
-          recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
+          recurrence_rule: recurrenceRule || null,
           // Only include reminder_offsets when the user explicitly changed the reminder
           // to avoid inadvertently clearing existing reminders on the backend.
           ...(reminderChanged && { reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [] }),
@@ -259,7 +229,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         location: location || null,
         url: url || null,
         label_color: useLabelColor ? labelColor : null,
-        recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
+        recurrence_rule: recurrenceRule || null,
         reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
       });
     },
@@ -652,31 +622,12 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Recurrence</label>
-            <select
-              value={recurrencePreset}
-              onChange={(e) => setRecurrencePreset(e.target.value)}
-              className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-            >
-              <option value="">Does not repeat</option>
-              <option value="daily">Daily</option>
-              <option value="weekly">
-                {startAt ? `Weekly on ${formatWeekday(startAt.slice(0, 10), prefs)}` : 'Weekly'}
-              </option>
-              <option value="monthly">Monthly</option>
-              <option value="yearly">Yearly</option>
-              <option value="custom">Custom (RRULE)…</option>
-            </select>
-            {recurrencePreset === 'custom' && (
-              <input
-                value={customRrule}
-                onChange={(e) => setCustomRrule(e.target.value)}
-                placeholder="e.g. FREQ=WEEKLY;BYDAY=MO,WE"
-                className="mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
-              />
-            )}
-          </div>
+          <RecurrenceEditor
+            value={recurrenceRule}
+            onChange={setRecurrenceRule}
+            startAt={startAt}
+            prefs={prefs}
+          />
 
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Reminder</label>
