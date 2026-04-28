@@ -15,9 +15,54 @@ const ConfigSchema = z.object({
   CORS_ORIGINS: z.string().default('http://localhost:3001'),
   ATTACHMENTS_DIR: z.string().default('/var/lib/timeleaf/attachments'),
   ATTACHMENTS_MAX_FILE_SIZE: z.coerce.number().int().positive().default(10 * 1024 * 1024),
-  ATTACHMENTS_ALLOWED_MIME: z
+  /**
+   * Optional opt-in MIME allowlist (comma separated). When set, only the listed
+   * types are accepted and the denylist below is ignored. Leave empty to allow
+   * any MIME type subject only to the executable/script denylist.
+   */
+  ATTACHMENTS_ALLOWED_MIME: z.string().default(''),
+  /**
+   * MIME types that are always rejected (comma separated). Defaults cover
+   * common executable / script types that browsers sometimes upload as
+   * `application/octet-stream` — the extension denylist below catches the rest.
+   */
+  ATTACHMENTS_BLOCKED_MIME: z
     .string()
-    .default('application/pdf,image/jpeg,image/png,image/webp,text/plain'),
+    .default(
+      [
+        'application/x-msdownload',
+        'application/x-msdos-program',
+        'application/x-executable',
+        'application/vnd.microsoft.portable-executable',
+        'application/x-sh',
+        'application/x-bat',
+        'application/javascript',
+        'text/javascript',
+        'application/ecmascript',
+        'text/ecmascript',
+        'text/html',
+        'application/xhtml+xml',
+        'application/x-httpd-php',
+        'application/java-archive',
+      ].join(','),
+    ),
+  /**
+   * Filename extensions (with leading dot, comma separated) that are always
+   * rejected regardless of the reported MIME type. This is the primary defence
+   * because browsers often report `application/octet-stream` for unknown types.
+   */
+  ATTACHMENTS_BLOCKED_EXTENSIONS: z
+    .string()
+    .default(
+      [
+        '.exe', '.bat', '.cmd', '.com', '.msi', '.scr', '.dll',
+        '.sh', '.ps1', '.vbs', '.wsf', '.app',
+        '.js', '.mjs', '.cjs',
+        '.html', '.htm', '.xhtml',
+        '.php', '.phtml',
+        '.jar',
+      ].join(','),
+    ),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

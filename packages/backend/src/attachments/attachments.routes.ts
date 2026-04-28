@@ -122,8 +122,14 @@ export const attachmentsRoutes: FastifyPluginAsync = async (fastify) => {
           request.params.attachmentId,
           request.user.sub,
         );
+        // Defence in depth: even though uploads with denylisted extensions are
+        // rejected, force `application/octet-stream` for any such file we end
+        // up serving so the browser never tries to render or execute it.
+        const contentType = service.shouldForceBinaryDownload(attachment.original_name)
+          ? 'application/octet-stream'
+          : attachment.mime_type;
         reply
-          .header('Content-Type', attachment.mime_type)
+          .header('Content-Type', contentType)
           .header('Content-Length', String(size))
           .header('Content-Disposition', buildContentDisposition(attachment.original_name))
           .header('X-Content-Type-Options', 'nosniff')

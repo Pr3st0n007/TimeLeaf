@@ -13,12 +13,40 @@ import type { DbEventAttachment } from './attachments.repo.js';
 
 export const MAX_ORIGINAL_NAME_LENGTH = 255;
 
+function parseList(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length > 0);
+}
+
 function getAllowedMimeSet(): Set<string> {
+  return new Set(parseList(config.ATTACHMENTS_ALLOWED_MIME));
+}
+
+function getBlockedMimeSet(): Set<string> {
+  return new Set(parseList(config.ATTACHMENTS_BLOCKED_MIME));
+}
+
+function getBlockedExtensionSet(): Set<string> {
   return new Set(
-    config.ATTACHMENTS_ALLOWED_MIME.split(',')
-      .map((m) => m.trim().toLowerCase())
-      .filter((m) => m.length > 0),
+    parseList(config.ATTACHMENTS_BLOCKED_EXTENSIONS).map((e) =>
+      e.startsWith('.') ? e : `.${e}`,
+    ),
   );
+}
+
+/**
+ * Return true when an attachment with the given original filename should be
+ * served as `application/octet-stream` regardless of its stored MIME type.
+ * Used as defence in depth against XSS / drive-by execution: a denylisted
+ * extension always downloads as a binary blob even if the upload bypassed the
+ * MIME check (e.g. via an `application/octet-stream` upload).
+ */
+export function shouldForceBinaryDownload(originalName: string): boolean {
+  const ext = path.extname(originalName).toLowerCase();
+  if (!ext) return false;
+  return getBlockedExtensionSet().has(ext);
 }
 
 /**
@@ -94,9 +122,36 @@ export interface UploadInput {
 export async function uploadAttachment(input: UploadInput): Promise<DbEventAttachment> {
   await assertCalendarMember(input.eventId, input.userId);
 
-  const allowed = getAllowedMimeSet();
   const mime = input.mimeType?.toLowerCase().trim() || 'application/octet-stream';
-  if (!allowed.has(mime)) {
+  const originalName = sanitizeOriginalName(input.originalName);
+  const ext = path.extname(originalName).toLowerCase();
+
+  // Filename extension denylist runs first because browsers frequently report
+  // `application/octet-stream` for unknown types, which would otherwise slip
+  // past a pure MIME check.
+  if (ext && getBlockedExtensionSet().has(ext)) {
+    throw new AppError(
+      ErrorCodes.VALIDATION_ERROR,
+      `File extension not allowed: ${ext}`,
+      400,
+    );
+  }
+
+  // Two policy modes:
+  //   * If `ATTACHMENTS_ALLOWED_MIME` is non-empty, behave as a strict
+  //     allowlist (legacy behaviour, useful for tightly locked-down deployments).
+  //   * Otherwise, accept any MIME except those explicitly denied via
+  //     `ATTACHMENTS_BLOCKED_MIME` (default: common executables/scripts).
+  const allowed = getAllowedMimeSet();
+  if (allowed.size > 0) {
+    if (!allowed.has(mime)) {
+      throw new AppError(
+        ErrorCodes.VALIDATION_ERROR,
+        `MIME type not allowed: ${mime}`,
+        400,
+      );
+    }
+  } else if (getBlockedMimeSet().has(mime)) {
     throw new AppError(
       ErrorCodes.VALIDATION_ERROR,
       `MIME type not allowed: ${mime}`,
@@ -104,7 +159,6 @@ export async function uploadAttachment(input: UploadInput): Promise<DbEventAttac
     );
   }
 
-  const originalName = sanitizeOriginalName(input.originalName);
   const storedName = buildStoredName(originalName);
   const storageKey = buildStorageKey(input.eventId, storedName);
   const absolutePath = resolveStoragePath(storageKey);

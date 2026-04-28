@@ -143,7 +143,27 @@ describe('Event Attachments', () => {
     expect(downloadAfter.statusCode).toBe(404);
   });
 
-  it('rejects unsupported mime types with 400', async () => {
+  it('accepts arbitrary non-executable MIME types (zip, csv, octet-stream)', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(user.email, user.password);
+    const calId = await createCalendar(token, 'Work');
+    const eventId = await createEvent(token, calId);
+
+    const cases = [
+      { filename: 'data.csv', mime: 'text/csv', body: Buffer.from('a,b\n1,2\n') },
+      { filename: 'archive.zip', mime: 'application/zip', body: Buffer.from('PK\u0003\u0004fake') },
+      { filename: 'unknown.bin', mime: 'application/octet-stream', body: Buffer.from('blob') },
+    ];
+    for (const c of cases) {
+      const res = await multipartUpload({ token, eventId, ...c });
+      expect(res.statusCode).toBe(201);
+      const data = JSON.parse(res.body).data;
+      expect(data.original_name).toBe(c.filename);
+      expect(data.mime_type).toBe(c.mime);
+    }
+  });
+
+  it('rejects denylisted MIME types with 400', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(user.email, user.password);
     const calId = await createCalendar(token, 'Work');
@@ -152,12 +172,31 @@ describe('Event Attachments', () => {
     const res = await multipartUpload({
       token,
       eventId,
-      filename: 'malware.exe',
+      filename: 'malware',
       mime: 'application/x-msdownload',
       body: Buffer.from('MZ'),
     });
     expect(res.statusCode).toBe(400);
     expect(JSON.parse(res.body).error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('rejects denylisted file extensions even when mime is octet-stream', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(user.email, user.password);
+    const calId = await createCalendar(token, 'Work');
+    const eventId = await createEvent(token, calId);
+
+    const res = await multipartUpload({
+      token,
+      eventId,
+      filename: 'evil.exe',
+      mime: 'application/octet-stream',
+      body: Buffer.from('MZ'),
+    });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body);
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+    expect(body.error.message).toMatch(/extension/i);
   });
 
   it('rejects files exceeding the size limit with 413', async () => {

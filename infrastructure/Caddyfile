@@ -19,6 +19,11 @@
 
 api.{$WEB_HOST} {
   import common
+  # Allow attachment uploads slightly above the backend's 10 MB limit so the
+  # API can return a clean JSON 413 instead of Caddy 413-ing first.
+  request_body {
+    max_size 12MB
+  }
   reverse_proxy backend:3000
 }
 
@@ -31,5 +36,8 @@ api.{$WEB_HOST} {
 api.{$TAILSCALE_HOST} {
   import common
   tls internal
+  request_body {
+    max_size 12MB
+  }
   reverse_proxy backend:3000
 }

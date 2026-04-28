@@ -4,6 +4,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import type { EventAttachment } from '@timeleaf/shared';
+import {
+  getPreviewKind,
+  TEXT_PREVIEW_MAX_BYTES,
+  type PreviewKind,
+} from './attachmentPreview';
 
 async function downloadAttachment(
   eventId: string,
@@ -167,9 +172,22 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [reminderOffset, setReminderOffset] = useState('');
   const [reminderChanged, setReminderChanged] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Authenticated blob preview state (PDF / images).
-  const [preview, setPreview] = useState<{ name: string; url: string; mime: string } | null>(null);
+  // Authenticated blob preview state. Supports image/pdf/audio/video via the
+  // blob URL and text via a pre-decoded `text` payload (capped server-side at
+  // TEXT_PREVIEW_MAX_BYTES so a multi-MB log file doesn't blow up the DOM).
+  const [preview, setPreview] = useState<
+    | {
+        name: string;
+        url: string;
+        mime: string;
+        kind: Exclude<PreviewKind, null>;
+        text?: string;
+        truncated?: boolean;
+      }
+    | null
+  >(null);
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+  const [downloadLoadingId, setDownloadLoadingId] = useState<string | null>(null);
 
   // Revoke any object URL when the preview closes / dialog unmounts to avoid
   // leaking blob references in memory.
@@ -572,9 +590,9 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               {!attachmentsQuery.isError && (
                 <ul className="space-y-1">
                   {(attachmentsQuery.data ?? []).map((a) => {
-                    const canPreview =
-                      a.mime_type === 'application/pdf' || a.mime_type.startsWith('image/');
+                    const previewKind = getPreviewKind(a.mime_type, a.original_name);
                     const isLoadingPreview = previewLoadingId === a.id;
+                    const isLoadingDownload = downloadLoadingId === a.id;
                     return (
                       <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
                         <div className="min-w-0">
@@ -582,7 +600,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                           <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
-                          {canPreview && (
+                          {previewKind && (
                             <button
                               type="button"
                               onClick={async () => {
@@ -592,7 +610,24 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                                 try {
                                   const blob = await fetchAttachmentBlob(event.id, a.id);
                                   const url = URL.createObjectURL(blob);
-                                  setPreview({ name: a.original_name, url, mime: a.mime_type });
+                                  let text: string | undefined;
+                                  let truncated = false;
+                                  if (previewKind === 'text') {
+                                    if (blob.size > TEXT_PREVIEW_MAX_BYTES) {
+                                      text = await blob.slice(0, TEXT_PREVIEW_MAX_BYTES).text();
+                                      truncated = true;
+                                    } else {
+                                      text = await blob.text();
+                                    }
+                                  }
+                                  setPreview({
+                                    name: a.original_name,
+                                    url,
+                                    mime: a.mime_type,
+                                    kind: previewKind,
+                                    text,
+                                    truncated,
+                                  });
                                 } catch (err) {
                                   setError((err as Error).message);
                                 } finally {
@@ -605,6 +640,39 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                               {isLoadingPreview ? '…' : 'Preview'}
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!event?.id) return;
+                              setDownloadLoadingId(a.id);
+                              setError(null);
+                              let objectUrl: string | null = null;
+                              try {
+                                const blob = await fetchAttachmentBlob(event.id, a.id);
+                                objectUrl = URL.createObjectURL(blob);
+                                const link = document.createElement('a');
+                                link.href = objectUrl;
+                                link.download = a.original_name;
+                                document.body.appendChild(link);
+                                link.click();
+                                link.remove();
+                              } catch (err) {
+                                setError((err as Error).message);
+                              } finally {
+                                if (objectUrl) {
+                                  // Revoke shortly after the download starts so
+                                  // the browser has time to begin the transfer
+                                  // before the URL is invalidated.
+                                  setTimeout(() => URL.revokeObjectURL(objectUrl as string), 60_000);
+                                }
+                                setDownloadLoadingId(null);
+                              }
+                            }}
+                            disabled={isLoadingDownload}
+                            className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                          >
+                            {isLoadingDownload ? '…' : 'Download'}
+                          </button>
                           <button
                             type="button"
                             onClick={() => deleteAttachmentMut.mutate(a.id)}
@@ -708,7 +776,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                 </button>
               </div>
             </div>
-            {preview.mime.startsWith('image/') ? (
+            {preview.kind === 'image' ? (
               <div className="flex flex-1 items-center justify-center overflow-auto bg-gray-100 p-4">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -716,6 +784,30 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                   alt={preview.name}
                   className="max-h-full max-w-full object-contain"
                 />
+              </div>
+            ) : preview.kind === 'audio' ? (
+              <div className="flex flex-1 items-center justify-center bg-gray-100 p-6">
+                <audio controls src={preview.url} className="w-full max-w-xl">
+                  Your browser does not support the audio element.
+                </audio>
+              </div>
+            ) : preview.kind === 'video' ? (
+              <div className="flex flex-1 items-center justify-center bg-black p-2">
+                <video controls src={preview.url} className="max-h-full max-w-full">
+                  Your browser does not support the video element.
+                </video>
+              </div>
+            ) : preview.kind === 'text' ? (
+              <div className="flex flex-1 flex-col overflow-hidden bg-gray-50">
+                {preview.truncated && (
+                  <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+                    Showing the first {Math.round(TEXT_PREVIEW_MAX_BYTES / 1024)} KB.
+                    Download the file to see the rest.
+                  </p>
+                )}
+                <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-xs text-gray-800">
+                  {preview.text ?? ''}
+                </pre>
               </div>
             ) : (
               <iframe

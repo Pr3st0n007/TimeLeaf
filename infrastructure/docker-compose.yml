@@ -30,7 +30,10 @@ services:
       NTFY_ACCESS_TOKEN: ${NTFY_ACCESS_TOKEN:-}
       ATTACHMENTS_DIR: /var/lib/timeleaf/attachments
       ATTACHMENTS_MAX_FILE_SIZE: ${ATTACHMENTS_MAX_FILE_SIZE:-10485760}
-      ATTACHMENTS_ALLOWED_MIME: ${ATTACHMENTS_ALLOWED_MIME:-application/pdf,image/jpeg,image/png,image/webp,text/plain}
+      # Leave ATTACHMENTS_ALLOWED_MIME empty to allow any MIME except the
+      # executable/script denylist baked into the backend. Set it to a
+      # comma-separated list to switch to strict allowlist mode.
+      ATTACHMENTS_ALLOWED_MIME: ${ATTACHMENTS_ALLOWED_MIME:-}
     ports:
       - "3000:3000"
     volumes:
