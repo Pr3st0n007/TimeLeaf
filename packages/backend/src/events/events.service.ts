@@ -12,6 +12,20 @@ export async function listEvents(userId: string, calendarId: string, start: stri
   const endDate = new Date(end);
   const events = await repo.listEvents({ calendarIds: [calendarId], start: startDate, end: endDate });
 
+  // Build a set of overridden occurrences per parent, so we don't render both the
+  // recurring occurrence AND its single-occurrence override on the same date.
+  const overridesByParent = new Map<string, Set<number>>();
+  for (const event of events) {
+    if (event.parent_event_id && !event.recurrence_rule) {
+      let set = overridesByParent.get(event.parent_event_id);
+      if (!set) {
+        set = new Set<number>();
+        overridesByParent.set(event.parent_event_id, set);
+      }
+      set.add(new Date(event.start_at).getTime());
+    }
+  }
+
   const expanded: repo.DbEvent[] = [];
   for (const event of events) {
     if (event.recurrence_rule) {
@@ -20,7 +34,9 @@ export async function listEvents(userId: string, calendarId: string, start: stri
         const until = event.recurrence_until ?? endDate;
         const occurrences = rule.between(startDate, until < endDate ? until : endDate, true);
         const duration = new Date(event.end_at).getTime() - new Date(event.start_at).getTime();
+        const overrides = overridesByParent.get(event.id);
         for (const occ of occurrences) {
+          if (overrides && overrides.has(occ.getTime())) continue;
           expanded.push({
             ...event,
             start_at: occ,

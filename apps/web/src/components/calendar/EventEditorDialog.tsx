@@ -231,8 +231,8 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         ? wallDateToUtc(endAt.slice(0, 10), 23, 59, tz)
         : wallClockToUtc(endAt, tz);
       if (isEdit && event?.id) {
-        const url = scope ? `/api/v1/events/${event.id}?scope=${scope}` : `/api/v1/events/${event.id}`;
-        return getApiClient().patch(url, {
+        const endpoint = scope ? `/api/v1/events/${event.id}?scope=${scope}` : `/api/v1/events/${event.id}`;
+        return getApiClient().patch(endpoint, {
           title,
           description: description || null,
           start_at: startIso,
