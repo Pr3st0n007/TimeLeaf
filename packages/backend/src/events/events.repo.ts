@@ -165,6 +165,109 @@ export async function truncateRecurrence(eventId: string, until: Date): Promise<
   `;
 }
 
+/**
+ * Re-parent all child overrides of `oldParentId` whose `start_at >= fromDate`
+ * to `newParentId`. Used when a user splits a series at a date — overrides
+ * that fall into the new sub-series should follow it so prior single-occurrence
+ * customizations (e.g. time changes) survive the split.
+ */
+export async function reparentOverrides(
+  oldParentId: string,
+  newParentId: string,
+  fromDate: Date,
+): Promise<void> {
+  const sql = getDb();
+  await sql`
+    UPDATE events
+    SET parent_event_id = ${newParentId},
+        updated_at = now()
+    WHERE parent_event_id = ${oldParentId}
+      AND start_at >= ${fromDate}
+      AND deleted_at IS NULL
+  `;
+}
+
+/**
+ * Remove EXDATE entries from `recurrence_exceptions` that fall within the
+ * (inclusive) [from, to] window. Either bound may be omitted to extend the
+ * window to -∞ / +∞ respectively. Used by the "restore deleted occurrences"
+ * feature so a user can un-EXDATE a single day or a date range.
+ */
+export async function clearRecurrenceExceptionsInRange(
+  eventId: string,
+  from: Date | null,
+  to: Date | null,
+): Promise<void> {
+  const sql = getDb();
+  await sql`
+    UPDATE events
+    SET recurrence_exceptions = (
+          SELECT COALESCE(ARRAY_AGG(d ORDER BY d), '{}'::timestamptz[])
+          FROM unnest(COALESCE(recurrence_exceptions, '{}'::timestamptz[])) AS d
+          WHERE (${from}::timestamptz IS NULL OR d < ${from})
+             OR (${to}::timestamptz IS NULL OR d > ${to})
+        ),
+        version = version + 1,
+        updated_at = now()
+    WHERE id = ${eventId} AND deleted_at IS NULL
+  `;
+}
+
+/**
+ * Restore previously soft-deleted child overrides of `parentId` whose
+ * `start_at` falls in [from, to] (either bound optional). Pairs with
+ * `clearRecurrenceExceptionsInRange` and `extendRecurrenceUntil` to give
+ * the user a single "restore window" action.
+ */
+export async function restoreSoftDeletedOverrides(
+  parentId: string,
+  from: Date | null,
+  to: Date | null,
+): Promise<void> {
+  const sql = getDb();
+  await sql`
+    UPDATE events
+    SET deleted_at = NULL,
+        updated_at = now()
+    WHERE parent_event_id = ${parentId}
+      AND deleted_at IS NOT NULL
+      AND (${from}::timestamptz IS NULL OR start_at >= ${from})
+      AND (${to}::timestamptz IS NULL OR start_at <= ${to})
+  `;
+}
+
+/**
+ * If the master's `recurrence_until` is set and earlier than `to` (or `to`
+ * is null = open-ended), extend it accordingly. No-op if the master already
+ * runs unbounded or already past `to`.
+ */
+export async function extendRecurrenceUntil(eventId: string, to: Date | null): Promise<void> {
+  const sql = getDb();
+  await sql`
+    UPDATE events
+    SET recurrence_until = ${to},
+        version = version + 1,
+        updated_at = now()
+    WHERE id = ${eventId}
+      AND deleted_at IS NULL
+      AND recurrence_until IS NOT NULL
+      AND (${to}::timestamptz IS NULL OR recurrence_until < ${to})
+  `;
+}
+
+/**
+ * List all child overrides of a given master event (including soft-deleted
+ * ones). Used by the duplicate flow so the entire series including its
+ * single-occurrence customizations can be cloned in one shot.
+ */
+export async function listOverridesByParent(parentId: string, includeDeleted = false): Promise<DbEvent[]> {
+  const sql = getDb();
+  if (includeDeleted) {
+    return sql<DbEvent[]>`SELECT * FROM events WHERE parent_event_id = ${parentId} ORDER BY start_at ASC`;
+  }
+  return sql<DbEvent[]>`SELECT * FROM events WHERE parent_event_id = ${parentId} AND deleted_at IS NULL ORDER BY start_at ASC`;
+}
+
 export async function upsertEventReminders(eventId: string, userId: string, offsets: number[]): Promise<void> {
   const sql = getDb();
   await sql`DELETE FROM event_reminders WHERE event_id = ${eventId} AND user_id = ${userId}`;

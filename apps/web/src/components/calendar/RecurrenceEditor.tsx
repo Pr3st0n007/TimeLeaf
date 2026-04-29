@@ -249,6 +249,23 @@ function summarize(spec: Spec, start: Date, locale: string | undefined): string 
   return core + suffix;
 }
 
+/**
+ * Produce a human-readable description of an RRULE string anchored at the
+ * given start. Returns `null` when the rule is empty/unparseable so callers
+ * can fall back to "Does not repeat" or hide the line entirely.
+ */
+export function summarizeRRule(
+  rule: string | null | undefined,
+  startAt: string,
+  locale: string | undefined,
+): string | null {
+  if (!rule) return null;
+  const start = startToDate(startAt);
+  const parsed = parseValue(rule, start);
+  if (!parsed.ok || !parsed.spec.mode) return null;
+  return summarize(parsed.spec, start, locale);
+}
+
 export function RecurrenceEditor({ value, onChange, startAt, prefs }: Props) {
   const start = useMemo(() => startToDate(startAt), [startAt]);
   // Parse the initial value once on mount; subsequent prop changes are ignored

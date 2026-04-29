@@ -5,6 +5,7 @@ import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import type { EventAttachment, EventScope } from '@timeleaf/shared';
 import { RecurrenceScopeDialog } from './RecurrenceScopeDialog';
+import { SeriesActionsPanel } from './SeriesActionsPanel';
 import {
   getPreviewKind,
   TEXT_PREVIEW_MAX_BYTES,
@@ -78,6 +79,7 @@ interface EventData {
   label_color?: string | null;
   url?: string | null;
   recurrence_rule?: string;
+  recurrence_until?: string | null;
   parent_event_id?: string | null;
   status?: string;
   version?: number;
@@ -231,7 +233,19 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         ? wallDateToUtc(endAt.slice(0, 10), 23, 59, tz)
         : wallClockToUtc(endAt, tz);
       if (isEdit && event?.id) {
-        const endpoint = scope ? `/api/v1/events/${event.id}?scope=${scope}` : `/api/v1/events/${event.id}`;
+        const params = new URLSearchParams();
+        if (scope) params.set('scope', scope);
+        // For recurring rows on a non-'all' scope, send the ORIGINAL occurrence
+        // date so the backend can EXDATE it. Without this, changing the time of
+        // a single occurrence renders both the un-modified expansion at the old
+        // time AND the override at the new time.
+        const isRecurringRow = Boolean(event.recurrence_rule || event.parent_event_id);
+        if (scope && scope !== 'all' && isRecurringRow) {
+          const startVal = typeof event.start_at === 'string' ? event.start_at : new Date(event.start_at).toISOString();
+          params.set('occurrence_start', startVal);
+        }
+        const qs = params.toString();
+        const endpoint = qs ? `/api/v1/events/${event.id}?${qs}` : `/api/v1/events/${event.id}`;
         return getApiClient().patch(endpoint, {
           title,
           description: description || null,
@@ -292,6 +306,22 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
       onClose();
     },
     onError: () => setError('Failed to delete event'),
+  });
+
+  const duplicateMut = useMutation({
+    mutationFn: async () => {
+      if (!event?.id) throw new Error('No event to duplicate');
+      const res = await getApiClient().post<unknown>(`/api/v1/events/${event.id}/duplicate`, {});
+      if (res.error) throw new Error(res.error.message);
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['events'] });
+      onClose();
+    },
+    onError: (err: unknown) => {
+      setError((err as { message?: string })?.message ?? 'Failed to duplicate event');
+    },
   });
 
   const uploadAttachmentMut = useMutation({
@@ -445,6 +475,17 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                 ))}
               </select>
             </div>
+          )}
+
+          {isRecurring && (
+            <p className="flex items-center gap-1.5 text-xs text-gray-500">
+              <span aria-hidden="true" className="text-green-600">↻</span>
+              <span>
+                {isOverride
+                  ? 'Einzeltermin aus einer Serie (gesondert geändert)'
+                  : 'Teil einer Wiederholungsserie'}
+              </span>
+            </p>
           )}
 
           <div className="flex items-center gap-2">
@@ -712,6 +753,14 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             prefs={prefs}
           />
 
+          {isEdit && event?.id && (event.recurrence_rule || event.parent_event_id) && (
+            <SeriesActionsPanel
+              eventId={event.id}
+              displayTz={tz}
+              defaultDate={startAt.slice(0, 10)}
+            />
+          )}
+
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Reminder</label>
             <select
@@ -737,6 +786,17 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             >
               {saveMut.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create'}
             </button>
+            {isEdit && event?.id && (
+              <button
+                type="button"
+                onClick={() => duplicateMut.mutate()}
+                disabled={duplicateMut.isPending}
+                className="px-3 border border-gray-300 text-gray-700 py-2 rounded text-sm hover:bg-gray-50 disabled:opacity-50"
+                title="Diesen Termin (oder die ganze Serie) als Kopie anlegen"
+              >
+                {duplicateMut.isPending ? 'Dupliziere…' : 'Duplizieren'}
+              </button>
+            )}
             {isEdit && (
               <button
                 type="button"
@@ -768,6 +828,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         <RecurrenceScopeDialog
           mode={scopePrompt}
           isOverride={isOverride}
+          occurrenceLabel={event ? new Date(event.start_at).toLocaleDateString('de-DE') : undefined}
           onCancel={() => setScopePrompt(null)}
           onConfirm={(scope) => {
             const action = scopePrompt;

@@ -61,15 +61,16 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
-  fastify.patch<{ Params: { id: string }; Querystring: { scope?: string } }>('/api/v1/events/:id', async (request, reply) => {
+  fastify.patch<{ Params: { id: string }; Querystring: { scope?: string; occurrence_start?: string } }>('/api/v1/events/:id', async (request, reply) => {
     const parsed = UpdateEventSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
     }
     const { version, ...rest } = parsed.data;
     const scope = request.query.scope ?? 'this';
+    const occurrenceStart = request.query.occurrence_start;
     try {
-      const updated = await service.updateEvent(request.params.id, request.user.sub, version, rest, scope);
+      const updated = await service.updateEvent(request.params.id, request.user.sub, version, rest, scope, occurrenceStart);
       void broadcastEventUpdate(updated.calendar_id, { action: 'updated', event: updated });
       return reply.send({ data: updated, error: null });
     } catch (err) {
@@ -88,6 +89,37 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
       const deletedEvent = await service.deleteEvent(request.params.id, request.user.sub, scope, occurrenceStart);
       if (deletedEvent) void broadcastEventUpdate(deletedEvent.calendar_id, { action: 'deleted', event_id: request.params.id });
       return reply.send({ data: { message: 'Event deleted' }, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  fastify.post<{ Params: { id: string }; Body: { from?: string | null; to?: string | null } }>(
+    '/api/v1/events/:id/restore',
+    async (request, reply) => {
+      try {
+        const body = request.body ?? {};
+        const updated = await service.restoreOccurrences(
+          request.params.id,
+          request.user.sub,
+          body.from ?? null,
+          body.to ?? null,
+        );
+        void broadcastEventUpdate(updated.calendar_id, { action: 'updated', event: updated });
+        return reply.send({ data: updated, error: null });
+      } catch (err) {
+        if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+        throw err;
+      }
+    },
+  );
+
+  fastify.post<{ Params: { id: string } }>('/api/v1/events/:id/duplicate', async (request, reply) => {
+    try {
+      const created = await service.duplicateEvent(request.params.id, request.user.sub);
+      void broadcastEventUpdate(created.calendar_id, { action: 'created', event: created });
+      return reply.status(201).send({ data: created, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
       throw err;

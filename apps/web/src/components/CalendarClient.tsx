@@ -117,11 +117,19 @@ export function CalendarClient() {
   const events: CalendarEvent[] = (eventsRes ?? []).map((e) => {
     const color = calendarColorMap[(e as Event & { _calendarId: string })._calendarId ?? e.calendar_id] ?? '#2E6F40';
     const eventColor = e.label_color ?? color;
+    const startStr = typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString();
+    const endStr = typeof e.end_at === 'string' ? e.end_at : (e.end_at as Date).toISOString();
+    // The backend expands recurring events into multiple occurrences that all
+    // share the master event's id. FullCalendar deduplicates events by `id`,
+    // so we synthesize a per-occurrence id (`<id>_<startMs>`) to keep every
+    // instance visible. The original event id stays intact in `extendedProps.raw`
+    // for the editor dialog, PATCH/DELETE and scope handling.
+    const occurrenceKey = `${e.id}_${new Date(startStr).getTime()}`;
     return {
-      id: e.id,
+      id: occurrenceKey,
       title: e.title,
-      start: typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString(),
-      end: typeof e.end_at === 'string' ? e.end_at : (e.end_at as Date).toISOString(),
+      start: startStr,
+      end: endStr,
       allDay: e.all_day,
       backgroundColor: eventColor,
       borderColor: eventColor,
