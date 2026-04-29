@@ -273,10 +273,19 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
   const deleteMut = useMutation({
     mutationFn: (scope?: EventScope) => {
-      const url = scope
-        ? `/api/v1/events/${event!.id}?scope=${scope}`
-        : `/api/v1/events/${event!.id}`;
-      return getApiClient().delete(url);
+      if (!event) throw new Error('No event to delete');
+      const params = new URLSearchParams();
+      if (scope) params.set('scope', scope);
+      // For recurring series we need the concrete occurrence date so the backend
+      // can either EXDATE it (scope=this) or truncate the series (scope=this_and_future).
+      const isRecurringRow = Boolean(event.recurrence_rule || event.parent_event_id);
+      if (scope && scope !== 'all' && isRecurringRow) {
+        const startVal = typeof event.start_at === 'string' ? event.start_at : new Date(event.start_at).toISOString();
+        params.set('occurrence_start', startVal);
+      }
+      const qs = params.toString();
+      const endpoint = qs ? `/api/v1/events/${event.id}?${qs}` : `/api/v1/events/${event.id}`;
+      return getApiClient().delete(endpoint);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['events'] });

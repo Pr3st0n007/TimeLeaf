@@ -3,6 +3,14 @@ import { AppError, ErrorCodes, ConflictError } from '@timeleaf/shared';
 import * as repo from './events.repo.js';
 import { findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
 
+function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
+  // RRule.fromString silently defaults dtstart to `new Date()` ("today") when the
+  // rule string omits DTSTART, which makes every series appear to start today.
+  // Force the master event's start_at as the anchor instead.
+  const opts = RRule.parseString(ruleString);
+  return new RRule({ ...opts, dtstart });
+}
+
 export async function listEvents(userId: string, calendarId: string, start: string, end: string) {
   const member = await findMemberByCalendarAndUser(calendarId, userId);
   if (!member || !member.accepted_at) {
@@ -30,17 +38,22 @@ export async function listEvents(userId: string, calendarId: string, start: stri
   for (const event of events) {
     if (event.recurrence_rule) {
       try {
-        const rule = RRule.fromString(event.recurrence_rule);
+        const rule = parseRuleWithDtstart(event.recurrence_rule, new Date(event.start_at));
         const until = event.recurrence_until ?? endDate;
         const occurrences = rule.between(startDate, until < endDate ? until : endDate, true);
         const duration = new Date(event.end_at).getTime() - new Date(event.start_at).getTime();
         const overrides = overridesByParent.get(event.id);
+        const exceptions = new Set<number>(
+          (event.recurrence_exceptions ?? []).map((d) => new Date(d).getTime()),
+        );
         for (const occ of occurrences) {
-          if (overrides && overrides.has(occ.getTime())) continue;
+          const occMs = occ.getTime();
+          if (overrides && overrides.has(occMs)) continue;
+          if (exceptions.has(occMs)) continue;
           expanded.push({
             ...event,
             start_at: occ,
-            end_at: new Date(occ.getTime() + duration),
+            end_at: new Date(occMs + duration),
           });
         }
       } catch {
@@ -196,17 +209,59 @@ export async function updateEvent(
   return updated;
 }
 
-export async function deleteEvent(id: string, userId: string, scope: string = 'this') {
+export async function deleteEvent(
+  id: string,
+  userId: string,
+  scope: string = 'this',
+  occurrenceStart?: string,
+) {
   const event = await repo.findEventById(id);
   if (!event) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
   const member = await findMemberByCalendarAndUser(event.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
 
-  if (scope === 'all' && event.recurrence_rule) {
-    await repo.softDeleteEventsByParent(id);
-  } else if (scope === 'this_and_future' && event.parent_event_id) {
-    await repo.softDeleteEventsByParent(event.parent_event_id, event.start_at);
+  // Recurring master event: scope decides what to do.
+  if (event.recurrence_rule) {
+    if (scope === 'all') {
+      await repo.softDeleteEventsByParent(id);
+      await repo.softDeleteEvent(id);
+      return event;
+    }
+    if (!occurrenceStart) {
+      throw new AppError(
+        ErrorCodes.VALIDATION_ERROR,
+        'occurrence_start is required for scope=this or scope=this_and_future on a recurring event',
+        400,
+      );
+    }
+    const occDate = new Date(occurrenceStart);
+    if (scope === 'this_and_future') {
+      // Truncate the parent's recurrence one millisecond before this occurrence,
+      // and remove any later child overrides.
+      const truncateAt = new Date(occDate.getTime() - 1);
+      await repo.truncateRecurrence(id, truncateAt);
+      await repo.softDeleteEventsByParent(id, occDate);
+      return event;
+    }
+    // scope === 'this': just exclude this occurrence; do NOT delete the master.
+    await repo.appendRecurrenceException(id, occDate);
+    return event;
   }
+
+  // Child override row: just delete the row; the parent series stays intact.
+  if (event.parent_event_id) {
+    if (scope === 'this_and_future') {
+      // Cascade: also truncate the parent series at this point.
+      const occDate = new Date(occurrenceStart ?? event.start_at);
+      const truncateAt = new Date(occDate.getTime() - 1);
+      await repo.truncateRecurrence(event.parent_event_id, truncateAt);
+      await repo.softDeleteEventsByParent(event.parent_event_id, occDate);
+    }
+    await repo.softDeleteEvent(id);
+    return event;
+  }
+
+  // Non-recurring single event.
   await repo.softDeleteEvent(id);
   return event;
 }

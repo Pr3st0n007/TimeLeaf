@@ -46,13 +46,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       const { type, payload } = message as { type: string; payload: Record<string, unknown> };
 
       if (type === 'calendar_event_updated') {
-        const calendarId = (payload as { event?: { calendar_id?: string }; calendar_id?: string })?.event?.calendar_id
-          ?? (payload as { calendar_id?: string })?.calendar_id;
-        if (calendarId) {
-          queryClient.invalidateQueries({ queryKey: ['events', calendarId] });
-        } else {
-          queryClient.invalidateQueries({ queryKey: ['events'] });
-        }
+        // The events query key shape varies (e.g. ['events', 'all', startIso, endIso]),
+        // so always invalidate by the top-level prefix to make sure all variants refetch.
+        queryClient.invalidateQueries({ queryKey: ['events'] });
       } else if (type === 'task_updated') {
         queryClient.invalidateQueries({ queryKey: ['tasks'] });
       } else if (type === 'notification_created') {

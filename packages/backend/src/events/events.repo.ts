@@ -20,6 +20,7 @@ export interface DbEvent {
   created_at: Date;
   updated_at: Date;
   deleted_at: Date | null;
+  recurrence_exceptions: Date[] | null;
 }
 
 export interface DbEventAttendee {
@@ -138,6 +139,30 @@ export async function softDeleteEventsByParent(parentId: string, fromDate?: Date
   } else {
     await sql`UPDATE events SET deleted_at = now(), updated_at = now() WHERE parent_event_id = ${parentId}`;
   }
+}
+
+export async function appendRecurrenceException(eventId: string, occurrenceStart: Date): Promise<void> {
+  const sql = getDb();
+  // Use array_append + DISTINCT semantics: skip if already present.
+  await sql`
+    UPDATE events
+    SET recurrence_exceptions =
+          (SELECT ARRAY(SELECT DISTINCT unnest(array_append(COALESCE(recurrence_exceptions, '{}'), ${occurrenceStart}::timestamptz)))),
+        version = version + 1,
+        updated_at = now()
+    WHERE id = ${eventId} AND deleted_at IS NULL
+  `;
+}
+
+export async function truncateRecurrence(eventId: string, until: Date): Promise<void> {
+  const sql = getDb();
+  await sql`
+    UPDATE events
+    SET recurrence_until = ${until},
+        version = version + 1,
+        updated_at = now()
+    WHERE id = ${eventId} AND deleted_at IS NULL
+  `;
 }
 
 export async function upsertEventReminders(eventId: string, userId: string, offsets: number[]): Promise<void> {

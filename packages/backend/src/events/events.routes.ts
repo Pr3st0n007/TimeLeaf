@@ -81,10 +81,11 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
-  fastify.delete<{ Params: { id: string }; Querystring: { scope?: string } }>('/api/v1/events/:id', async (request, reply) => {
+  fastify.delete<{ Params: { id: string }; Querystring: { scope?: string; occurrence_start?: string } }>('/api/v1/events/:id', async (request, reply) => {
     const scope = request.query.scope ?? 'this';
+    const occurrenceStart = request.query.occurrence_start;
     try {
-      const deletedEvent = await service.deleteEvent(request.params.id, request.user.sub, scope);
+      const deletedEvent = await service.deleteEvent(request.params.id, request.user.sub, scope, occurrenceStart);
       if (deletedEvent) void broadcastEventUpdate(deletedEvent.calendar_id, { action: 'deleted', event_id: request.params.id });
       return reply.send({ data: { message: 'Event deleted' }, error: null });
     } catch (err) {

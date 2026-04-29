@@ -25,6 +25,8 @@ export async function ensureSchemaCompatibility(): Promise<void> {
   // Keep startup resilient for existing volumes created from older schemas.
   await sql`ALTER TABLE IF EXISTS events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16)`;
   await sql`ALTER TABLE IF EXISTS events ADD COLUMN IF NOT EXISTS url TEXT`;
+  // Per-occurrence exclusions (EXDATEs) for a recurring master event.
+  await sql`ALTER TABLE IF EXISTS events ADD COLUMN IF NOT EXISTS recurrence_exceptions TIMESTAMPTZ[] NOT NULL DEFAULT '{}'`;
 
   // 004_simplify_timezones: store everything in UTC; timezone is a display concern.
   await sql`ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE`;
