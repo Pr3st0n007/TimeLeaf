@@ -2,6 +2,8 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
+import { formatDateTime } from '@/lib/formatting';
+import { usePreferences } from '@/lib/usePreferences';
 
 interface Notification {
   id: string;
@@ -15,6 +17,7 @@ interface Notification {
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
+  const prefs = usePreferences();
 
   const { data: countRes } = useQuery({
     queryKey: ['notifications', 'unread-count'],
@@ -99,7 +102,7 @@ export function NotificationBell() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-gray-800">{getLabel(n)}</p>
                     <p className="text-xs text-gray-400 mt-0.5">
-                      {new Date(n.created_at).toLocaleDateString()}
+                      {formatDateTime(n.created_at, prefs)}
                     </p>
                   </div>
                   {!n.read_at && <span className="w-2 h-2 bg-green-500 rounded-full mt-1.5 shrink-0" />}

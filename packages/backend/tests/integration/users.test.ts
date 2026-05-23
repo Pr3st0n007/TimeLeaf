@@ -68,6 +68,43 @@ describe('PATCH /api/v1/users/me', () => {
     expect(body.data.display_name).toBe('Updated Name');
     expect(body.data.timezone).toBe('Europe/Berlin');
   });
+
+  it('round-trips date_format, time_format and week_start', async () => {
+    const token = await registerAndLogin(app, 'fmt@example.com');
+    // Defaults
+    const me = await app.inject({
+      method: 'GET',
+      url: '/api/v1/users/me',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const meBody = JSON.parse(me.body);
+    expect(meBody.data.date_format).toBe('auto');
+    expect(meBody.data.time_format).toBe('auto');
+    expect(meBody.data.week_start).toBe(1);
+
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { date_format: 'eu_dot', time_format: 'h24', week_start: 0 },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.data.date_format).toBe('eu_dot');
+    expect(body.data.time_format).toBe('h24');
+    expect(body.data.week_start).toBe(0);
+  });
+
+  it('rejects invalid date_format', async () => {
+    const token = await registerAndLogin(app, 'badfmt@example.com');
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { date_format: 'not-a-format' },
+    });
+    expect(res.statusCode).toBe(422);
+  });
 });
 
 describe('GET /api/v1/users/search', () => {

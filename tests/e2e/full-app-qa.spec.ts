@@ -238,6 +238,24 @@ test.describe('Authenticated User Features', () => {
     await page.screenshot({ path: 'test-results/screenshots/19-profile-updated.png' });
   });
 
+  test('Can change date and time format preferences', async ({ page }) => {
+    await page.goto('/settings');
+    await page.getByLabel('Date format').selectOption('eu_dot');
+    await page.getByLabel('Time format').selectOption('h24');
+    await page.getByLabel('Week starts on').selectOption('1');
+    // Live preview should reflect the chosen date format (DD.MM.YYYY).
+    await expect(page.getByText(/Preview: \d{2}\.\d{2}\.\d{4}/)).toBeVisible();
+    await page.getByRole('button', { name: /Save profile/i }).click();
+    await expect(page.getByText(/Profile updated/i)).toBeVisible({ timeout: 5_000 });
+
+    // Reload and verify persisted
+    await page.reload();
+    await expect(page.getByLabel('Date format')).toHaveValue('eu_dot');
+    await expect(page.getByLabel('Time format')).toHaveValue('h24');
+    await expect(page.getByLabel('Week starts on')).toHaveValue('1');
+    await page.screenshot({ path: 'test-results/screenshots/19b-format-prefs.png' });
+  });
+
   // ────────────────────────────────────────────────────────────────────────────
   // Notifications
   // ────────────────────────────────────────────────────────────────────────────

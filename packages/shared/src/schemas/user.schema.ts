@@ -1,11 +1,23 @@
 import { z } from 'zod';
 
+export const DateFormatSchema = z.enum(['auto', 'iso', 'eu_dot', 'eu_slash', 'us_slash', 'long']);
+export const TimeFormatSchema = z.enum(['auto', 'h24', 'h12']);
+export const WeekStartSchema = z.union([z.literal(0), z.literal(1)]);
+
+export type DateFormat = z.infer<typeof DateFormatSchema>;
+export type TimeFormat = z.infer<typeof TimeFormatSchema>;
+export type WeekStart = z.infer<typeof WeekStartSchema>;
+
 export const UserSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email().max(255),
   display_name: z.string().min(1).max(120),
   avatar_url: z.string().url().nullable(),
   timezone: z.string().max(64).default('UTC'),
+  use_browser_timezone: z.boolean().default(false),
+  date_format: DateFormatSchema.default('auto'),
+  time_format: TimeFormatSchema.default('auto'),
+  week_start: WeekStartSchema.default(1),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
@@ -26,4 +38,8 @@ export const UpdateUserSchema = z.object({
   display_name: z.string().min(1).max(120).optional(),
   avatar_url: z.string().url().nullable().optional(),
   timezone: z.string().max(64).optional(),
+  use_browser_timezone: z.boolean().optional(),
+  date_format: DateFormatSchema.optional(),
+  time_format: TimeFormatSchema.optional(),
+  week_start: WeekStartSchema.optional(),
 });

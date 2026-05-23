@@ -42,6 +42,10 @@ export const CreateEventSchema = z.object({
 });
 
 export const UpdateEventSchema = z.object({
+  /** When provided and different from the current value, moves the event
+   *  to a different calendar. The user must be an accepted member of both
+   *  the source and the target calendar. */
+  calendar_id: z.string().uuid().optional(),
   title: z.string().min(1).max(200).optional(),
   description: z.string().nullable().optional(),
   start_at: z.string().datetime().optional(),

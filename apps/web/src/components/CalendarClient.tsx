@@ -1,21 +1,36 @@
 'use client';
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, useEffect } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
+import luxon3Plugin from '@fullcalendar/luxon3';
 import type { DateSelectArg, EventClickArg } from '@fullcalendar/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import type { Event } from '@timeleaf/shared';
+import { useAuthStore } from '@/store/auth.store';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
 import { ConflictDialog } from './ConflictDialog';
+import {
+  TIMEZONES,
+  wallDateToUtc,
+  utcToWallDate,
+  getBrowserTimezone,
+  getEffectiveDisplayTz,
+  getViewTimezoneOverride,
+  setViewTimezoneOverride,
+} from '@/lib/timezones';
+import { getFullCalendarFormats } from '@/lib/formatting';
+import { usePreferences } from '@/lib/usePreferences';
 
 interface CalendarFC {
   id: string;
   name: string;
   color: string;
   owner_id: string;
+  default_event_duration_minutes?: number;
+  default_event_start_hour?: number;
 }
 
 interface CalendarEvent {
@@ -41,6 +56,19 @@ interface PendingCreate {
 export function CalendarClient() {
   const calendarRef = useRef<FullCalendar>(null);
   const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const prefs = usePreferences();
+  const fcFormats = getFullCalendarFormats(prefs.timeFormat, prefs.dateFormat);
+  const [viewTzOverride, setViewTzOverrideState] = useState<string | null>(null);
+  // Hydrate from LocalStorage on the client only, to avoid SSR/CSR mismatches.
+  useEffect(() => {
+    setViewTzOverrideState(getViewTimezoneOverride());
+  }, []);
+  const displayTz = getEffectiveDisplayTz(user, viewTzOverride);
+  const updateViewTz = useCallback((tz: string | null) => {
+    setViewTimezoneOverride(tz);
+    setViewTzOverrideState(tz);
+  }, []);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(null);
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
   const [conflictData, setConflictData] = useState<{ yourChanges: Record<string, unknown>; serverState: Record<string, unknown> } | null>(null);
@@ -89,11 +117,19 @@ export function CalendarClient() {
   const events: CalendarEvent[] = (eventsRes ?? []).map((e) => {
     const color = calendarColorMap[(e as Event & { _calendarId: string })._calendarId ?? e.calendar_id] ?? '#2E6F40';
     const eventColor = e.label_color ?? color;
+    const startStr = typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString();
+    const endStr = typeof e.end_at === 'string' ? e.end_at : (e.end_at as Date).toISOString();
+    // The backend expands recurring events into multiple occurrences that all
+    // share the master event's id. FullCalendar deduplicates events by `id`,
+    // so we synthesize a per-occurrence id (`<id>_<startMs>`) to keep every
+    // instance visible. The original event id stays intact in `extendedProps.raw`
+    // for the editor dialog, PATCH/DELETE and scope handling.
+    const occurrenceKey = `${e.id}_${new Date(startStr).getTime()}`;
     return {
-      id: e.id,
+      id: occurrenceKey,
       title: e.title,
-      start: typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString(),
-      end: typeof e.end_at === 'string' ? e.end_at : (e.end_at as Date).toISOString(),
+      start: startStr,
+      end: endStr,
       allDay: e.all_day,
       backgroundColor: eventColor,
       borderColor: eventColor,
@@ -103,13 +139,27 @@ export function CalendarClient() {
 
   const handleSelect = useCallback(
     (arg: DateSelectArg) => {
+      const cal = calendars[0];
+      if (!cal) return;
+      const tz = displayTz;
+      const startHour = cal.default_event_start_hour ?? 12;
+      const durationMin = cal.default_event_duration_minutes ?? 60;
+      // For all-day selections from FullCalendar, anchor at the calendar's default
+      // start hour in the display timezone and apply the default duration.
+      if (arg.allDay) {
+        const dateStr = arg.startStr.slice(0, 10);
+        const startIso = wallDateToUtc(dateStr, startHour, 0, tz);
+        const endIso = new Date(new Date(startIso).getTime() + durationMin * 60_000).toISOString();
+        setPendingCreate({ start: startIso, end: endIso, calendarId: cal.id });
+        return;
+      }
       setPendingCreate({
         start: arg.startStr,
         end: arg.endStr,
-        calendarId: calendars[0]?.id ?? '',
+        calendarId: cal.id,
       });
     },
-    [calendars],
+    [calendars, displayTz],
   );
 
   const handleEventClick = useCallback((arg: EventClickArg) => {
@@ -123,12 +173,39 @@ export function CalendarClient() {
 
   return (
     <div className="bg-white rounded-lg shadow p-4">
-      <div className="flex justify-end mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <label className="flex items-center gap-2 text-xs text-gray-600">
+          <span>Timezone:</span>
+          <select
+            value={viewTzOverride ?? '__auto__'}
+            onChange={(e) => updateViewTz(e.target.value === '__auto__' ? null : e.target.value)}
+            className="border border-gray-300 rounded px-2 py-1 text-xs"
+            aria-label="Display timezone"
+          >
+            <option value="__auto__">
+              Auto ({user?.use_browser_timezone ? getBrowserTimezone() : (user?.timezone ?? getBrowserTimezone())})
+            </option>
+            {TIMEZONES.includes(displayTz) || viewTzOverride ? null : (
+              <option value={displayTz}>{displayTz}</option>
+            )}
+            {TIMEZONES.map((tz) => (
+              <option key={tz} value={tz}>{tz}</option>
+            ))}
+          </select>
+        </label>
         <button
           onClick={() => {
-            const now = new Date();
-            const end = new Date(now.getTime() + 3600_000);
-            setPendingCreate({ start: now.toISOString(), end: end.toISOString(), calendarId: calendars[0]?.id ?? '' });
+            const cal = calendars[0];
+            if (!cal) return;
+            const tz = displayTz;
+            const startHour = cal.default_event_start_hour ?? 12;
+            const durationMin = cal.default_event_duration_minutes ?? 60;
+            const today = utcToWallDate(new Date().toISOString(), tz);
+            const startIso = wallDateToUtc(today, startHour, 0, tz);
+            const endIso = new Date(
+              new Date(startIso).getTime() + durationMin * 60_000,
+            ).toISOString();
+            setPendingCreate({ start: startIso, end: endIso, calendarId: cal.id });
           }}
           className="bg-green-600 text-white px-4 py-1.5 rounded text-sm hover:bg-green-700"
         >
@@ -137,8 +214,15 @@ export function CalendarClient() {
       </div>
       <FullCalendar
         ref={calendarRef}
-        plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+        plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin, luxon3Plugin]}
         initialView="dayGridMonth"
+        timeZone={displayTz}
+        firstDay={prefs.weekStart}
+        eventTimeFormat={fcFormats.eventTimeFormat}
+        slotLabelFormat={fcFormats.slotLabelFormat}
+        {...(fcFormats.dayHeaderFormat ? { dayHeaderFormat: fcFormats.dayHeaderFormat } : {})}
+        {...(fcFormats.titleFormat ? { titleFormat: fcFormats.titleFormat } : {})}
+        locale={prefs.locale}
         headerToolbar={{
           left: 'prev,next today',
           center: 'title',
@@ -159,6 +243,7 @@ export function CalendarClient() {
           defaultEnd={pendingCreate.end}
           defaultCalendarId={pendingCreate.calendarId}
           calendars={calendars}
+          displayTz={displayTz}
           onClose={() => setPendingCreate(null)}
         />
       )}
@@ -167,6 +252,7 @@ export function CalendarClient() {
         <EventEditorDialog
           event={editingEvent as unknown as Parameters<typeof EventEditorDialog>[0]['event']}
           calendars={calendars}
+          displayTz={displayTz}
           onClose={() => setEditingEvent(null)}
         />
       )}

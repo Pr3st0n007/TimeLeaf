@@ -1,4 +1,5 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
+import type { DateFormat, TimeFormat, WeekStart } from '@timeleaf/shared';
 import * as repo from './users.repo.js';
 
 export async function getMe(userId: string) {
@@ -13,6 +14,10 @@ export async function updateMe(
     display_name?: string;
     avatar_url?: string | null;
     timezone?: string;
+    use_browser_timezone?: boolean;
+    date_format?: DateFormat;
+    time_format?: TimeFormat;
+    week_start?: WeekStart;
   },
 ) {
   const updated = await repo.updateUser(userId, params);

@@ -3,7 +3,14 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
-import type { EventAttachment } from '@timeleaf/shared';
+import type { EventAttachment, EventScope } from '@timeleaf/shared';
+import { RecurrenceScopeDialog } from './RecurrenceScopeDialog';
+import { SeriesEditorDialog } from './SeriesEditorDialog';
+import {
+  getPreviewKind,
+  TEXT_PREVIEW_MAX_BYTES,
+  type PreviewKind,
+} from './attachmentPreview';
 
 async function downloadAttachment(
   eventId: string,
@@ -41,11 +48,24 @@ async function fetchAttachmentBlob(eventId: string, attachmentId: string): Promi
   }
   return res.blob();
 }
+import {
+  getBrowserTimezone,
+  utcToWallClock,
+  wallClockToUtc,
+  wallDateToUtc,
+} from '@/lib/timezones';
+import { usePreferences } from '@/lib/usePreferences';
+import { WallTimePicker } from './WallTimePicker';
+import { WallDatePicker } from './WallDatePicker';
+import { RecurrenceEditor } from './RecurrenceEditor';
+
 
 interface Calendar {
   id: string;
   name: string;
   color: string;
+  default_event_duration_minutes?: number;
+  default_event_start_hour?: number;
 }
 
 interface EventData {
@@ -60,6 +80,8 @@ interface EventData {
   label_color?: string | null;
   url?: string | null;
   recurrence_rule?: string;
+  recurrence_until?: string | null;
+  parent_event_id?: string | null;
   status?: string;
   version?: number;
 }
@@ -70,20 +92,50 @@ interface Props {
   defaultEnd?: string;
   defaultCalendarId?: string;
   calendars: Calendar[];
+  /**
+   * Effective display timezone resolved by the parent (view-override > user
+   * settings > browser). Used as the default input timezone.
+   */
+  displayTz?: string;
   onClose: () => void;
 }
 
-function toDatetimeLocal(iso: string): string {
-  if (!iso) return '';
-  return iso.slice(0, 16);
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : `${n}`;
 }
 
-function fromDatetimeLocal(value: string): string {
-  return value ? new Date(value).toISOString() : '';
+/** Difference in minutes between two `YYYY-MM-DDTHH:MM` wall-clock strings. */
+function minutesBetween(startLocal: string, endLocal: string): number {
+  const s = new Date(startLocal).getTime();
+  const e = new Date(endLocal).getTime();
+  if (Number.isNaN(s) || Number.isNaN(e)) return 60;
+  return Math.round((e - s) / 60000);
 }
 
-const WEEKDAY_NAMES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
-const WEEKDAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+/** Add `minutes` to a `YYYY-MM-DDTHH:MM` wall-clock string, preserving the format. */
+function addMinutesLocal(local: string, minutes: number): string {
+  const d = new Date(local);
+  if (Number.isNaN(d.getTime())) return local;
+  d.setMinutes(d.getMinutes() + minutes);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/**
+ * Replace the date portion of a `YYYY-MM-DDTHH:MM` string while preserving
+ * the time. Used by the date-only input so toggling all-day on/off doesn't
+ * destroy the user's chosen time.
+ */
+function replaceDatePart(local: string, dateStr: string): string {
+  const time = local && local.length >= 16 ? local.slice(11, 16) : '00:00';
+  return `${dateStr}T${time}`;
+}
+
+/** Replace the time portion (HH:MM) of a "YYYY-MM-DDTHH:MM" wall-clock string. */
+function replaceTimePart(local: string, timeStr: string): string {
+  const date = local && local.length >= 10 ? local.slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const time = /^\d{2}:\d{2}$/.test(timeStr) ? timeStr : '00:00';
+  return `${date}T${time}`;
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -91,63 +143,69 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function detectRecurrencePreset(rrule: string | null | undefined): string {
-  if (!rrule) return '';
-  if (rrule === 'FREQ=DAILY') return 'daily';
-  if (/^FREQ=WEEKLY;BYDAY=/.test(rrule)) {
-    // Only treat as the simple 'weekly' preset when a single weekday is specified.
-    // Multi-day rules (e.g. BYDAY=MO,WE) or extra params are preserved as 'custom'
-    // so they are not silently collapsed to a single day on save.
-    const match = rrule.match(/^FREQ=WEEKLY;BYDAY=([A-Z]{2})$/);
-    return match ? 'weekly' : 'custom';
-  }
-  if (rrule === 'FREQ=MONTHLY') return 'monthly';
-  if (rrule === 'FREQ=YEARLY') return 'yearly';
-  return 'custom';
-}
-
-function buildRrule(preset: string, startAt: string): string {
-  if (preset === 'daily') return 'FREQ=DAILY';
-  if (preset === 'weekly') {
-    const day = startAt ? new Date(startAt).getDay() : 1;
-    return `FREQ=WEEKLY;BYDAY=${WEEKDAY_NAMES[day]}`;
-  }
-  if (preset === 'monthly') return 'FREQ=MONTHLY';
-  if (preset === 'yearly') return 'FREQ=YEARLY';
-  return '';
-}
-
-export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCalendarId, calendars, onClose }: Props) {
+export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCalendarId, calendars, displayTz, onClose }: Props) {
   const queryClient = useQueryClient();
+  const prefs = usePreferences();
   const isEdit = !!event?.id;
 
   const [calendarId, setCalendarId] = useState(event?.calendar_id ?? defaultCalendarId ?? calendars[0]?.id ?? '');
+  // Wall-clock inputs are always interpreted in the calendar's effective
+  // display timezone (view-override > user setting > browser). Storage is
+  // always UTC; this dialog never persists a per-event timezone.
+  const tz = displayTz ?? getBrowserTimezone();
+
   const [title, setTitle] = useState(event?.title ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
-  const [startAt, setStartAt] = useState(toDatetimeLocal(event?.start_at ?? defaultStart ?? new Date().toISOString()));
-  const [endAt, setEndAt] = useState(toDatetimeLocal(event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString()));
+  const [startAt, setStartAt] = useState(() => {
+    const iso = event?.start_at ?? defaultStart ?? new Date().toISOString();
+    return utcToWallClock(iso, tz);
+  });
+  const [endAt, setEndAt] = useState(() => {
+    const iso = event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString();
+    return utcToWallClock(iso, tz);
+  });
+  // Tracks whether the user has manually edited the end time. While false, we
+  // auto-shift the end by the same delta as the start so the duration stays
+  // stable when the user picks a new start.
+  const [endManuallyEdited, setEndManuallyEdited] = useState(false);
   const [allDay, setAllDay] = useState(event?.all_day ?? false);
   const [location, setLocation] = useState(event?.location ?? '');
   const [url, setUrl] = useState(event?.url ?? '');
   const [useLabelColor, setUseLabelColor] = useState(Boolean(event?.label_color));
   const [labelColor, setLabelColor] = useState(event?.label_color ?? '#2E6F40');
-  const [recurrencePreset, setRecurrencePreset] = useState(() => detectRecurrencePreset(event?.recurrence_rule));
-  const [customRrule, setCustomRrule] = useState(
-    () => detectRecurrencePreset(event?.recurrence_rule) === 'custom' ? (event?.recurrence_rule ?? '') : '',
-  );
+  const [recurrenceRule, setRecurrenceRule] = useState<string | null>(event?.recurrence_rule ?? null);
   const [reminderOffset, setReminderOffset] = useState('');
   const [reminderChanged, setReminderChanged] = useState(false);
+  // When editing a recurring event we ask the user to choose the scope
+  // (this / this_and_future / all). `scopePrompt` controls which dialog is
+  // active. `null` means no scope dialog is open.
+  const [scopePrompt, setScopePrompt] = useState<'save' | 'delete' | null>(null);
+  // Visibility of the dedicated "Serie bearbeiten" dialog (recurrence rule
+  // editor + restore-deleted-occurrences panel). Decoupling this from the
+  // main editor keeps the primary form short and matches the user's mental
+  // model of "event details" vs. "series rules".
+  const [seriesEditorOpen, setSeriesEditorOpen] = useState(false);
+  // A series instance has either its own RRULE (master) or a parent_event_id
+  // (override). Both should trigger the scope dialog on edit/delete.
+  const isRecurring = isEdit && Boolean(event?.recurrence_rule || event?.parent_event_id);
+  const isOverride = isEdit && Boolean(event?.parent_event_id);
   const [error, setError] = useState<string | null>(null);
-  // Files queued by the user before the event has been saved. They are uploaded
-  // sequentially after the create POST returns the new event id.
-  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
-  // Tracks the id of an event that was successfully created in a previous save
-  // attempt but whose file uploads failed. Using this id prevents the mutation
-  // from creating a duplicate event when the user retries the save.
-  const [createdEventId, setCreatedEventId] = useState<string | null>(null);
-  // Authenticated blob preview state (PDF only for now).
-  const [preview, setPreview] = useState<{ name: string; url: string } | null>(null);
+  // Authenticated blob preview state. Supports image/pdf/audio/video via the
+  // blob URL and text via a pre-decoded `text` payload (capped server-side at
+  // TEXT_PREVIEW_MAX_BYTES so a multi-MB log file doesn't blow up the DOM).
+  const [preview, setPreview] = useState<
+    | {
+        name: string;
+        url: string;
+        mime: string;
+        kind: Exclude<PreviewKind, null>;
+        text?: string;
+        truncated?: boolean;
+      }
+    | null
+  >(null);
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+  const [downloadLoadingId, setDownloadLoadingId] = useState<string | null>(null);
 
   // Revoke any object URL when the preview closes / dialog unmounts to avoid
   // leaking blob references in memory.
@@ -171,76 +229,65 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   });
 
   const saveMut = useMutation({
-    mutationFn: async () => {
+    mutationFn: (scope?: EventScope) => {
+      // Convert the wall-clock inputs to UTC using the calendar's display
+      // timezone. For all-day events, anchor at 00:00 / 23:59 in that tz.
+      const startIso = allDay
+        ? wallDateToUtc(startAt.slice(0, 10), 0, 0, tz)
+        : wallClockToUtc(startAt, tz);
+      const endIso = allDay
+        ? wallDateToUtc(endAt.slice(0, 10), 23, 59, tz)
+        : wallClockToUtc(endAt, tz);
       if (isEdit && event?.id) {
-        return getApiClient().patch(`/api/v1/events/${event.id}`, {
+        const params = new URLSearchParams();
+        if (scope) params.set('scope', scope);
+        // For recurring rows on a non-'all' scope, send the ORIGINAL occurrence
+        // date so the backend can EXDATE it. Without this, changing the time of
+        // a single occurrence renders both the un-modified expansion at the old
+        // time AND the override at the new time.
+        const isRecurringRow = Boolean(event.recurrence_rule || event.parent_event_id);
+        if (scope && scope !== 'all' && isRecurringRow) {
+          const startVal = typeof event.start_at === 'string' ? event.start_at : new Date(event.start_at).toISOString();
+          params.set('occurrence_start', startVal);
+        }
+        const qs = params.toString();
+        const endpoint = qs ? `/api/v1/events/${event.id}?${qs}` : `/api/v1/events/${event.id}`;
+        // Only forward calendar_id when the user actually moved the event to
+        // a different calendar. The backend rejects mid-series moves on
+        // partial scopes, so we also drop it when scope !== 'all' for
+        // recurring rows to avoid an unnecessary 400.
+        const calendarChanged = calendarId !== event.calendar_id;
+        const allowCalendarMove = !isRecurringRow || !scope || scope === 'all';
+        return getApiClient().patch(endpoint, {
+          ...(calendarChanged && allowCalendarMove ? { calendar_id: calendarId } : {}),
           title,
           description: description || null,
-          start_at: fromDatetimeLocal(startAt),
-          end_at: fromDatetimeLocal(endAt),
+          start_at: startIso,
+          end_at: endIso,
           all_day: allDay,
           location: location || null,
           url: url || null,
           label_color: useLabelColor ? labelColor : null,
-          recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
+          recurrence_rule: recurrenceRule || null,
           // Only include reminder_offsets when the user explicitly changed the reminder
           // to avoid inadvertently clearing existing reminders on the backend.
           ...(reminderChanged && { reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [] }),
           version: event.version,
         });
       }
-
-      // Snapshot the pending files at the time of submit so that any files the
-      // user queues while the mutation is in-flight are not silently dropped.
-      const filesToUpload = [...pendingFiles];
-
-      // If the event was already created in a previous attempt (but uploads
-      // failed), skip re-creating it to prevent duplicate events.
-      let targetEventId = createdEventId;
-
-      if (!targetEventId) {
-        const createRes = await getApiClient().post<{ id: string }>('/api/v1/events', {
-          calendar_id: calendarId,
-          title,
-          description: description || null,
-          start_at: fromDatetimeLocal(startAt),
-          end_at: fromDatetimeLocal(endAt),
-          all_day: allDay,
-          location: location || null,
-          url: url || null,
-          label_color: useLabelColor ? labelColor : null,
-          recurrence_rule: recurrencePreset === 'custom' ? customRrule || null : buildRrule(recurrencePreset, startAt) || null,
-          reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
-        });
-        if (createRes.error) {
-          throw new Error(createRes.error.message);
-        }
-        targetEventId = createRes.data?.id ?? null;
-        // Record the id immediately so that a subsequent retry (after a failed
-        // upload) skips event creation and only retries the uploads.
-        if (targetEventId) {
-          setCreatedEventId(targetEventId);
-        }
-      }
-
-      // Upload any files the user attached before saving. Sequential to keep
-      // backend pressure low and to surface the first failure clearly.
-      if (targetEventId && filesToUpload.length > 0) {
-        for (const file of filesToUpload) {
-          const fd = new FormData();
-          fd.append('file', file);
-          const upRes = await getApiClient().postForm<EventAttachment>(
-            `/api/v1/events/${targetEventId}/attachments`,
-            fd,
-          );
-          if (upRes.error) {
-            throw new Error(`Event saved, but upload of "${file.name}" failed: ${upRes.error.message}`);
-          }
-          // Remove successfully uploaded files from the queue so they are not
-          // re-uploaded if the user retries after a subsequent failure.
-          setPendingFiles((prev) => prev.filter((f) => f !== file));
-        }
-      }
+      return getApiClient().post('/api/v1/events', {
+        calendar_id: calendarId,
+        title,
+        description: description || null,
+        start_at: startIso,
+        end_at: endIso,
+        all_day: allDay,
+        location: location || null,
+        url: url || null,
+        label_color: useLabelColor ? labelColor : null,
+        recurrence_rule: recurrenceRule || null,
+        reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['events'] });
@@ -252,12 +299,42 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   });
 
   const deleteMut = useMutation({
-    mutationFn: () => getApiClient().delete(`/api/v1/events/${event!.id}`),
+    mutationFn: (scope?: EventScope) => {
+      if (!event) throw new Error('No event to delete');
+      const params = new URLSearchParams();
+      if (scope) params.set('scope', scope);
+      // For recurring series we need the concrete occurrence date so the backend
+      // can either EXDATE it (scope=this) or truncate the series (scope=this_and_future).
+      const isRecurringRow = Boolean(event.recurrence_rule || event.parent_event_id);
+      if (scope && scope !== 'all' && isRecurringRow) {
+        const startVal = typeof event.start_at === 'string' ? event.start_at : new Date(event.start_at).toISOString();
+        params.set('occurrence_start', startVal);
+      }
+      const qs = params.toString();
+      const endpoint = qs ? `/api/v1/events/${event.id}?${qs}` : `/api/v1/events/${event.id}`;
+      return getApiClient().delete(endpoint);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['events'] });
       onClose();
     },
     onError: () => setError('Failed to delete event'),
+  });
+
+  const duplicateMut = useMutation({
+    mutationFn: async () => {
+      if (!event?.id) throw new Error('No event to duplicate');
+      const res = await getApiClient().post<unknown>(`/api/v1/events/${event.id}/duplicate`, {});
+      if (res.error) throw new Error(res.error.message);
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['events'] });
+      onClose();
+    },
+    onError: (err: unknown) => {
+      setError((err as { message?: string })?.message ?? 'Failed to duplicate event');
+    },
   });
 
   const uploadAttachmentMut = useMutation({
@@ -301,23 +378,84 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
     },
   });
 
+  /**
+   * Update the start and, while the user hasn't manually edited the end, shift
+   * the end by the same delta so the duration stays stable.
+   */
+  function handleStartChange(next: string) {
+    if (!next) {
+      setStartAt(next);
+      return;
+    }
+    if (!endManuallyEdited && startAt && endAt) {
+      const delta = minutesBetween(startAt, endAt);
+      setEndAt(addMinutesLocal(next, delta > 0 ? delta : 60));
+    } else if (endAt && new Date(endAt) <= new Date(next)) {
+      // Even when the user has edited the end, keep it strictly after the start.
+      setEndAt(addMinutesLocal(next, 60));
+    }
+    setStartAt(next);
+  }
+
+  function handleEndChange(next: string) {
+    setEndAt(next);
+    setEndManuallyEdited(true);
+  }
+
+  /**
+   * Toggle "all day" without losing the user's chosen times: when turning it
+   * off we restore the previously typed time portion, when turning it on we
+   * keep the time around (it just isn't shown) so a later toggle-off feels
+   * non-destructive.
+   */
+  function handleAllDayChange(next: boolean) {
+    setAllDay(next);
+    if (next) {
+      // Make sure end-date is on/after start-date so a fresh toggle is sane.
+      if (startAt && endAt && endAt.slice(0, 10) < startAt.slice(0, 10)) {
+        setEndAt(replaceDatePart(endAt, startAt.slice(0, 10)));
+      }
+    }
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim()) { setError('Title is required'); return; }
-    if (!startAt || !endAt) { setError('Start and end times are required'); return; }
+    if (!title.trim()) {
+      setError('Title is required');
+      return;
+    }
+    if (!startAt || !endAt) {
+      setError('Start and end times are required');
+      return;
+    }
+    if (allDay) {
+      const startDate = startAt.slice(0, 10);
+      const endDate = endAt.slice(0, 10);
+      if (endDate < startDate) {
+        setError('End date must be on or after the start date');
+        return;
+      }
+    } else if (new Date(endAt) < new Date(startAt)) {
+      setError('End time must be after the start time');
+      return;
+    }
     setError(null);
-    saveMut.mutate();
+    if (isRecurring) {
+      setScopePrompt('save');
+      return;
+    }
+    saveMut.mutate(undefined);
   }
 
   return (
-    <>
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div
-        className="bg-white rounded-xl shadow-xl w-full max-w-md p-6"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-label={isEdit ? 'Edit Event' : 'Create Event'}
-      >
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/40" onClick={onClose}>
+      <div className="flex min-h-full items-center justify-center p-4">
+        <div
+          className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 my-4"
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-label={isEdit ? 'Edit Event' : 'Create Event'}
+        >
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-semibold text-gray-800 text-lg">{isEdit ? 'Edit Event' : 'New Event'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
@@ -337,7 +475,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             />
           </div>
 
-          {!isEdit && (
+          {!isEdit ? (
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Calendar</label>
               <select
@@ -350,6 +488,49 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                 ))}
               </select>
             </div>
+          ) : (
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">
+                Calendar
+                {calendarId !== event?.calendar_id && (
+                  <span className="ml-2 text-amber-700">
+                    (wird beim Speichern verschoben{isRecurring ? ' – nur mit Auswahl „Komplette Serie“' : ''})
+                  </span>
+                )}
+              </label>
+              <select
+                value={calendarId}
+                onChange={(e) => setCalendarId(e.target.value)}
+                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                title="Termin in einen anderen Kalender verschieben"
+              >
+                {calendars.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {isRecurring && (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="flex items-center gap-1.5 text-gray-500">
+                <span aria-hidden="true" className="text-green-600">↻</span>
+                <span>
+                  {isOverride
+                    ? 'Einzeltermin aus einer Serie'
+                    : 'Teil einer Wiederholungsserie'}
+                </span>
+              </span>
+              {!isOverride && (
+                <button
+                  type="button"
+                  onClick={() => setSeriesEditorOpen(true)}
+                  className="text-green-700 hover:text-green-800 underline-offset-2 hover:underline"
+                >
+                  Serie bearbeiten
+                </button>
+              )}
+            </div>
           )}
 
           <div className="flex items-center gap-2">
@@ -357,30 +538,64 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               id="allDay"
               type="checkbox"
               checked={allDay}
-              onChange={(e) => setAllDay(e.target.checked)}
+              onChange={(e) => handleAllDayChange(e.target.checked)}
               className="rounded"
             />
             <label htmlFor="allDay" className="text-sm text-gray-700">All day</label>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Start</label>
-              <input
-                type={allDay ? 'date' : 'datetime-local'}
-                value={startAt}
-                onChange={(e) => setStartAt(e.target.value)}
-                className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
-              />
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-gray-600">When</span>
+              <span
+                className="text-xs px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full"
+                title="Timezone used for this event's wall-clock times"
+              >
+                {tz}
+              </span>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">End</label>
-              <input
-                type={allDay ? 'date' : 'datetime-local'}
-                value={endAt}
-                onChange={(e) => setEndAt(e.target.value)}
-                className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
-              />
+            <div className="grid grid-cols-[3rem_1fr] items-center gap-x-3 gap-y-2">
+              <label htmlFor="event-start-date" className="text-xs text-gray-600">Start</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <WallDatePicker
+                  value={startAt.slice(0, 10)}
+                  onChange={(d) => handleStartChange(replaceDatePart(startAt, d))}
+                  dateFormat={prefs.dateFormat}
+                  locale={prefs.locale}
+                  ariaLabel="Start date"
+                  required
+                />
+                {!allDay && (
+                  <WallTimePicker
+                    value={startAt.slice(11, 16)}
+                    onChange={(t) => handleStartChange(replaceTimePart(startAt, t))}
+                    timeFormat={prefs.timeFormat}
+                    locale={prefs.locale}
+                    ariaLabel="Start time"
+                  />
+                )}
+              </div>
+              <label htmlFor="event-end-date" className="text-xs text-gray-600">End</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <WallDatePicker
+                  value={endAt.slice(0, 10)}
+                  onChange={(d) => handleEndChange(replaceDatePart(endAt, d))}
+                  dateFormat={prefs.dateFormat}
+                  locale={prefs.locale}
+                  min={startAt.slice(0, 10)}
+                  ariaLabel="End date"
+                  required
+                />
+                {!allDay && (
+                  <WallTimePicker
+                    value={endAt.slice(11, 16)}
+                    onChange={(t) => handleEndChange(replaceTimePart(endAt, t))}
+                    timeFormat={prefs.timeFormat}
+                    locale={prefs.locale}
+                    ariaLabel="End time"
+                  />
+                )}
+              </div>
             </div>
           </div>
 
@@ -435,7 +650,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             />
           </div>
 
-          {isEdit && event?.id ? (
+          {isEdit && event?.id && (
             <div className="space-y-2 rounded border border-gray-200 bg-gray-50 p-3">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-gray-600">Attachments</label>
@@ -476,8 +691,9 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               {!attachmentsQuery.isError && (
                 <ul className="space-y-1">
                   {(attachmentsQuery.data ?? []).map((a) => {
-                    const canPreview = a.mime_type === 'application/pdf';
+                    const previewKind = getPreviewKind(a.mime_type, a.original_name);
                     const isLoadingPreview = previewLoadingId === a.id;
+                    const isLoadingDownload = downloadLoadingId === a.id;
                     return (
                       <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
                         <div className="min-w-0">
@@ -485,7 +701,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                           <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
-                          {canPreview && (
+                          {previewKind && (
                             <button
                               type="button"
                               onClick={async () => {
@@ -495,7 +711,24 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                                 try {
                                   const blob = await fetchAttachmentBlob(event.id, a.id);
                                   const url = URL.createObjectURL(blob);
-                                  setPreview({ name: a.original_name, url });
+                                  let text: string | undefined;
+                                  let truncated = false;
+                                  if (previewKind === 'text') {
+                                    if (blob.size > TEXT_PREVIEW_MAX_BYTES) {
+                                      text = await blob.slice(0, TEXT_PREVIEW_MAX_BYTES).text();
+                                      truncated = true;
+                                    } else {
+                                      text = await blob.text();
+                                    }
+                                  }
+                                  setPreview({
+                                    name: a.original_name,
+                                    url,
+                                    mime: a.mime_type,
+                                    kind: previewKind,
+                                    text,
+                                    truncated,
+                                  });
                                 } catch (err) {
                                   setError((err as Error).message);
                                 } finally {
@@ -508,6 +741,39 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                               {isLoadingPreview ? '…' : 'Preview'}
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!event?.id) return;
+                              setDownloadLoadingId(a.id);
+                              setError(null);
+                              let objectUrl: string | null = null;
+                              try {
+                                const blob = await fetchAttachmentBlob(event.id, a.id);
+                                objectUrl = URL.createObjectURL(blob);
+                                const link = document.createElement('a');
+                                link.href = objectUrl;
+                                link.download = a.original_name;
+                                document.body.appendChild(link);
+                                link.click();
+                                link.remove();
+                              } catch (err) {
+                                setError((err as Error).message);
+                              } finally {
+                                if (objectUrl) {
+                                  // Revoke shortly after the download starts so
+                                  // the browser has time to begin the transfer
+                                  // before the URL is invalidated.
+                                  setTimeout(() => URL.revokeObjectURL(objectUrl as string), 60_000);
+                                }
+                                setDownloadLoadingId(null);
+                              }
+                            }}
+                            disabled={isLoadingDownload}
+                            className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                          >
+                            {isLoadingDownload ? '…' : 'Download'}
+                          </button>
                           <button
                             type="button"
                             onClick={() => deleteAttachmentMut.mutate(a.id)}
@@ -523,82 +789,23 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                 </ul>
               )}
             </div>
-          ) : (
-            <div className="space-y-2 rounded border border-gray-200 bg-gray-50 p-3">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-gray-600">Attachments</label>
-                <label className="cursor-pointer text-xs text-green-700 hover:text-green-800">
-                  + Add file
-                  <input
-                    type="file"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        setPendingFiles((prev) => [...prev, file]);
-                      }
-                      e.currentTarget.value = '';
-                    }}
-                    disabled={saveMut.isPending}
-                  />
-                </label>
-              </div>
-              {pendingFiles.length === 0 ? (
-                <p className="text-xs text-gray-500">
-                  Files added here are uploaded after the event is created.
-                </p>
-              ) : (
-                <ul className="space-y-1">
-                  {pendingFiles.map((f, idx) => (
-                    <li
-                      key={`${f.name}-${idx}`}
-                      className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-gray-700">{f.name}</p>
-                        <p className="text-gray-500">
-                          {formatBytes(f.size)} • {f.type || 'unknown'}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
-                        className="shrink-0 rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50"
-                      >
-                        Remove
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
           )}
 
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Recurrence</label>
-            <select
-              value={recurrencePreset}
-              onChange={(e) => setRecurrencePreset(e.target.value)}
-              className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-            >
-              <option value="">Does not repeat</option>
-              <option value="daily">Daily</option>
-              <option value="weekly">
-                {startAt ? `Weekly on ${WEEKDAY_LABELS[new Date(startAt).getDay()]}` : 'Weekly'}
-              </option>
-              <option value="monthly">Monthly</option>
-              <option value="yearly">Yearly</option>
-              <option value="custom">Custom (RRULE)…</option>
-            </select>
-            {recurrencePreset === 'custom' && (
-              <input
-                value={customRrule}
-                onChange={(e) => setCustomRrule(e.target.value)}
-                placeholder="e.g. FREQ=WEEKLY;BYDAY=MO,WE"
-                className="mt-1 w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
-              />
-            )}
-          </div>
+          {/*
+            For unsaved/new events the recurrence rule is set inline so the
+            user can promote a one-off event to a series in a single dialog.
+            For already-saved recurring events the rule (and the deleted-
+            occurrence restore tools) live in the dedicated SeriesEditorDialog
+            opened via "Serie bearbeiten" above.
+          */}
+          {!isEdit && (
+            <RecurrenceEditor
+              value={recurrenceRule}
+              onChange={setRecurrenceRule}
+              startAt={startAt}
+              prefs={prefs}
+            />
+          )}
 
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Reminder</label>
@@ -625,11 +832,26 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             >
               {saveMut.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create'}
             </button>
+            {isEdit && event?.id && (
+              <button
+                type="button"
+                onClick={() => duplicateMut.mutate()}
+                disabled={duplicateMut.isPending}
+                className="px-3 border border-gray-300 text-gray-700 py-2 rounded text-sm hover:bg-gray-50 disabled:opacity-50"
+                title="Diesen Termin (oder die ganze Serie) als Kopie anlegen"
+              >
+                {duplicateMut.isPending ? 'Dupliziere…' : 'Duplizieren'}
+              </button>
+            )}
             {isEdit && (
               <button
                 type="button"
                 onClick={() => {
-                  if (window.confirm('Delete this event?')) deleteMut.mutate();
+                  if (isRecurring) {
+                    setScopePrompt('delete');
+                    return;
+                  }
+                  if (window.confirm('Delete this event?')) deleteMut.mutate(undefined);
                 }}
                 disabled={deleteMut.isPending}
                 className="px-4 border border-red-300 text-red-600 py-2 rounded text-sm hover:bg-red-50 disabled:opacity-50"
@@ -646,47 +868,110 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             </button>
           </div>
         </form>
-      </div>
-    </div>
-    {preview && (
-      <div
-        className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
-        onClick={() => setPreview(null)}
-        role="dialog"
-        aria-label={`Preview ${preview.name}`}
-      >
-        <div
-          className="flex h-full max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between border-b border-gray-200 px-4 py-2">
-            <p className="truncate text-sm font-medium text-gray-700">{preview.name}</p>
-            <div className="flex items-center gap-2">
-              <a
-                href={preview.url}
-                download={preview.name}
-                className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
-              >
-                Download
-              </a>
-              <button
-                type="button"
-                onClick={() => setPreview(null)}
-                className="rounded px-2 py-1 text-xl leading-none text-gray-400 hover:text-gray-600"
-                aria-label="Close preview"
-              >
-                ×
-              </button>
-            </div>
-          </div>
-          <iframe
-            src={preview.url}
-            title={`Preview of ${preview.name}`}
-            className="h-full w-full flex-1 bg-gray-100"
-          />
         </div>
       </div>
-    )}
-    </>
+      {scopePrompt && (
+        <RecurrenceScopeDialog
+          mode={scopePrompt}
+          isOverride={isOverride}
+          occurrenceLabel={event ? new Date(event.start_at).toLocaleDateString('de-DE') : undefined}
+          onCancel={() => setScopePrompt(null)}
+          onConfirm={(scope) => {
+            const action = scopePrompt;
+            setScopePrompt(null);
+            if (action === 'save') {
+              saveMut.mutate(scope);
+            } else {
+              deleteMut.mutate(scope);
+            }
+          }}
+        />
+      )}
+      {seriesEditorOpen && (
+        <SeriesEditorDialog
+          recurrenceRule={recurrenceRule}
+          onChangeRecurrence={setRecurrenceRule}
+          startAt={startAt}
+          prefs={prefs}
+          eventId={event?.id ?? null}
+          displayTz={tz}
+          onClose={() => setSeriesEditorOpen(false)}
+        />
+      )}
+      {preview && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setPreview(null)}
+          role="dialog"
+          aria-label={`Preview ${preview.name}`}
+        >
+          <div
+            className="flex h-full max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-gray-200 px-4 py-2">
+              <p className="truncate text-sm font-medium text-gray-700">{preview.name}</p>
+              <div className="flex items-center gap-2">
+                <a
+                  href={preview.url}
+                  download={preview.name}
+                  className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
+                >
+                  Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreview(null)}
+                  className="rounded px-2 py-1 text-xl leading-none text-gray-400 hover:text-gray-600"
+                  aria-label="Close preview"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            {preview.kind === 'image' ? (
+              <div className="flex flex-1 items-center justify-center overflow-auto bg-gray-100 p-4">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={preview.url}
+                  alt={preview.name}
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
+            ) : preview.kind === 'audio' ? (
+              <div className="flex flex-1 items-center justify-center bg-gray-100 p-6">
+                <audio controls src={preview.url} className="w-full max-w-xl">
+                  Your browser does not support the audio element.
+                </audio>
+              </div>
+            ) : preview.kind === 'video' ? (
+              <div className="flex flex-1 items-center justify-center bg-black p-2">
+                <video controls src={preview.url} className="max-h-full max-w-full">
+                  Your browser does not support the video element.
+                </video>
+              </div>
+            ) : preview.kind === 'text' ? (
+              <div className="flex flex-1 flex-col overflow-hidden bg-gray-50">
+                {preview.truncated && (
+                  <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+                    Showing the first {Math.round(TEXT_PREVIEW_MAX_BYTES / 1024)} KB.
+                    Download the file to see the rest.
+                  </p>
+                )}
+                <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-xs text-gray-800">
+                  {preview.text ?? ''}
+                </pre>
+              </div>
+            ) : (
+              <iframe
+                src={preview.url}
+                title={`Preview of ${preview.name}`}
+                className="h-full w-full flex-1 bg-gray-100"
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

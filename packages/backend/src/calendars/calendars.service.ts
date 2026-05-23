@@ -20,6 +20,8 @@ export async function createCalendar(userId: string, params: {
   color?: string;
   description?: string | null;
   is_default?: boolean;
+  default_event_duration_minutes?: number;
+  default_event_start_hour?: number;
 }) {
   const calendar = await repo.createCalendar({
     owner_id: userId,
@@ -27,6 +29,8 @@ export async function createCalendar(userId: string, params: {
     color: params.color ?? '#2E6F40',
     description: params.description ?? null,
     is_default: params.is_default ?? false,
+    default_event_duration_minutes: params.default_event_duration_minutes ?? 60,
+    default_event_start_hour: params.default_event_start_hour ?? 12,
   });
   await repo.addCalendarMember({
     calendar_id: calendar.id,
@@ -41,6 +45,8 @@ export async function updateCalendar(id: string, params: {
   name?: string;
   color?: string;
   description?: string | null;
+  default_event_duration_minutes?: number;
+  default_event_start_hour?: number;
 }) {
   const updated = await repo.updateCalendar(id, params);
   if (!updated) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);

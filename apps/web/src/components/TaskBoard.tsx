@@ -5,11 +5,14 @@ import type { Task } from '@timeleaf/shared';
 import { useState, useRef } from 'react';
 import { ConflictDialog } from './ConflictDialog';
 import { TaskEditorDialog } from './tasks/TaskEditorDialog';
+import { formatDate, formatTime } from '@/lib/formatting';
+import { usePreferences } from '@/lib/usePreferences';
 
 const STATUS_COLUMNS = ['open', 'in_progress', 'done', 'cancelled'] as const;
 
 export function TaskBoard() {
   const queryClient = useQueryClient();
+  const prefs = usePreferences();
   const [editingTask, setEditingTask] = useState<Task | null | 'new'>(null);
   const [conflictData, setConflictData] = useState<{
     your_changes: Record<string, unknown>;
@@ -105,7 +108,12 @@ export function TaskBoard() {
                   onClick={() => setEditingTask(task)}
                 >
                   <p className="text-sm font-medium text-gray-800">{task.title}</p>
-                  {task.due_date && <p className="text-xs text-gray-500 mt-1">Due: {task.due_date}</p>}
+                  {task.due_date && (
+                    <p className="text-xs text-gray-500 mt-1">
+                      Due: {formatDate(task.due_date, prefs)}
+                      {task.due_time ? ` ${formatTime(`${task.due_date}T${task.due_time}`, prefs)}` : ''}
+                    </p>
+                  )}
                   <span className={`text-xs px-2 py-0.5 rounded-full mt-1 inline-block ${
                     task.priority === 'urgent' ? 'bg-red-100 text-red-700' :
                     task.priority === 'high' ? 'bg-orange-100 text-orange-700' :

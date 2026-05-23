@@ -14,6 +14,5 @@ if (!process.env.ATTACHMENTS_MAX_FILE_SIZE) {
   // 16 KiB is small enough to exercise the size-limit path quickly.
   process.env.ATTACHMENTS_MAX_FILE_SIZE = String(16 * 1024);
 }
-if (!process.env.ATTACHMENTS_ALLOWED_MIME) {
-  process.env.ATTACHMENTS_ALLOWED_MIME = 'application/pdf,image/png,text/plain';
-}
+// Intentionally do NOT set ATTACHMENTS_ALLOWED_MIME so tests exercise the
+// default denylist mode (any MIME except executables/scripts).
