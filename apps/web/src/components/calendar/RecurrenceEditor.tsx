@@ -74,8 +74,11 @@ function defaultSpec(start: Date): Spec {
     mode: '',
     interval: 1,
     weeklyDays: new Set([start.getDay()]),
-    monthlyKind: 'day',
-    yearlyKind: 'date',
+    // Day-of-month / fixed-date variants were removed from the UI; we always
+    // build/parse rules as nth-weekday-of-month / nth-weekday-of-year so the
+    // user only ever sees a single, weekday-anchored option.
+    monthlyKind: 'nth',
+    yearlyKind: 'nth',
     endKind: 'never',
     untilDate: '',
     count: 10,
@@ -116,16 +119,20 @@ function parseValue(value: string | null | undefined, start: Date): { spec: Spec
         return { spec, ok: true };
       }
       case Frequency.MONTHLY:
+        // The day-of-month variant is no longer offered by the UI; existing
+        // rules of either kind are normalised to the nth-weekday variant on
+        // next save (the spec defaults to 'nth' and the editor never toggles
+        // it back).
         spec.mode = 'monthly';
-        if (byweekday.length > 0 && bysetpos != null) spec.monthlyKind = 'nth';
-        else spec.monthlyKind = 'day';
-        // bymonthday is implicit (start day) for the 'day' branch.
+        spec.monthlyKind = 'nth';
         void bymonthday;
         return { spec, ok: true };
       case Frequency.YEARLY:
+        // Same story for yearly: only the nth-weekday-of-month variant is
+        // exposed in the UI now.
         spec.mode = 'yearly';
-        if (byweekday.length > 0 && bysetpos != null && bymonth != null) spec.yearlyKind = 'nth';
-        else spec.yearlyKind = 'date';
+        spec.yearlyKind = 'nth';
+        void bymonth;
         return { spec, ok: true };
       default:
         return { spec, ok: false };
@@ -214,25 +221,17 @@ function summarize(spec: Spec, start: Date, locale: string | undefined): string 
       break;
     }
     case 'monthly': {
-      if (spec.monthlyKind === 'day') {
-        core = `${every}month on day ${start.getDate()}`;
-      } else {
-        const week = Math.ceil(start.getDate() / 7);
-        const ord = week >= 5 ? 'last' : ORDINALS[week - 1];
-        core = `${every}month on the ${ord} ${formatWeekdayShort(start.getDay(), locale)}`;
-      }
+      const week = Math.ceil(start.getDate() / 7);
+      const ord = week >= 5 ? 'last' : ORDINALS[week - 1];
+      core = `${every}month on the ${ord} ${formatWeekdayShort(start.getDay(), locale)}`;
       core = core.charAt(0).toUpperCase() + core.slice(1);
       break;
     }
     case 'yearly': {
       const monthName = formatMonthLong(start.getMonth() + 1, locale);
-      if (spec.yearlyKind === 'date') {
-        core = `${every}year on ${monthName} ${start.getDate()}`;
-      } else {
-        const week = Math.ceil(start.getDate() / 7);
-        const ord = week >= 5 ? 'last' : ORDINALS[week - 1];
-        core = `${every}year on the ${ord} ${formatWeekdayShort(start.getDay(), locale)} of ${monthName}`;
-      }
+      const week = Math.ceil(start.getDate() / 7);
+      const ord = week >= 5 ? 'last' : ORDINALS[week - 1];
+      core = `${every}year on the ${ord} ${formatWeekdayShort(start.getDay(), locale)} of ${monthName}`;
       core = core.charAt(0).toUpperCase() + core.slice(1);
       break;
     }
@@ -389,49 +388,15 @@ export function RecurrenceEditor({ value, onChange, startAt, prefs }: Props) {
           )}
 
           {spec.mode === 'monthly' && (
-            <div className="space-y-1 text-sm">
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="monthly-kind"
-                  checked={spec.monthlyKind === 'day'}
-                  onChange={() => update('monthlyKind', 'day')}
-                />
-                <span>On day {dayOfMonth}</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="monthly-kind"
-                  checked={spec.monthlyKind === 'nth'}
-                  onChange={() => update('monthlyKind', 'nth')}
-                />
-                <span>On the {ordinalLabel} {startWeekdayName}</span>
-              </label>
-            </div>
+            <p className="text-sm text-gray-700">
+              On the {ordinalLabel} {startWeekdayName}
+            </p>
           )}
 
           {spec.mode === 'yearly' && (
-            <div className="space-y-1 text-sm">
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="yearly-kind"
-                  checked={spec.yearlyKind === 'date'}
-                  onChange={() => update('yearlyKind', 'date')}
-                />
-                <span>On {monthName} {dayOfMonth}</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="yearly-kind"
-                  checked={spec.yearlyKind === 'nth'}
-                  onChange={() => update('yearlyKind', 'nth')}
-                />
-                <span>On the {ordinalLabel} {startWeekdayName} of {monthName}</span>
-              </label>
-            </div>
+            <p className="text-sm text-gray-700">
+              On the {ordinalLabel} {startWeekdayName} of {monthName}
+            </p>
           )}
 
           <div className="space-y-1 text-sm pt-1 border-t border-gray-200">

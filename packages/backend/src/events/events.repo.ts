@@ -92,6 +92,7 @@ export async function updateEventWithVersionCheck(
   id: string,
   version: number,
   params: {
+    calendar_id?: string;
     title?: string;
     description?: string | null;
     start_at?: Date;
@@ -108,6 +109,7 @@ export async function updateEventWithVersionCheck(
   const sql = getDb();
   const rows = await sql<DbEvent[]>`
     UPDATE events SET
+      calendar_id = COALESCE(${params.calendar_id ?? null}, calendar_id),
       title = COALESCE(${params.title ?? null}, title),
       description = CASE WHEN ${params.description !== undefined}::boolean THEN ${params.description ?? null} ELSE description END,
       start_at = COALESCE(${params.start_at ?? null}, start_at),
@@ -199,13 +201,23 @@ export async function clearRecurrenceExceptionsInRange(
   to: Date | null,
 ): Promise<void> {
   const sql = getDb();
+  // We KEEP the EXDATE entries that fall OUTSIDE the [from, to] window.
+  // Both bounds are optional: a NULL `from` means "-∞", a NULL `to` means
+  // "+∞". When BOTH are NULL the window covers all time and every EXDATE
+  // entry must be cleared (full restore).
+  //
+  // Entry `d` is OUTSIDE the window iff:
+  //   (from IS NOT NULL AND d < from)   -- before the lower bound
+  //   OR (to IS NOT NULL AND d > to)    -- after the upper bound
+  // (When both bounds are NULL, neither branch matches and ARRAY_AGG yields
+  //  an empty array — wiping all exceptions, which is the desired full-restore.)
   await sql`
     UPDATE events
     SET recurrence_exceptions = (
           SELECT COALESCE(ARRAY_AGG(d ORDER BY d), '{}'::timestamptz[])
           FROM unnest(COALESCE(recurrence_exceptions, '{}'::timestamptz[])) AS d
-          WHERE (${from}::timestamptz IS NULL OR d < ${from})
-             OR (${to}::timestamptz IS NULL OR d > ${to})
+          WHERE (${from}::timestamptz IS NOT NULL AND d < ${from})
+             OR (${to}::timestamptz IS NOT NULL AND d > ${to})
         ),
         version = version + 1,
         updated_at = now()

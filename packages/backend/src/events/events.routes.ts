@@ -70,8 +70,16 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     const scope = request.query.scope ?? 'this';
     const occurrenceStart = request.query.occurrence_start;
     try {
+      // Capture the source calendar id BEFORE the update so that, if the user
+      // moved the event to a different calendar, both the source and target
+      // calendar subscribers receive a sync event (the source needs to drop
+      // the event from its visible range).
+      const before = await service.getEvent(request.params.id, request.user.sub).catch(() => null);
       const updated = await service.updateEvent(request.params.id, request.user.sub, version, rest, scope, occurrenceStart);
       void broadcastEventUpdate(updated.calendar_id, { action: 'updated', event: updated });
+      if (before && before.calendar_id !== updated.calendar_id) {
+        void broadcastEventUpdate(before.calendar_id, { action: 'updated', event: updated });
+      }
       return reply.send({ data: updated, error: null });
     } catch (err) {
       if (err instanceof ConflictError) {

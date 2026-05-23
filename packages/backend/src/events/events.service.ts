@@ -125,6 +125,29 @@ export async function updateEvent(
   const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
 
+  // If the user is moving the event to a different calendar, they must also
+  // be an accepted member of the target calendar. We only allow the move on
+  // the 'all' scope (or non-recurring events) — moving a single occurrence
+  // out of a series to another calendar would silently dissociate it from
+  // its master and is not a documented use case here.
+  const targetCalendarId = typeof params.calendar_id === 'string' ? params.calendar_id : undefined;
+  if (targetCalendarId && targetCalendarId !== existing.calendar_id) {
+    if (scope !== 'all' && (existing.recurrence_rule || existing.parent_event_id)) {
+      throw new AppError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Changing the calendar is only supported for the entire series.',
+        400,
+      );
+    }
+    const targetMember = await findMemberByCalendarAndUser(targetCalendarId, userId);
+    if (!targetMember || !targetMember.accepted_at) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'You are not a member of the target calendar', 403);
+    }
+  } else {
+    // Drop a no-op calendar_id so it never reaches the repo update params.
+    delete params.calendar_id;
+  }
+
   // If the user clicked a single-occurrence override (parent_event_id set, no
   // recurrence_rule of its own) and chose a series-wide scope, redirect the
   // operation to the parent master so "ab diesem Termin" / "komplette Serie"
@@ -221,6 +244,7 @@ export async function updateEvent(
 
   // 'all' scope or non-recurring: update the master event directly
   const updateParams: Parameters<typeof repo.updateEventWithVersionCheck>[2] = {};
+  if (params.calendar_id !== undefined) updateParams.calendar_id = params.calendar_id as string;
   if (params.title !== undefined) updateParams.title = params.title as string;
   if (params.description !== undefined) updateParams.description = params.description as string | null;
   if (params.start_at !== undefined) updateParams.start_at = new Date(params.start_at as string);

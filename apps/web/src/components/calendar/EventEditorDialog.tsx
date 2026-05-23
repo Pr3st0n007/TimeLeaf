@@ -5,7 +5,7 @@ import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import type { EventAttachment, EventScope } from '@timeleaf/shared';
 import { RecurrenceScopeDialog } from './RecurrenceScopeDialog';
-import { SeriesActionsPanel } from './SeriesActionsPanel';
+import { SeriesEditorDialog } from './SeriesEditorDialog';
 import {
   getPreviewKind,
   TEXT_PREVIEW_MAX_BYTES,
@@ -58,6 +58,7 @@ import { usePreferences } from '@/lib/usePreferences';
 import { WallTimePicker } from './WallTimePicker';
 import { WallDatePicker } from './WallDatePicker';
 import { RecurrenceEditor } from './RecurrenceEditor';
+
 
 interface Calendar {
   id: string;
@@ -179,6 +180,11 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   // (this / this_and_future / all). `scopePrompt` controls which dialog is
   // active. `null` means no scope dialog is open.
   const [scopePrompt, setScopePrompt] = useState<'save' | 'delete' | null>(null);
+  // Visibility of the dedicated "Serie bearbeiten" dialog (recurrence rule
+  // editor + restore-deleted-occurrences panel). Decoupling this from the
+  // main editor keeps the primary form short and matches the user's mental
+  // model of "event details" vs. "series rules".
+  const [seriesEditorOpen, setSeriesEditorOpen] = useState(false);
   // A series instance has either its own RRULE (master) or a parent_event_id
   // (override). Both should trigger the scope dialog on edit/delete.
   const isRecurring = isEdit && Boolean(event?.recurrence_rule || event?.parent_event_id);
@@ -246,7 +252,14 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         }
         const qs = params.toString();
         const endpoint = qs ? `/api/v1/events/${event.id}?${qs}` : `/api/v1/events/${event.id}`;
+        // Only forward calendar_id when the user actually moved the event to
+        // a different calendar. The backend rejects mid-series moves on
+        // partial scopes, so we also drop it when scope !== 'all' for
+        // recurring rows to avoid an unnecessary 400.
+        const calendarChanged = calendarId !== event.calendar_id;
+        const allowCalendarMove = !isRecurringRow || !scope || scope === 'all';
         return getApiClient().patch(endpoint, {
+          ...(calendarChanged && allowCalendarMove ? { calendar_id: calendarId } : {}),
           title,
           description: description || null,
           start_at: startIso,
@@ -462,7 +475,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             />
           </div>
 
-          {!isEdit && (
+          {!isEdit ? (
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Calendar</label>
               <select
@@ -475,17 +488,49 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                 ))}
               </select>
             </div>
+          ) : (
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">
+                Calendar
+                {calendarId !== event?.calendar_id && (
+                  <span className="ml-2 text-amber-700">
+                    (wird beim Speichern verschoben{isRecurring ? ' – nur mit Auswahl „Komplette Serie“' : ''})
+                  </span>
+                )}
+              </label>
+              <select
+                value={calendarId}
+                onChange={(e) => setCalendarId(e.target.value)}
+                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                title="Termin in einen anderen Kalender verschieben"
+              >
+                {calendars.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
           )}
 
           {isRecurring && (
-            <p className="flex items-center gap-1.5 text-xs text-gray-500">
-              <span aria-hidden="true" className="text-green-600">↻</span>
-              <span>
-                {isOverride
-                  ? 'Einzeltermin aus einer Serie (gesondert geändert)'
-                  : 'Teil einer Wiederholungsserie'}
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="flex items-center gap-1.5 text-gray-500">
+                <span aria-hidden="true" className="text-green-600">↻</span>
+                <span>
+                  {isOverride
+                    ? 'Einzeltermin aus einer Serie'
+                    : 'Teil einer Wiederholungsserie'}
+                </span>
               </span>
-            </p>
+              {!isOverride && (
+                <button
+                  type="button"
+                  onClick={() => setSeriesEditorOpen(true)}
+                  className="text-green-700 hover:text-green-800 underline-offset-2 hover:underline"
+                >
+                  Serie bearbeiten
+                </button>
+              )}
+            </div>
           )}
 
           <div className="flex items-center gap-2">
@@ -746,18 +791,19 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             </div>
           )}
 
-          <RecurrenceEditor
-            value={recurrenceRule}
-            onChange={setRecurrenceRule}
-            startAt={startAt}
-            prefs={prefs}
-          />
-
-          {isEdit && event?.id && (event.recurrence_rule || event.parent_event_id) && (
-            <SeriesActionsPanel
-              eventId={event.id}
-              displayTz={tz}
-              defaultDate={startAt.slice(0, 10)}
+          {/*
+            For unsaved/new events the recurrence rule is set inline so the
+            user can promote a one-off event to a series in a single dialog.
+            For already-saved recurring events the rule (and the deleted-
+            occurrence restore tools) live in the dedicated SeriesEditorDialog
+            opened via "Serie bearbeiten" above.
+          */}
+          {!isEdit && (
+            <RecurrenceEditor
+              value={recurrenceRule}
+              onChange={setRecurrenceRule}
+              startAt={startAt}
+              prefs={prefs}
             />
           )}
 
@@ -839,6 +885,17 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               deleteMut.mutate(scope);
             }
           }}
+        />
+      )}
+      {seriesEditorOpen && (
+        <SeriesEditorDialog
+          recurrenceRule={recurrenceRule}
+          onChangeRecurrence={setRecurrenceRule}
+          startAt={startAt}
+          prefs={prefs}
+          eventId={event?.id ?? null}
+          displayTz={tz}
+          onClose={() => setSeriesEditorOpen(false)}
         />
       )}
       {preview && (

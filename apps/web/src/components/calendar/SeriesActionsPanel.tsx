@@ -16,21 +16,21 @@ interface Props {
   onChanged?: () => void;
 }
 
-type RestoreMode = 'all' | 'range' | 'single';
+type RestoreMode = 'range' | 'single';
 
 /**
  * Inline panel rendered below the recurrence editor. Lets the user un-delete
  * occurrences within a flexible window:
- *   - "Alle gelöschten wiederherstellen" (no bounds)
  *   - "Nur an diesem Tag" (single day)
- *   - "Im Zeitraum von … bis …" (open-ended on either side)
+ *   - "Im Zeitraum von … bis …" — leave either bound empty to extend it to
+ *     -∞ / +∞. Clearing BOTH bounds is the way to restore every previously
+ *     deleted occurrence (no separate "alle jemals" radio anymore).
  *
  * Hits POST /api/v1/events/:id/restore which clears EXDATEs, restores
  * soft-deleted overrides, and extends `recurrence_until` if needed.
  */
 export function SeriesActionsPanel({ eventId, displayTz, defaultDate, onChanged }: Props) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<RestoreMode>('single');
   const [from, setFrom] = useState(defaultDate);
   const [to, setTo] = useState(defaultDate);
@@ -45,14 +45,15 @@ export function SeriesActionsPanel({ eventId, displayTz, defaultDate, onChanged 
         if (!from) throw new Error('Bitte ein Datum auswählen.');
         fromIso = wallDateToUtc(from, 0, 0, displayTz);
         toIso = wallDateToUtc(from, 23, 59, displayTz);
-      } else if (mode === 'range') {
+      } else {
+        // mode === 'range': either bound may be empty → null = open-ended.
+        // Clearing BOTH bounds restores every deleted occurrence.
         fromIso = from ? wallDateToUtc(from, 0, 0, displayTz) : null;
         toIso = to ? wallDateToUtc(to, 23, 59, displayTz) : null;
         if (fromIso && toIso && fromIso > toIso) {
           throw new Error('"Bis" muss nach "Von" liegen.');
         }
       }
-      // mode === 'all': both null
       const res = await getApiClient().post<unknown>(`/api/v1/events/${eventId}/restore`, {
         from: fromIso,
         to: toIso,
@@ -75,20 +76,8 @@ export function SeriesActionsPanel({ eventId, displayTz, defaultDate, onChanged 
 
   return (
     <div className="rounded border border-gray-200 bg-gray-50 p-3 text-sm">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between text-left text-gray-700 hover:text-gray-900"
-        aria-expanded={open}
-      >
-        <span className="font-medium">Gelöschte Termine wiederherstellen</span>
-        <span aria-hidden="true" className="text-gray-400">
-          {open ? '▾' : '▸'}
-        </span>
-      </button>
-
-      {open && (
-        <div className="mt-3 space-y-3">
+      <p className="font-medium text-gray-700 mb-2">Gelöschte Termine wiederherstellen</p>
+      <div className="space-y-3">
           <p className="text-xs text-gray-600">
             Stellt einzeln gelöschte Termine sowie per &quot;Komplette Serie löschen&quot;
             entfernte Folgetermine im gewählten Zeitraum wieder her.
@@ -144,24 +133,13 @@ export function SeriesActionsPanel({ eventId, displayTz, defaultDate, onChanged 
                 placeholder="bis immer"
                 className="border border-gray-300 rounded px-2 py-1 text-sm"
               />
-              <span className="text-xs text-gray-500 italic">(leer = unbegrenzt)</span>
-            </label>
-
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="radio"
-                name="restore-mode"
-                checked={mode === 'all'}
-                onChange={() => setMode('all')}
-              />
-              <span>Alle jemals gelöschten Termine wiederherstellen</span>
             </label>
           </fieldset>
 
           {mode === 'range' && (
             <p className="text-xs text-gray-500">
               Lass &quot;von&quot; oder &quot;bis&quot; leer, um den Zeitraum offen zu lassen
-              (seit immer / bis immer).
+              (seit immer / bis immer). Beide Felder leer = alle jemals gelöschten Termine.
             </p>
           )}
 
@@ -173,10 +151,6 @@ export function SeriesActionsPanel({ eventId, displayTz, defaultDate, onChanged 
               type="button"
               onClick={() => {
                 setError(null);
-                if (mode === 'all') {
-                  setFrom('');
-                  setTo('');
-                }
                 restoreMut.mutate();
               }}
               disabled={restoreMut.isPending}
@@ -186,7 +160,6 @@ export function SeriesActionsPanel({ eventId, displayTz, defaultDate, onChanged 
             </button>
           </div>
         </div>
-      )}
     </div>
   );
 }
