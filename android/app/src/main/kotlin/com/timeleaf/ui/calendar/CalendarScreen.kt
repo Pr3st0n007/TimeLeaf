@@ -192,7 +192,7 @@ fun MonthView(
                     val isCurrentMonth = date.month == currentDate.month
                     val isToday = date == LocalDate.now()
                     val dayEvents = events.filter {
-                        val eventDate = LocalDate.ofInstant(it.startAt, ZoneId.systemDefault())
+                        val eventDate = it.startAt.atZone(ZoneId.systemDefault()).toLocalDate()
                         eventDate == date
                     }
                     
@@ -269,7 +269,7 @@ fun DayView(
     onEventClick: () -> Unit
 ) {
     val dayEvents = events.filter {
-        val eventDate = LocalDate.ofInstant(it.startAt, ZoneId.systemDefault())
+        val eventDate = it.startAt.atZone(ZoneId.systemDefault()).toLocalDate()
         eventDate == currentDate
     }
     

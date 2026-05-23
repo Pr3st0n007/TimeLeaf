@@ -4,19 +4,35 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.ui.Screen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(navController: NavController) {
+    val context = LocalContext.current
     var showLogoutDialog by remember { mutableStateOf(false) }
+    val displayName = remember { SessionStore.displayName(context).ifBlank { "Unknown User" } }
+    val userEmail = remember { SessionStore.email(context).ifBlank { "-" } }
+    val initials = remember(displayName) {
+        displayName
+            .trim()
+            .split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .map { it.first().uppercaseChar() }
+            .joinToString("")
+            .ifBlank { "?" }
+    }
     
     Scaffold(
         topBar = {
@@ -55,7 +71,7 @@ fun SettingsScreen(navController: NavController) {
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        "JD",
+                                        initials,
                                         style = MaterialTheme.typography.headlineMedium,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
@@ -65,11 +81,11 @@ fun SettingsScreen(navController: NavController) {
                         Spacer(modifier = Modifier.width(16.dp))
                         Column {
                             Text(
-                                "John Doe",
+                                displayName,
                                 style = MaterialTheme.typography.titleLarge
                             )
                             Text(
-                                "john.doe@example.com",
+                                userEmail,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -182,7 +198,7 @@ fun SettingsScreen(navController: NavController) {
                     contentColor = MaterialTheme.colorScheme.onErrorContainer
                 )
             ) {
-                Icon(Icons.Default.Logout, contentDescription = null)
+                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Sign Out")
             }
@@ -200,7 +216,7 @@ fun SettingsScreen(navController: NavController) {
                 TextButton(
                     onClick = {
                         showLogoutDialog = false
-                        // TODO: Clear auth state
+                        SessionStore.clear(context)
                         navController.navigate(Screen.Login.route) {
                             popUpTo(0) { inclusive = true }
                         }

@@ -17,6 +17,7 @@ async function main() {
 
   try {
     await app.listen({ port: config.PORT, host: '0.0.0.0' });
+    app.log.info(`Server accessible at 0.0.0.0:${config.PORT}`);
   } catch (err) {
     app.log.error(err);
     await closeDb();

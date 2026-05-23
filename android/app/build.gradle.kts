@@ -8,6 +8,10 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val apiBaseUrl = ((project.findProperty("TIMELEAF_ANDROID_API_BASE_URL") as String?)
+    ?: "http://10.0.2.2:3000/")
+    .let { if (it.endsWith("/")) it else "$it/" }
+
 android {
     namespace = "com.timeleaf"
     compileSdk = 35
@@ -19,6 +23,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
 
     buildTypes {
@@ -26,6 +31,20 @@ android {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+    }
+
+    lint {
+        // Workaround for a known lint/Kotlin analysis API incompatibility crash.
+        disable += "NullSafeMutableLiveData"
+        // Workaround for compose runtime lint crash with Kotlin analysis API mismatch.
+        disable += "FlowOperatorInvokedInComposition"
+        // Workaround: FrequentlyChangingValueDetector crashes with
+        // IncompatibleClassChangeError / NegativeArraySizeException due to a
+        // Kotlin Analysis API ABI mismatch between AGP-bundled lint and the
+        // compose-runtime lint jar. See crash in lintAnalyzeDebug.
+        disable += "FrequentlyChangingValue"
+        // Same ABI mismatch crash in RememberInCompositionDetector.
+        disable += "RememberInComposition"
     }
 
     compileOptions {

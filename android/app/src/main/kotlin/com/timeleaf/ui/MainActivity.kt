@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -17,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.auth.RegisterScreen
 import com.timeleaf.ui.calendar.CalendarScreen
@@ -43,6 +45,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             TimeLeafTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
+                    val context = LocalContext.current
+                    val startDestination = remember {
+                        if (SessionStore.hasSession(context)) Screen.Calendar.route else Screen.Login.route
+                    }
                     val navController = rememberNavController()
                     
                     // Handle deep links
@@ -63,7 +69,7 @@ class MainActivity : ComponentActivity() {
                     ) { innerPadding ->
                         NavHost(
                             navController = navController,
-                            startDestination = Screen.Login.route,
+                            startDestination = startDestination,
                             modifier = Modifier.padding(innerPadding)
                         ) {
                             composable(Screen.Login.route) { LoginScreen(navController) }

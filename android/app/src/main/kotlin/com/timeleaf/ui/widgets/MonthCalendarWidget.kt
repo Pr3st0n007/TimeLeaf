@@ -77,6 +77,7 @@ class MonthCalendarWidget : GlanceAppWidget() {
     }
 
     @Composable
+    @Suppress("NonObservableLocale")
     fun MonthCalendarContent(
         context: Context,
         currentDate: LocalDate,
