@@ -19,22 +19,29 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.auth.RegisterScreen
+import com.timeleaf.ui.auth.SplashScreen
 import com.timeleaf.ui.calendar.CalendarScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
+import com.timeleaf.ui.settings.CalendarsScreen
+import com.timeleaf.ui.settings.ProfileScreen
 import com.timeleaf.ui.settings.SettingsScreen
 import com.timeleaf.ui.tasks.TaskBoardScreen
 import com.timeleaf.ui.theme.TimeLeafTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 sealed class Screen(val route: String) {
+    data object Splash : Screen("splash")
     data object Login : Screen("login")
     data object Register : Screen("register")
     data object Calendar : Screen("calendar")
     data object Tasks : Screen("tasks")
     data object Notifications : Screen("notifications")
     data object Settings : Screen("settings")
+    data object Profile : Screen("settings/profile")
+    data object Calendars : Screen("settings/calendars")
 }
 
 @AndroidEntryPoint
@@ -43,11 +50,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         
         setContent {
-            TimeLeafTheme {
+            val context = LocalContext.current
+            var themeMode by remember { mutableStateOf(SessionStore.themeMode(context)) }
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val darkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            TimeLeafTheme(darkTheme = darkTheme) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    val context = LocalContext.current
                     val startDestination = remember {
-                        if (SessionStore.hasSession(context)) Screen.Calendar.route else Screen.Login.route
+                        if (SessionStore.hasSession(context)) Screen.Splash.route else Screen.Login.route
                     }
                     val navController = rememberNavController()
                     
@@ -58,7 +72,7 @@ class MainActivity : ComponentActivity() {
                     
                     val navBackStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = navBackStackEntry?.destination?.route
-                    val showBottomBar = currentRoute !in listOf(Screen.Login.route, Screen.Register.route)
+                    val showBottomBar = currentRoute !in listOf(Screen.Splash.route, Screen.Login.route, Screen.Register.route)
                     
                     Scaffold(
                         bottomBar = {
@@ -72,12 +86,24 @@ class MainActivity : ComponentActivity() {
                             startDestination = startDestination,
                             modifier = Modifier.padding(innerPadding)
                         ) {
+                            composable(Screen.Splash.route) { SplashScreen(navController) }
                             composable(Screen.Login.route) { LoginScreen(navController) }
                             composable(Screen.Register.route) { RegisterScreen(navController) }
                             composable(Screen.Calendar.route) { CalendarScreen(navController) }
                             composable(Screen.Tasks.route) { TaskBoardScreen(navController) }
                             composable(Screen.Notifications.route) { NotificationsScreen(navController) }
-                            composable(Screen.Settings.route) { SettingsScreen(navController) }
+                            composable(Screen.Settings.route) {
+                                SettingsScreen(
+                                    navController = navController,
+                                    themeMode = themeMode,
+                                    onThemeModeChange = {
+                                        themeMode = it
+                                        SessionStore.setThemeMode(context, it)
+                                    },
+                                )
+                            }
+                            composable(Screen.Profile.route) { ProfileScreen(navController) }
+                            composable(Screen.Calendars.route) { CalendarsScreen(navController) }
                             
                             // Deep link routes
                             composable(

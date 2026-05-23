@@ -13,33 +13,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.ThemeMode
+import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.ui.Screen
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(navController: NavController) {
+fun SettingsScreen(
+    navController: NavController,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
+) {
     val context = LocalContext.current
+    val snackbarHost = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
+
     val displayName = remember { SessionStore.displayName(context).ifBlank { "Unknown User" } }
     val userEmail = remember { SessionStore.email(context).ifBlank { "-" } }
     val initials = remember(displayName) {
-        displayName
-            .trim()
-            .split(" ")
-            .filter { it.isNotBlank() }
-            .take(2)
-            .map { it.first().uppercaseChar() }
-            .joinToString("")
-            .ifBlank { "?" }
+        displayName.trim().split(" ").filter { it.isNotBlank() }
+            .take(2).map { it.first().uppercaseChar() }
+            .joinToString("").ifBlank { "?" }
     }
-    
+
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings") }
-            )
-        }
+        topBar = { TopAppBar(title = { Text("Settings") }) },
+        snackbarHost = { SnackbarHost(snackbarHost) },
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -47,166 +52,147 @@ fun SettingsScreen(navController: NavController) {
                 .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
         ) {
-            // Profile Section
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                tonalElevation = 1.dp
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+            // Profile header
+            Surface(modifier = Modifier.fillMaxWidth(), tonalElevation = 1.dp) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                ) {
+                    Surface(
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                shape = MaterialTheme.shapes.extraLarge,
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Box(
-                                    modifier = Modifier.size(64.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        initials,
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column {
+                        Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                displayName,
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            Text(
-                                userEmail,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                initials,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column {
+                        Text(displayName, style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            userEmail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
-            
+
             Spacer(modifier = Modifier.height(8.dp))
-            
-            // Account Settings
+
             SettingsSection(title = "Account") {
                 SettingsItem(
                     icon = Icons.Default.Person,
                     title = "Profile",
-                    subtitle = "Display name, avatar, timezone",
-                    onClick = { /* TODO */ }
-                )
-                SettingsItem(
-                    icon = Icons.Default.Lock,
-                    title = "Change Password",
-                    onClick = { /* TODO */ }
+                    subtitle = "Display name, timezone",
+                    onClick = { navController.navigate(Screen.Profile.route) },
                 )
             }
-            
-            // Calendar Settings
+
             SettingsSection(title = "Calendars") {
                 SettingsItem(
                     icon = Icons.Default.CalendarMonth,
                     title = "Manage Calendars",
-                    subtitle = "Colors, permissions, invites",
-                    onClick = { /* TODO */ }
-                )
-                SettingsItem(
-                    icon = Icons.Default.Group,
-                    title = "Calendar Invitations",
-                    subtitle = "Pending invites",
-                    onClick = { /* TODO */ }
+                    subtitle = "Create, rename, recolor",
+                    onClick = { navController.navigate(Screen.Calendars.route) },
                 )
             }
-            
-            // App Settings
+
             SettingsSection(title = "App") {
-                var darkMode by remember { mutableStateOf(false) }
-                SettingsSwitchItem(
+                SettingsItem(
                     icon = Icons.Default.DarkMode,
-                    title = "Dark Mode",
-                    checked = darkMode,
-                    onCheckedChange = { darkMode = it }
-                )
-                SettingsItem(
-                    icon = Icons.Default.Notifications,
-                    title = "Notifications",
-                    subtitle = "Push, reminders, sound",
-                    onClick = { /* TODO */ }
-                )
-                SettingsItem(
-                    icon = Icons.Default.Language,
-                    title = "Language & Region",
-                    subtitle = "English (US)",
-                    onClick = { /* TODO */ }
+                    title = "Theme",
+                    subtitle = when (themeMode) {
+                        ThemeMode.SYSTEM -> "System default"
+                        ThemeMode.LIGHT -> "Light"
+                        ThemeMode.DARK -> "Dark"
+                    },
+                    onClick = { showThemeDialog = true },
                 )
             }
-            
-            // Advanced
+
             SettingsSection(title = "Advanced") {
                 SettingsItem(
                     icon = Icons.Default.Sync,
                     title = "Sync Now",
-                    subtitle = "Last synced: 5 minutes ago",
-                    onClick = { /* TODO: Trigger manual sync */ }
-                )
-                SettingsItem(
-                    icon = Icons.Default.Storage,
-                    title = "Clear Cache",
-                    onClick = { /* TODO */ }
+                    subtitle = "Fetch latest changes from server",
+                    onClick = {
+                        WorkManager.getInstance(context).enqueue(
+                            OneTimeWorkRequestBuilder<SyncWorker>().build()
+                        )
+                        scope.launch { snackbarHost.showSnackbar("Sync started") }
+                    },
                 )
             }
-            
-            // About
+
             SettingsSection(title = "About") {
                 SettingsItem(
                     icon = Icons.Default.Info,
                     title = "Version",
                     subtitle = "1.0.0 (build 1)",
-                    onClick = { }
-                )
-                SettingsItem(
-                    icon = Icons.Default.Description,
-                    title = "Privacy Policy",
-                    onClick = { /* TODO */ }
-                )
-                SettingsItem(
-                    icon = Icons.Default.Gavel,
-                    title = "Terms of Service",
-                    onClick = { /* TODO */ }
+                    onClick = {},
                 )
             }
-            
+
             Spacer(modifier = Modifier.height(16.dp))
-            
-            // Logout Button
+
             Button(
                 onClick = { showLogoutDialog = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                )
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
             ) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Sign Out")
             }
-            
+
             Spacer(modifier = Modifier.height(32.dp))
         }
     }
-    
+
+    if (showThemeDialog) {
+        AlertDialog(
+            onDismissRequest = { showThemeDialog = false },
+            title = { Text("Theme") },
+            text = {
+                Column {
+                    ThemeMode.entries.forEach { mode ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        ) {
+                            RadioButton(
+                                selected = themeMode == mode,
+                                onClick = {
+                                    onThemeModeChange(mode)
+                                    showThemeDialog = false
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                when (mode) {
+                                    ThemeMode.SYSTEM -> "System default"
+                                    ThemeMode.LIGHT -> "Light"
+                                    ThemeMode.DARK -> "Dark"
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showThemeDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
@@ -221,62 +207,46 @@ fun SettingsScreen(navController: NavController) {
                             popUpTo(0) { inclusive = true }
                         }
                     }
-                ) {
-                    Text("Sign Out")
-                }
+                ) { Text("Sign Out") }
             },
             dismissButton = {
-                TextButton(onClick = { showLogoutDialog = false }) {
-                    Text("Cancel")
-                }
-            }
+                TextButton(onClick = { showLogoutDialog = false }) { Text("Cancel") }
+            },
         )
     }
 }
 
 @Composable
-fun SettingsSection(
+private fun SettingsSection(
     title: String,
-    content: @Composable ColumnScope.() -> Unit
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     Column {
         Text(
             title,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            tonalElevation = 1.dp
-        ) {
-            Column {
-                content()
-            }
+        Surface(modifier = Modifier.fillMaxWidth(), tonalElevation = 1.dp) {
+            Column { content() }
         }
     }
 }
 
 @Composable
-fun SettingsItem(
+private fun SettingsItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String? = null,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge)
@@ -284,46 +254,15 @@ fun SettingsItem(
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             Icon(
                 Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-    }
-}
-
-@Composable
-fun SettingsSwitchItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            title,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f)
-        )
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange
-        )
     }
 }

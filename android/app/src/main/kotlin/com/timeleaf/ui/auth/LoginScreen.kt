@@ -41,6 +41,18 @@ fun LoginScreen(navController: NavController) {
     var loading by remember { mutableStateOf(false) }
     var showServerDialog by remember { mutableStateOf(false) }
 
+    // Pick up an error message handed over from SplashScreen (e.g. expired session,
+    // backend unreachable). Consume it so it does not reappear on recomposition.
+    val currentEntry = navController.currentBackStackEntry
+    LaunchedEffect(currentEntry) {
+        val handle = currentEntry?.savedStateHandle
+        val incoming = handle?.get<String>("session_error")
+        if (!incoming.isNullOrBlank()) {
+            error = incoming
+            handle.remove<String>("session_error")
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(

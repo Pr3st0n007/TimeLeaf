@@ -92,8 +92,23 @@ interface TimeLeafApi {
     @GET("api/v1/auth/me")
     suspend fun getMe(): ApiResponse<UserDto>
 
+    @PATCH("api/v1/users/me")
+    suspend fun updateMe(@Body changes: Map<String, Any?>): ApiResponse<UserDto>
+
     @GET("api/v1/calendars")
     suspend fun getCalendars(): ApiResponse<List<CalendarDto>>
+
+    @POST("api/v1/calendars")
+    suspend fun createCalendar(@Body calendar: Map<String, Any?>): ApiResponse<CalendarDto>
+
+    @PATCH("api/v1/calendars/{id}")
+    suspend fun updateCalendar(
+        @Path("id") id: String,
+        @Body changes: Map<String, Any?>,
+    ): ApiResponse<CalendarDto>
+
+    @DELETE("api/v1/calendars/{id}")
+    suspend fun deleteCalendar(@Path("id") id: String): ApiResponse<Map<String, String>>
 
     @GET("api/v1/events")
     suspend fun getEvents(

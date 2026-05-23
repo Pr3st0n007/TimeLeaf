@@ -34,7 +34,7 @@ fun CalendarScreen(
 ) {
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var viewMode by remember { mutableStateOf(ViewMode.MONTH) }
-    var showCalendarSelector by remember { mutableStateOf(false) }
+    var showViewModePicker by remember { mutableStateOf(false) }
     var showEventEditor by remember { mutableStateOf(false) }
     val events = remember { mutableStateListOf<Event>() }
     
@@ -64,7 +64,7 @@ fun CalendarScreen(
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { showCalendarSelector = true }
+                        modifier = Modifier.clickable { showViewModePicker = true }
                     ) {
                         Text(
                             when (viewMode) {
@@ -104,11 +104,8 @@ fun CalendarScreen(
                     }) {
                         Icon(Icons.Default.ChevronRight, contentDescription = "Next")
                     }
-                    IconButton(onClick = { /* TODO: View mode toggle */ }) {
+                    IconButton(onClick = { showViewModePicker = true }) {
                         Icon(Icons.Default.ViewWeek, contentDescription = "View mode")
-                    }
-                    IconButton(onClick = { /* TODO: Search */ }) {
-                        Icon(Icons.Default.Search, contentDescription = "Search")
                     }
                 }
             )
@@ -140,6 +137,56 @@ fun CalendarScreen(
                 ViewMode.DAY -> DayView(selectedDate, events, onEventClick = { showEventEditor = true })
             }
         }
+    }
+
+    if (showViewModePicker) {
+        AlertDialog(
+            onDismissRequest = { showViewModePicker = false },
+            title = { Text("View") },
+            text = {
+                Column {
+                    ViewMode.entries.forEach { mode ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewMode = mode
+                                    showViewModePicker = false
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = viewMode == mode,
+                                onClick = {
+                                    viewMode = mode
+                                    showViewModePicker = false
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                when (mode) {
+                                    ViewMode.MONTH -> "Month"
+                                    ViewMode.WEEK -> "Week"
+                                    ViewMode.DAY -> "Day"
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showViewModePicker = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showEventEditor) {
+        EventEditorDialog(
+            initialDate = selectedDate,
+            onDismiss = { showEventEditor = false },
+            onSaved = { showEventEditor = false },
+        )
     }
 }
 
