@@ -45,8 +45,8 @@ class CreateEventUseCase @Inject constructor(
         )
         eventDao.upsert(entity)
 
-        try {
-            val response = api.createEvent(
+        val response = try {
+            api.createEvent(
                 mapOf(
                     "calendar_id" to params.calendarId,
                     "title" to params.title,
@@ -58,18 +58,23 @@ class CreateEventUseCase @Inject constructor(
                     "recurrence_rule" to params.recurrenceRule,
                 )
             )
-            if (response.data != null) {
-                eventDao.delete(tempId)
-                eventDao.upsert(entity.copy(
-                    id = response.data.id,
-                    createdBy = response.data.created_by,
-                    version = response.data.version,
-                    isDirty = false,
-                    syncedAt = now,
-                ))
-            }
-        } catch (_: Exception) {
-            // Keep local with isDirty=true for retry
+        } catch (e: Exception) {
+            // Keep local with isDirty=true for retry by SyncWorker, but surface the error
+            // to the caller so the UI can show feedback instead of silently appearing to succeed.
+            throw e
+        }
+
+        if (response.data != null) {
+            eventDao.delete(tempId)
+            eventDao.upsert(entity.copy(
+                id = response.data.id,
+                createdBy = response.data.created_by,
+                version = response.data.version,
+                isDirty = false,
+                syncedAt = now,
+            ))
+        } else if (response.error != null) {
+            throw IllegalStateException("API error: ${response.error.code} ${response.error.message}")
         }
     }
 }

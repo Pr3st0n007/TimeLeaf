@@ -15,11 +15,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.timeleaf.domain.model.Event
+import com.timeleaf.ui.uiDeps
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as DateTextStyle
@@ -36,7 +40,49 @@ fun CalendarScreen(
     var viewMode by remember { mutableStateOf(ViewMode.MONTH) }
     var showViewModePicker by remember { mutableStateOf(false) }
     var showEventEditor by remember { mutableStateOf(false) }
-    val events = remember { mutableStateListOf<Event>() }
+
+    val context = LocalContext.current
+    val deps = remember(context) { context.uiDeps() }
+    val zone = remember { ZoneId.systemDefault() }
+
+    // Visible window depends on view mode + selected date. Recompute when either changes.
+    val window = remember(selectedDate, viewMode, zone) {
+        when (viewMode) {
+            ViewMode.MONTH -> {
+                val first = selectedDate.withDayOfMonth(1)
+                val gridStart = first.minusDays((first.dayOfWeek.value - 1).toLong())
+                val gridEnd = gridStart.plusWeeks(6)
+                gridStart.atStartOfDay(zone).toInstant() to gridEnd.atStartOfDay(zone).toInstant()
+            }
+            ViewMode.WEEK -> {
+                val weekStart = selectedDate.minusDays((selectedDate.dayOfWeek.value - 1).toLong())
+                weekStart.atStartOfDay(zone).toInstant() to weekStart.plusWeeks(1).atStartOfDay(zone).toInstant()
+            }
+            ViewMode.DAY -> {
+                selectedDate.atStartOfDay(zone).toInstant() to selectedDate.plusDays(1).atStartOfDay(zone).toInstant()
+            }
+        }
+    }
+
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val events by deps.eventRepository()
+        .getEventsInRange(window.first, window.second)
+        .collectAsState(initial = emptyList())
+
+    // Refresh from API whenever the window changes or a save/refresh is requested.
+    LaunchedEffect(window, refreshTick) {
+        try {
+            val calendarsResponse = withContext(Dispatchers.IO) { deps.api().getCalendars() }
+            val ids = calendarsResponse.data.orEmpty().map { it.id }
+            if (ids.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    deps.eventRepository().refresh(ids, window.first, window.second)
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("CalendarScreen", "Failed to refresh events", e)
+        }
+    }
     
     // Handle deep link initial date
     LaunchedEffect(initialDate) {
@@ -185,7 +231,10 @@ fun CalendarScreen(
         EventEditorDialog(
             initialDate = selectedDate,
             onDismiss = { showEventEditor = false },
-            onSaved = { showEventEditor = false },
+            onSaved = {
+                showEventEditor = false
+                refreshTick++
+            },
         )
     }
 }

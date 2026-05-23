@@ -52,6 +52,7 @@ apps/web/.vercel/
 # === Android / Gradle ===
 android/.gradle/
 android/build/
+android/.kotlin/
 android/**/build/
 android/local.properties
 android/*.jks

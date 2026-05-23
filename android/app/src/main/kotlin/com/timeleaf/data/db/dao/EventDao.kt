@@ -7,7 +7,7 @@ import java.time.Instant
 
 @Dao
 interface EventDao {
-    @Query("SELECT * FROM events WHERE isDeleted = 0 AND startAt >= :from AND endAt <= :to ORDER BY startAt ASC")
+    @Query("SELECT * FROM events WHERE isDeleted = 0 AND startAt < :to AND endAt >= :from ORDER BY startAt ASC")
     fun getEventsInRange(from: Instant, to: Instant): Flow<List<EventEntity>>
 
     /**
