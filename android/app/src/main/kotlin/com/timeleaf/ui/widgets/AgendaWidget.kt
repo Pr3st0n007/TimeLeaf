@@ -12,6 +12,7 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.layout.*
 import androidx.glance.text.FontWeight
@@ -63,11 +64,11 @@ class AgendaWidget : GlanceAppWidget() {
     @Composable
     fun AgendaContent(context: Context, events: List<AgendaEvent>) {
         val colorScheme = ColorScheme(
-            primary = ColorProvider(day = androidx.compose.ui.graphics.Color(0xFF3B8752)),
-            onPrimary = ColorProvider(day = androidx.compose.ui.graphics.Color.White),
-            surface = ColorProvider(day = androidx.compose.ui.graphics.Color.White),
-            onSurface = ColorProvider(day = androidx.compose.ui.graphics.Color(0xFF1A1C1E)),
-            onSurfaceVariant = ColorProvider(day = androidx.compose.ui.graphics.Color(0xFF6B7280))
+            primary = ColorProvider(androidx.compose.ui.graphics.Color(0xFF3B8752)),
+            onPrimary = ColorProvider(androidx.compose.ui.graphics.Color.White),
+            surface = ColorProvider(androidx.compose.ui.graphics.Color.White),
+            onSurface = ColorProvider(androidx.compose.ui.graphics.Color(0xFF1A1C1E)),
+            onSurfaceVariant = ColorProvider(androidx.compose.ui.graphics.Color(0xFF6B7280))
         )
         
         Column(
@@ -92,7 +93,7 @@ class AgendaWidget : GlanceAppWidget() {
                     ),
                     modifier = GlanceModifier
                         .clickable(
-                            androidx.glance.action.actionStartActivity(
+                            androidx.glance.appwidget.action.actionStartActivity(
                                 Intent(
                                     Intent.ACTION_VIEW,
                                     Uri.parse("timeleaf://calendar")
@@ -128,7 +129,7 @@ class AgendaWidget : GlanceAppWidget() {
                             color = colorScheme.onSurfaceVariant
                         ),
                         modifier = GlanceModifier.clickable(
-                            androidx.glance.action.actionStartActivity(
+                            androidx.glance.appwidget.action.actionStartActivity(
                                 Intent(
                                     Intent.ACTION_VIEW,
                                     Uri.parse("timeleaf://calendar")
@@ -163,7 +164,7 @@ class AgendaWidget : GlanceAppWidget() {
                 .fillMaxWidth()
                 .padding(vertical = 6.dp)
                 .clickable(
-                    androidx.glance.action.actionStartActivity(
+                    androidx.glance.appwidget.action.actionStartActivity(
                         Intent(
                             Intent.ACTION_VIEW,
                             Uri.parse("timeleaf://event/${event.id}")
@@ -183,7 +184,7 @@ class AgendaWidget : GlanceAppWidget() {
                     .background(
                         ColorProvider(parseColor(event.calendarColor))
                     )
-            )
+            ) {}
             
             Spacer(modifier = GlanceModifier.width(8.dp))
             

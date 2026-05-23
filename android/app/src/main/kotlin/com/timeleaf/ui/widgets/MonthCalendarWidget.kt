@@ -10,6 +10,7 @@ import androidx.glance.*
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.layout.*
 import androidx.glance.text.FontWeight
@@ -82,11 +83,11 @@ class MonthCalendarWidget : GlanceAppWidget() {
         dayColors: Map<LocalDate, List<String>>,
     ) {
         val colorScheme = ColorScheme(
-            primary = ColorProvider(day = androidx.compose.ui.graphics.Color(0xFF3B8752)),
-            onPrimary = ColorProvider(day = androidx.compose.ui.graphics.Color.White),
-            surface = ColorProvider(day = androidx.compose.ui.graphics.Color.White),
-            onSurface = ColorProvider(day = androidx.compose.ui.graphics.Color(0xFF1A1C1E)),
-            onSurfaceVariant = ColorProvider(day = androidx.compose.ui.graphics.Color(0xFF6B7280))
+            primary = ColorProvider(androidx.compose.ui.graphics.Color(0xFF3B8752)),
+            onPrimary = ColorProvider(androidx.compose.ui.graphics.Color.White),
+            surface = ColorProvider(androidx.compose.ui.graphics.Color.White),
+            onSurface = ColorProvider(androidx.compose.ui.graphics.Color(0xFF1A1C1E)),
+            onSurfaceVariant = ColorProvider(androidx.compose.ui.graphics.Color(0xFF6B7280))
         )
         
         Column(
@@ -113,7 +114,7 @@ class MonthCalendarWidget : GlanceAppWidget() {
                     ),
                     modifier = GlanceModifier
                         .clickable(
-                            onClick = androidx.glance.action.actionStartActivity(
+                            onClick = androidx.glance.appwidget.action.actionStartActivity(
                                 Intent(
                                     Intent.ACTION_VIEW,
                                     Uri.parse("timeleaf://calendar")
@@ -181,9 +182,9 @@ class MonthCalendarWidget : GlanceAppWidget() {
                                         ColorProvider(androidx.compose.ui.graphics.Color(0xFFE8F5E9))
                                     ) else GlanceModifier
                                 )
-                                .clickable(
-                                    if (isCurrentMonth) {
-                                        androidx.glance.action.actionStartActivity(
+                                .then(
+                                    if (isCurrentMonth) GlanceModifier.clickable(
+                                        androidx.glance.appwidget.action.actionStartActivity(
                                             Intent(
                                                 Intent.ACTION_VIEW,
                                                 Uri.parse("timeleaf://calendar?date=${date}")
@@ -191,9 +192,7 @@ class MonthCalendarWidget : GlanceAppWidget() {
                                                 setPackage(context.packageName)
                                             }
                                         )
-                                    } else {
-                                        androidx.glance.action.action { }
-                                    }
+                                    ) else GlanceModifier
                                 ),
                             contentAlignment = Alignment.TopCenter
                         ) {
@@ -233,7 +232,7 @@ class MonthCalendarWidget : GlanceAppWidget() {
                                                     .size(4.dp)
                                                     .cornerRadius(2.dp)
                                                     .background(ColorProvider(parseCalendarColor(hex)))
-                                            )
+                                            ) {}
                                         }
                                     }
                                 }
