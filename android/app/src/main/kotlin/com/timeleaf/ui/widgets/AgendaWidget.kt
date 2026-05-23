@@ -1,0 +1,256 @@
+package com.timeleaf.ui.widgets
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.*
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
+import androidx.glance.appwidget.provideContent
+import androidx.glance.layout.*
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import java.time.*
+import java.time.format.DateTimeFormatter
+
+/**
+ * Agenda Widget — Timetree-style vertical list of upcoming events with date, time, title, and calendar color.
+ * User can tap an event to open it in the app.
+ */
+class AgendaWidget : GlanceAppWidget() {
+    
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val zone = ZoneId.systemDefault()
+        val now = Instant.now()
+        val horizon = now.plus(java.time.Duration.ofDays(14))
+
+        val deps = context.widgetDeps()
+        val calendars = runCatching { deps.calendarDao().getAllCalendarsOnce() }
+            .getOrDefault(emptyList())
+            .associateBy({ it.id }, { it.color })
+        val events = runCatching {
+            deps.eventDao().getEventsBetween(from = now, to = horizon, limit = 50)
+        }.getOrDefault(emptyList())
+
+        val upcoming = events
+            .filter { it.endAt.isAfter(now) }
+            .take(20)
+            .map { event ->
+                AgendaEvent(
+                    id = event.id,
+                    title = event.title,
+                    startAt = event.startAt.atZone(zone),
+                    endAt = event.endAt.atZone(zone),
+                    location = event.location,
+                    calendarColor = calendars[event.calendarId] ?: "#3B8752",
+                    allDay = event.allDay,
+                )
+            }
+
+        provideContent {
+            AgendaContent(context, upcoming)
+        }
+    }
+    
+    @Composable
+    fun AgendaContent(context: Context, events: List<AgendaEvent>) {
+        val colorScheme = ColorScheme(
+            primary = ColorProvider(day = androidx.compose.ui.graphics.Color(0xFF3B8752)),
+            onPrimary = ColorProvider(day = androidx.compose.ui.graphics.Color.White),
+            surface = ColorProvider(day = androidx.compose.ui.graphics.Color.White),
+            onSurface = ColorProvider(day = androidx.compose.ui.graphics.Color(0xFF1A1C1E)),
+            onSurfaceVariant = ColorProvider(day = androidx.compose.ui.graphics.Color(0xFF6B7280))
+        )
+        
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(colorScheme.surface)
+                .padding(12.dp)
+        ) {
+            // Header
+            Row(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "🌿 Upcoming Events",
+                    style = TextStyle(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface
+                    ),
+                    modifier = GlanceModifier
+                        .clickable(
+                            androidx.glance.action.actionStartActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("timeleaf://calendar")
+                                ).apply {
+                                    setPackage(context.packageName)
+                                }
+                            )
+                        )
+                )
+            }
+            
+            if (events.isEmpty()) {
+                // Empty state
+                Column(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "No upcoming events",
+                        style = TextStyle(
+                            fontSize = 13.sp,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    )
+                    Spacer(modifier = GlanceModifier.height(8.dp))
+                    Text(
+                        "Tap to open TimeLeaf",
+                        style = TextStyle(
+                            fontSize = 11.sp,
+                            color = colorScheme.onSurfaceVariant
+                        ),
+                        modifier = GlanceModifier.clickable(
+                            androidx.glance.action.actionStartActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("timeleaf://calendar")
+                                ).apply {
+                                    setPackage(context.packageName)
+                                }
+                            )
+                        )
+                    )
+                }
+            } else {
+                // Event list
+                LazyColumn(
+                    modifier = GlanceModifier.fillMaxSize()
+                ) {
+                    items(events) { event ->
+                        AgendaEventRow(context, event, colorScheme)
+                    }
+                }
+            }
+        }
+    }
+    
+    @Composable
+    fun AgendaEventRow(
+        context: Context,
+        event: AgendaEvent,
+        colorScheme: ColorScheme
+    ) {
+        Row(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp)
+                .clickable(
+                    androidx.glance.action.actionStartActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("timeleaf://event/${event.id}")
+                        ).apply {
+                            setPackage(context.packageName)
+                        }
+                    )
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Colored stripe
+            Box(
+                modifier = GlanceModifier
+                    .width(4.dp)
+                    .height(40.dp)
+                    .cornerRadius(2.dp)
+                    .background(
+                        ColorProvider(parseColor(event.calendarColor))
+                    )
+            )
+            
+            Spacer(modifier = GlanceModifier.width(8.dp))
+            
+            // Event details
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                // Date (show only if different from previous event)
+                Text(
+                    event.startAt.format(DateTimeFormatter.ofPattern("EEE, MMM d")),
+                    style = TextStyle(
+                        fontSize = 10.sp,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                )
+                Spacer(modifier = GlanceModifier.height(2.dp))
+                Text(
+                    event.title,
+                    style = TextStyle(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colorScheme.onSurface
+                    ),
+                    maxLines = 1
+                )
+                Spacer(modifier = GlanceModifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (event.allDay) "All-day"
+                        else event.startAt.format(DateTimeFormatter.ofPattern("HH:mm")),
+                        style = TextStyle(
+                            fontSize = 11.sp,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    )
+                    event.location?.let { location ->
+                        Text(
+                            " • $location",
+                            style = TextStyle(
+                                fontSize = 11.sp,
+                                color = colorScheme.onSurfaceVariant
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Receiver for the AgendaWidget. The widget uses [WidgetEntryPoint] to access DAOs,
+ * so the receiver does not require Hilt injection.
+ */
+class AgendaWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = AgendaWidget()
+}
+
+// Data model for agenda events
+data class AgendaEvent(
+    val id: String,
+    val title: String,
+    val startAt: ZonedDateTime,
+    val endAt: ZonedDateTime,
+    val location: String?,
+    val calendarColor: String,
+    val allDay: Boolean = false,
+)
+
+// Helper to parse hex color strings — delegates to the shared widget helper.
+private fun parseColor(hex: String): androidx.compose.ui.graphics.Color = parseCalendarColor(hex)

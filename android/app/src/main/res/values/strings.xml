@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TimeLeaf</string>
+    <string name="month_calendar_widget_description">Monthly calendar with event dots</string>
+    <string name="agenda_widget_description">Upcoming events list</string>
 </resources>

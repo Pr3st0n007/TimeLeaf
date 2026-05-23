@@ -67,6 +67,11 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.work.runtime.ktx)
     implementation(libs.hilt.work)
+    implementation(libs.glance.appwidget)
+    implementation(libs.glance.material3)
+    implementation(libs.accompanist.pager)
+    implementation(libs.accompanist.pager.indicators)
+    implementation(libs.coil.compose)
     ksp(libs.hilt.compiler)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

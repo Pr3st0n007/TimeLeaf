@@ -8,7 +8,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.timeleaf.ui.Screen
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(navController: NavController) {
     var email by remember { mutableStateOf("") }
@@ -21,33 +23,51 @@ fun LoginScreen(navController: NavController) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("🌿 TimeLeaf", style = MaterialTheme.typography.headlineLarge)
-        Spacer(modifier = Modifier.height(32.dp))
+        Text(
+            "🌿 TimeLeaf",
+            style = MaterialTheme.typography.displayMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            "Self-hosted calendar for families",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(48.dp))
+        
         OutlinedTextField(
             value = email,
-            onValueChange = { email = it },
+            onValueChange = { email = it; error = null },
             label = { Text("Email") },
             modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
         )
         Spacer(modifier = Modifier.height(12.dp))
+        
         OutlinedTextField(
             value = password,
-            onValueChange = { password = it },
+            onValueChange = { password = it; error = null },
             label = { Text("Password") },
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
         )
+        
         if (error != null) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(error!!, color = MaterialTheme.colorScheme.error)
         }
+        
         Spacer(modifier = Modifier.height(24.dp))
+        
         Button(
             onClick = {
                 android.util.Log.d("LoginScreen", "Sign In clicked")
                 if (email.isNotBlank() && password.isNotBlank()) {
-                    navController.navigate("calendar") {
-                        popUpTo("login") { inclusive = true }
+                    // TODO: Actual login with API
+                    navController.navigate(Screen.Calendar.route) {
+                        popUpTo(Screen.Login.route) { inclusive = true }
                     }
                 } else {
                     error = "Please enter email and password"
@@ -57,6 +77,15 @@ fun LoginScreen(navController: NavController) {
             enabled = !loading,
         ) {
             Text(if (loading) "Signing in..." else "Sign In")
+        }
+        
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        TextButton(
+            onClick = { navController.navigate(Screen.Register.route) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Don't have an account? Create one")
         }
     }
 }
