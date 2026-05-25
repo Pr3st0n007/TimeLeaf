@@ -15,6 +15,8 @@ data class Event(
     val recurrenceRule: String?,
     val status: EventStatus,
     val version: Int,
+    val syncedAt: Instant?,
+    val isDirty: Boolean,
 )
 
 enum class EventStatus { CONFIRMED, TENTATIVE, CANCELLED }

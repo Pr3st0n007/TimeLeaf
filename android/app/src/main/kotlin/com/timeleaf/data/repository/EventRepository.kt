@@ -5,6 +5,7 @@ import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
+import retrofit2.HttpException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
@@ -61,6 +62,94 @@ class EventRepository @Inject constructor(
         }
     }
 
+    suspend fun saveEvent(
+        existing: Event,
+        calendarId: String,
+        title: String,
+        description: String?,
+        startAt: Instant,
+        endAt: Instant,
+        allDay: Boolean,
+        location: String?,
+    ) {
+        if (existing.syncedAt == null && existing.isDirty) {
+            val response = api.createEvent(
+                mapOf(
+                    "calendar_id" to calendarId,
+                    "title" to title,
+                    "description" to description,
+                    "start_at" to startAt.toString(),
+                    "end_at" to endAt.toString(),
+                    "all_day" to allDay,
+                    "location" to location,
+                    "recurrence_rule" to existing.recurrenceRule,
+                )
+            )
+            val dto = response.data
+                ?: throw IllegalStateException(response.error?.message ?: "Failed to create event")
+            eventDao.delete(existing.id)
+            eventDao.upsert(dto.toEntity(syncedAt = Instant.now(), isDirty = false))
+            return
+        }
+
+        try {
+            val response = api.updateEvent(
+                existing.id,
+                changes = mapOf(
+                    "calendar_id" to calendarId,
+                    "title" to title,
+                    "description" to description,
+                    "start_at" to startAt.toString(),
+                    "end_at" to endAt.toString(),
+                    "all_day" to allDay,
+                    "location" to location,
+                    "version" to existing.version,
+                )
+            )
+            val dto = response.data
+                ?: throw IllegalStateException(response.error?.message ?: "Failed to update event")
+            eventDao.upsert(dto.toEntity(syncedAt = Instant.now(), isDirty = false))
+        } catch (e: HttpException) {
+            if (e.code() == 404) {
+                eventDao.delete(existing.id)
+            }
+            throw e
+        }
+    }
+
+    suspend fun deleteEvent(existing: Event) {
+        if (existing.syncedAt == null && existing.isDirty) {
+            eventDao.delete(existing.id)
+            return
+        }
+
+        try {
+            api.deleteEvent(existing.id)
+        } finally {
+            eventDao.delete(existing.id)
+        }
+    }
+
+    private fun com.timeleaf.data.network.EventDto.toEntity(syncedAt: Instant, isDirty: Boolean) = EventEntity(
+        id = id,
+        calendarId = calendar_id,
+        createdBy = created_by,
+        title = title,
+        description = description,
+        startAt = Instant.parse(start_at),
+        endAt = Instant.parse(end_at),
+        allDay = all_day,
+        location = location,
+        recurrenceRule = recurrence_rule,
+        status = status,
+        version = version,
+        syncedAt = syncedAt,
+        isDirty = isDirty,
+        isDeleted = false,
+        createdAt = Instant.parse(created_at),
+        updatedAt = Instant.parse(updated_at),
+    )
+
     private fun EventEntity.toDomain() = Event(
         id = id,
         calendarId = calendarId,
@@ -78,5 +167,7 @@ class EventRepository @Inject constructor(
             else -> EventStatus.CONFIRMED
         },
         version = version,
+        syncedAt = syncedAt,
+        isDirty = isDirty,
     )
 }

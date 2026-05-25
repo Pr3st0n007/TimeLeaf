@@ -23,8 +23,38 @@ class MutationQueue @Inject constructor(
         for (event in dirty) {
             try {
                 if (event.isDeleted) {
-                    api.deleteEvent(event.id)
+                    if (event.syncedAt != null) {
+                        api.deleteEvent(event.id)
+                    }
                     eventDao.delete(event.id)
+                } else if (event.syncedAt == null) {
+                    val response = api.createEvent(
+                        mapOf(
+                            "calendar_id" to event.calendarId,
+                            "title" to event.title,
+                            "description" to event.description,
+                            "start_at" to event.startAt.toString(),
+                            "end_at" to event.endAt.toString(),
+                            "all_day" to event.allDay,
+                            "location" to event.location,
+                            "recurrence_rule" to event.recurrenceRule,
+                        )
+                    )
+                    val created = response.data
+                    if (created != null) {
+                        eventDao.delete(event.id)
+                        eventDao.upsert(
+                            event.copy(
+                                id = created.id,
+                                createdBy = created.created_by,
+                                version = created.version,
+                                syncedAt = java.time.Instant.now(),
+                                isDirty = false,
+                                createdAt = java.time.Instant.parse(created.created_at),
+                                updatedAt = java.time.Instant.parse(created.updated_at),
+                            )
+                        )
+                    }
                 } else {
                     val response = api.updateEvent(
                         event.id,

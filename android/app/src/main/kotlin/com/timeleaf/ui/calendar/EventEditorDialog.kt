@@ -258,19 +258,17 @@ fun EventEditorDialog(
                                     )
                                 }
                             } else {
-                                // PATCH the event server-side. Optimistic-locking version
-                                // is sent so the backend can reject stale writes.
-                                val changes = mutableMapOf<String, Any?>(
-                                    "title" to title.trim(),
-                                    "description" to description.ifBlank { null },
-                                    "start_at" to start.toString(),
-                                    "end_at" to end.toString(),
-                                    "all_day" to allDay,
-                                    "location" to location.ifBlank { null },
-                                    "version" to existingEvent.version,
-                                )
                                 withContext(Dispatchers.IO) {
-                                    context.uiDeps().api().updateEvent(existingEvent.id, changes = changes)
+                                    context.uiDeps().eventRepository().saveEvent(
+                                        existing = existingEvent,
+                                        calendarId = cal.id,
+                                        title = title.trim(),
+                                        description = description.ifBlank { null },
+                                        startAt = start,
+                                        endAt = end,
+                                        allDay = allDay,
+                                        location = location.ifBlank { null },
+                                    )
                                 }
                             }
                             onSaved()
@@ -303,7 +301,7 @@ fun EventEditorDialog(
                         scope.launch {
                             try {
                                 withContext(Dispatchers.IO) {
-                                    context.uiDeps().api().deleteEvent(existingEvent.id)
+                                    context.uiDeps().eventRepository().deleteEvent(existingEvent)
                                 }
                                 onSaved()
                             } catch (e: Exception) {
