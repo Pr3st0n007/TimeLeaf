@@ -1,10 +1,13 @@
 package com.timeleaf.ui.calendar
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Event
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.Dispatchers
@@ -40,10 +44,22 @@ fun CalendarScreen(
     var viewMode by remember { mutableStateOf(ViewMode.MONTH) }
     var showViewModePicker by remember { mutableStateOf(false) }
     var showEventEditor by remember { mutableStateOf(false) }
+    var editingEvent by remember { mutableStateOf<Event?>(null) }
 
     val context = LocalContext.current
     val deps = remember(context) { context.uiDeps() }
     val zone = remember { ZoneId.systemDefault() }
+
+    // Calendars observed from the local DB so events from every calendar can be
+    // shown in their own colour. The DB is populated by the refresh effect below.
+    val calendars by deps.calendarDao().getAllCalendars()
+        .collectAsState(initial = emptyList())
+    val calendarsById = remember(calendars) { calendars.associateBy { it.id } }
+
+    // Hidden calendar IDs (user-selected filter). Persisted across launches.
+    var hiddenCalendarIds by remember {
+        mutableStateOf(CalendarFilterPrefs.getHiddenIds(context))
+    }
 
     // Visible window depends on view mode + selected date. Recompute when either changes.
     val window = remember(selectedDate, viewMode, zone) {
@@ -65,16 +81,41 @@ fun CalendarScreen(
     }
 
     var refreshTick by remember { mutableIntStateOf(0) }
-    val events by deps.eventRepository()
+    val allEvents by deps.eventRepository()
         .getEventsInRange(window.first, window.second)
         .collectAsState(initial = emptyList())
 
+    // Apply the user's calendar filter for display.
+    val events = remember(allEvents, hiddenCalendarIds) {
+        if (hiddenCalendarIds.isEmpty()) allEvents
+        else allEvents.filter { it.calendarId !in hiddenCalendarIds }
+    }
+
     // Refresh from API whenever the window changes or a save/refresh is requested.
+    // Also persists the calendar list into the local DB so we have colours/names
+    // available for rendering and filtering.
     LaunchedEffect(window, refreshTick) {
         try {
             val calendarsResponse = withContext(Dispatchers.IO) { deps.api().getCalendars() }
-            val ids = calendarsResponse.data.orEmpty().map { it.id }
-            if (ids.isNotEmpty()) {
+            val dtos = calendarsResponse.data.orEmpty()
+            if (dtos.isNotEmpty()) {
+                val now = Instant.now()
+                val entities = dtos.map { dto ->
+                    CalendarEntity(
+                        id = dto.id,
+                        ownerId = dto.owner_id,
+                        name = dto.name,
+                        color = dto.color,
+                        description = dto.description,
+                        isDefault = dto.is_default,
+                        syncedAt = now,
+                        isDirty = false,
+                        createdAt = runCatching { Instant.parse(dto.created_at) }.getOrDefault(now),
+                        updatedAt = runCatching { Instant.parse(dto.updated_at) }.getOrDefault(now),
+                    )
+                }
+                withContext(Dispatchers.IO) { deps.calendarDao().upsertAll(entities) }
+                val ids = dtos.map { it.id }
                 withContext(Dispatchers.IO) {
                     deps.eventRepository().refresh(ids, window.first, window.second)
                 }
@@ -96,13 +137,18 @@ fun CalendarScreen(
         }
     }
     
-    // Handle deep link event ID
-    LaunchedEffect(openEventId) {
-        openEventId?.let {
-            // TODO: Open event editor for this event
+    // Handle deep link event ID — look the event up in the local DB and open it
+    // in the editor in EDIT mode (not the create form).
+    LaunchedEffect(openEventId, allEvents) {
+        val id = openEventId ?: return@LaunchedEffect
+        val found = allEvents.firstOrNull { it.id == id }
+        if (found != null && editingEvent == null && !showEventEditor) {
+            editingEvent = found
             showEventEditor = true
         }
     }
+
+    val fallbackColor = MaterialTheme.colorScheme.primary
     
     Scaffold(
         topBar = {
@@ -158,7 +204,10 @@ fun CalendarScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { showEventEditor = true },
+                onClick = {
+                    editingEvent = null
+                    showEventEditor = true
+                },
                 containerColor = MaterialTheme.colorScheme.primary
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Create event")
@@ -170,17 +219,42 @@ fun CalendarScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            if (calendars.isNotEmpty()) {
+                CalendarFilterRow(
+                    calendars = calendars,
+                    hiddenIds = hiddenCalendarIds,
+                    fallbackColor = fallbackColor,
+                    onToggle = { id ->
+                        val updated = hiddenCalendarIds.toMutableSet().apply {
+                            if (!add(id)) remove(id)
+                        }
+                        hiddenCalendarIds = updated
+                        CalendarFilterPrefs.setHiddenIds(context, updated)
+                    },
+                )
+            }
             when (viewMode) {
                 ViewMode.MONTH -> MonthView(
                     currentDate = selectedDate,
                     events = events,
+                    calendarsById = calendarsById,
+                    fallbackColor = fallbackColor,
                     onDateClick = { date ->
                         selectedDate = date
                         viewMode = ViewMode.DAY
-                    }
+                    },
                 )
                 ViewMode.WEEK -> WeekView(selectedDate, events)
-                ViewMode.DAY -> DayView(selectedDate, events, onEventClick = { showEventEditor = true })
+                ViewMode.DAY -> DayView(
+                    currentDate = selectedDate,
+                    events = events,
+                    calendarsById = calendarsById,
+                    fallbackColor = fallbackColor,
+                    onEventClick = { event ->
+                        editingEvent = event
+                        showEventEditor = true
+                    },
+                )
             }
         }
     }
@@ -230,9 +304,14 @@ fun CalendarScreen(
     if (showEventEditor) {
         EventEditorDialog(
             initialDate = selectedDate,
-            onDismiss = { showEventEditor = false },
+            existingEvent = editingEvent,
+            onDismiss = {
+                showEventEditor = false
+                editingEvent = null
+            },
             onSaved = {
                 showEventEditor = false
+                editingEvent = null
                 refreshTick++
             },
         )
@@ -240,10 +319,48 @@ fun CalendarScreen(
 }
 
 @Composable
+private fun CalendarFilterRow(
+    calendars: List<CalendarEntity>,
+    hiddenIds: Set<String>,
+    fallbackColor: Color,
+    onToggle: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        calendars.forEach { cal ->
+            val color = parseHexColor(cal.color, fallbackColor)
+            val visible = cal.id !in hiddenIds
+            FilterChip(
+                selected = visible,
+                onClick = { onToggle(cal.id) },
+                label = { Text(cal.name, maxLines = 1) },
+                leadingIcon = {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(if (visible) color else color.copy(alpha = 0.35f))
+                            .border(1.dp, color, CircleShape),
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
 fun MonthView(
     currentDate: LocalDate,
     events: List<Event>,
-    onDateClick: (LocalDate) -> Unit
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onDateClick: (LocalDate) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
         // Weekday headers (locale-aware, starting Monday).
@@ -321,7 +438,7 @@ fun MonthView(
                                 }
                             )
                             
-                            // Event dots
+                            // Event dots — colour each by its calendar.
                             if (dayEvents.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Row(
@@ -329,12 +446,16 @@ fun MonthView(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     dayEvents.take(3).forEach { event ->
+                                        val dotColor = parseHexColor(
+                                            calendarsById[event.calendarId]?.color,
+                                            fallbackColor,
+                                        )
                                         Box(
                                             modifier = Modifier
                                                 .size(4.dp)
                                                 .padding(horizontal = 1.dp)
                                                 .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.primary)
+                                                .background(dotColor)
                                         )
                                     }
                                 }
@@ -362,7 +483,9 @@ fun WeekView(currentDate: LocalDate, events: List<Event>) {
 fun DayView(
     currentDate: LocalDate,
     events: List<Event>,
-    onEventClick: () -> Unit
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onEventClick: (Event) -> Unit,
 ) {
     val dayEvents = events.filter {
         val eventDate = it.startAt.atZone(ZoneId.systemDefault()).toLocalDate()
@@ -391,14 +514,28 @@ fun DayView(
             }
         } else {
             items(dayEvents) { event ->
-                EventCard(event, onClick = onEventClick)
+                val color = parseHexColor(
+                    calendarsById[event.calendarId]?.color,
+                    fallbackColor,
+                )
+                EventCard(
+                    event = event,
+                    accentColor = color,
+                    calendarName = calendarsById[event.calendarId]?.name,
+                    onClick = { onEventClick(event) },
+                )
             }
         }
     }
 }
 
 @Composable
-fun EventCard(event: Event, onClick: () -> Unit = {}) {
+fun EventCard(
+    event: Event,
+    accentColor: Color,
+    calendarName: String?,
+    onClick: () -> Unit = {},
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -414,7 +551,7 @@ fun EventCard(event: Event, onClick: () -> Unit = {}) {
                     .width(4.dp)
                     .height(48.dp)
                     .background(
-                        MaterialTheme.colorScheme.primary,
+                        accentColor,
                         shape = RoundedCornerShape(2.dp)
                     )
             )
@@ -430,6 +567,13 @@ fun EventCard(event: Event, onClick: () -> Unit = {}) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                calendarName?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentColor,
+                    )
+                }
                 event.location?.let {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(

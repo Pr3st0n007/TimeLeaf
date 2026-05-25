@@ -1,6 +1,7 @@
 package com.timeleaf.ui
 
 import android.content.Context
+import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.repository.EventRepository
 import com.timeleaf.data.repository.SyncRepository
@@ -21,6 +22,7 @@ interface UiEntryPoint {
     fun createEvent(): CreateEventUseCase
     fun syncRepository(): SyncRepository
     fun eventRepository(): EventRepository
+    fun calendarDao(): CalendarDao
 }
 
 internal fun Context.uiDeps(): UiEntryPoint =
