@@ -12,9 +12,20 @@ data class Event(
     val endAt: Instant,
     val allDay: Boolean,
     val location: String?,
+    val url: String? = null,
+    val labelColor: String? = null,
     val recurrenceRule: String?,
+    val recurrenceUntil: Instant? = null,
+    val reminderOffsets: List<Int> = emptyList(),
     val status: EventStatus,
     val version: Int,
 )
 
 enum class EventStatus { CONFIRMED, TENTATIVE, CANCELLED }
+
+/** Edit scope passed to PATCH/DELETE /events/:id. */
+enum class EventEditScope(val apiValue: String) {
+    THIS("this"),
+    THIS_AND_FUTURE("this_and_future"),
+    ALL("all"),
+}

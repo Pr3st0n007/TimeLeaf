@@ -31,18 +31,31 @@ class MutationQueue @Inject constructor(
                 } else {
                     val response = api.updateEvent(
                         event.id,
+                        scope = event.pendingScope,
                         changes = mapOf(
                             "title" to event.title,
                             "description" to event.description,
                             "start_at" to event.startAt.toString(),
                             "end_at" to event.endAt.toString(),
+                            "all_day" to event.allDay,
+                            "location" to event.location,
+                            "url" to event.url,
+                            "label_color" to event.labelColor,
+                            "recurrence_rule" to event.recurrenceRule,
+                            "recurrence_until" to event.recurrenceUntil?.toString(),
+                            "reminder_offsets" to event.reminderOffsets,
+                            "status" to event.status,
                             "version" to event.version,
                         )
                     )
                     if (response.error?.code == "CONFLICT") {
                         conflictResolver.resolveEventConflict(event, response.error.details)
                     } else if (response.data != null) {
-                        eventDao.upsert(event.copy(isDirty = false))
+                        eventDao.upsert(event.copy(
+                            isDirty = false,
+                            pendingScope = "this",
+                            version = response.data.version,
+                        ))
                     }
                 }
             } catch (_: Exception) {
