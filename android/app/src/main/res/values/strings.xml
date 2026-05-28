@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TimeLeaf</string>
+    <string name="notifications_title">Benachrichtigungen</string>
+    <string name="notifications_empty">Keine Benachrichtigungen</string>
+    <string name="notifications_mark_all_read">Alle gelesen</string>
+    <string name="nav_calendar">Kalender</string>
+    <string name="nav_tasks">Aufgaben</string>
+    <string name="nav_notifications">Benachrichtigungen</string>
 </resources>

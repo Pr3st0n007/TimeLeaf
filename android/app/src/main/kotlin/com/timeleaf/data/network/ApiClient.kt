@@ -76,6 +76,23 @@ data class CalendarDto(
     val updated_at: String,
 )
 
+data class NotificationDto(
+    val id: String,
+    val user_id: String,
+    val reference_type: String?,
+    val reference_id: String?,
+    val type: String,
+    val channel: String?,
+    val payload: Map<String, Any?>?,
+    val trigger_at: String?,
+    val sent_at: String?,
+    val read_at: String?,
+    val created_at: String,
+    val updated_at: String?,
+)
+
+data class UnreadCountDto(val count: Int)
+
 interface TimeLeafApi {
     @POST("api/v1/auth/register")
     suspend fun register(@Body request: RegisterRequest): ApiResponse<AuthResponse>
@@ -137,6 +154,18 @@ interface TimeLeafApi {
 
     @GET("api/v1/sync/changes")
     suspend fun getChanges(@Query("updated_after") updatedAfter: String): ApiResponse<SyncChanges>
+
+    @GET("api/v1/notifications")
+    suspend fun getNotifications(): ApiResponse<List<NotificationDto>>
+
+    @PATCH("api/v1/notifications/{id}/read")
+    suspend fun markNotificationRead(@Path("id") id: String): ApiResponse<NotificationDto>
+
+    @POST("api/v1/notifications/read-all")
+    suspend fun markAllNotificationsRead(): ApiResponse<Map<String, Any?>>
+
+    @GET("api/v1/notifications/unread-count")
+    suspend fun getUnreadNotificationCount(): ApiResponse<UnreadCountDto>
 }
 
 data class SyncChanges(

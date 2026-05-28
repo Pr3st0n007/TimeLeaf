@@ -1,6 +1,7 @@
 package com.timeleaf.data.sync
 
 import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.network.TimeLeafApi
 import javax.inject.Inject
@@ -11,11 +12,13 @@ class MutationQueue @Inject constructor(
     private val api: TimeLeafApi,
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
+    private val notificationDao: NotificationDao,
     private val conflictResolver: ConflictResolver,
 ) {
     suspend fun flush() {
         flushEvents()
         flushTasks()
+        flushNotifications()
     }
 
     private suspend fun flushEvents() {
@@ -71,6 +74,20 @@ class MutationQueue @Inject constructor(
                         taskDao.upsert(task.copy(isDirty = false))
                     }
                 }
+            } catch (_: Exception) {
+                // Keep in queue for next sync
+            }
+        }
+    }
+
+    private suspend fun flushNotifications() {
+        val dirty = notificationDao.getDirty()
+        for (n in dirty) {
+            try {
+                if (n.readAt != null) {
+                    api.markNotificationRead(n.id)
+                }
+                notificationDao.clearDirty(n.id)
             } catch (_: Exception) {
                 // Keep in queue for next sync
             }
