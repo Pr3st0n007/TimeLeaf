@@ -9,97 +9,158 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.timeleaf.R
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
+import com.timeleaf.ui.uiDeps
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TaskBoardScreen(navController: NavController) {
-    var selectedFilter by remember { mutableStateOf(TaskStatus.OPEN) }
-    val tasks = remember { mutableStateListOf<Task>() }
-    
+fun TaskBoardScreen(
+    navController: NavController,
+    viewModel: TaskListViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var searchOpen by remember { mutableStateOf(false) }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingTask by remember { mutableStateOf<Task?>(null) }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Tasks") },
+                title = { Text(stringResource(R.string.tasks_title)) },
                 actions = {
-                    IconButton(onClick = { /* TODO: Filter */ }) {
-                        Icon(Icons.Default.FilterList, contentDescription = "Filter")
+                    IconButton(onClick = {
+                        searchOpen = !searchOpen
+                        if (!searchOpen) viewModel.setQuery("")
+                    }) {
+                        Icon(
+                            if (searchOpen) Icons.Default.Close else Icons.Default.Search,
+                            contentDescription = stringResource(R.string.tasks_search_label),
+                        )
                     }
-                    IconButton(onClick = { /* TODO: Search */ }) {
-                        Icon(Icons.Default.Search, contentDescription = "Search")
-                    }
-                }
+                },
             )
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { /* TODO: Create task */ },
-                containerColor = MaterialTheme.colorScheme.primary
+                onClick = {
+                    editingTask = null
+                    showEditor = true
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Create task")
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.tasks_create_action))
             }
-        }
+        },
     ) { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
+                .padding(paddingValues),
         ) {
+            if (searchOpen) {
+                OutlinedTextField(
+                    value = uiState.query,
+                    onValueChange = { viewModel.setQuery(it) },
+                    placeholder = { Text(stringResource(R.string.tasks_search_placeholder)) },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (uiState.query.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.setQuery("") }) {
+                                Icon(
+                                    Icons.Default.Clear,
+                                    contentDescription = stringResource(R.string.tasks_clear_search),
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+
             // Status filter chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TaskStatus.entries.forEach { status ->
+                    val selected = status in uiState.filter
                     FilterChip(
-                        selected = selectedFilter == status,
-                        onClick = { selectedFilter = status },
+                        selected = selected,
+                        onClick = { viewModel.toggleFilter(status) },
                         label = {
                             Text(
                                 when (status) {
-                                    TaskStatus.OPEN -> "To Do"
-                                    TaskStatus.IN_PROGRESS -> "In Progress"
-                                    TaskStatus.DONE -> "Done"
-                                    TaskStatus.CANCELLED -> "Cancelled"
-                                }
+                                    TaskStatus.OPEN -> stringResource(R.string.tasks_filter_open)
+                                    TaskStatus.IN_PROGRESS -> stringResource(R.string.tasks_filter_in_progress)
+                                    TaskStatus.DONE -> stringResource(R.string.tasks_filter_done)
+                                    TaskStatus.CANCELLED -> stringResource(R.string.tasks_filter_cancelled)
+                                },
                             )
                         },
-                        leadingIcon = if (selectedFilter == status) {
+                        leadingIcon = if (selected) {
                             { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        } else null
+                        } else null,
                     )
                 }
             }
-            
+
             HorizontalDivider()
-            
-            // Task list
-            val filteredTasks = tasks.filter { it.status == selectedFilter }
-            
-            if (filteredTasks.isEmpty()) {
+
+            uiState.error?.let { err ->
+                Text(
+                    err,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+
+            if (uiState.isLoading && uiState.tasks.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else if (uiState.tasks.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
                             Icons.Default.CheckCircle,
                             contentDescription = null,
                             modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            "No ${selectedFilter.name.lowercase().replace('_', ' ')} tasks",
+                            stringResource(
+                                if (uiState.filter.isNotEmpty() || uiState.query.isNotBlank())
+                                    R.string.tasks_empty_with_filters
+                                else R.string.tasks_empty_default
+                            ),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -107,21 +168,77 @@ fun TaskBoardScreen(navController: NavController) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(filteredTasks) { task ->
-                        TaskCard(task, onStatusChange = { /* TODO */ })
+                    items(uiState.tasks, key = { it.id }) { task ->
+                        TaskCard(
+                            task = task,
+                            onStatusChange = { newStatus -> viewModel.updateStatus(task.id, newStatus) },
+                            onEdit = {
+                                editingTask = task
+                                showEditor = true
+                            },
+                        )
                     }
                 }
             }
         }
+    }
+
+    if (showEditor) {
+        val task = editingTask
+        TaskEditorDialog(
+            existingTask = task,
+            onDismiss = { showEditor = false },
+            onSave = { title, description, priority, status, dueDate, assignedTo, calendarId ->
+                if (task == null) {
+                    // Resolve current user id for createdBy.
+                    scope.launch {
+                        val createdBy = runCatching {
+                            withContext(Dispatchers.IO) { context.uiDeps().api().getMe() }
+                                .data?.id
+                        }.getOrNull() ?: "local"
+                        viewModel.createTask(
+                            calendarId = calendarId,
+                            title = title,
+                            description = description,
+                            priority = priority,
+                            status = status,
+                            dueDate = dueDate,
+                            assignedTo = assignedTo,
+                            createdBy = createdBy,
+                        )
+                        showEditor = false
+                    }
+                } else {
+                    viewModel.updateTask(
+                        id = task.id,
+                        title = title,
+                        description = description,
+                        priority = priority,
+                        status = status,
+                        dueDate = dueDate,
+                        assignedTo = assignedTo,
+                        calendarId = calendarId,
+                    )
+                    showEditor = false
+                }
+            },
+            onDelete = task?.let {
+                {
+                    viewModel.deleteTask(it.id)
+                    showEditor = false
+                }
+            },
+        )
     }
 }
 
 @Composable
 fun TaskCard(
     task: Task,
-    onStatusChange: (TaskStatus) -> Unit
+    onStatusChange: (TaskStatus) -> Unit,
+    onEdit: () -> Unit,
 ) {
     val priorityColor = when (task.priority) {
         TaskPriority.URGENT -> MaterialTheme.colorScheme.error
@@ -129,35 +246,35 @@ fun TaskCard(
         TaskPriority.MEDIUM -> MaterialTheme.colorScheme.primary
         TaskPriority.LOW -> MaterialTheme.colorScheme.secondary
     }
-    
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface,
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Row(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Checkbox(
                 checked = task.status == TaskStatus.DONE,
-                onCheckedChange = {
-                    onStatusChange(if (it) TaskStatus.DONE else TaskStatus.OPEN)
-                }
+                onCheckedChange = { checked ->
+                    onStatusChange(if (checked) TaskStatus.DONE else TaskStatus.OPEN)
+                },
             )
-            
+
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         task.title,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
                     )
                     if (task.priority != TaskPriority.LOW) {
                         AssistChip(
@@ -165,52 +282,55 @@ fun TaskCard(
                             label = {
                                 Text(
                                     task.priority.name.lowercase(),
-                                    style = MaterialTheme.typography.labelSmall
+                                    style = MaterialTheme.typography.labelSmall,
                                 )
                             },
                             colors = AssistChipDefaults.assistChipColors(
                                 containerColor = priorityColor.copy(alpha = 0.2f),
-                                labelColor = priorityColor
+                                labelColor = priorityColor,
                             ),
-                            modifier = Modifier.height(24.dp)
+                            modifier = Modifier.height(24.dp),
                         )
                     }
                 }
-                
+
                 task.description?.let {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2
+                        maxLines = 2,
                     )
                 }
-                
-                task.dueDate?.let {
+
+                task.dueDate?.let { date ->
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Default.CalendarMonth,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            "Due: $it",
+                            stringResource(
+                                R.string.tasks_due_prefix,
+                                date.format(DateTimeFormatter.ISO_LOCAL_DATE),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
-            
-            IconButton(onClick = { /* TODO: Edit task */ }) {
+
+            IconButton(onClick = onEdit) {
                 Icon(
                     Icons.Default.Edit,
-                    contentDescription = "Edit task",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    contentDescription = stringResource(R.string.tasks_edit),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

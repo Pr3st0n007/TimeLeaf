@@ -2,6 +2,7 @@ package com.timeleaf.data.sync
 
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.TaskDao
+import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.TimeLeafApi
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -15,6 +16,22 @@ class MutationQueue @Inject constructor(
 ) {
     suspend fun flush() {
         flushEvents()
+        flushTasks()
+    }
+
+    /**
+     * Mark a local task entity as dirty so it will be picked up on the next
+     * sync flush. The entity is expected to already be persisted in the DB.
+     */
+    suspend fun enqueueTaskUpdate(task: TaskEntity) {
+        if (!task.isDirty) {
+            taskDao.upsert(task.copy(isDirty = true))
+        }
+        flushTasks()
+    }
+
+    suspend fun enqueueTaskDelete(id: String) {
+        taskDao.softDelete(id)
         flushTasks()
     }
 
@@ -82,23 +99,60 @@ class MutationQueue @Inject constructor(
         val dirty = taskDao.getDirtyTasks()
         for (task in dirty) {
             try {
-                if (task.isDeleted) {
-                    api.deleteTask(task.id)
-                } else {
-                    val response = api.updateTask(
-                        task.id,
-                        changes = mapOf(
-                            "title" to task.title,
-                            "description" to task.description,
-                            "priority" to task.priority,
-                            "status" to task.status,
-                            "version" to task.version,
+                when {
+                    task.isDeleted -> {
+                        if (task.syncedAt != null) {
+                            api.deleteTask(task.id)
+                        }
+                        taskDao.delete(task.id)
+                    }
+                    task.syncedAt == null -> {
+                        // Locally-created task — push as create.
+                        val response = api.createTask(
+                            mapOf(
+                                "calendar_id" to task.calendarId,
+                                "title" to task.title,
+                                "description" to task.description,
+                                "priority" to task.priority,
+                                "status" to task.status,
+                                "due_date" to task.dueDate,
+                                "assigned_to" to task.assignedTo,
+                            )
                         )
-                    )
-                    if (response.error?.code == "CONFLICT") {
-                        conflictResolver.resolveTaskConflict(task, response.error.details)
-                    } else if (response.data != null) {
-                        taskDao.upsert(task.copy(isDirty = false))
+                        val created = response.data
+                        if (created != null) {
+                            taskDao.delete(task.id)
+                            taskDao.upsert(
+                                task.copy(
+                                    id = created.id,
+                                    createdBy = created.created_by,
+                                    version = created.version,
+                                    syncedAt = java.time.Instant.now(),
+                                    isDirty = false,
+                                    createdAt = java.time.Instant.parse(created.created_at),
+                                    updatedAt = java.time.Instant.parse(created.updated_at),
+                                )
+                            )
+                        }
+                    }
+                    else -> {
+                        val response = api.updateTask(
+                            task.id,
+                            changes = mapOf(
+                                "title" to task.title,
+                                "description" to task.description,
+                                "priority" to task.priority,
+                                "status" to task.status,
+                                "due_date" to task.dueDate,
+                                "assigned_to" to task.assignedTo,
+                                "version" to task.version,
+                            )
+                        )
+                        if (response.error?.code == "CONFLICT") {
+                            conflictResolver.resolveTaskConflict(task, response.error.details)
+                        } else if (response.data != null) {
+                            taskDao.upsert(task.copy(isDirty = false))
+                        }
                     }
                 }
             } catch (_: Exception) {
