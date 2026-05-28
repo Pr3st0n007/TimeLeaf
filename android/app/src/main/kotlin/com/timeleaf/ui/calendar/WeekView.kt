@@ -1,0 +1,632 @@
+package com.timeleaf.ui.calendar
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.timeleaf.data.db.entity.CalendarEntity
+import com.timeleaf.domain.model.Event
+import kotlinx.coroutines.flow.distinctUntilChanged
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle as DateTextStyle
+import androidx.compose.ui.platform.LocalConfiguration
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+
+private val HOUR_HEIGHT_DP = 56.dp
+private val TIME_GUTTER_WIDTH_DP = 44.dp
+private val ALL_DAY_ROW_HEIGHT_DP = 22.dp
+private const val ALL_DAY_MAX_ROWS = 3
+private const val MINUTES_PER_DAY = 24 * 60
+
+// Anchor Monday: 1969-12-29 is a Monday close to the epoch. Weeks before this
+// give negative indices, which is exactly what we want for a bidirectional pager.
+private val WEEK_EPOCH = LocalDate.of(1969, 12, 29)
+
+/**
+ * Position of one timed event inside a single day after column-splitting
+ * overlapping ranges. [column] is 0-based; [columnCount] is the width of the
+ * cluster the event belongs to.
+ */
+internal data class TimedEventLayout(
+    val event: Event,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val column: Int,
+    val columnCount: Int,
+)
+
+/**
+ * Compute the column layout for all timed events that intersect [day] in the
+ * given [zone]. All-day events are excluded — they belong in the all-day strip.
+ *
+ * The algorithm sorts events by start time then end time, and assigns each
+ * event the lowest-numbered free column. A cluster of mutually overlapping
+ * events shares the same [columnCount].
+ */
+internal fun layoutDayEvents(
+    events: List<Event>,
+    day: LocalDate,
+    zone: ZoneId,
+): List<TimedEventLayout> {
+    val dayStart = day.atStartOfDay(zone).toInstant()
+    val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant()
+
+    data class Interval(val event: Event, val start: Int, val end: Int)
+
+    val intervals = events
+        .asSequence()
+        .filter { !it.allDay }
+        .filter { it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd) }
+        .map { ev ->
+            val rawStart = if (ev.startAt.isBefore(dayStart)) 0
+                else Duration.between(dayStart, ev.startAt).toMinutes().toInt()
+            val rawEnd = if (ev.endAt.isAfter(dayEnd)) MINUTES_PER_DAY
+                else Duration.between(dayStart, ev.endAt).toMinutes().toInt()
+            val start = rawStart.coerceIn(0, MINUTES_PER_DAY)
+            // Ensure at least 1 minute so zero-length events still render.
+            val end = max(start + 1, rawEnd.coerceIn(0, MINUTES_PER_DAY))
+            Interval(ev, start, end)
+        }
+        .sortedWith(compareBy({ it.start }, { it.end }))
+        .toList()
+
+    val result = mutableListOf<TimedEventLayout>()
+    // Indices into result of events belonging to the current cluster.
+    var clusterIndices = mutableListOf<Int>()
+    var clusterEnd = -1
+    // For each column, the end-minute of the last event placed there.
+    val columnEnds = mutableListOf<Int>()
+
+    fun flushCluster() {
+        val width = columnEnds.size
+        clusterIndices.forEach { idx ->
+            val current = result[idx]
+            result[idx] = current.copy(columnCount = width)
+        }
+        clusterIndices = mutableListOf()
+        columnEnds.clear()
+        clusterEnd = -1
+    }
+
+    for (iv in intervals) {
+        if (clusterIndices.isNotEmpty() && iv.start >= clusterEnd) {
+            flushCluster()
+        }
+        // Find lowest free column.
+        var col = columnEnds.indexOfFirst { it <= iv.start }
+        if (col == -1) {
+            col = columnEnds.size
+            columnEnds.add(iv.end)
+        } else {
+            columnEnds[col] = iv.end
+        }
+        result.add(
+            TimedEventLayout(
+                event = iv.event,
+                startMinutes = iv.start,
+                endMinutes = iv.end,
+                column = col,
+                columnCount = 0, // filled by flushCluster
+            )
+        )
+        clusterIndices.add(result.lastIndex)
+        clusterEnd = max(clusterEnd, iv.end)
+    }
+    if (clusterIndices.isNotEmpty()) flushCluster()
+    return result
+}
+
+/** True iff [event] is all-day and intersects [day] in the given [zone]. */
+internal fun isAllDayOnDay(event: Event, day: LocalDate, zone: ZoneId): Boolean {
+    if (!event.allDay) return false
+    val dayStart = day.atStartOfDay(zone).toInstant()
+    val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant()
+    return event.endAt.isAfter(dayStart) && event.startAt.isBefore(dayEnd)
+}
+
+/** Weeks since [WEEK_EPOCH] for a date, treating Monday as the start of week. */
+internal fun weekIndexSinceEpoch(
+    date: LocalDate,
+    weekStart: DayOfWeek = DayOfWeek.MONDAY,
+): Long {
+    val anchor = WEEK_EPOCH.with(java.time.temporal.TemporalAdjusters.previousOrSame(weekStart))
+    val monday = date.with(java.time.temporal.TemporalAdjusters.previousOrSame(weekStart))
+    return java.time.temporal.ChronoUnit.WEEKS.between(anchor, monday)
+}
+
+private fun dateFromWeekIndex(
+    index: Long,
+    weekStart: DayOfWeek = DayOfWeek.MONDAY,
+): LocalDate {
+    val anchor = WEEK_EPOCH.with(java.time.temporal.TemporalAdjusters.previousOrSame(weekStart))
+    return anchor.plusWeeks(index)
+}
+
+/**
+ * TimeTree-inspired week view: a horizontally-swipeable pager of weeks. Each
+ * week shows an all-day strip on top and a vertical hourly grid below with
+ * timed events positioned by start/end minute and split into columns when they
+ * overlap.
+ */
+@Composable
+fun WeekView(
+    currentDate: LocalDate,
+    eventsLoader: (LocalDate) -> List<Event>,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onWeekChanged: (LocalDate) -> Unit,
+    onEventClick: (Event) -> Unit,
+    onCreateAt: (LocalDate, LocalTime) -> Unit,
+) {
+    val zone = remember { ZoneId.systemDefault() }
+    // Anchored bidirectional pager: 0..Int.MAX_VALUE, with the centre page
+    // representing the week containing [currentDate].
+    val basePage = remember { Int.MAX_VALUE / 2 }
+    val initialIndex = remember(currentDate) { weekIndexSinceEpoch(currentDate) }
+    val pagerState = rememberPagerState(
+        initialPage = basePage,
+        pageCount = { Int.MAX_VALUE },
+    )
+
+    // When the parent changes [currentDate] (e.g. via header navigation), jump
+    // the pager to the corresponding week if it doesn't already match.
+    LaunchedEffect(currentDate) {
+        val targetOffset = (weekIndexSinceEpoch(currentDate) - initialIndex).toInt()
+        val targetPage = basePage + targetOffset
+        if (pagerState.currentPage != targetPage) {
+            pagerState.scrollToPage(targetPage)
+        }
+    }
+
+    // Notify the parent when the user swipes to a new week so the header label
+    // and the events query window can follow along.
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                val weekOffset = page - basePage
+                val monday = dateFromWeekIndex(initialIndex + weekOffset)
+                onWeekChanged(monday)
+            }
+    }
+
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize(),
+    ) { page ->
+        val weekOffset = page - basePage
+        val monday = remember(initialIndex, weekOffset) {
+            dateFromWeekIndex(initialIndex + weekOffset)
+        }
+        WeekPage(
+            monday = monday,
+            zone = zone,
+            events = eventsLoader(monday),
+            calendarsById = calendarsById,
+            fallbackColor = fallbackColor,
+            onEventClick = onEventClick,
+            onCreateAt = onCreateAt,
+        )
+    }
+}
+
+@Composable
+private fun WeekPage(
+    monday: LocalDate,
+    zone: ZoneId,
+    events: List<Event>,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onEventClick: (Event) -> Unit,
+    onCreateAt: (LocalDate, LocalTime) -> Unit,
+) {
+    val days = remember(monday) { (0..6).map { monday.plusDays(it.toLong()) } }
+    val today = remember { LocalDate.now() }
+    val configuration = LocalConfiguration.current
+    val locale = remember(configuration) { configuration.locales.get(0) ?: Locale.getDefault() }
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val accent = MaterialTheme.colorScheme.primary
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Day header row (weekday + day-number, today highlighted as a green pill).
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
+            days.forEach { day ->
+                val isToday = day == today
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        day.dayOfWeek
+                            .getDisplayName(DateTextStyle.SHORT, locale)
+                            .uppercase(locale),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isToday) accent else onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(if (isToday) accent else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            day.dayOfMonth.toString(),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isToday) Color.White else onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        // All-day strip.
+        AllDayStrip(
+            days = days,
+            events = events,
+            zone = zone,
+            calendarsById = calendarsById,
+            fallbackColor = fallbackColor,
+            onEventClick = onEventClick,
+        )
+
+        // Hourly grid + positioned event blocks.
+        HourGridAndEvents(
+            days = days,
+            today = today,
+            events = events,
+            zone = zone,
+            calendarsById = calendarsById,
+            fallbackColor = fallbackColor,
+            outline = outline,
+            onSurfaceVariant = onSurfaceVariant,
+            onEventClick = onEventClick,
+            onCreateAt = onCreateAt,
+        )
+    }
+}
+
+@Composable
+private fun AllDayStrip(
+    days: List<LocalDate>,
+    events: List<Event>,
+    zone: ZoneId,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onEventClick: (Event) -> Unit,
+) {
+    val allDayByDay = remember(days, events) {
+        days.associateWith { d -> events.filter { isAllDayOnDay(it, d, zone) } }
+    }
+    val maxCount = allDayByDay.values.maxOfOrNull { it.size } ?: 0
+    if (maxCount == 0) {
+        Spacer(modifier = Modifier.height(4.dp))
+        return
+    }
+    val visibleRows = min(maxCount, ALL_DAY_MAX_ROWS)
+    val totalHeight = ALL_DAY_ROW_HEIGHT_DP * visibleRows + 8.dp
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(totalHeight)
+            .padding(top = 2.dp, bottom = 6.dp),
+    ) {
+        Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
+        days.forEach { day ->
+            val dayEvents = allDayByDay[day].orEmpty()
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 1.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                val visible = dayEvents.take(ALL_DAY_MAX_ROWS)
+                val overflow = dayEvents.size - visible.size
+                visible.forEach { ev ->
+                    val color = parseHexColor(
+                        calendarsById[ev.calendarId]?.color,
+                        fallbackColor,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(ALL_DAY_ROW_HEIGHT_DP)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(color.copy(alpha = 0.85f))
+                            .pointerInput(ev.id) {
+                                detectTapGestures(onTap = { onEventClick(ev) })
+                            }
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            ev.title.ifBlank { "(no title)" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                if (overflow > 0) {
+                    Text(
+                        "+$overflow more",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HourGridAndEvents(
+    days: List<LocalDate>,
+    today: LocalDate,
+    events: List<Event>,
+    zone: ZoneId,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    outline: Color,
+    onSurfaceVariant: Color,
+    onEventClick: (Event) -> Unit,
+    onCreateAt: (LocalDate, LocalTime) -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val totalHeight = HOUR_HEIGHT_DP * 24
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scroll),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth().height(totalHeight)) {
+            // Time gutter labels.
+            Column(
+                modifier = Modifier
+                    .width(TIME_GUTTER_WIDTH_DP)
+                    .fillMaxHeight(),
+            ) {
+                for (hour in 0..23) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(HOUR_HEIGHT_DP)
+                            .padding(end = 4.dp, top = 0.dp),
+                        contentAlignment = Alignment.TopEnd,
+                    ) {
+                        Text(
+                            "%02d:00".format(hour),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                        )
+                    }
+                }
+            }
+            // Day columns.
+            days.forEach { day ->
+                DayColumn(
+                    day = day,
+                    isToday = day == today,
+                    events = events,
+                    zone = zone,
+                    calendarsById = calendarsById,
+                    fallbackColor = fallbackColor,
+                    outline = outline,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    onEventClick = onEventClick,
+                    onCreateAt = onCreateAt,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayColumn(
+    day: LocalDate,
+    isToday: Boolean,
+    events: List<Event>,
+    zone: ZoneId,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    outline: Color,
+    modifier: Modifier = Modifier,
+    onEventClick: (Event) -> Unit,
+    onCreateAt: (LocalDate, LocalTime) -> Unit,
+) {
+    val laid = remember(day, events) { layoutDayEvents(events, day, zone) }
+    val hourHeight = HOUR_HEIGHT_DP
+
+    Box(
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.surface)
+            .pointerInput(day) {
+                detectTapGestures(
+                    onLongPress = { offset ->
+                        val totalDp = with(this) { offset.y.toDp() }
+                        val minutes = (totalDp / hourHeight) * 60f
+                        val hour = (minutes / 60f).toInt().coerceIn(0, 22)
+                        onCreateAt(day, LocalTime.of(hour, 0))
+                    },
+                )
+            },
+    ) {
+        // Hour grid lines + 30-minute half-lines.
+        Column(modifier = Modifier.fillMaxSize()) {
+            for (hour in 0..23) {
+                Column(modifier = Modifier.fillMaxWidth().height(hourHeight)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(outline.copy(alpha = 0.6f)),
+                    )
+                    Spacer(modifier = Modifier.height(hourHeight / 2 - 1.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(outline.copy(alpha = 0.25f)),
+                    )
+                }
+            }
+        }
+
+        // Vertical divider on the right edge.
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(1.dp)
+                .background(outline.copy(alpha = 0.6f))
+                .align(Alignment.CenterEnd),
+        )
+
+        // Positioned event blocks via custom Layout: each child's measured
+        // width/height/x/y derives from its TimedEventLayout.
+        Layout(
+            modifier = Modifier.fillMaxSize(),
+            content = {
+                laid.forEach { item ->
+                    val color = parseHexColor(
+                        calendarsById[item.event.calendarId]?.color,
+                        fallbackColor,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(color.copy(alpha = 0.85f))
+                            .pointerInput(item.event.id) {
+                                detectTapGestures(onTap = { onEventClick(item.event) })
+                            }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    ) {
+                        Column {
+                            Text(
+                                item.event.title.ifBlank { "(no title)" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                            )
+                            val durationMin = item.endMinutes - item.startMinutes
+                            if (durationMin >= 45) {
+                                val start = LocalTime.MIN.plusMinutes(item.startMinutes.toLong())
+                                Text(
+                                    start.format(DateTimeFormatter.ofPattern("HH:mm")),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+        ) { measurables, constraints ->
+            val totalWidth = constraints.maxWidth
+            val totalHeightPx = (hourHeight.toPx() * 24f).toInt()
+            val placeables = measurables.mapIndexed { idx, m ->
+                val item = laid[idx]
+                val colWidth = if (item.columnCount > 0) totalWidth / item.columnCount else totalWidth
+                val heightPx = ((item.endMinutes - item.startMinutes) / 60f * hourHeight.toPx()).toInt()
+                m.measure(
+                    Constraints.fixed(
+                        width = max(0, colWidth - 2),
+                        height = max(0, heightPx - 2),
+                    )
+                ) to item
+            }
+            layout(totalWidth, totalHeightPx) {
+                placeables.forEach { (p, item) ->
+                    val colWidth = if (item.columnCount > 0) totalWidth / item.columnCount else totalWidth
+                    val x = item.column * colWidth + 1
+                    val y = (item.startMinutes / 60f * hourHeight.toPx()).toInt() + 1
+                    p.placeRelative(x, y)
+                }
+            }
+        }
+
+        // Now-line for today (overlaid on top of grid + events).
+        if (isToday) {
+            val nowMin = LocalTime.now(zone).toSecondOfDay() / 60
+            val nowOffsetDp = hourHeight * (nowMin / 60f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = nowOffsetDp)
+                    .height(2.dp)
+                    .background(Color(0xFFE53935)),
+            )
+            Box(
+                modifier = Modifier
+                    .padding(top = nowOffsetDp - 4.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFE53935))
+                    .align(Alignment.TopStart),
+            )
+        }
+    }
+}
+
+/** Test-only utility kept here to avoid a separate file. */
+@Suppress("unused")
+private fun stableMarker(): Dp = HOUR_HEIGHT_DP

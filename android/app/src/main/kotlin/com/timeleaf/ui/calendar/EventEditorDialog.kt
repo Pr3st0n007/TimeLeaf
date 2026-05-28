@@ -30,7 +30,13 @@ fun EventEditorDialog(
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
     existingEvent: Event? = null,
+    initialStartTime: LocalTime? = null,
+    initialEndTime: LocalTime? = null,
 ) {
+    // Capture the optional pre-fill values so they don't collide with the
+    // locally-declared `initialStartTime` / `initialEndTime` vals below.
+    val prefilledStart = initialStartTime
+    val prefilledEnd = initialEndTime
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isEdit = existingEvent != null
@@ -56,9 +62,9 @@ fun EventEditorDialog(
         initialEndTime = endZdt.toLocalTime().withSecond(0).withNano(0)
     } else {
         initialStartDate = initialDate
-        initialStartTime = LocalTime.of(12, 0)
+        initialStartTime = prefilledStart ?: LocalTime.of(12, 0)
         initialEndDate = initialDate
-        initialEndTime = LocalTime.of(13, 0)
+        initialEndTime = prefilledEnd ?: LocalTime.of(13, 0)
     }
 
     var title by remember { mutableStateOf(existingEvent?.title ?: "") }

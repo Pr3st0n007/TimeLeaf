@@ -93,4 +93,6 @@ dependencies {
     implementation(libs.accompanist.pager.indicators)
     implementation(libs.coil.compose)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    testImplementation(libs.junit)
 }
