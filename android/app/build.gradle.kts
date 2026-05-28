@@ -19,6 +19,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:3000/\"")
     }
 
     buildTypes {
@@ -26,6 +27,34 @@ android {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
+    lint {
+        // Workarounds for known lint detector crashes caused by a Kotlin 2.0
+        // Analysis API ABI mismatch between AGP-bundled lint and the bundled
+        // compose-runtime / lifecycle lint jars in this AGP/Compose pairing.
+        disable += "NullSafeMutableLiveData"
+        disable += "FlowOperatorInvokedInComposition"
+        disable += "FrequentlyChangingValue"
+        disable += "RememberInComposition"
+        disable += "UnrememberedMutableState"
+        disable += "AutoboxingStateCreation"
+        disable += "ProduceStateDoesNotAssignValue"
+        disable += "OpaqueUnitKey"
+        disable += "MutableCollectionMutableState"
+        disable += "StateFlowValueCalledInComposition"
+        disable += "ComposableNaming"
+        disable += "RememberReturnType"
+        disable += "UnrememberedAnimatable"
+        disable += "ComposeUnstableReceiver"
+        checkTestSources = false
+        ignoreTestSources = true
+        abortOnError = true
+        warningsAsErrors = false
     }
 
     compileOptions {
@@ -69,4 +98,8 @@ dependencies {
     implementation(libs.hilt.work)
     ksp(libs.hilt.compiler)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.mockk)
 }
