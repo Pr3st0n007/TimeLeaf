@@ -8,6 +8,13 @@
     <string name="nav_tasks">Aufgaben</string>
     <string name="nav_notifications">Benachrichtigungen</string>
 
+    <!-- Calendar / Tasks screens (T-B3) -->
+    <string name="calendar_title">Kalender</string>
+    <string name="calendar_empty">Keine Termine</string>
+    <string name="tasks_title">Aufgaben</string>
+    <string name="tasks_empty">Keine Aufgaben</string>
+    <string name="tasks_nav_back_to_calendar">← Kalender</string>
+
     <!-- Event editor (T-B1) -->
     <string name="event_editor_title_new">Neuer Termin</string>
     <string name="event_editor_title_edit">Termin bearbeiten</string>

@@ -25,18 +25,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.timeleaf.data.sync.SseSyncClient
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.CalendarScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
 import com.timeleaf.ui.notifications.NotificationsViewModel
 import com.timeleaf.ui.tasks.TaskListScreen
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val ROUTE_LOGIN = "login"
 private const val ROUTE_CALENDAR = "calendar"
@@ -59,6 +65,10 @@ private val bottomItems = listOf(
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject lateinit var sseSyncClient: SseSyncClient
+
+    private var pendingStopJob: Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -69,6 +79,31 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Coming back to the foreground: cancel any scheduled SSE stop and
+        // ensure the stream is connected.
+        pendingStopJob?.cancel()
+        pendingStopJob = null
+        sseSyncClient.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Backgrounded: keep the connection alive for [SSE_GRACE_MS] so quick
+        // task-switches don't churn the socket; then close it. The fallback
+        // 15-minute WorkManager job continues to run.
+        pendingStopJob?.cancel()
+        pendingStopJob = lifecycleScope.launch {
+            delay(SSE_GRACE_MS)
+            sseSyncClient.stop()
+        }
+    }
+
+    companion object {
+        private const val SSE_GRACE_MS = 30_000L
     }
 }
 
