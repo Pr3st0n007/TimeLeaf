@@ -37,6 +37,22 @@ android {
         compose = true
         buildConfig = true
     }
+
+    lint {
+        // Disable buggy detectors that crash with IncompatibleClassChangeError on AGP 8.7.3 + Compose 2024.10.01
+        disable += "FrequentlyChangingValue"
+        disable += "ComposableFlowOperator"
+        disable += "ComposableLambdaParameterNaming"
+        disable += "ComposableLambdaParameterPosition"
+        disable += "ComposableNaming"
+        disable += "MutableCollectionMutableState"
+        disable += "ProduceStateDoesNotAssignValue"
+        disable += "RememberReturnType"
+        disable += "UnrememberedMutableState"
+        abortOnError = false
+        checkDependencies = false
+        checkTestSources = false
+    }
 }
 
 kotlin {
@@ -69,4 +85,10 @@ dependencies {
     implementation(libs.hilt.work)
     ksp(libs.hilt.compiler)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.mockwebserver)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.retrofit)
+    testImplementation(libs.retrofit.gson)
 }

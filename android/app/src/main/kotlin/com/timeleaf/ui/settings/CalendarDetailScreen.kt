@@ -1,0 +1,595 @@
+package com.timeleaf.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavController
+import com.timeleaf.R
+import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.network.CalendarMemberDto
+import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.repository.CalendarMembersRepository
+import com.timeleaf.data.repository.CalendarUpdateResult
+import com.timeleaf.data.repository.InviteSendResult
+import com.timeleaf.data.repository.InvitesRepository
+import com.timeleaf.data.repository.MemberMutationResult
+import com.timeleaf.data.repository.MembersResult
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * UI state for the calendar detail screen.
+ *
+ * Visibility of owner actions (rename role, remove, delete calendar) is
+ * derived from [currentUserRole] which is computed by [CalendarDetailViewModel]
+ * after the member list arrives. Until [currentUserId] is wired through
+ * authentication, role inference falls back to matching the calendar owner.
+ */
+data class CalendarDetailUiState(
+    val calendar: CalendarDto? = null,
+    val members: List<CalendarMemberDto> = emptyList(),
+    val currentUserRole: String? = null,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val showInviteDialog: Boolean = false,
+    val showEditDialog: Boolean = false,
+)
+
+@HiltViewModel
+class CalendarDetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val api: TimeLeafApi,
+    private val membersRepository: CalendarMembersRepository,
+    private val invitesRepository: InvitesRepository,
+) : ViewModel() {
+
+    val calendarId: String = checkNotNull(savedStateHandle["calendarId"]) {
+        "calendarId nav arg is required"
+    }
+    private var currentUserId: String? = null
+
+    private val _state = MutableStateFlow(CalendarDetailUiState())
+    val state: StateFlow<CalendarDetailUiState> = _state.asStateFlow()
+
+    init { refresh() }
+
+    fun refresh() {
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true, error = null) }
+            // Best-effort fetch of current user id for role inference.
+            if (currentUserId == null) {
+                try {
+                    currentUserId = api.getMe().data?.id
+                } catch (_: Throwable) { /* keep null; falls back to owner_id */ }
+            }
+            when (val r = membersRepository.listMembers(calendarId)) {
+                is MembersResult.Success -> {
+                    val role = inferRole(r.calendar, r.members, currentUserId)
+                    _state.value = CalendarDetailUiState(
+                        calendar = r.calendar,
+                        members = r.members,
+                        currentUserRole = role,
+                        loading = false,
+                    )
+                }
+                is MembersResult.Failure -> _state.update {
+                    it.copy(loading = false, error = r.message)
+                }
+            }
+        }
+    }
+
+    /** Pure logic — exercised by unit tests. */
+    internal fun inferRole(
+        calendar: CalendarDto,
+        members: List<CalendarMemberDto>,
+        userId: String?,
+    ): String? = inferCurrentUserRole(calendar, members, userId)
+
+    fun isOwner(): Boolean = _state.value.currentUserRole == "owner"
+
+    fun updateMemberRole(memberId: String, role: String) {
+        viewModelScope.launch {
+            val result = membersRepository.updateRole(calendarId, memberId, role)
+            if (result is MemberMutationResult.Failure) {
+                _state.update { it.copy(error = result.message) }
+            }
+            refresh()
+        }
+    }
+
+    fun removeMember(memberId: String) {
+        viewModelScope.launch {
+            val result = membersRepository.removeMember(calendarId, memberId)
+            if (result is MemberMutationResult.Failure) {
+                _state.update { it.copy(error = result.message) }
+            }
+            refresh()
+        }
+    }
+
+    fun openInviteDialog() = _state.update { it.copy(showInviteDialog = true) }
+    fun closeInviteDialog() = _state.update { it.copy(showInviteDialog = false) }
+    fun openEditDialog() = _state.update { it.copy(showEditDialog = true) }
+    fun closeEditDialog() = _state.update { it.copy(showEditDialog = false) }
+
+    fun sendInvite(email: String, onResult: (InviteSendResult) -> Unit) {
+        viewModelScope.launch {
+            val result = invitesRepository.sendInvite(calendarId, email)
+            if (result is InviteSendResult.Success) refresh()
+            onResult(result)
+        }
+    }
+
+    fun saveCalendar(
+        description: String?,
+        durationMinutes: Int?,
+        startHour: Int?,
+        onResult: (CalendarUpdateResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = membersRepository.updateCalendar(calendarId, description, durationMinutes, startHour)
+            if (result is CalendarUpdateResult.Success) refresh()
+            onResult(result)
+        }
+    }
+
+    fun leaveCalendar(onDone: () -> Unit) {
+        val me = currentUserId ?: return
+        val myMember = _state.value.members.firstOrNull { it.user_id == me } ?: return
+        viewModelScope.launch {
+            membersRepository.removeMember(calendarId, myMember.id)
+            onDone()
+        }
+    }
+
+    fun deleteCalendar(onDone: () -> Unit) {
+        viewModelScope.launch {
+            membersRepository.deleteCalendar(calendarId)
+            onDone()
+        }
+    }
+
+    fun isEmailValid(email: String) = invitesRepository.isValidEmail(email)
+}
+
+/**
+ * Top-level pure helper for inferring the current user's role on a calendar.
+ * Extracted so unit tests do not need to instantiate a Hilt-managed
+ * ViewModel (which requires a Main dispatcher and a real Application graph).
+ */
+fun inferCurrentUserRole(
+    calendar: CalendarDto,
+    members: List<CalendarMemberDto>,
+    userId: String?,
+): String? {
+    val uid = userId ?: return if (members.size == 1) members.first().role else null
+    members.firstOrNull { it.user_id == uid }?.let { return it.role }
+    return if (calendar.owner_id == uid) "owner" else null
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CalendarDetailScreen(navController: NavController) {
+    val vm: CalendarDetailViewModel = hiltViewModel()
+    val state by vm.state.collectAsState()
+    val cal = state.calendar
+    val isOwner = state.currentUserRole == "owner"
+
+    Scaffold(
+        containerColor = TimeTreeBg,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        cal?.name ?: stringResource(R.string.calendar_detail_loading),
+                        color = TimeTreeOnSurface,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                navigationIcon = {
+                    TextButton(onClick = { navController.popBackStack() }) {
+                        Text(stringResource(R.string.common_back), color = TimeTreeGreen)
+                    }
+                },
+                actions = {
+                    if (isOwner) {
+                        TextButton(onClick = { vm.openEditDialog() }) {
+                            Text(stringResource(R.string.calendar_detail_edit), color = TimeTreeGreen)
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = TimeTreeBg,
+                    titleContentColor = TimeTreeOnSurface,
+                ),
+            )
+        },
+        floatingActionButton = {
+            if (isOwner && cal != null) {
+                FloatingActionButton(
+                    onClick = { vm.openInviteDialog() },
+                    containerColor = TimeTreeGreen,
+                    contentColor = Color.White,
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.calendar_detail_invite))
+                }
+            }
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            // Color strip under header
+            val colorParsed = cal?.let {
+                runCatching { Color(android.graphics.Color.parseColor(it.color)) }.getOrDefault(TimeTreeGreen)
+            } ?: TimeTreeGreen
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .background(colorParsed),
+            )
+
+            if (state.loading) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = TimeTreeGreen)
+                }
+                return@Column
+            }
+            if (cal == null) {
+                Text(
+                    state.error ?: stringResource(R.string.common_error_generic),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(16.dp),
+                )
+                return@Column
+            }
+
+            // Description card (clickable for owner)
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                colors = CardDefaults.cardColors(containerColor = TimeTreeSurface),
+                shape = RoundedCornerShape(12.dp),
+                onClick = { if (isOwner) vm.openEditDialog() },
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        cal.description?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.calendar_detail_description_hint),
+                        color = if (cal.description.isNullOrBlank()) TimeTreeOnSurfaceVariant else TimeTreeOnSurface,
+                    )
+                }
+            }
+
+            Text(
+                stringResource(R.string.calendar_detail_members),
+                color = TimeTreeOnSurfaceVariant,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp),
+            )
+
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(state.members, key = { it.id }) { m ->
+                    MemberRow(
+                        member = m,
+                        showOwnerActions = isOwner,
+                        onRoleChange = { newRole -> vm.updateMemberRole(m.id, newRole) },
+                        onRemove = { vm.removeMember(m.id) },
+                    )
+                    HorizontalDivider(color = TimeTreeBg)
+                }
+            }
+
+            // Footer: leave / delete
+            HorizontalDivider(color = TimeTreeSurface)
+            if (isOwner) {
+                TextButton(
+                    onClick = { vm.deleteCalendar { navController.popBackStack() } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.calendar_detail_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else {
+                TextButton(
+                    onClick = { vm.leaveCalendar { navController.popBackStack() } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.calendar_detail_leave),
+                        color = TimeTreeOnSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
+    if (state.showInviteDialog) {
+        InviteDialog(
+            onDismiss = { vm.closeInviteDialog() },
+            onSubmit = { email, onResult -> vm.sendInvite(email) { result -> onResult(result) } },
+            validateEmail = { vm.isEmailValid(it) },
+        )
+    }
+    if (state.showEditDialog && cal != null) {
+        EditCalendarDialog(
+            calendar = cal,
+            onDismiss = { vm.closeEditDialog() },
+            onSubmit = { desc, dur, hour, onResult ->
+                vm.saveCalendar(desc, dur, hour) { r ->
+                    onResult(r)
+                    if (r is CalendarUpdateResult.Success) vm.closeEditDialog()
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun MemberRow(
+    member: CalendarMemberDto,
+    showOwnerActions: Boolean,
+    onRoleChange: (String) -> Unit,
+    onRemove: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Avatar circle with monogram
+        val monogram = (member.display_name ?: member.email ?: "?").trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(TimeTreeGreen),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(monogram, color = Color.White, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                member.display_name ?: member.email ?: "?",
+                color = TimeTreeOnSurface,
+                fontWeight = FontWeight.Medium,
+            )
+            member.email?.let {
+                Text(it, color = TimeTreeOnSurfaceVariant, fontSize = 12.sp)
+            }
+        }
+        RoleChip(member.role)
+        if (showOwnerActions) {
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.member_actions_label),
+                        tint = TimeTreeOnSurfaceVariant,
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                ) {
+                    if (member.role == "member") {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.member_action_make_owner)) },
+                            onClick = { menuOpen = false; onRoleChange("owner") },
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.member_action_make_member)) },
+                            onClick = { menuOpen = false; onRoleChange("member") },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.member_action_remove)) },
+                        onClick = { menuOpen = false; onRemove() },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoleChip(role: String) {
+    val (label, color) = when (role) {
+        "owner" -> stringResource(R.string.role_owner) to TimeTreeGreen
+        else -> stringResource(R.string.role_member) to TimeTreeOnSurfaceVariant
+    }
+    Surface(
+        color = color.copy(alpha = 0.15f),
+        shape = RoundedCornerShape(50),
+    ) {
+        Text(
+            label,
+            color = color,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun InviteDialog(
+    onDismiss: () -> Unit,
+    onSubmit: (String, (InviteSendResult) -> Unit) -> Unit,
+    validateEmail: (String) -> Boolean,
+) {
+    var email by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var sending by remember { mutableStateOf(false) }
+    val invalidEmail = stringResource(R.string.invite_dialog_email_invalid)
+    val userNotFound = stringResource(R.string.invite_dialog_user_not_found)
+    val alreadyMember = stringResource(R.string.invite_dialog_already_member)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = TimeTreeSurface,
+        titleContentColor = TimeTreeOnSurface,
+        textContentColor = TimeTreeOnSurface,
+        title = { Text(stringResource(R.string.invite_dialog_title)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it; error = null },
+                    label = { Text(stringResource(R.string.invite_dialog_email)) },
+                    singleLine = true,
+                    isError = error != null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (!validateEmail(email)) {
+                        error = invalidEmail
+                        return@Button
+                    }
+                    sending = true
+                    onSubmit(email) { result ->
+                        sending = false
+                        when (result) {
+                            is InviteSendResult.Success -> onDismiss()
+                            InviteSendResult.InvalidEmail -> error = invalidEmail
+                            is InviteSendResult.Failure -> error = when (result.code) {
+                                "RESOURCE_NOT_FOUND" -> userNotFound
+                                "CONFLICT" -> alreadyMember
+                                else -> result.message
+                            }
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = TimeTreeGreen),
+                enabled = !sending,
+            ) { Text(stringResource(R.string.invite_dialog_send)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.invite_dialog_cancel), color = TimeTreeOnSurfaceVariant)
+            }
+        },
+    )
+}
+
+@Composable
+private fun EditCalendarDialog(
+    calendar: CalendarDto,
+    onDismiss: () -> Unit,
+    onSubmit: (String?, Int?, Int?, (CalendarUpdateResult) -> Unit) -> Unit,
+) {
+    var description by remember { mutableStateOf(calendar.description ?: "") }
+    var duration by remember { mutableStateOf((calendar.default_event_duration_minutes ?: 60).toString()) }
+    var startHour by remember { mutableStateOf((calendar.default_event_start_hour ?: 12).toString()) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = TimeTreeSurface,
+        titleContentColor = TimeTreeOnSurface,
+        textContentColor = TimeTreeOnSurface,
+        title = { Text(stringResource(R.string.edit_dialog_title)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text(stringResource(R.string.edit_dialog_description)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = duration,
+                    onValueChange = { duration = it.filter(Char::isDigit) },
+                    label = { Text(stringResource(R.string.edit_dialog_duration)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = startHour,
+                    onValueChange = { startHour = it.filter(Char::isDigit) },
+                    label = { Text(stringResource(R.string.edit_dialog_start_hour)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val dur = duration.toIntOrNull()
+                    val hour = startHour.toIntOrNull()
+                    if (dur == null || dur !in 1..1440) {
+                        error = "Dauer muss 1–1440 sein"; return@Button
+                    }
+                    if (hour == null || hour !in 0..23) {
+                        error = "Stunde muss 0–23 sein"; return@Button
+                    }
+                    onSubmit(description.ifBlank { null }, dur, hour) { result ->
+                        if (result is CalendarUpdateResult.Failure) error = result.message
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = TimeTreeGreen),
+            ) { Text(stringResource(R.string.edit_dialog_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.edit_dialog_cancel), color = TimeTreeOnSurfaceVariant)
+            }
+        },
+    )
+}

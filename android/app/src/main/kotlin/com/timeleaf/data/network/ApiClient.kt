@@ -72,9 +72,44 @@ data class CalendarDto(
     val color: String,
     val description: String?,
     val is_default: Boolean,
+    val default_event_duration_minutes: Int? = null,
+    val default_event_start_hour: Int? = null,
     val created_at: String,
     val updated_at: String,
 )
+
+data class CalendarMemberDto(
+    val id: String,
+    val calendar_id: String,
+    val user_id: String,
+    val role: String,
+    val invited_at: String,
+    val accepted_at: String?,
+    val display_name: String?,
+    val email: String?,
+    val avatar_url: String?,
+)
+
+data class PendingInviteDto(
+    val id: String,
+    val calendar_id: String,
+    val user_id: String,
+    val role: String,
+    val invited_at: String,
+    val accepted_at: String?,
+    val display_name: String?,
+    val email: String?,
+    val avatar_url: String?,
+    val calendar_name: String,
+    val calendar_color: String,
+)
+
+data class MembersResponse(
+    val calendar: CalendarDto,
+    val members: List<CalendarMemberDto>,
+)
+
+data class PendingInvitesResponse(val items: List<PendingInviteDto>)
 
 interface TimeLeafApi {
     @POST("api/v1/auth/register")
@@ -137,6 +172,48 @@ interface TimeLeafApi {
 
     @GET("api/v1/sync/changes")
     suspend fun getChanges(@Query("updated_after") updatedAfter: String): ApiResponse<SyncChanges>
+
+    // Calendar members & invites (T-B2)
+    @PATCH("api/v1/calendars/{id}")
+    suspend fun updateCalendar(
+        @Path("id") id: String,
+        @Body changes: @JvmSuppressWildcards Map<String, Any?>,
+    ): ApiResponse<CalendarDto>
+
+    @DELETE("api/v1/calendars/{id}")
+    suspend fun deleteCalendar(@Path("id") id: String): retrofit2.Response<Unit>
+
+    @GET("api/v1/calendars/{id}/members")
+    suspend fun getCalendarMembers(@Path("id") id: String): ApiResponse<MembersResponse>
+
+    @PATCH("api/v1/calendars/{id}/members/{memberId}")
+    suspend fun updateMemberRole(
+        @Path("id") id: String,
+        @Path("memberId") memberId: String,
+        @Body body: Map<String, String>,
+    ): ApiResponse<CalendarMemberDto>
+
+    @DELETE("api/v1/calendars/{id}/members/{memberId}")
+    suspend fun removeMember(
+        @Path("id") id: String,
+        @Path("memberId") memberId: String,
+    ): retrofit2.Response<Unit>
+
+    @POST("api/v1/calendars/{id}/invites")
+    suspend fun inviteUser(
+        @Path("id") id: String,
+        @Body body: Map<String, String>,
+    ): ApiResponse<CalendarMemberDto>
+
+    @GET("api/v1/calendars/invites/pending")
+    suspend fun getPendingInvites(): ApiResponse<PendingInvitesResponse>
+
+    @PATCH("api/v1/calendars/{id}/invites/{inviteId}")
+    suspend fun respondToInvite(
+        @Path("id") id: String,
+        @Path("inviteId") inviteId: String,
+        @Body body: Map<String, String>,
+    ): ApiResponse<CalendarMemberDto>
 }
 
 data class SyncChanges(
