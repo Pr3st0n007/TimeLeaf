@@ -110,4 +110,16 @@
     <string name="widget_quick_add_description">Schnell einen neuen Termin anlegen.</string>
     <string name="quick_add_login_required">Bitte erst anmelden, um schnell einen Termin anzulegen.</string>
     <string name="quick_add_no_calendar">Kein Kalender verfügbar.</string>
+
+    <!-- Device-calendar overlay (T-C5) -->
+    <string name="device_cal_section">Geräte-Kalender</string>
+    <string name="device_cal_toggle_label">Geräte-Kalender anzeigen</string>
+    <string name="device_cal_toggle_hint">Nur Anzeige · Termine werden nicht synchronisiert</string>
+    <string name="device_cal_permission_missing">Berechtigung „Kalender lesen“ erforderlich.</string>
+    <string name="device_cal_permission_rationale">TimeLeaf liest deine Geräte-Kalender nur lokal aus, um sie in der Monats- und Wochenansicht überlagert anzuzeigen. Es werden keine Daten an den Server gesendet.</string>
+    <string name="device_cal_permission_grant">Berechtigung erteilen</string>
+    <string name="device_cal_no_calendars">Keine Geräte-Kalender gefunden.</string>
+    <string name="device_cal_list_label">Sichtbare Kalender</string>
+    <string name="device_cal_event_badge_cd">Geräte-Termin (nicht editierbar)</string>
+    <string name="device_cal_event_badge">Gerät</string>
 </resources>

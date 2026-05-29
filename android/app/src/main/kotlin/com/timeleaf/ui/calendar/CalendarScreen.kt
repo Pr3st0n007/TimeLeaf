@@ -140,6 +140,13 @@ fun CalendarScreen(navController: NavController) {
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            // T-C5: read-only overlay of device calendar events for the visible
+            // 7-day window. Rendered as dashed/dimmed pills, non-editable.
+            val now = remember { Instant.now() }
+            DeviceCalendarOverlay(
+                window = now..now.plusSeconds(7 * 24 * 60 * 60L),
+            )
         }
     }
 

@@ -152,6 +152,10 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(20.dp))
             SectionLabel(stringResource(R.string.profile_section_push))
             PushStatusSection()
+
+            Spacer(modifier = Modifier.height(20.dp))
+            SectionLabel(stringResource(R.string.device_cal_section))
+            DeviceCalendarSection()
         }
     }
 }
