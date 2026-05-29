@@ -156,4 +156,13 @@
     <string name="comment_error_generic">Konnte den Kommentar nicht senden.</string>
     <string name="comment_delete_confirm_title">Kommentar löschen?</string>
     <string name="comment_delete_confirm_body">Dieser Kommentar wird für alle Mitglieder entfernt.</string>
+
+    <!-- T-D2: Reactions -->
+    <string name="reaction_add_cd">Reaktion hinzufügen</string>
+    <string name="reaction_chip_cd">%1$s, %2$d Reaktionen</string>
+    <string name="reaction_sheet_title">Reaktion wählen</string>
+    <string name="reaction_sheet_more">Mehr…</string>
+    <string name="reaction_sheet_custom_hint">Eigenes Emoji eingeben</string>
+    <string name="reaction_sheet_apply">Anwenden</string>
+    <string name="reaction_sheet_cancel">Abbrechen</string>
 </resources>

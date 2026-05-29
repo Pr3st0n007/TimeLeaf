@@ -24,7 +24,8 @@ export type SseEventType =
   | 'task_updated'
   | 'notification_created'
   | 'comment.upserted'
-  | 'comment.deleted';
+  | 'comment.deleted'
+  | 'reaction.changed';
 
 export interface SseMessage {
   type: SseEventType;

@@ -6,6 +6,7 @@ import com.google.gson.JsonObject
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.EventCommentDto
 import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.EventReactionAggregateDto
 import com.timeleaf.data.network.NotificationDto
 import com.timeleaf.data.network.TaskDto
 import com.timeleaf.data.repository.SyncRepository
@@ -60,6 +61,7 @@ interface SseRemoteSink {
     suspend fun applyRemoteMembershipChange()
     suspend fun applyRemoteCommentUpsert(eventId: String, dto: EventCommentDto)
     suspend fun applyRemoteCommentDelete(eventId: String, commentId: String)
+    suspend fun applyRemoteReactionChanged(eventId: String, aggregates: List<EventReactionAggregateDto>)
     suspend fun pullAll(force: Boolean)
 }
 
@@ -242,6 +244,8 @@ class SseSyncClient internal constructor(
                 handleCommentUpsertPayload(payload.getAsJsonObject("payload"))
             TYPE_COMMENT_DELETED ->
                 handleCommentDeletePayload(payload.getAsJsonObject("payload"))
+            TYPE_REACTION_CHANGED ->
+                handleReactionChangedPayload(payload.getAsJsonObject("payload"))
             else -> runCatching { sink.pullAll(force = false) }
         }
     }
@@ -306,11 +310,22 @@ class SseSyncClient internal constructor(
         sink.applyRemoteCommentDelete(eventId, commentId)
     }
 
+    private suspend fun handleReactionChangedPayload(payload: JsonObject?) {
+        if (payload == null) return
+        val eventId = payload.get("eventId")?.asString ?: return
+        val aggregateNode = payload.getAsJsonArray("aggregate") ?: return
+        val list = aggregateNode.mapNotNull { element ->
+            runCatching { gson.fromJson(element, EventReactionAggregateDto::class.java) }.getOrNull()
+        }
+        sink.applyRemoteReactionChanged(eventId, list)
+    }
+
     private enum class ConnectOutcome { RECEIVED, UNAUTHORIZED, FAILED, CLOSED_BY_SERVER }
 
     data class SseConfig(val baseUrl: String, val accessToken: String?)
 
     companion object {
+        const val TYPE_REACTION_CHANGED = "reaction.changed"
         const val DEFAULT_BASE_URL = "http://10.0.2.2:3000"
 
         const val TYPE_CONNECTED = "connected"

@@ -136,6 +136,17 @@ data class EventCommentPageDto(
 data class CreateEventCommentRequest(val body: String)
 data class UpdateEventCommentRequest(val body: String)
 
+// ---- T-D2: event reactions -----------------------------------------------
+
+data class EventReactionAggregateDto(
+    val emoji: String,
+    val count: Int,
+    val reactedByMe: Boolean,
+    val users: List<String>,
+)
+
+data class AddReactionRequest(val emoji: String)
+
 interface TimeLeafApi {
     @POST("api/v1/auth/register")
     suspend fun register(@Body request: RegisterRequest): ApiResponse<AuthResponse>
@@ -249,6 +260,25 @@ interface TimeLeafApi {
         @Path("id") eventId: String,
         @Path("cid") commentId: String,
     ): ApiResponse<Map<String, String>>
+
+    // ---- T-D2: event reactions -------------------------------------------
+
+    @GET("api/v1/events/{id}/reactions")
+    suspend fun getEventReactions(
+        @Path("id") eventId: String,
+    ): ApiResponse<List<EventReactionAggregateDto>>
+
+    @POST("api/v1/events/{id}/reactions")
+    suspend fun addEventReaction(
+        @Path("id") eventId: String,
+        @Body request: AddReactionRequest,
+    ): ApiResponse<List<EventReactionAggregateDto>>
+
+    @DELETE("api/v1/events/{id}/reactions/{emoji}")
+    suspend fun removeEventReaction(
+        @Path("id") eventId: String,
+        @Path(value = "emoji", encoded = false) emoji: String,
+    ): ApiResponse<List<EventReactionAggregateDto>>
 }
 
 data class SyncChanges(

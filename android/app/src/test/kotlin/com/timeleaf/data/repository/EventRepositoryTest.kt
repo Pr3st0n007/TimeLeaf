@@ -287,6 +287,9 @@ private class FakeEventApi : TimeLeafApi {
     override suspend fun createEventComment(eventId: String, request: com.timeleaf.data.network.CreateEventCommentRequest): ApiResponse<com.timeleaf.data.network.EventCommentDto> = unsupported()
     override suspend fun updateEventComment(eventId: String, commentId: String, request: com.timeleaf.data.network.UpdateEventCommentRequest): ApiResponse<com.timeleaf.data.network.EventCommentDto> = unsupported()
     override suspend fun deleteEventComment(eventId: String, commentId: String): ApiResponse<Map<String, String>> = unsupported()
+    override suspend fun getEventReactions(eventId: String): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> = unsupported()
+    override suspend fun addEventReaction(eventId: String, request: com.timeleaf.data.network.AddReactionRequest): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> = unsupported()
+    override suspend fun removeEventReaction(eventId: String, emoji: String): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> = unsupported()
 
     private fun <T> unsupported(): ApiResponse<T> = throw UnsupportedOperationException("not used in tests")
 }

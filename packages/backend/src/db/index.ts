@@ -102,6 +102,18 @@ export async function ensureSchemaCompatibility(): Promise<void> {
   `;
   await sql`CREATE INDEX IF NOT EXISTS idx_event_comments_event_created ON event_comments(event_id, created_at DESC)`;
 
+  // 009_event_reactions: emoji reactions on events.
+  await sql`
+    CREATE TABLE IF NOT EXISTS event_reactions (
+      event_id   UUID        NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      user_id    UUID        NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+      emoji      TEXT        NOT NULL CHECK (length(emoji) BETWEEN 1 AND 16),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (event_id, user_id, emoji)
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_event_reactions_event_id ON event_reactions(event_id)`;
+
   _schemaEnsured = true;
 }
 

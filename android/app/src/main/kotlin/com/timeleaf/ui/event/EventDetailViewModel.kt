@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.repository.CommentsRepository
+import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventComment
 import com.timeleaf.domain.model.EventStatus
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 class EventDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val commentsRepository: CommentsRepository,
+    private val reactionsRepository: ReactionsRepository,
     private val eventDao: EventDao,
     private val api: TimeLeafApi,
 ) : ViewModel() {
@@ -48,11 +50,15 @@ class EventDetailViewModel @Inject constructor(
     val state: StateFlow<CommentsRepository.State> = commentsRepository.observe(eventId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CommentsRepository.State())
 
+    val reactionsState: StateFlow<ReactionsRepository.State> = reactionsRepository.observe(eventId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReactionsRepository.State())
+
     init {
         if (eventId.isNotBlank()) {
             viewModelScope.launch { loadEvent() }
             viewModelScope.launch { loadMe() }
             viewModelScope.launch { commentsRepository.loadInitial(eventId) }
+            viewModelScope.launch { reactionsRepository.loadInitial(eventId) }
         }
     }
 
@@ -91,6 +97,19 @@ class EventDetailViewModel @Inject constructor(
 
     fun delete(commentId: String) {
         viewModelScope.launch { commentsRepository.delete(eventId, commentId) }
+        reactionsRepository.clearError(eventId)
+    }
+
+    /**
+     * Toggles the caller's reaction with [emoji] on the current event.
+     * No-op while the current user id has not been resolved yet so we never
+     * issue a request without an author.
+     */
+    fun toggleReaction(emoji: String) {
+        val viewer = _currentUserId.value ?: return
+        val trimmed = emoji.trim()
+        if (trimmed.isEmpty() || trimmed.length > 16) return
+        viewModelScope.launch { reactionsRepository.toggle(eventId, trimmed, viewer) }
     }
 
     fun clearError() {

@@ -1,6 +1,9 @@
 package com.timeleaf.ui.event
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Send
@@ -33,6 +37,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -44,6 +49,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,6 +57,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,17 +65,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import com.timeleaf.R
+import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.domain.model.EventComment
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private val TimeTreeGreen = Color(0xFF2F855A)
 private val SurfaceBg = Color(0xFFFAFAFA)
@@ -95,6 +106,7 @@ fun EventDetailScreen(
     val event by viewModel.event.collectAsState()
     val comments by viewModel.comments.collectAsState()
     val state by viewModel.state.collectAsState()
+    val reactionsState by viewModel.reactionsState.collectAsState()
     val currentUserId by viewModel.currentUserId.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
@@ -146,6 +158,12 @@ fun EventDetailScreen(
                 .background(SurfaceBg),
         ) {
             EventDetailsSection(event = event)
+            HorizontalDivider(color = Divider)
+            ReactionsBar(
+                aggregates = reactionsState.aggregates,
+                enabled = currentUserId != null,
+                onToggle = { emoji -> viewModel.toggleReaction(emoji) },
+            )
             HorizontalDivider(color = Divider)
             CommentsSection(
                 comments = comments,
@@ -509,4 +527,187 @@ private fun formatRange(start: Instant, end: Instant, allDay: Boolean): String {
     val startStr = RANGE_DATE.format(s)
     val endStr = if (s.toLocalDate() == e.toLocalDate()) TIME_FMT.format(e) else RANGE_DATE.format(e)
     return "$startStr – $endStr"
+}
+
+// ---- T-D2: reactions bar -------------------------------------------------
+
+/** Curated default emoji set shown in the picker bottom-sheet. Ordered to
+ *  match the TimeTree app's reaction set. */
+private val DEFAULT_REACTION_EMOJIS = listOf("👍", "❤️", "😂", "😮", "😢", "🎉", "🙏", "🔥")
+
+/** Horizontal chip row rendered under the event-details section. Renders
+ *  one chip per distinct emoji (`{emoji} {count}`) plus an "Add" chip at
+ *  the end that opens the [ReactionPickerSheet]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReactionsBar(
+    aggregates: List<ReactionsRepository.Aggregate>,
+    enabled: Boolean,
+    onToggle: (String) -> Unit,
+) {
+    var showSheet by remember { mutableStateOf(false) }
+    val scrollState = androidx.compose.foundation.rememberScrollState()
+    Surface(color = Color.White) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .horizontalScroll(scrollState)
+                .testTag("reactions_bar"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (aggregate in aggregates) {
+                ReactionChip(
+                    aggregate = aggregate,
+                    enabled = enabled,
+                    onClick = { onToggle(aggregate.emoji) },
+                )
+            }
+            AddReactionChip(enabled = enabled, onClick = { showSheet = true })
+        }
+    }
+    if (showSheet) {
+        ReactionPickerSheet(
+            onDismiss = { showSheet = false },
+            onPick = { emoji ->
+                showSheet = false
+                onToggle(emoji)
+            },
+        )
+    }
+}
+
+@Composable
+private fun ReactionChip(
+    aggregate: ReactionsRepository.Aggregate,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val mine = aggregate.reactedByMe
+    val container = if (mine) Color(0xFFE6F4EA) else Color(0xFFF3F4F6)
+    val border = if (mine) TimeTreeGreen else Color(0xFFE5E7EB)
+    val textColor = if (mine) TimeTreeGreen else TextHigh
+    val cd = stringResource(R.string.reaction_chip_cd, aggregate.emoji, aggregate.count)
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(container)
+            .border(width = if (mine) 1.5.dp else 1.dp, color = border, shape = RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .testTag("reaction_chip_${aggregate.emoji}")
+            .semantics { contentDescription = cd },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(text = aggregate.emoji, fontSize = 14.sp)
+        Text(
+            text = aggregate.count.toString(),
+            fontSize = 13.sp,
+            color = textColor,
+            fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
+private fun AddReactionChip(enabled: Boolean, onClick: () -> Unit) {
+    val cd = stringResource(R.string.reaction_add_cd)
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(Color(0xFFF3F4F6))
+            .border(1.dp, Color(0xFFE5E7EB), CircleShape)
+            .clickable(enabled = enabled) { onClick() }
+            .testTag("reaction_add")
+            .semantics { contentDescription = cd },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Filled.Add,
+            contentDescription = null,
+            tint = TextMid,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReactionPickerSheet(
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var custom by remember { mutableStateOf("") }
+    var showCustom by remember { mutableStateOf(false) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color.White,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.reaction_sheet_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = TextHigh,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (emoji in DEFAULT_REACTION_EMOJIS) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFF3F4F6))
+                            .clickable {
+                                scope.launch { sheetState.hide() }
+                                onPick(emoji)
+                            }
+                            .testTag("reaction_sheet_$emoji"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(text = emoji, fontSize = 22.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            if (!showCustom) {
+                TextButton(onClick = { showCustom = true }) {
+                    Text(stringResource(R.string.reaction_sheet_more))
+                }
+            } else {
+                OutlinedTextField(
+                    value = custom,
+                    onValueChange = { if (it.length <= 16) custom = it },
+                    placeholder = { Text(stringResource(R.string.reaction_sheet_custom_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("reaction_sheet_custom"),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.reaction_sheet_cancel))
+                    }
+                    TextButton(
+                        enabled = custom.isNotBlank(),
+                        onClick = {
+                            val picked = custom.trim()
+                            if (picked.isNotEmpty()) {
+                                scope.launch { sheetState.hide() }
+                                onPick(picked)
+                            }
+                        },
+                    ) { Text(stringResource(R.string.reaction_sheet_apply)) }
+                }
+            }
+        }
+    }
 }

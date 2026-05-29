@@ -253,6 +253,9 @@ class ProfileViewModelTest {
         override suspend fun createEventComment(eventId: String, request: com.timeleaf.data.network.CreateEventCommentRequest) = unsupported()
         override suspend fun updateEventComment(eventId: String, commentId: String, request: com.timeleaf.data.network.UpdateEventCommentRequest) = unsupported()
         override suspend fun deleteEventComment(eventId: String, commentId: String) = unsupported()
+        override suspend fun getEventReactions(eventId: String) = unsupported()
+        override suspend fun addEventReaction(eventId: String, request: com.timeleaf.data.network.AddReactionRequest) = unsupported()
+        override suspend fun removeEventReaction(eventId: String, emoji: String) = unsupported()
     }
 
     private class FakeAvatarStore : AvatarStore {

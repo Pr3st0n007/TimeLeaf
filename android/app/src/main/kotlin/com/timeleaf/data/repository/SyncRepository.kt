@@ -41,6 +41,7 @@ class SyncRepository @Inject constructor(
     private val notificationDao: NotificationDao,
     private val reminderScheduler: ReminderScheduler,
     private val commentsRepository: CommentsRepository,
+    private val reactionsRepository: ReactionsRepository,
 ) : SseRemoteSink {
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -120,6 +121,13 @@ class SyncRepository @Inject constructor(
 
     override suspend fun applyRemoteCommentDelete(eventId: String, commentId: String) {
         commentsRepository.applyRemoteDelete(eventId, commentId)
+    }
+
+    override suspend fun applyRemoteReactionChanged(
+        eventId: String,
+        aggregates: List<com.timeleaf.data.network.EventReactionAggregateDto>,
+    ) {
+        reactionsRepository.applyRemoteAggregate(eventId, aggregates)
     }
 
     companion object {

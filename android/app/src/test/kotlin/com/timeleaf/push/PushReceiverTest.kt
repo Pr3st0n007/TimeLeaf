@@ -127,6 +127,12 @@ private class FakeApi : TimeLeafApi {
         throw UnsupportedOperationException("not used in tests")
     override suspend fun deleteEventComment(eventId: String, commentId: String): ApiResponse<Map<String, String>> =
         throw UnsupportedOperationException("not used in tests")
+    override suspend fun getEventReactions(eventId: String): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun addEventReaction(eventId: String, request: com.timeleaf.data.network.AddReactionRequest): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun removeEventReaction(eventId: String, emoji: String): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> =
+        throw UnsupportedOperationException("not used in tests")
 }
 
 private class NoopBridge : UnifiedPushBridge {

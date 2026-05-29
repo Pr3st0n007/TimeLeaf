@@ -8,6 +8,7 @@ import { authRoutes } from './auth/auth.routes.js';
 import { calendarsRoutes } from './calendars/calendars.routes.js';
 import { eventsRoutes } from './events/events.routes.js';
 import { eventCommentsRoutes } from './events/event-comments.routes.js';
+import { eventReactionsRoutes } from './events/event-reactions.routes.js';
 import { attachmentsRoutes } from './attachments/attachments.routes.js';
 import { tasksRoutes } from './tasks/tasks.routes.js';
 import { notificationsRoutes } from './notifications/notifications.routes.js';
@@ -43,6 +44,7 @@ export async function buildApp() {
   await fastify.register(calendarsRoutes);
   await fastify.register(eventsRoutes);
   await fastify.register(eventCommentsRoutes);
+  await fastify.register(eventReactionsRoutes);
   await fastify.register(attachmentsRoutes);
   await fastify.register(tasksRoutes);
   await fastify.register(notificationsRoutes);
