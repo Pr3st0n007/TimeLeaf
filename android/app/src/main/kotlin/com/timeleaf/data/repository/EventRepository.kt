@@ -6,6 +6,7 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventEditScope
 import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.util.RecurrenceRule
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -38,6 +39,7 @@ data class EventDraft(
 class EventRepository @Inject constructor(
     private val eventDao: EventDao,
     private val api: TimeLeafApi,
+    private val reminderScheduler: ReminderScheduler,
 ) {
     fun getEventsInRange(from: Instant, to: Instant): Flow<List<Event>> {
         return eventDao.getEventsInRange(from, to).map { entities ->
@@ -79,18 +81,24 @@ class EventRepository @Inject constructor(
             updatedAt = now,
         )
         eventDao.upsert(entity)
+        reminderScheduler.schedule(entity, now)
 
         try {
             val response = api.createEvent(draft.toApiPayload())
             response.data?.let { dto ->
                 eventDao.delete(tempId)
-                eventDao.upsert(entity.copy(
+                val synced = entity.copy(
                     id = dto.id,
                     createdBy = dto.created_by,
                     version = dto.version,
                     isDirty = false,
                     syncedAt = now,
-                ))
+                )
+                eventDao.upsert(synced)
+                // Re-arm alarms under the canonical server id; the temp-id
+                // alarms are cancelled first to avoid duplicate notifications.
+                reminderScheduler.cancel(tempId, draft.reminderOffsets)
+                reminderScheduler.schedule(synced, now)
                 return dto.id
             }
         } catch (_: Exception) {
@@ -132,6 +140,7 @@ class EventRepository @Inject constructor(
             updatedAt = now,
         )
         eventDao.upsert(staged)
+        reminderScheduler.schedule(staged, now)
 
         try {
             val response = api.updateEvent(
@@ -169,6 +178,7 @@ class EventRepository @Inject constructor(
             pendingScope = scope.apiValue,
             updatedAt = Instant.now(),
         ))
+        reminderScheduler.cancel(eventId, existing.reminderOffsets)
         try {
             api.deleteEvent(eventId)
             eventDao.delete(eventId)

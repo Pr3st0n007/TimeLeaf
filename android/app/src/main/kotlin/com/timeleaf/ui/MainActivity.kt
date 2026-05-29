@@ -1,8 +1,14 @@
 package com.timeleaf.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -21,11 +27,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -80,18 +89,36 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleDeepLink(intent)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val navController = rememberNavController()
                     val prefs by userPreferencesRepository.prefsFlow
                         .collectAsState(initial = UserFormatPrefs.DEFAULT)
+                    NotificationPermissionRequest()
                     CompositionLocalProvider(LocalUserPreferences provides prefs) {
                         AppNavHost(navController)
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleDeepLink(intent)
+    }
+
+    /**
+     * Reads the `event_id` extra attached by [com.timeleaf.notifications.ReminderReceiver]
+     * and forwards it to [DeepLinkBus] so the calendar screen can react.
+     * No UI navigation happens here yet — the bus is the integration
+     * surface the editor will subscribe to.
+     */
+    private fun handleDeepLink(intent: Intent?) {
+        val eventId = intent?.getStringExtra(EXTRA_EVENT_ID) ?: return
+        DeepLinkBus.requestOpenEvent(eventId)
     }
 
     override fun onStart() {
@@ -117,6 +144,29 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val SSE_GRACE_MS = 30_000L
+        /** Intent extra used by reminder PendingIntents to deep-link to an event. */
+        const val EXTRA_EVENT_ID = "event_id"
+    }
+}
+
+/**
+ * Asks for `POST_NOTIFICATIONS` once on first composition on Android 13+.
+ * Keeping the request here means the rest of the app does not need to know
+ * about the runtime permission model.
+ */
+@Composable
+private fun NotificationPermissionRequest() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { /* Result is best-effort; receiver skips notifications when denied. */ }
+    LaunchedEffect(Unit) {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }
 

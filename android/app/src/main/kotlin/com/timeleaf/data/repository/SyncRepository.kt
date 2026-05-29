@@ -19,6 +19,7 @@ import com.timeleaf.data.network.TaskDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.sync.SseRemoteSink
 import com.timeleaf.data.sync.SyncWorker
+import com.timeleaf.notifications.ReminderScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import javax.inject.Inject
@@ -38,6 +39,7 @@ class SyncRepository @Inject constructor(
     private val taskDao: TaskDao,
     private val calendarDao: CalendarDao,
     private val notificationDao: NotificationDao,
+    private val reminderScheduler: ReminderScheduler,
 ) : SseRemoteSink {
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -72,6 +74,10 @@ class SyncRepository @Inject constructor(
         }
 
         prefs.edit().putString(KEY_CURSOR, Instant.now().toString()).apply()
+
+        // After every pull the upcoming-7-day window is re-armed so newly
+        // synced events get their reminders even if the app was offline.
+        reminderScheduler.rescheduleNext7Days()
     }
 
     override suspend fun applyRemoteEvent(dto: EventDto) {

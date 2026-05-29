@@ -1,0 +1,78 @@
+package com.timeleaf.notifications
+
+import com.timeleaf.notifications.ReminderScheduler.Companion.computeReminderTimes
+import com.timeleaf.notifications.ReminderScheduler.Companion.requestCode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Duration
+import java.time.Instant
+
+class ReminderSchedulerTest {
+
+    private val now: Instant = Instant.parse("2026-05-29T10:00:00Z")
+    private val startsAt: Instant = now.plus(Duration.ofMinutes(60))
+
+    @Test
+    fun `computes reminder times for future offsets`() {
+        val targets = computeReminderTimes(startsAt, listOf(15, 5, 0), now)
+        // 60-min lead: 15 -> startsAt-15m (45m from now), 5 -> 55m, 0 -> 60m.
+        assertEquals(3, targets.size)
+        assertEquals(15, targets[0].first)
+        assertEquals(startsAt.minus(Duration.ofMinutes(15)), targets[0].second)
+        assertEquals(5, targets[1].first)
+        assertEquals(0, targets[2].first)
+        assertEquals(startsAt, targets[2].second)
+    }
+
+    @Test
+    fun `filters past triggers`() {
+        // 120-min offset against a startsAt that is only 60min in the
+        // future puts the trigger 60min in the past and must be dropped.
+        val targets = computeReminderTimes(startsAt, listOf(120, 30), now)
+        assertEquals(1, targets.size)
+        assertEquals(30, targets.single().first)
+    }
+
+    @Test
+    fun `sorts ascending by trigger time`() {
+        val targets = computeReminderTimes(startsAt, listOf(5, 30, 1, 15), now)
+        val triggers = targets.map { it.second }
+        assertEquals(triggers.sorted(), triggers)
+    }
+
+    @Test
+    fun `de-duplicates and ignores negative offsets`() {
+        val targets = computeReminderTimes(startsAt, listOf(5, 5, -1, 10), now)
+        val offsets = targets.map { it.first }
+        assertEquals(listOf(10, 5), offsets)
+    }
+
+    @Test
+    fun `request code is deterministic`() {
+        val a = requestCode("event-123", 15)
+        val b = requestCode("event-123", 15)
+        assertEquals(a, b)
+    }
+
+    @Test
+    fun `request code differs across event ids and offsets`() {
+        val a = requestCode("event-123", 15)
+        val b = requestCode("event-124", 15)
+        val c = requestCode("event-123", 30)
+        assertNotEquals(a, b)
+        assertNotEquals(a, c)
+    }
+
+    @Test
+    fun `empty offsets yields empty target list`() {
+        assertTrue(computeReminderTimes(startsAt, emptyList(), now).isEmpty())
+    }
+
+    @Test
+    fun `startsAt in past yields empty target list`() {
+        val past = now.minus(Duration.ofHours(1))
+        assertTrue(computeReminderTimes(past, listOf(0, 5, 15), now).isEmpty())
+    }
+}

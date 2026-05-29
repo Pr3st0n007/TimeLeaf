@@ -18,6 +18,7 @@ import com.timeleaf.data.network.RegisterRequest
 import com.timeleaf.data.network.UserDto
 import com.timeleaf.domain.model.EventEditScope
 import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.util.RecurrenceRule
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -27,19 +28,22 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.mockito.Mockito
 import java.time.Instant
 
 class EventRepositoryTest {
 
     private lateinit var dao: FakeEventDao
     private lateinit var api: FakeEventApi
+    private lateinit var scheduler: ReminderScheduler
     private lateinit var repo: EventRepository
 
     @Before
     fun setUp() {
         dao = FakeEventDao()
         api = FakeEventApi()
-        repo = EventRepository(dao, api)
+        scheduler = Mockito.mock(ReminderScheduler::class.java)
+        repo = EventRepository(dao, api, scheduler)
     }
 
     @Test
@@ -210,6 +214,9 @@ private class FakeEventDao : EventDao {
 
     override fun getEventsInRange(from: Instant, to: Instant): Flow<List<EventEntity>> =
         flowOf(storage.values.filter { !it.isDeleted && it.startAt >= from && it.endAt <= to })
+
+    override suspend fun getEventsBetween(from: Instant, to: Instant): List<EventEntity> =
+        storage.values.filter { !it.isDeleted && it.startAt >= from && it.startAt <= to }
 
     override suspend fun getEventById(id: String): EventEntity? =
         storage[id]?.takeUnless { it.isDeleted }

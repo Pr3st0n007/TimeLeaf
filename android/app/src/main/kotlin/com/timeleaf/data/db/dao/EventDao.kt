@@ -10,6 +10,10 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE isDeleted = 0 AND startAt >= :from AND endAt <= :to ORDER BY startAt ASC")
     fun getEventsInRange(from: Instant, to: Instant): Flow<List<EventEntity>>
 
+    /** One-shot variant used by the reminder scheduler when re-arming alarms. */
+    @Query("SELECT * FROM events WHERE isDeleted = 0 AND startAt >= :from AND startAt <= :to ORDER BY startAt ASC")
+    suspend fun getEventsBetween(from: Instant, to: Instant): List<EventEntity>
+
     @Query("SELECT * FROM events WHERE id = :id AND isDeleted = 0")
     suspend fun getEventById(id: String): EventEntity?
 
