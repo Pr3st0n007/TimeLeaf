@@ -11,6 +11,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.timeleaf.ui.auth.LoginScreen
+import com.timeleaf.ui.auth.RegisterScreen
 import com.timeleaf.ui.calendar.CalendarScreen
 import com.timeleaf.ui.tasks.TaskListScreen
 import dagger.hilt.android.AndroidEntryPoint
@@ -25,6 +26,7 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
                     NavHost(navController = navController, startDestination = "login") {
                         composable("login") { LoginScreen(navController) }
+                        composable("register") { RegisterScreen(navController) }
                         composable("calendar") { CalendarScreen(navController) }
                         composable("tasks") { TaskListScreen(navController) }
                     }

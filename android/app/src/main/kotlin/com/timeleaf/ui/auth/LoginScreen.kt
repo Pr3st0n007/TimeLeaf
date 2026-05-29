@@ -58,5 +58,9 @@ fun LoginScreen(navController: NavController) {
         ) {
             Text(if (loading) "Signing in..." else "Sign In")
         }
+        Spacer(modifier = Modifier.height(12.dp))
+        TextButton(onClick = { navController.navigate("register") }) {
+            Text("Create account")
+        }
     }
 }
