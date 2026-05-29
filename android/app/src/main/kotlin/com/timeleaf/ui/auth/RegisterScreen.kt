@@ -43,21 +43,30 @@ fun RegisterScreen(navController: NavController) {
 
         OutlinedTextField(
             value = displayName,
-            onValueChange = { displayName = it },
+            onValueChange = {
+                displayName = it
+                error = null
+            },
             label = { Text("Display name") },
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(modifier = Modifier.height(12.dp))
         OutlinedTextField(
             value = email,
-            onValueChange = { email = it },
+            onValueChange = {
+                email = it
+                error = null
+            },
             label = { Text("Email") },
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(modifier = Modifier.height(12.dp))
         OutlinedTextField(
             value = password,
-            onValueChange = { password = it },
+            onValueChange = {
+                password = it
+                error = null
+            },
             label = { Text("Password") },
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
@@ -65,7 +74,10 @@ fun RegisterScreen(navController: NavController) {
         Spacer(modifier = Modifier.height(12.dp))
         OutlinedTextField(
             value = confirmPassword,
-            onValueChange = { confirmPassword = it },
+            onValueChange = {
+                confirmPassword = it
+                error = null
+            },
             label = { Text("Confirm password") },
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
@@ -80,6 +92,12 @@ fun RegisterScreen(navController: NavController) {
                 when {
                     displayName.isBlank() || email.isBlank() || password.isBlank() || confirmPassword.isBlank() -> {
                         error = "Please fill out all fields"
+                    }
+                    !isValidEmail(email) -> {
+                        error = "Please enter a valid email"
+                    }
+                    password.length < 8 -> {
+                        error = "Password must be at least 8 characters"
                     }
                     password != confirmPassword -> {
                         error = "Passwords do not match"
@@ -100,4 +118,8 @@ fun RegisterScreen(navController: NavController) {
             Text("Back to login")
         }
     }
+}
+
+private fun isValidEmail(value: String): Boolean {
+    return android.util.Patterns.EMAIL_ADDRESS.matcher(value).matches()
 }
