@@ -103,4 +103,11 @@
     <string name="push_action_install_ntfy">ntfy auf F-Droid öffnen</string>
     <string name="push_distributor_picker_title">Verteiler auswählen</string>
     <string name="push_no_distributor_hint">Installiere ntfy oder einen anderen UnifiedPush-kompatiblen Verteiler, um Push-Mitteilungen zu empfangen.</string>
+
+    <!-- Quick-Add home-screen widget (T-C4) -->
+    <string name="widget_quick_add_label">Termin</string>
+    <string name="widget_quick_add_cd">Neuen Termin anlegen</string>
+    <string name="widget_quick_add_description">Schnell einen neuen Termin anlegen.</string>
+    <string name="quick_add_login_required">Bitte erst anmelden, um schnell einen Termin anzulegen.</string>
+    <string name="quick_add_no_calendar">Kein Kalender verfügbar.</string>
 </resources>

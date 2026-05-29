@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Launcher-picker preview for the TimeLeaf quick-add widget. Matches the
+  runtime layout: dark TimeTree card with a centred green "+" FAB and a
+  short label beneath it.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="80dp"
+    android:height="80dp"
+    android:viewportWidth="80"
+    android:viewportHeight="80">
+
+    <!-- Card background (#1B2024, 16dp radius) -->
+    <path
+        android:fillColor="#1B2024"
+        android:pathData="M14,4 L66,4 A10,10 0 0 1 76,14 L76,66 A10,10 0 0 1 66,76 L14,76 A10,10 0 0 1 4,66 L4,14 A10,10 0 0 1 14,4 Z" />
+
+    <!-- Green FAB circle (#2EBD6B) -->
+    <path
+        android:fillColor="#2EBD6B"
+        android:pathData="M40,28 m-16,0 a16,16 0 1 0 32,0 a16,16 0 1 0 -32,0" />
+
+    <!-- White "+" glyph centred in the FAB -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,21 H42 V26 H47 V30 H42 V35 H38 V30 H33 V26 H38 Z" />
+
+    <!-- Label "Termin" (rendered as a pill so we stay vector-only) -->
+    <path
+        android:fillColor="#9BA4AA"
+        android:pathData="M24,56 H56 A3,3 0 0 1 59,59 V61 A3,3 0 0 1 56,64 H24 A3,3 0 0 1 21,61 V59 A3,3 0 0 1 24,56 Z" />
+</vector>

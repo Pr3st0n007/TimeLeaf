@@ -42,6 +42,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- Quick-Add home-screen widget (T-C4) — single-cell FAB that
+             launches MainActivity with com.timeleaf.action.QUICK_ADD. -->
+        <receiver
+            android:name=".ui.widgets.QuickAddWidget"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_add_widget_info" />
+        </receiver>
+
         <!-- UnifiedPush (T-C2) — receives push messages and lifecycle events from
              the distributor app (ntfy, NextPush, ...). -->
         <receiver

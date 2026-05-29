@@ -15,10 +15,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,11 +35,18 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.EventEditScope
+import com.timeleaf.ui.QuickAddBus
 import com.timeleaf.ui.settings.FormatPrefs
 import com.timeleaf.ui.settings.LocalUserPreferences
+import com.timeleaf.ui.sync.rememberCalendarDao
+import com.timeleaf.ui.sync.rememberEventRepository
 import com.timeleaf.ui.sync.rememberSyncRepository
+import com.timeleaf.util.computeNextFullHour
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -48,9 +57,38 @@ private val TimeTreeGreen = Color(0xFF2F855A)
 fun CalendarScreen(navController: NavController) {
     val events = remember { mutableStateListOf<Event>() }
     val syncRepository = rememberSyncRepository()
+    val calendarDao = rememberCalendarDao()
+    val eventRepository = rememberEventRepository()
     val coroutineScope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
     val pullState = rememberPullToRefreshState()
+
+    // Quick-Add (T-C4): widget tap → bus → editor with prefilled next full hour.
+    var quickAddInitial by remember { mutableStateOf<EventEditorInitialValues?>(null) }
+    var lastQuickAddToken by remember { mutableStateOf(0L) }
+    val noCalendarMsg = stringResource(R.string.quick_add_no_calendar)
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        QuickAddBus.requests.collect { req ->
+            if (req.token == lastQuickAddToken) return@collect
+            lastQuickAddToken = req.token
+            val calendar = calendarDao.getAllCalendars().first()
+                .let { list -> list.firstOrNull { it.isDefault } ?: list.firstOrNull() }
+            if (calendar == null) {
+                snackbar.showSnackbar(noCalendarMsg)
+                return@collect
+            }
+            val start = computeNextFullHour(Instant.now())
+            quickAddInitial = EventEditorInitialValues(
+                calendarId = calendar.id,
+                title = "",
+                startAt = start,
+                endAt = start.plusSeconds(3600),
+                labelColor = calendar.color,
+            )
+        }
+    }
 
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -104,6 +142,20 @@ fun CalendarScreen(navController: NavController) {
             }
         }
     }
+
+    quickAddInitial?.let { initial ->
+        EventEditorDialog(
+            initial = initial,
+            onDismiss = { quickAddInitial = null },
+            onSave = { draft, _ ->
+                coroutineScope.launch {
+                    runCatching { eventRepository.createEvent(draft) }
+                }
+                quickAddInitial = null
+            },
+        )
+    }
+    androidx.compose.material3.SnackbarHost(hostState = snackbar)
 }
 
 @Composable

@@ -30,6 +30,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -55,6 +56,7 @@ import com.timeleaf.ui.notifications.NotificationsViewModel
 import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.settings.ProfileScreen
 import com.timeleaf.ui.tasks.TaskListScreen
+import com.timeleaf.ui.widgets.QuickAddWidget
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -121,7 +123,16 @@ class MainActivity : ComponentActivity() {
      * surface the editor will subscribe to.
      */
     private fun handleDeepLink(intent: Intent?) {
-        val eventId = intent?.getStringExtra(EXTRA_EVENT_ID) ?: return
+        if (intent == null) return
+        if (intent.action == QuickAddWidget.ACTION_QUICK_ADD) {
+            // Widget tap → republish via QuickAddBus. The calendar screen
+            // observes the bus and shows the EventEditorDialog with the next
+            // full hour as default start time. If no session exists the
+            // signal is dropped — the login screen does not consume it.
+            QuickAddBus.requestQuickAdd()
+            return
+        }
+        val eventId = intent.getStringExtra(EXTRA_EVENT_ID) ?: return
         DeepLinkBus.requestOpenEvent(eventId)
     }
 
@@ -184,6 +195,27 @@ private fun AppNavHost(navController: NavHostController) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = currentRoute in bottomItems.map { it.route }
+
+    // Widget Quick-Add (T-C4): when the bus emits, route the user to the
+    // calendar screen so the EventEditorDialog can present itself. If the
+    // user is still on the login screen the navigation is skipped — the
+    // bus retains the request and is consumed once the calendar mounts
+    // after a successful login.
+    val routeRef = rememberUpdatedState(currentRoute)
+    LaunchedEffect(Unit) {
+        QuickAddBus.requests.collect {
+            val route = routeRef.value
+            if (route != null && route != ROUTE_LOGIN && route != ROUTE_CALENDAR) {
+                navController.navigate(ROUTE_CALENDAR) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+        }
+    }
 
     Scaffold(
         bottomBar = {
