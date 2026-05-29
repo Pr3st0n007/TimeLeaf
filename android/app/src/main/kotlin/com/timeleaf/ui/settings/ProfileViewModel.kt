@@ -1,0 +1,109 @@
+package com.timeleaf.ui.settings
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.network.UpdateUserRequest
+import com.timeleaf.data.preferences.UserFormatPrefs
+import com.timeleaf.data.preferences.UserPreferencesRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface AvatarStatus {
+    data object Idle : AvatarStatus
+    data object Uploading : AvatarStatus
+    data class Failed(val message: String) : AvatarStatus
+}
+
+@HiltViewModel
+class ProfileViewModel @Inject constructor(
+    private val prefs: UserPreferencesRepository,
+    private val api: TimeLeafApi,
+    private val avatarStore: AvatarStore,
+) : ViewModel() {
+
+    val state: StateFlow<UserFormatPrefs> = prefs.prefsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = UserFormatPrefs.DEFAULT,
+    )
+
+    private val _avatarStatus = MutableStateFlow<AvatarStatus>(AvatarStatus.Idle)
+    val avatarStatus: StateFlow<AvatarStatus> = _avatarStatus.asStateFlow()
+
+    fun setDateFormat(value: String) {
+        viewModelScope.launch {
+            prefs.setDateFormat(value)
+            patch(UpdateUserRequest(date_format = value))
+        }
+    }
+
+    fun setTimeFormat(value: String) {
+        viewModelScope.launch {
+            prefs.setTimeFormat(value)
+            patch(UpdateUserRequest(time_format = value))
+        }
+    }
+
+    fun setWeekStart(value: Int) {
+        viewModelScope.launch {
+            prefs.setWeekStart(value)
+            patch(UpdateUserRequest(week_start = value))
+        }
+    }
+
+    /**
+     * Photo-picker callback. Compresses to <=512x512 JPEG and caches locally;
+     * the cached `file://` URI is stored in DataStore so the image survives
+     * app restart. The dedicated server upload endpoint is deferred to T-D7.
+     */
+    fun onAvatarPicked(uri: Uri) {
+        viewModelScope.launch {
+            _avatarStatus.value = AvatarStatus.Uploading
+            try {
+                val fileUri = avatarStore.cacheLocally(uri)
+                if (fileUri == null) {
+                    _avatarStatus.value = AvatarStatus.Failed("Bild konnte nicht gelesen werden")
+                    return@launch
+                }
+                prefs.setAvatarUrl(fileUri)
+                _avatarStatus.value = AvatarStatus.Idle
+            } catch (t: Throwable) {
+                _avatarStatus.value = AvatarStatus.Failed(t.message ?: "Upload fehlgeschlagen")
+            }
+        }
+    }
+
+    fun refreshFromServer() {
+        viewModelScope.launch {
+            try {
+                val res = api.getUsersMe()
+                val user = res.data ?: return@launch
+                prefs.applyFromServer(
+                    dateFormat = user.date_format,
+                    timeFormat = user.time_format,
+                    weekStart = user.week_start,
+                    avatarUrl = user.avatar_url,
+                    displayName = user.display_name,
+                )
+            } catch (_: Throwable) {
+                // Offline / unauthenticated: keep local cache.
+            }
+        }
+    }
+
+    private suspend fun patch(req: UpdateUserRequest) {
+        try {
+            api.updateMe(req)
+        } catch (_: Throwable) {
+            // Best-effort. Local DataStore is the source of truth for offline.
+        }
+    }
+}

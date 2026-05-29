@@ -44,8 +44,10 @@ export async function ensureSchemaCompatibility(): Promise<void> {
     CHECK (date_format IN ('auto','iso','eu_dot','eu_slash','us_slash','long'))`;
   await sql`ALTER TABLE IF EXISTS users ADD CONSTRAINT users_time_format_check
     CHECK (time_format IN ('auto','h24','h12'))`;
+  // 006_user_week_start_saturday: allow Saturday (6) as week start.
+  await sql`ALTER TABLE IF EXISTS users DROP CONSTRAINT IF EXISTS users_week_start_check`;
   await sql`ALTER TABLE IF EXISTS users ADD CONSTRAINT users_week_start_check
-    CHECK (week_start IN (0, 1))`;
+    CHECK (week_start IN (0, 1, 6))`;
 
   await sql`
     CREATE TABLE IF NOT EXISTS event_attachments (

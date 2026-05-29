@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -19,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -32,11 +34,15 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.timeleaf.data.preferences.UserFormatPrefs
+import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.sync.SseSyncClient
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.CalendarScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
 import com.timeleaf.ui.notifications.NotificationsViewModel
+import com.timeleaf.ui.settings.LocalUserPreferences
+import com.timeleaf.ui.settings.ProfileScreen
 import com.timeleaf.ui.tasks.TaskListScreen
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -48,6 +54,7 @@ private const val ROUTE_LOGIN = "login"
 private const val ROUTE_CALENDAR = "calendar"
 private const val ROUTE_TASKS = "tasks"
 private const val ROUTE_NOTIFICATIONS = "notifications"
+private const val ROUTE_PROFILE = "profile"
 
 private val TimeTreeGreen = Color(0xFF2F855A)
 
@@ -61,11 +68,13 @@ private val bottomItems = listOf(
     BottomNavItem(ROUTE_CALENDAR, "Kalender", Icons.Filled.DateRange),
     BottomNavItem(ROUTE_TASKS, "Aufgaben", Icons.Filled.CheckCircle),
     BottomNavItem(ROUTE_NOTIFICATIONS, "Benachrichtigungen", Icons.Filled.Notifications),
+    BottomNavItem(ROUTE_PROFILE, "Profil", Icons.Filled.Person),
 )
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var sseSyncClient: SseSyncClient
+    @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
 
     private var pendingStopJob: Job? = null
 
@@ -75,7 +84,11 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val navController = rememberNavController()
-                    AppNavHost(navController)
+                    val prefs by userPreferencesRepository.prefsFlow
+                        .collectAsState(initial = UserFormatPrefs.DEFAULT)
+                    CompositionLocalProvider(LocalUserPreferences provides prefs) {
+                        AppNavHost(navController)
+                    }
                 }
             }
         }
@@ -129,6 +142,7 @@ private fun AppNavHost(navController: NavHostController) {
             composable(ROUTE_CALENDAR) { CalendarScreen(navController) }
             composable(ROUTE_TASKS) { TaskListScreen(navController) }
             composable(ROUTE_NOTIFICATIONS) { NotificationsScreen(navController) }
+            composable(ROUTE_PROFILE) { ProfileScreen(navController) }
         }
     }
 }

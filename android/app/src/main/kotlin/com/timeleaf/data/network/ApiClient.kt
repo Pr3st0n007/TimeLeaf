@@ -29,8 +29,21 @@ data class UserDto(
     val avatar_url: String?,
     val timezone: String,
     val use_browser_timezone: Boolean = false,
+    val date_format: String = "auto",
+    val time_format: String = "auto",
+    val week_start: Int = 1,
     val created_at: String,
     val updated_at: String,
+)
+
+data class UpdateUserRequest(
+    val display_name: String? = null,
+    val avatar_url: String? = null,
+    val timezone: String? = null,
+    val use_browser_timezone: Boolean? = null,
+    val date_format: String? = null,
+    val time_format: String? = null,
+    val week_start: Int? = null,
 )
 
 data class EventDto(
@@ -108,6 +121,12 @@ interface TimeLeafApi {
 
     @GET("api/v1/auth/me")
     suspend fun getMe(): ApiResponse<UserDto>
+
+    @GET("api/v1/users/me")
+    suspend fun getUsersMe(): ApiResponse<UserDto>
+
+    @PATCH("api/v1/users/me")
+    suspend fun updateMe(@Body changes: UpdateUserRequest): ApiResponse<UserDto>
 
     @GET("api/v1/calendars")
     suspend fun getCalendars(): ApiResponse<List<CalendarDto>>

@@ -7,6 +7,20 @@
     <string name="nav_calendar">Kalender</string>
     <string name="nav_tasks">Aufgaben</string>
     <string name="nav_notifications">Benachrichtigungen</string>
+    <string name="nav_profile">Profil</string>
+
+    <!-- Profile / settings (T-B4) -->
+    <string name="profile_title">Profil</string>
+    <string name="profile_section_format">Format</string>
+    <string name="profile_date_format">Datumsformat</string>
+    <string name="profile_time_format">Zeitformat</string>
+    <string name="profile_week_start">Wochenbeginn</string>
+    <string name="profile_weekstart_monday">Montag</string>
+    <string name="profile_weekstart_sunday">Sonntag</string>
+    <string name="profile_weekstart_saturday">Samstag</string>
+    <string name="profile_value_auto">Automatisch</string>
+    <string name="profile_avatar_cd">Profilbild</string>
+    <string name="profile_no_name">Profil</string>
 
     <!-- Calendar / Tasks screens (T-B3) -->
     <string name="calendar_title">Kalender</string>

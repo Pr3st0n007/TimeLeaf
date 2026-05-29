@@ -845,7 +845,9 @@ private fun SimpleTimePickerDialog(
     onDismiss: () -> Unit,
     onPicked: (LocalTime) -> Unit,
 ) {
-    val state = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = true)
+    val prefs = com.timeleaf.ui.settings.LocalUserPreferences.current
+    val is24h = com.timeleaf.ui.settings.FormatPrefs.is24Hour(prefs.timeFormat)
+    val state = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = is24h)
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

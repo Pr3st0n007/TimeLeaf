@@ -33,8 +33,13 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.domain.model.Event
+import com.timeleaf.ui.settings.FormatPrefs
+import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.sync.rememberSyncRepository
 import kotlinx.coroutines.launch
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
 
 private val TimeTreeGreen = Color(0xFF2F855A)
 
@@ -83,6 +88,8 @@ fun CalendarScreen(navController: NavController) {
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+            WeekdayHeaderRow()
+            Spacer(modifier = Modifier.height(8.dp))
             if (events.isEmpty()) {
                 Text(
                     stringResource(R.string.calendar_empty),
@@ -105,6 +112,22 @@ fun EventCard(event: Event) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(event.title, style = MaterialTheme.typography.titleMedium)
             Text(event.startAt.toString(), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/**
+ * Weekday header reflecting the user's [UserFormatPrefs.weekStart] preference.
+ * 1 = Monday (Mo-So), 0 = Sunday (So-Sa), 6 = Saturday (Sa-Fr).
+ */
+@Composable
+private fun WeekdayHeaderRow() {
+    val prefs = LocalUserPreferences.current
+    val order = FormatPrefs.weekdaysInOrder(prefs.weekStart)
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        order.forEach { isoDow ->
+            val label = DayOfWeek.of(isoDow).getDisplayName(TextStyle.SHORT, Locale.getDefault())
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

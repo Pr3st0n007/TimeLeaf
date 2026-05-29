@@ -68,6 +68,12 @@ android {
         abortOnError = false
         checkDependencies = false
     }
+
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+        }
+    }
 }
 
 kotlin {
@@ -85,6 +91,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
@@ -99,10 +106,13 @@ dependencies {
     implementation(libs.okhttp.sse)
     implementation(libs.work.runtime.ktx)
     implementation(libs.hilt.work)
+    implementation(libs.coil.compose)
+    implementation(libs.datastore.preferences)
     ksp(libs.hilt.compiler)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
+    testImplementation("org.mockito:mockito-core:5.11.0")
     testImplementation(libs.okhttp.mockwebserver)
 }

@@ -238,6 +238,8 @@ private class FakeEventApi : TimeLeafApi {
     override suspend fun refresh(): ApiResponse<TokenResponse> = unsupported()
     override suspend fun logout(): ApiResponse<Map<String, String>> = unsupported()
     override suspend fun getMe(): ApiResponse<UserDto> = unsupported()
+    override suspend fun getUsersMe(): ApiResponse<UserDto> = unsupported()
+    override suspend fun updateMe(changes: com.timeleaf.data.network.UpdateUserRequest): ApiResponse<UserDto> = unsupported()
     override suspend fun getCalendars(): ApiResponse<List<CalendarDto>> = unsupported()
 
     override suspend fun getEvents(calendarId: String, start: String, end: String): ApiResponse<List<EventDto>> =

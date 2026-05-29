@@ -163,6 +163,8 @@ private class FakeApi : TimeLeafApi {
     override suspend fun refresh() = error("not used")
     override suspend fun logout() = error("not used")
     override suspend fun getMe() = error("not used")
+    override suspend fun getUsersMe() = error("not used")
+    override suspend fun updateMe(changes: com.timeleaf.data.network.UpdateUserRequest) = error("not used")
     override suspend fun getCalendars() = error("not used")
     override suspend fun getEvents(calendarId: String, start: String, end: String) = error("not used")
     override suspend fun createEvent(event: Map<String, Any?>) = error("not used")

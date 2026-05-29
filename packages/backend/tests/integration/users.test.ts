@@ -95,6 +95,19 @@ describe('PATCH /api/v1/users/me', () => {
     expect(body.data.week_start).toBe(0);
   });
 
+  it('accepts Saturday (6) as week_start', async () => {
+    const token = await registerAndLogin(app, 'sat@example.com');
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { week_start: 6 },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.data.week_start).toBe(6);
+  });
+
   it('rejects invalid date_format', async () => {
     const token = await registerAndLogin(app, 'badfmt@example.com');
     const res = await app.inject({
