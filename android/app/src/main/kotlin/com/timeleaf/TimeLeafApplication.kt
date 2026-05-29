@@ -1,7 +1,37 @@
 package com.timeleaf
 
 import android.app.Application
+import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.ui.auth.BiometricLockController
+import com.timeleaf.ui.auth.BiometricLockLifecycleObserver
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @HiltAndroidApp
-class TimeLeafApplication : Application()
+class TimeLeafApplication : Application() {
+    @Inject lateinit var biometricLockController: BiometricLockController
+    @Inject lateinit var biometricLockLifecycleObserver: BiometricLockLifecycleObserver
+    @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onCreate() {
+        super.onCreate()
+        // Wire app-wide background / foreground detection for the biometric
+        // gate. ProcessLifecycleOwner debounces transitions so transient UI
+        // rotations or configuration changes do not re-lock the app.
+        biometricLockLifecycleObserver.attach()
+        // Restore the persisted "biometric enabled" setting before the first
+        // composition runs so the lock screen is visible at cold start.
+        appScope.launch {
+            if (userPreferencesRepository.biometricEnabledFlow.first()) {
+                biometricLockController.enable()
+            }
+        }
+    }
+}

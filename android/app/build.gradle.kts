@@ -111,6 +111,8 @@ dependencies {
     implementation(libs.datastore.preferences)
     implementation(libs.androidx.security.crypto)
     implementation(libs.unifiedpush.connector)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.lifecycle.process)
     ksp(libs.hilt.compiler)
     debugImplementation(libs.androidx.compose.ui.tooling)
 

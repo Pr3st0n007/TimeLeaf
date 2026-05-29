@@ -122,4 +122,16 @@
     <string name="device_cal_list_label">Sichtbare Kalender</string>
     <string name="device_cal_event_badge_cd">Geräte-Termin (nicht editierbar)</string>
     <string name="device_cal_event_badge">Gerät</string>
+
+    <!-- T-C6 — Biometric / device-credential app lock -->
+    <string name="profile_section_security">Sicherheit</string>
+    <string name="biometric_setting_label">App mit Biometrie schützen</string>
+    <string name="biometric_setting_hint">Beim Start Fingerabdruck, Gesicht oder PIN abfragen</string>
+    <string name="biometric_unavailable_none_enrolled">Bitte zuerst eine Bildschirmsperre oder Fingerabdruck einrichten.</string>
+    <string name="biometric_unavailable_unsupported">Dieses Gerät unterstützt keine sichere Entsperrung.</string>
+    <string name="biometric_lock_title">TimeLeaf gesperrt</string>
+    <string name="biometric_lock_subtitle">Zum Fortfahren bitte entsperren</string>
+    <string name="biometric_unlock_button">Entsperren</string>
+    <string name="biometric_prompt_title">TimeLeaf entsperren</string>
+    <string name="biometric_prompt_subtitle">Verwende deinen Fingerabdruck, dein Gesicht oder die Bildschirmsperre.</string>
 </resources>

@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,8 +46,11 @@ import androidx.navigation.compose.rememberNavController
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
+import androidx.fragment.app.FragmentActivity
 import com.timeleaf.data.sync.SseSyncClient
 import com.timeleaf.push.PushRegistration
+import com.timeleaf.ui.auth.BiometricGate
+import com.timeleaf.ui.auth.BiometricLockController
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.CalendarScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
@@ -85,11 +87,12 @@ private val bottomItems = listOf(
 )
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     @Inject lateinit var sseSyncClient: SseSyncClient
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
     @Inject lateinit var pushRegistration: PushRegistration
     @Inject lateinit var sessionStore: SessionStore
+    @Inject lateinit var biometricLockController: BiometricLockController
 
     private var pendingStopJob: Job? = null
 
@@ -104,7 +107,9 @@ class MainActivity : ComponentActivity() {
                         .collectAsState(initial = UserFormatPrefs.DEFAULT)
                     NotificationPermissionRequest()
                     CompositionLocalProvider(LocalUserPreferences provides prefs) {
-                        AppNavHost(navController)
+                        BiometricGate(biometricLockController) {
+                            AppNavHost(navController)
+                        }
                     }
                 }
             }

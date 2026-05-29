@@ -7,6 +7,7 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.UpdateUserRequest
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.ui.auth.BiometricLockController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,12 +28,19 @@ class ProfileViewModel @Inject constructor(
     private val prefs: UserPreferencesRepository,
     private val api: TimeLeafApi,
     private val avatarStore: AvatarStore,
+    private val biometricLockController: BiometricLockController,
 ) : ViewModel() {
 
     val state: StateFlow<UserFormatPrefs> = prefs.prefsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = UserFormatPrefs.DEFAULT,
+    )
+
+    val biometricEnabled: StateFlow<Boolean> = prefs.biometricEnabledFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = false,
     )
 
     private val _avatarStatus = MutableStateFlow<AvatarStatus>(AvatarStatus.Idle)
@@ -104,6 +112,21 @@ class ProfileViewModel @Inject constructor(
             api.updateMe(req)
         } catch (_: Throwable) {
             // Best-effort. Local DataStore is the source of truth for offline.
+        }
+    }
+
+    /**
+     * Toggles the biometric app-lock setting. Persists to DataStore and
+     * informs the [BiometricLockController] so the next foreground / cold
+     * start renders the lock screen. The composable that owns the toggle
+     * is responsible for verifying availability with
+     * [com.timeleaf.ui.auth.BiometricAvailability] before calling this with
+     * `true`.
+     */
+    fun setBiometricEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setBiometricEnabled(enabled)
+            if (enabled) biometricLockController.enable() else biometricLockController.disable()
         }
     }
 }

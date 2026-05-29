@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
@@ -41,6 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -67,6 +71,7 @@ import coil.compose.AsyncImage
 import com.timeleaf.R
 import com.timeleaf.push.PushRegistration
 import com.timeleaf.push.PushStatusViewModel
+import com.timeleaf.ui.auth.BiometricAvailability
 
 private val TimeTreeGreen = Color(0xFF2F855A)
 private val ScreenBg = Color(0xFF1F2731)
@@ -152,6 +157,13 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(20.dp))
             SectionLabel(stringResource(R.string.profile_section_push))
             PushStatusSection()
+
+            Spacer(modifier = Modifier.height(20.dp))
+            SectionLabel(stringResource(R.string.profile_section_security))
+            BiometricToggleRow(
+                enabled = viewModel.biometricEnabled.collectAsState().value,
+                onToggle = viewModel::setBiometricEnabled,
+            )
 
             Spacer(modifier = Modifier.height(20.dp))
             SectionLabel(stringResource(R.string.device_cal_section))
@@ -408,5 +420,84 @@ private fun PushStatusSection(
                 }
             }
         }
+    }
+}
+
+/**
+ * Toggle row for the "App mit Biometrie schützen" setting (T-C6).
+ *
+ * On enable we first probe [BiometricAvailability]; if neither biometrics nor
+ * a device credential (PIN / pattern / password) are usable we surface a Toast
+ * and leave the switch off. Disabling is always allowed.
+ */
+@Composable
+private fun BiometricToggleRow(
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(RowBg)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(TimeTreeGreen.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Lock,
+                contentDescription = null,
+                tint = TimeTreeGreen,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.biometric_setting_label),
+                color = TextPrimary,
+                fontSize = 15.sp,
+            )
+            Text(
+                stringResource(R.string.biometric_setting_hint),
+                color = TextSecondary,
+                fontSize = 12.sp,
+            )
+        }
+        Switch(
+            checked = enabled,
+            onCheckedChange = { wanted ->
+                if (!wanted) {
+                    onToggle(false)
+                    return@Switch
+                }
+                when (BiometricAvailability.canAuthenticate(context)) {
+                    BiometricAvailability.Availability.Available -> onToggle(true)
+                    BiometricAvailability.Availability.NoneEnrolled -> Toast.makeText(
+                        context,
+                        context.getString(R.string.biometric_unavailable_none_enrolled),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    BiometricAvailability.Availability.Unsupported,
+                    is BiometricAvailability.Availability.Unknown -> Toast.makeText(
+                        context,
+                        context.getString(R.string.biometric_unavailable_unsupported),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = TimeTreeGreen,
+                uncheckedThumbColor = TextSecondary,
+                uncheckedTrackColor = Divider,
+            ),
+        )
     }
 }

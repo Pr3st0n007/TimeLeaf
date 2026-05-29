@@ -3,6 +3,7 @@ package com.timeleaf.data.preferences
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -55,6 +56,7 @@ open class UserPreferencesRepository @Inject constructor(
         val WEEK_START = intPreferencesKey("week_start")
         val AVATAR_URL = stringPreferencesKey("avatar_url")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
+        val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
     }
 
     open val prefsFlow: Flow<UserFormatPrefs>
@@ -90,6 +92,18 @@ open class UserPreferencesRepository @Inject constructor(
         context.dataStore.edit { prefs ->
             if (value == null) prefs.remove(Keys.DISPLAY_NAME) else prefs[Keys.DISPLAY_NAME] = value
         }
+    }
+
+    /**
+     * Biometric / device-credential app lock (T-C6). Stored as a plain
+     * boolean — the actual unlock is performed by `BiometricPrompt`, no
+     * secret material is persisted.
+     */
+    open val biometricEnabledFlow: Flow<Boolean>
+        get() = context.dataStore.data.map { it[Keys.BIOMETRIC_ENABLED] ?: false }
+
+    open suspend fun setBiometricEnabled(value: Boolean) {
+        context.dataStore.edit { it[Keys.BIOMETRIC_ENABLED] = value }
     }
 
     open suspend fun applyFromServer(

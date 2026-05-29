@@ -9,6 +9,7 @@ import com.timeleaf.data.network.UpdateUserRequest
 import com.timeleaf.data.network.UserDto
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.ui.auth.BiometricLockController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -153,14 +154,17 @@ class ProfileViewModelTest {
         val repo = FakeRepo()
         val api = FakeApi()
         val avatar = FakeAvatarStore()
-        val vm = ProfileViewModel(repo, api, avatar)
+        val controller = BiometricLockController()
+        val vm = ProfileViewModel(repo, api, avatar, controller)
         return Fixture(vm, repo, api, avatar)
     }
 
     private class FakeRepo : UserPreferencesRepository(NullContext) {
         private val state = MutableStateFlow(UserFormatPrefs.DEFAULT)
+        private val biometric = MutableStateFlow(false)
         val snapshot: UserFormatPrefs get() = state.value
         override val prefsFlow: Flow<UserFormatPrefs> = state
+        override val biometricEnabledFlow: Flow<Boolean> = biometric
 
         override suspend fun setDateFormat(value: String) {
             state.value = state.value.copy(dateFormat = value)
@@ -176,6 +180,9 @@ class ProfileViewModelTest {
         }
         override suspend fun setDisplayName(value: String?) {
             state.value = state.value.copy(displayName = value)
+        }
+        override suspend fun setBiometricEnabled(value: Boolean) {
+            biometric.value = value
         }
         override suspend fun applyFromServer(
             dateFormat: String,
