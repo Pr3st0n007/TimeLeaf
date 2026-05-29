@@ -8,7 +8,7 @@ import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.dao.TaskDao
-import com.timeleaf.data.network.SessionTokenStore
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.createApiClient
 import dagger.Module
@@ -42,6 +42,6 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideTimeLeafApi(sessionTokenStore: SessionTokenStore): TimeLeafApi =
-        createApiClient(baseUrl = "http://10.0.2.2:3000/", tokenProvider = { sessionTokenStore.get() })
+    fun provideTimeLeafApi(sessionStore: SessionStore): TimeLeafApi =
+        createApiClient(baseUrl = "http://10.0.2.2:3000/", tokenProvider = { sessionStore.getAccessToken() })
 }

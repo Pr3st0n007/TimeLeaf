@@ -108,6 +108,7 @@ dependencies {
     implementation(libs.hilt.work)
     implementation(libs.coil.compose)
     implementation(libs.datastore.preferences)
+    implementation(libs.androidx.security.crypto)
     ksp(libs.hilt.compiler)
     debugImplementation(libs.androidx.compose.ui.tooling)
 

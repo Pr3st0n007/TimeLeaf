@@ -194,8 +194,14 @@ data class SyncChanges(
 )
 
 fun createApiClient(baseUrl: String, tokenProvider: () -> String?): TimeLeafApi {
+    // SECURITY (T-C3, OWASP A09): never log request/response BODY or HEADERS
+    // because both can contain bearer tokens (Authorization header, login &
+    // refresh response bodies). BASIC logs only method + URL + status code.
     val logging = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
+        level = HttpLoggingInterceptor.Level.BASIC
+        redactHeader("Authorization")
+        redactHeader("Cookie")
+        redactHeader("Set-Cookie")
     }
     val client = OkHttpClient.Builder()
         .addInterceptor(logging)

@@ -1,34 +1,42 @@
 package com.timeleaf.data.network
 
+import com.timeleaf.data.auth.SessionStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
-import java.util.concurrent.atomic.AtomicReference
 
 /**
- * In-memory bearer-token holder shared by Retrofit and SSE clients. Populated
- * once the LoginScreen wires up real backend authentication (out of T-B4
- * scope); used now so [TimeLeafApi.updateMe] etc. carry an `Authorization`
- * header as soon as a token exists.
+ * Backwards-compatible facade over [SessionStore].
+ *
+ * Originally an in-memory-only bearer holder (T-B4). T-C3 promoted token
+ * storage to [SessionStore] (AES-256-GCM `EncryptedSharedPreferences`). This
+ * class now delegates so any existing callers keep working without churn;
+ * new code should depend on [SessionStore] directly.
  */
+@Deprecated(
+    message = "Use SessionStore (com.timeleaf.data.auth.SessionStore) directly.",
+    replaceWith = ReplaceWith("SessionStore", "com.timeleaf.data.auth.SessionStore"),
+)
 @Singleton
-class SessionTokenStore @Inject constructor() {
-    private val ref = AtomicReference<String?>(null)
-
-    fun get(): String? = ref.get()
+class SessionTokenStore @Inject constructor(
+    private val sessionStore: SessionStore,
+) {
+    fun get(): String? = sessionStore.getAccessToken()
 
     fun set(token: String?) {
-        ref.set(token)
+        sessionStore.saveTokens(accessToken = token)
     }
 }
 
 @Module
 @InstallIn(SingletonComponent::class)
 object SessionModule {
+    @Suppress("DEPRECATION")
     @Provides
     @Singleton
-    fun provideSessionTokenStore(): SessionTokenStore = SessionTokenStore()
+    fun provideSessionTokenStore(sessionStore: SessionStore): SessionTokenStore =
+        SessionTokenStore(sessionStore)
 }
