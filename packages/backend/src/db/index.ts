@@ -88,6 +88,20 @@ export async function ensureSchemaCompatibility(): Promise<void> {
   `;
   await sql`CREATE INDEX IF NOT EXISTS idx_push_devices_user_id ON push_devices(user_id)`;
 
+  // 008_event_comments: chat-style comments on events.
+  await sql`
+    CREATE TABLE IF NOT EXISTS event_comments (
+      id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+      event_id    UUID        NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      author_id   UUID        NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+      body        TEXT        NOT NULL CHECK (length(body) BETWEEN 1 AND 4000),
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+      deleted_at  TIMESTAMPTZ
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_event_comments_event_created ON event_comments(event_id, created_at DESC)`;
+
   _schemaEnsured = true;
 }
 

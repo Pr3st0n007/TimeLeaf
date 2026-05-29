@@ -116,6 +116,26 @@ data class PushDeviceDto(
     val lastSeenAt: String,
 )
 
+// ---- T-D1: event comments ------------------------------------------------
+
+data class EventCommentDto(
+    val id: String,
+    val event_id: String,
+    val author_id: String,
+    val body: String,
+    val created_at: String,
+    val updated_at: String,
+    val deleted_at: String?,
+)
+
+data class EventCommentPageDto(
+    val items: List<EventCommentDto>,
+    val next_cursor: String?,
+)
+
+data class CreateEventCommentRequest(val body: String)
+data class UpdateEventCommentRequest(val body: String)
+
 interface TimeLeafApi {
     @POST("api/v1/auth/register")
     suspend fun register(@Body request: RegisterRequest): ApiResponse<AuthResponse>
@@ -201,6 +221,34 @@ interface TimeLeafApi {
 
     @DELETE("api/v1/devices/push/{instanceId}")
     suspend fun deletePushDevice(@Path("instanceId") instanceId: String): retrofit2.Response<Unit>
+
+    // ---- T-D1: event comments --------------------------------------------
+
+    @GET("api/v1/events/{id}/comments")
+    suspend fun getEventComments(
+        @Path("id") eventId: String,
+        @Query("cursor") cursor: String? = null,
+        @Query("limit") limit: Int? = null,
+    ): ApiResponse<EventCommentPageDto>
+
+    @POST("api/v1/events/{id}/comments")
+    suspend fun createEventComment(
+        @Path("id") eventId: String,
+        @Body request: CreateEventCommentRequest,
+    ): ApiResponse<EventCommentDto>
+
+    @PATCH("api/v1/events/{id}/comments/{cid}")
+    suspend fun updateEventComment(
+        @Path("id") eventId: String,
+        @Path("cid") commentId: String,
+        @Body request: UpdateEventCommentRequest,
+    ): ApiResponse<EventCommentDto>
+
+    @DELETE("api/v1/events/{id}/comments/{cid}")
+    suspend fun deleteEventComment(
+        @Path("id") eventId: String,
+        @Path("cid") commentId: String,
+    ): ApiResponse<Map<String, String>>
 }
 
 data class SyncChanges(

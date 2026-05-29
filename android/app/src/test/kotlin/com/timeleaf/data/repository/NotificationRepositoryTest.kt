@@ -199,6 +199,15 @@ private class FakeApi : TimeLeafApi {
 
     override suspend fun deletePushDevice(instanceId: String): retrofit2.Response<Unit> =
         retrofit2.Response.success(null)
+
+    override suspend fun getEventComments(eventId: String, cursor: String?, limit: Int?): ApiResponse<com.timeleaf.data.network.EventCommentPageDto> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun createEventComment(eventId: String, request: com.timeleaf.data.network.CreateEventCommentRequest): ApiResponse<com.timeleaf.data.network.EventCommentDto> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun updateEventComment(eventId: String, commentId: String, request: com.timeleaf.data.network.UpdateEventCommentRequest): ApiResponse<com.timeleaf.data.network.EventCommentDto> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun deleteEventComment(eventId: String, commentId: String): ApiResponse<Map<String, String>> =
+        throw UnsupportedOperationException("not used in tests")
 }
 
 private class FakeNotificationDao : NotificationDao {

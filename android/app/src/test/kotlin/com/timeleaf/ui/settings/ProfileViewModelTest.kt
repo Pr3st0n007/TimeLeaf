@@ -249,6 +249,10 @@ class ProfileViewModelTest {
         override suspend fun getUnreadNotificationCount() = unsupported()
         override suspend fun putPushDevice(request: PushDeviceUpsertRequest) = unsupported()
         override suspend fun deletePushDevice(instanceId: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+        override suspend fun getEventComments(eventId: String, cursor: String?, limit: Int?) = unsupported()
+        override suspend fun createEventComment(eventId: String, request: com.timeleaf.data.network.CreateEventCommentRequest) = unsupported()
+        override suspend fun updateEventComment(eventId: String, commentId: String, request: com.timeleaf.data.network.UpdateEventCommentRequest) = unsupported()
+        override suspend fun deleteEventComment(eventId: String, commentId: String) = unsupported()
     }
 
     private class FakeAvatarStore : AvatarStore {

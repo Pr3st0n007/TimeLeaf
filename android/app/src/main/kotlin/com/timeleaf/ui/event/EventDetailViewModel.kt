@@ -1,0 +1,118 @@
+package com.timeleaf.ui.event
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.repository.CommentsRepository
+import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.EventComment
+import com.timeleaf.domain.model.EventStatus
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * State + actions for [EventDetailScreen]. Loads the event from local Room
+ * cache (offline-first) and the current user id from the backend so the
+ * UI can decide who may edit/delete which comment.
+ */
+@HiltViewModel
+class EventDetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val commentsRepository: CommentsRepository,
+    private val eventDao: EventDao,
+    private val api: TimeLeafApi,
+) : ViewModel() {
+
+    /** Route argument set in [com.timeleaf.ui.MainActivity]. */
+    val eventId: String = savedStateHandle.get<String>("eventId").orEmpty()
+
+    private val _event = MutableStateFlow<Event?>(null)
+    val event: StateFlow<Event?> = _event.asStateFlow()
+
+    private val _currentUserId = MutableStateFlow<String?>(null)
+    val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
+
+    val comments: StateFlow<List<EventComment>> = commentsRepository.observe(eventId)
+        .map { it.comments }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val state: StateFlow<CommentsRepository.State> = commentsRepository.observe(eventId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CommentsRepository.State())
+
+    init {
+        if (eventId.isNotBlank()) {
+            viewModelScope.launch { loadEvent() }
+            viewModelScope.launch { loadMe() }
+            viewModelScope.launch { commentsRepository.loadInitial(eventId) }
+        }
+    }
+
+    private suspend fun loadEvent() {
+        runCatching { eventDao.getEventById(eventId) }.getOrNull()?.let { entity ->
+            _event.value = entity.toDomain()
+        }
+    }
+
+    private suspend fun loadMe() {
+        runCatching { api.getMe().data }.getOrNull()?.let { user ->
+            _currentUserId.value = user.id
+        }
+    }
+
+    fun refresh() {
+        viewModelScope.launch { commentsRepository.loadInitial(eventId) }
+    }
+
+    fun loadOlder() {
+        viewModelScope.launch { commentsRepository.loadOlder(eventId) }
+    }
+
+    fun send(body: String) {
+        val author = _currentUserId.value ?: return
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch { commentsRepository.create(eventId, author, trimmed) }
+    }
+
+    fun edit(commentId: String, body: String) {
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch { commentsRepository.update(eventId, commentId, trimmed) }
+    }
+
+    fun delete(commentId: String) {
+        viewModelScope.launch { commentsRepository.delete(eventId, commentId) }
+    }
+
+    fun clearError() {
+        commentsRepository.clearError(eventId)
+    }
+}
+
+private fun com.timeleaf.data.db.entity.EventEntity.toDomain(): Event = Event(
+    id = id,
+    calendarId = calendarId,
+    createdBy = createdBy,
+    title = title,
+    description = description,
+    startAt = startAt,
+    endAt = endAt,
+    allDay = allDay,
+    location = location,
+    url = url,
+    labelColor = labelColor,
+    recurrenceRule = recurrenceRule,
+    recurrenceUntil = recurrenceUntil,
+    reminderOffsets = reminderOffsets,
+    status = runCatching { EventStatus.valueOf(status.uppercase()) }.getOrDefault(EventStatus.CONFIRMED),
+    version = version,
+)

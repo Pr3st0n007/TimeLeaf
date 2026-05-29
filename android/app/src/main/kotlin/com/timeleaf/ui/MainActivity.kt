@@ -53,6 +53,7 @@ import com.timeleaf.ui.auth.BiometricGate
 import com.timeleaf.ui.auth.BiometricLockController
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.CalendarScreen
+import com.timeleaf.ui.event.EventDetailScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
 import com.timeleaf.ui.notifications.NotificationsViewModel
 import com.timeleaf.ui.settings.LocalUserPreferences
@@ -70,6 +71,10 @@ private const val ROUTE_CALENDAR = "calendar"
 private const val ROUTE_TASKS = "tasks"
 private const val ROUTE_NOTIFICATIONS = "notifications"
 private const val ROUTE_PROFILE = "profile"
+private const val ROUTE_EVENT_DETAIL = "event/{eventId}"
+
+/** Builds a concrete navigation destination for [ROUTE_EVENT_DETAIL]. */
+internal fun eventDetailRoute(eventId: String): String = "event/$eventId"
 
 private val TimeTreeGreen = Color(0xFF2F855A)
 
@@ -239,6 +244,10 @@ private fun AppNavHost(navController: NavHostController) {
             composable(ROUTE_TASKS) { TaskListScreen(navController) }
             composable(ROUTE_NOTIFICATIONS) { NotificationsScreen(navController) }
             composable(ROUTE_PROFILE) { ProfileScreen(navController) }
+            composable(ROUTE_EVENT_DETAIL) { backStackEntry ->
+                val eventId = backStackEntry.arguments?.getString("eventId").orEmpty()
+                EventDetailScreen(navController = navController, eventId = eventId)
+            }
         }
     }
 }

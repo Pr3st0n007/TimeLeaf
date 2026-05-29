@@ -1,6 +1,7 @@
 package com.timeleaf.ui.calendar
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -136,7 +137,7 @@ fun CalendarScreen(navController: NavController) {
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(events) { event ->
-                        EventCard(event)
+                        EventCard(event, onClick = { navController.navigate("event/${event.id}") })
                     }
                 }
             }
@@ -166,8 +167,13 @@ fun CalendarScreen(navController: NavController) {
 }
 
 @Composable
-fun EventCard(event: Event) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+fun EventCard(event: Event, onClick: (() -> Unit)? = null) {
+    val cardModifier = if (onClick != null) {
+        Modifier.fillMaxWidth().clickable { onClick() }
+    } else {
+        Modifier.fillMaxWidth()
+    }
+    Card(modifier = cardModifier) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(event.title, style = MaterialTheme.typography.titleMedium)
             Text(event.startAt.toString(), style = MaterialTheme.typography.bodySmall)

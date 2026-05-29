@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.network.EventCommentDto
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.NotificationDto
 import com.timeleaf.data.network.TaskDto
@@ -57,6 +58,8 @@ interface SseRemoteSink {
     suspend fun applyRemoteCalendar(dto: CalendarDto)
     suspend fun applyRemoteNotification(dto: NotificationDto)
     suspend fun applyRemoteMembershipChange()
+    suspend fun applyRemoteCommentUpsert(eventId: String, dto: EventCommentDto)
+    suspend fun applyRemoteCommentDelete(eventId: String, commentId: String)
     suspend fun pullAll(force: Boolean)
 }
 
@@ -235,6 +238,10 @@ class SseSyncClient internal constructor(
             TYPE_MEMBERSHIP_CHANGED -> sink.applyRemoteMembershipChange()
             TYPE_CALENDAR_UPSERTED ->
                 handleCalendarPayload(payload.getAsJsonObject("payload"))
+            TYPE_COMMENT_UPSERTED ->
+                handleCommentUpsertPayload(payload.getAsJsonObject("payload"))
+            TYPE_COMMENT_DELETED ->
+                handleCommentDeletePayload(payload.getAsJsonObject("payload"))
             else -> runCatching { sink.pullAll(force = false) }
         }
     }
@@ -283,6 +290,22 @@ class SseSyncClient internal constructor(
         }
     }
 
+    private suspend fun handleCommentUpsertPayload(payload: JsonObject?) {
+        if (payload == null) return
+        val commentNode = payload.getAsJsonObject("comment") ?: return
+        val dto = runCatching { gson.fromJson(commentNode, EventCommentDto::class.java) }.getOrNull()
+            ?: return
+        val eventId = payload.get("event_id")?.asString ?: dto.event_id
+        sink.applyRemoteCommentUpsert(eventId, dto)
+    }
+
+    private suspend fun handleCommentDeletePayload(payload: JsonObject?) {
+        if (payload == null) return
+        val eventId = payload.get("event_id")?.asString ?: return
+        val commentId = payload.get("comment_id")?.asString ?: return
+        sink.applyRemoteCommentDelete(eventId, commentId)
+    }
+
     private enum class ConnectOutcome { RECEIVED, UNAUTHORIZED, FAILED, CLOSED_BY_SERVER }
 
     data class SseConfig(val baseUrl: String, val accessToken: String?)
@@ -296,6 +319,8 @@ class SseSyncClient internal constructor(
         const val TYPE_NOTIFICATION_CREATED = "notification_created"
         const val TYPE_MEMBERSHIP_CHANGED = "membership_changed"
         const val TYPE_CALENDAR_UPSERTED = "calendar_upserted"
+        const val TYPE_COMMENT_UPSERTED = "comment.upserted"
+        const val TYPE_COMMENT_DELETED = "comment.deleted"
 
         /** Test factory that lets unit tests inject a fake sink, a custom
          *  scope, and a deterministic backoff function. */

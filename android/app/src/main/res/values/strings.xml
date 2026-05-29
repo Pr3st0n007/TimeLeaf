@@ -134,4 +134,26 @@
     <string name="biometric_unlock_button">Entsperren</string>
     <string name="biometric_prompt_title">TimeLeaf entsperren</string>
     <string name="biometric_prompt_subtitle">Verwende deinen Fingerabdruck, dein Gesicht oder die Bildschirmsperre.</string>
+
+    <string name="event_detail_title">Termin</string>
+    <string name="event_detail_back">Zurück</string>
+    <string name="event_detail_section_details">Details</string>
+    <string name="event_detail_section_comments">Kommentare</string>
+    <string name="event_detail_section_reactions">Reaktionen</string>
+    <string name="event_detail_section_activity">Aktivität</string>
+    <string name="event_detail_loading">Wird geladen…</string>
+    <string name="event_detail_not_found">Termin nicht gefunden.</string>
+    <string name="comment_input_hint">Nachricht schreiben…</string>
+    <string name="comment_send_cd">Senden</string>
+    <string name="comment_load_more">Ältere laden</string>
+    <string name="comment_empty">Noch keine Kommentare. Schreibe den ersten.</string>
+    <string name="comment_action_edit">Bearbeiten</string>
+    <string name="comment_action_delete">Löschen</string>
+    <string name="comment_action_cancel">Abbrechen</string>
+    <string name="comment_action_save">Speichern</string>
+    <string name="comment_edited_marker">bearbeitet</string>
+    <string name="comment_overflow_cd">Aktionen</string>
+    <string name="comment_error_generic">Konnte den Kommentar nicht senden.</string>
+    <string name="comment_delete_confirm_title">Kommentar löschen?</string>
+    <string name="comment_delete_confirm_body">Dieser Kommentar wird für alle Mitglieder entfernt.</string>
 </resources>

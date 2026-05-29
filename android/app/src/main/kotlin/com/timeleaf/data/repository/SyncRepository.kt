@@ -40,6 +40,7 @@ class SyncRepository @Inject constructor(
     private val calendarDao: CalendarDao,
     private val notificationDao: NotificationDao,
     private val reminderScheduler: ReminderScheduler,
+    private val commentsRepository: CommentsRepository,
 ) : SseRemoteSink {
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -108,6 +109,17 @@ class SyncRepository @Inject constructor(
      *  incremental pull so calendar/event visibility refreshes. */
     override suspend fun applyRemoteMembershipChange() {
         pullAll(force = false)
+    }
+
+    override suspend fun applyRemoteCommentUpsert(
+        eventId: String,
+        dto: com.timeleaf.data.network.EventCommentDto,
+    ) {
+        commentsRepository.applyRemoteUpsert(eventId, dto)
+    }
+
+    override suspend fun applyRemoteCommentDelete(eventId: String, commentId: String) {
+        commentsRepository.applyRemoteDelete(eventId, commentId)
     }
 
     companion object {

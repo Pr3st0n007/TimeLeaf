@@ -19,7 +19,12 @@ export function removeConnection(userId: string, reply: FastifyReply): void {
   }
 }
 
-export type SseEventType = 'calendar_event_updated' | 'task_updated' | 'notification_created';
+export type SseEventType =
+  | 'calendar_event_updated'
+  | 'task_updated'
+  | 'notification_created'
+  | 'comment.upserted'
+  | 'comment.deleted';
 
 export interface SseMessage {
   type: SseEventType;
