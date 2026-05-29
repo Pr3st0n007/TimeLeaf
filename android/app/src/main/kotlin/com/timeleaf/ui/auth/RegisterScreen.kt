@@ -30,7 +30,6 @@ fun RegisterScreen(navController: NavController) {
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -71,32 +70,30 @@ fun RegisterScreen(navController: NavController) {
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
-        if (error != null) {
+        error?.let {
             Spacer(modifier = Modifier.height(8.dp))
-            Text(error!!, color = MaterialTheme.colorScheme.error)
+            Text(it, color = MaterialTheme.colorScheme.error)
         }
         Spacer(modifier = Modifier.height(24.dp))
         Button(
             onClick = {
                 when {
-                    displayName.isBlank() || email.isBlank() || password.isBlank() -> {
+                    displayName.isBlank() || email.isBlank() || password.isBlank() || confirmPassword.isBlank() -> {
                         error = "Please fill out all fields"
                     }
                     password != confirmPassword -> {
                         error = "Passwords do not match"
                     }
                     else -> {
-                        loading = true
                         navController.navigate("calendar") {
-                            popUpTo("login")
+                            popUpTo("login") { inclusive = true }
                         }
                     }
                 }
             },
-            enabled = !loading,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(if (loading) "Creating..." else "Create account")
+            Text("Create account")
         }
         Spacer(modifier = Modifier.height(12.dp))
         TextButton(onClick = { navController.navigateUp() }) {
