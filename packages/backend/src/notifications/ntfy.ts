@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import * as pushDevicesRepo from './push-devices.repo.js';
 
 export interface NtfyPayload {
   title: string;
@@ -45,4 +46,56 @@ export async function sendPushNotification(userId: string, payload: NtfyPayload)
   } catch (err) {
     console.warn('[ntfy] push dispatch error:', err instanceof Error ? err.message : err);
   }
+}
+
+/**
+ * Dispatch a push payload to every registered device endpoint for the user.
+ * Best-effort: per-endpoint failures are logged and never thrown.
+ * If an endpoint returns 404 or 410 (Gone), the device row is removed.
+ */
+export async function dispatchPushToUser(userId: string, payload: NtfyPayload): Promise<void> {
+  let devices: Awaited<ReturnType<typeof pushDevicesRepo.listPushDevicesForUser>>;
+  try {
+    devices = await pushDevicesRepo.listPushDevicesForUser(userId);
+  } catch (err) {
+    console.warn('[push] failed to load devices:', err instanceof Error ? err.message : err);
+    return;
+  }
+  if (devices.length === 0) return;
+
+  const headersBase: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'Title': payload.title,
+  };
+  if (payload.priority !== undefined) headersBase['Priority'] = String(payload.priority);
+  if (payload.tags?.length) headersBase['Tags'] = payload.tags.join(',');
+
+  await Promise.all(
+    devices.map(async (device) => {
+      const headers: Record<string, string> = { ...headersBase };
+      // Optional shared bearer for self-hosted ntfy with auth.
+      if (config.NTFY_ACCESS_TOKEN) {
+        headers['Authorization'] = `Bearer ${config.NTFY_ACCESS_TOKEN}`;
+      }
+      try {
+        const res = await fetch(device.endpoint, {
+          method: 'POST',
+          headers,
+          body: payload.message,
+        });
+        if (res.status === 404 || res.status === 410) {
+          // Endpoint is gone — clean up the device registration.
+          await pushDevicesRepo.deletePushDeviceById(device.id).catch((err) => {
+            console.warn('[push] failed to remove gone device:', err instanceof Error ? err.message : err);
+          });
+          return;
+        }
+        if (!res.ok) {
+          console.warn(`[push] dispatch to endpoint failed: ${res.status}`);
+        }
+      } catch (err) {
+        console.warn('[push] dispatch error:', err instanceof Error ? err.message : err);
+      }
+    }),
+  );
 }

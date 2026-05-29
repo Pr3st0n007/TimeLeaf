@@ -7,6 +7,8 @@ import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.NotificationDto
+import com.timeleaf.data.network.PushDeviceDto
+import com.timeleaf.data.network.PushDeviceUpsertRequest
 import com.timeleaf.data.network.SyncChanges
 import com.timeleaf.data.network.TaskDto
 import com.timeleaf.data.network.TimeLeafApi
@@ -279,6 +281,8 @@ private class FakeEventApi : TimeLeafApi {
     override suspend fun markNotificationRead(id: String): ApiResponse<NotificationDto> = unsupported()
     override suspend fun markAllNotificationsRead(): ApiResponse<Map<String, Any?>> = unsupported()
     override suspend fun getUnreadNotificationCount(): ApiResponse<UnreadCountDto> = unsupported()
+    override suspend fun putPushDevice(request: PushDeviceUpsertRequest): ApiResponse<PushDeviceDto> = unsupported()
+    override suspend fun deletePushDevice(instanceId: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
 
     private fun <T> unsupported(): ApiResponse<T> = throw UnsupportedOperationException("not used in tests")
 }

@@ -2,6 +2,8 @@ package com.timeleaf.ui.settings
 
 import android.net.Uri
 import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.PushDeviceDto
+import com.timeleaf.data.network.PushDeviceUpsertRequest
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.UpdateUserRequest
 import com.timeleaf.data.network.UserDto
@@ -238,6 +240,8 @@ class ProfileViewModelTest {
         override suspend fun markNotificationRead(id: String) = unsupported()
         override suspend fun markAllNotificationsRead() = unsupported()
         override suspend fun getUnreadNotificationCount() = unsupported()
+        override suspend fun putPushDevice(request: PushDeviceUpsertRequest) = unsupported()
+        override suspend fun deletePushDevice(instanceId: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
     }
 
     private class FakeAvatarStore : AvatarStore {

@@ -75,6 +75,19 @@ export async function ensureSchemaCompatibility(): Promise<void> {
       WHERE deleted_at IS NULL
   `;
 
+  // 007_push_devices: per-device push registrations (UnifiedPush / ntfy).
+  await sql`
+    CREATE TABLE IF NOT EXISTS push_devices (
+      id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      endpoint      TEXT NOT NULL,
+      instance_id   TEXT NOT NULL UNIQUE,
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+      last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_push_devices_user_id ON push_devices(user_id)`;
+
   _schemaEnsured = true;
 }
 

@@ -4,6 +4,8 @@ import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.entity.NotificationEntity
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.NotificationDto
+import com.timeleaf.data.network.PushDeviceDto
+import com.timeleaf.data.network.PushDeviceUpsertRequest
 import com.timeleaf.data.network.SyncChanges
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.UnreadCountDto
@@ -191,6 +193,12 @@ private class FakeApi : TimeLeafApi {
 
     override suspend fun getUnreadNotificationCount(): ApiResponse<UnreadCountDto> =
         ApiResponse(data = UnreadCountDto(count = 0), error = null)
+
+    override suspend fun putPushDevice(request: PushDeviceUpsertRequest): ApiResponse<PushDeviceDto> =
+        throw UnsupportedOperationException("not used in tests")
+
+    override suspend fun deletePushDevice(instanceId: String): retrofit2.Response<Unit> =
+        retrofit2.Response.success(null)
 }
 
 private class FakeNotificationDao : NotificationDao {

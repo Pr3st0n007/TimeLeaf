@@ -106,6 +106,16 @@ data class NotificationDto(
 
 data class UnreadCountDto(val count: Int)
 
+data class PushDeviceUpsertRequest(val endpoint: String, val instanceId: String)
+
+data class PushDeviceDto(
+    val id: String,
+    val endpoint: String,
+    val instanceId: String,
+    val createdAt: String,
+    val lastSeenAt: String,
+)
+
 interface TimeLeafApi {
     @POST("api/v1/auth/register")
     suspend fun register(@Body request: RegisterRequest): ApiResponse<AuthResponse>
@@ -185,6 +195,12 @@ interface TimeLeafApi {
 
     @GET("api/v1/notifications/unread-count")
     suspend fun getUnreadNotificationCount(): ApiResponse<UnreadCountDto>
+
+    @PUT("api/v1/devices/push")
+    suspend fun putPushDevice(@Body request: PushDeviceUpsertRequest): ApiResponse<PushDeviceDto>
+
+    @DELETE("api/v1/devices/push/{instanceId}")
+    suspend fun deletePushDevice(@Path("instanceId") instanceId: String): retrofit2.Response<Unit>
 }
 
 data class SyncChanges(
