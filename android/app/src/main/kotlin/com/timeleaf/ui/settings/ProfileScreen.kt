@@ -3,6 +3,9 @@ package com.timeleaf.ui.settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -51,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,6 +65,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.timeleaf.R
+import com.timeleaf.push.PushRegistration
+import com.timeleaf.push.PushStatusViewModel
 
 private val TimeTreeGreen = Color(0xFF2F855A)
 private val ScreenBg = Color(0xFF1F2731)
@@ -140,6 +148,10 @@ fun ProfileScreen(
                 options = WEEK_START_OPTIONS.map { it.key.toString() to it.label },
                 onSelected = { key -> viewModel.setWeekStart(key.toInt()) },
             )
+
+            Spacer(modifier = Modifier.height(20.dp))
+            SectionLabel(stringResource(R.string.profile_section_push))
+            PushStatusSection()
         }
     }
 }
@@ -332,4 +344,65 @@ private fun weekStartLabel(value: Int): String = when (value) {
     0 -> stringResource(R.string.profile_weekstart_sunday)
     6 -> stringResource(R.string.profile_weekstart_saturday)
     else -> stringResource(R.string.profile_weekstart_monday)
+}
+
+@Composable
+private fun PushStatusSection(
+    viewModel: PushStatusViewModel = hiltViewModel(),
+) {
+    val context = LocalContext.current
+    val status by viewModel.status.collectAsState()
+    val statusLine = when (val s = status) {
+        is PushRegistration.Status.Registered -> stringResource(R.string.push_status_registered, s.distributor)
+        PushRegistration.Status.Picking -> stringResource(R.string.push_status_picking)
+        PushRegistration.Status.NoDistributor -> stringResource(R.string.push_status_no_distributor)
+        PushRegistration.Status.Unregistered -> stringResource(R.string.push_status_unregistered)
+        is PushRegistration.Status.Failed -> stringResource(R.string.push_status_failed, s.reason)
+    }
+    Column(modifier = Modifier.background(RowBg).fillMaxWidth().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(TimeTreeGreen.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Notifications, contentDescription = null, tint = TimeTreeGreen, modifier = Modifier.size(20.dp))
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.push_status_label), color = TextSecondary, fontSize = 12.sp)
+                Text(statusLine, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        if (status is PushRegistration.Status.NoDistributor) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.push_no_distributor_hint),
+                color = TextSecondary,
+                fontSize = 13.sp,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            TextButton(onClick = {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/packages/io.heckel.ntfy/"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            }) {
+                Text(stringResource(R.string.push_action_install_ntfy), color = TimeTreeGreen)
+            }
+        } else {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (status !is PushRegistration.Status.Registered) {
+                    TextButton(onClick = { (context as? Activity)?.let(viewModel::register) }) {
+                        Text(stringResource(R.string.push_action_register), color = TimeTreeGreen)
+                    }
+                }
+                TextButton(onClick = { (context as? Activity)?.let(viewModel::changeDistributor) }) {
+                    Text(stringResource(R.string.push_action_change_distributor), color = TimeTreeGreen)
+                }
+            }
+        }
+    }
 }

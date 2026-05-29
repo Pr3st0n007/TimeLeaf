@@ -86,4 +86,21 @@
     <string name="reminder_body_in_days">Beginnt in %1$d Tagen</string>
     <string name="reminder_exact_alarm_blocked">Exakte Erinnerungen sind deaktiviert. In den Systemeinstellungen freigeben.</string>
     <string name="reminder_exact_alarm_open_settings">Einstellungen öffnen</string>
+
+    <!-- Push notifications via UnifiedPush / ntfy (T-C2) -->
+    <string name="push_channel_name">Push-Mitteilungen</string>
+    <string name="push_channel_description">Server-Benachrichtigungen für geteilte Kalender und Einladungen.</string>
+    <string name="push_default_title">TimeLeaf</string>
+    <string name="profile_section_push">Push-Mitteilungen</string>
+    <string name="push_status_label">Status</string>
+    <string name="push_status_registered">Aktiv (%1$s)</string>
+    <string name="push_status_picking">Verteiler wird ausgewählt…</string>
+    <string name="push_status_no_distributor">Kein UnifiedPush-Verteiler installiert</string>
+    <string name="push_status_unregistered">Nicht registriert</string>
+    <string name="push_status_failed">Registrierung fehlgeschlagen: %1$s</string>
+    <string name="push_action_register">Push aktivieren</string>
+    <string name="push_action_change_distributor">Verteiler wechseln</string>
+    <string name="push_action_install_ntfy">ntfy auf F-Droid öffnen</string>
+    <string name="push_distributor_picker_title">Verteiler auswählen</string>
+    <string name="push_no_distributor_hint">Installiere ntfy oder einen anderen UnifiedPush-kompatiblen Verteiler, um Push-Mitteilungen zu empfangen.</string>
 </resources>

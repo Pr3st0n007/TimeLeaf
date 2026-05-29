@@ -1,0 +1,130 @@
+package com.timeleaf.push
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.timeleaf.data.db.dao.NotificationDao
+import com.timeleaf.data.db.entity.NotificationEntity
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.PushDeviceDto
+import com.timeleaf.data.network.PushDeviceUpsertRequest
+import com.timeleaf.data.network.TimeLeafApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class PushReceiverTest {
+
+    @Test
+    fun `onMessage upserts notification into repository`() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val fakeDao = FakeNotificationDao()
+        val fakeApi = FakeApi()
+        val receiver = PushReceiver().apply {
+            notificationDao = fakeDao
+            api = fakeApi
+            pushRegistration = PushRegistration(
+                ctx,
+                ctx.getSharedPreferences("push_receiver_test", Context.MODE_PRIVATE),
+                NoopBridge(),
+            )
+        }
+        val payload = """
+            {"id":"msg-7","title":"Termin","message":"Beginnt jetzt",
+             "tags":["type:reminder","event:evt-1"]}
+        """.trimIndent().toByteArray()
+
+        receiver.onMessage(ctx, payload, instance = "inst-x")
+
+        // goAsync() runs on the Robolectric main thread executor; flush.
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        runBlocking {
+            // Allow the IO dispatcher coroutine to finish.
+            for (i in 0 until 50) {
+                if (fakeDao.upserts.isNotEmpty()) break
+                Thread.sleep(20)
+            }
+        }
+        assertEquals(1, fakeDao.upserts.size)
+        val stored = fakeDao.upserts.single()
+        assertEquals("msg-7", stored.id)
+        assertEquals("reminder", stored.type)
+        assertEquals("Termin", stored.title)
+        assertEquals("Beginnt jetzt", stored.body)
+        assertEquals("evt-1", stored.eventId)
+        assertNotNull(stored.payloadJson)
+        assertTrue(stored.payloadJson.contains("evt-1"))
+    }
+}
+
+private class FakeNotificationDao : NotificationDao {
+    val upserts = mutableListOf<NotificationEntity>()
+    override fun observeAll(): Flow<List<NotificationEntity>> = flowOf(emptyList())
+    override fun observeUnreadCount(): Flow<Int> = flowOf(0)
+    override suspend fun getById(id: String): NotificationEntity? = upserts.firstOrNull { it.id == id }
+    override suspend fun getDirty(): List<NotificationEntity> = emptyList()
+    override suspend fun upsertAll(items: List<NotificationEntity>) { upserts += items }
+    override suspend fun upsert(item: NotificationEntity) { upserts += item }
+    override suspend fun markRead(id: String, readAt: Long, dirty: Boolean): Int = 0
+    override suspend fun markAllRead(readAt: Long, dirty: Boolean): Int = 0
+    override suspend fun clearDirty(id: String) {}
+}
+
+@Suppress("RedundantSuspendModifier")
+private class FakeApi : TimeLeafApi {
+    val pushDeviceUpserts = mutableListOf<PushDeviceUpsertRequest>()
+    override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = error("nyi")
+    override suspend fun login(request: com.timeleaf.data.network.LoginRequest) = error("nyi")
+    override suspend fun refresh() = error("nyi")
+    override suspend fun logout() = error("nyi")
+    override suspend fun getMe() = error("nyi")
+    override suspend fun getUsersMe() = error("nyi")
+    override suspend fun updateMe(changes: com.timeleaf.data.network.UpdateUserRequest) = error("nyi")
+    override suspend fun getCalendars() = error("nyi")
+    override suspend fun getEvents(calendarId: String, start: String, end: String) = error("nyi")
+    override suspend fun createEvent(event: Map<String, Any?>) = error("nyi")
+    override suspend fun updateEvent(id: String, scope: String, changes: Map<String, Any?>) = error("nyi")
+    override suspend fun deleteEvent(id: String) = error("nyi")
+    override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = error("nyi")
+    override suspend fun createTask(task: Map<String, Any?>) = error("nyi")
+    override suspend fun updateTask(id: String, changes: Map<String, Any?>) = error("nyi")
+    override suspend fun deleteTask(id: String) = error("nyi")
+    override suspend fun getChanges(updatedAfter: String) = error("nyi")
+    override suspend fun getNotifications() = error("nyi")
+    override suspend fun markNotificationRead(id: String) = error("nyi")
+    override suspend fun markAllNotificationsRead() = error("nyi")
+    override suspend fun getUnreadNotificationCount() = error("nyi")
+    override suspend fun putPushDevice(request: PushDeviceUpsertRequest): ApiResponse<PushDeviceDto> {
+        pushDeviceUpserts += request
+        return ApiResponse(
+            data = PushDeviceDto(
+                id = "dev-1",
+                endpoint = request.endpoint,
+                instanceId = request.instanceId,
+                createdAt = "2026-01-01T00:00:00Z",
+                lastSeenAt = "2026-01-01T00:00:00Z",
+            ),
+            error = null,
+        )
+    }
+    override suspend fun deletePushDevice(instanceId: String): retrofit2.Response<Unit> =
+        retrofit2.Response.success(null)
+}
+
+private class NoopBridge : UnifiedPushBridge {
+    override fun getDistributor(context: Context): String = ""
+    override fun getDistributors(context: Context): List<String> = emptyList()
+    override fun saveDistributor(context: Context, distributor: String) {}
+    override fun registerApp(context: Context, instance: String) {}
+    override fun unregisterApp(context: Context, instance: String) {}
+    override fun openDialog(activity: android.app.Activity, instance: String) {}
+}

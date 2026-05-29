@@ -43,9 +43,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.sync.SseSyncClient
+import com.timeleaf.push.PushRegistration
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.CalendarScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
@@ -84,6 +86,8 @@ private val bottomItems = listOf(
 class MainActivity : ComponentActivity() {
     @Inject lateinit var sseSyncClient: SseSyncClient
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
+    @Inject lateinit var pushRegistration: PushRegistration
+    @Inject lateinit var sessionStore: SessionStore
 
     private var pendingStopJob: Job? = null
 
@@ -128,6 +132,11 @@ class MainActivity : ComponentActivity() {
         pendingStopJob?.cancel()
         pendingStopJob = null
         sseSyncClient.start()
+        // Trigger UnifiedPush registration once we have a session. Safe to call
+        // repeatedly — `ensureRegistered` is idempotent.
+        if (sessionStore.getAccessToken() != null) {
+            runCatching { pushRegistration.ensureRegistered() }
+        }
     }
 
     override fun onStop() {
