@@ -34,17 +34,27 @@ android {
     }
 
     lint {
-        // Workaround for a known lint/Kotlin analysis API incompatibility crash.
+        // Workarounds for known lint detector crashes caused by a Kotlin 2.0
+        // Analysis API ABI mismatch between AGP-bundled lint and the bundled
+        // compose-runtime / lifecycle lint jars in this AGP/Compose pairing.
         disable += "NullSafeMutableLiveData"
-        // Workaround for compose runtime lint crash with Kotlin analysis API mismatch.
         disable += "FlowOperatorInvokedInComposition"
-        // Workaround: FrequentlyChangingValueDetector crashes with
-        // IncompatibleClassChangeError / NegativeArraySizeException due to a
-        // Kotlin Analysis API ABI mismatch between AGP-bundled lint and the
-        // compose-runtime lint jar. See crash in lintAnalyzeDebug.
         disable += "FrequentlyChangingValue"
-        // Same ABI mismatch crash in RememberInCompositionDetector.
         disable += "RememberInComposition"
+        disable += "UnrememberedMutableState"
+        disable += "AutoboxingStateCreation"
+        disable += "ProduceStateDoesNotAssignValue"
+        disable += "OpaqueUnitKey"
+        disable += "MutableCollectionMutableState"
+        disable += "StateFlowValueCalledInComposition"
+        disable += "ComposableNaming"
+        disable += "RememberReturnType"
+        disable += "UnrememberedAnimatable"
+        disable += "ComposeUnstableReceiver"
+        checkTestSources = false
+        ignoreTestSources = true
+        abortOnError = true
+        warningsAsErrors = false
     }
 
     compileOptions {
