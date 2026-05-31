@@ -1,5 +1,6 @@
 package com.timeleaf.ui.auth
 
+import android.content.Context
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.ApiError
 import com.timeleaf.data.network.ApiResponse
@@ -9,7 +10,10 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.UserDto
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
@@ -24,9 +28,9 @@ import java.io.IOException
 class RegisterViewModelTest {
 
     private val api: TimeLeafApi = mockk()
-    private val sessionStore: SessionStore = mockk(relaxed = true)
+    private val context: Context = mockk(relaxed = true)
 
-    private fun buildViewModel() = RegisterViewModel(api, sessionStore)
+    private fun buildViewModel() = RegisterViewModel(api, context)
 
     private fun sampleAuthResponse() = AuthResponse(
         user = UserDto(
@@ -77,44 +81,56 @@ class RegisterViewModelTest {
     fun `successful register saves session and returns Success`() = runTest {
         val response = sampleAuthResponse()
         coEvery { api.register(any()) } returns ApiResponse(response, null)
-        val vm = buildViewModel()
+        mockkObject(SessionStore)
+        every { SessionStore.saveSession(any(), any(), any(), any(), any()) } returns Unit
+        try {
+            val vm = buildViewModel()
 
-        val result = vm.performRegister(
-            email = "alice@example.com",
-            password = "password123",
-            displayName = "Alice",
-        )
-
-        assertEquals(RegisterUiState.Success, result)
-        coVerify {
-            api.register(RegisterRequest("alice@example.com", "password123", "Alice"))
-        }
-        verify {
-            sessionStore.saveSession(
-                accessToken = "test-access-token",
-                userId = "user-1",
+            val result = vm.performRegister(
                 email = "alice@example.com",
+                password = "password123",
                 displayName = "Alice",
             )
+
+            assertEquals(RegisterUiState.Success, result)
+            coVerify {
+                api.register(RegisterRequest("alice@example.com", "password123", "Alice"))
+            }
+            verify {
+                SessionStore.saveSession(
+                    context = context,
+                    accessToken = "test-access-token",
+                    displayName = "Alice",
+                    email = "alice@example.com",
+                    userId = "user-1",
+                )
+            }
+        } finally {
+            unmockkObject(SessionStore)
         }
     }
 
     @Test
     fun `409 conflict maps to email_taken field error`() = runTest {
         coEvery { api.register(any()) } throws httpException(409, "{\"error\":\"conflict\"}")
-        val vm = buildViewModel()
+        mockkObject(SessionStore)
+        try {
+            val vm = buildViewModel()
 
-        val result = vm.performRegister(
-            email = "alice@example.com",
-            password = "password123",
-            displayName = "Alice",
-        )
+            val result = vm.performRegister(
+                email = "alice@example.com",
+                password = "password123",
+                displayName = "Alice",
+            )
 
-        assertTrue(result is RegisterUiState.FieldErrors)
-        val errors = (result as RegisterUiState.FieldErrors).errors
-        assertEquals(RegisterViewModel.ERROR_EMAIL_TAKEN, errors.email)
-        verify(exactly = 0) {
-            sessionStore.saveSession(any(), any(), any(), any())
+            assertTrue(result is RegisterUiState.FieldErrors)
+            val errors = (result as RegisterUiState.FieldErrors).errors
+            assertEquals(RegisterViewModel.ERROR_EMAIL_TAKEN, errors.email)
+            verify(exactly = 0) {
+                SessionStore.saveSession(any(), any(), any(), any(), any())
+            }
+        } finally {
+            unmockkObject(SessionStore)
         }
     }
 
