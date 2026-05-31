@@ -1,6 +1,6 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import * as repo from './notifications.repo.js';
-import { sendPushNotification } from './ntfy.js';
+import { dispatchPushToUser } from './ntfy.js';
 
 const NOTIFICATION_MESSAGES: Record<string, { title: string; message: string }> = {
   invite: { title: 'Calendar Invite', message: 'You have been invited to a shared calendar' },
@@ -23,9 +23,11 @@ export async function markRead(id: string, userId: string) {
 export async function createAndDispatch(params: Parameters<typeof repo.createNotification>[0]): Promise<Awaited<ReturnType<typeof repo.createNotification>>> {
   const notification = await repo.createNotification(params);
 
-  // Best-effort push notification via ntfy
+  // Best-effort push notification via UnifiedPush/ntfy. Dispatches to every
+  // registered device endpoint for the user; per-endpoint failures are
+  // logged but never thrown so notification creation always succeeds.
   const { title, message } = NOTIFICATION_MESSAGES[notification.type] ?? DEFAULT_NOTIFICATION_MESSAGE;
-  await sendPushNotification(notification.user_id, { title, message, priority: 3 });
+  await dispatchPushToUser(notification.user_id, { title, message, priority: 3 });
 
   return notification;
 }

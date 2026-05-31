@@ -1,0 +1,164 @@
+package com.timeleaf.push
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.timeleaf.R
+import com.timeleaf.data.db.dao.NotificationDao
+import com.timeleaf.data.network.PushDeviceUpsertRequest
+import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.ui.MainActivity
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.unifiedpush.android.connector.MessagingReceiver
+import javax.inject.Inject
+
+/**
+ * UnifiedPush receiver. Persists every push as a notification (so it surfaces
+ * in `NotificationsScreen` alongside server-pushed entries) and posts a
+ * system notification on the dedicated "push" channel.
+ *
+ * Backend round-trip:
+ *   - `onNewEndpoint`  → PUT `/api/v1/devices/push`
+ *   - `onUnregistered` → DELETE `/api/v1/devices/push/{instanceId}`
+ *
+ * Network calls are launched on a [SupervisorJob] scope tied to the broadcast
+ * `goAsync()` lifetime — we never block the receiver's main thread.
+ */
+@AndroidEntryPoint
+class PushReceiver : MessagingReceiver() {
+
+    @Inject lateinit var notificationDao: NotificationDao
+    @Inject lateinit var api: TimeLeafApi
+    @Inject lateinit var pushRegistration: PushRegistration
+
+    override fun onMessage(context: Context, message: ByteArray, instance: String) {
+        val pending = goAsync()
+        val parsed = PushPayload.parse(message)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
+            try {
+                notificationDao.upsert(PushPayload.toEntity(parsed))
+                showSystemNotification(context, parsed)
+            } catch (err: Throwable) {
+                logError("onMessage persistence failed", err)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    override fun onNewEndpoint(context: Context, endpoint: String, instance: String) {
+        pushRegistration.onEndpointRegistered(endpoint)
+        val pending = goAsync()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
+            try {
+                val response = api.putPushDevice(
+                    PushDeviceUpsertRequest(endpoint = endpoint, instanceId = instance),
+                )
+                if (response.error != null) {
+                    logError("device upsert API error: ${response.error.code}")
+                }
+            } catch (err: Throwable) {
+                logError("device upsert failed", err)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    override fun onRegistrationFailed(context: Context, instance: String) {
+        pushRegistration.onRegistrationFailed("registration_failed")
+        logError("onRegistrationFailed for instance=$instance")
+    }
+
+    override fun onUnregistered(context: Context, instance: String) {
+        pushRegistration.onUnregistered()
+        val pending = goAsync()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
+            try {
+                val response = api.deletePushDevice(instance)
+                if (!response.isSuccessful && response.code() != 404) {
+                    logError("device delete API status=${response.code()}")
+                }
+            } catch (err: Throwable) {
+                logError("device delete failed", err)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    private fun showSystemNotification(context: Context, parsed: PushPayload.Parsed) {
+        ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+        val title = parsed.title.ifBlank { context.getString(R.string.push_default_title) }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.timetree_green))
+            .setContentTitle(title)
+            .setContentText(parsed.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(parsed.body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setContentIntent(deepLinkIntent(context, parsed))
+            .build()
+        NotificationManagerCompat.from(context)
+            .notify(parsed.id.hashCode(), notification)
+    }
+
+    private fun ensureChannel(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            context.getString(R.string.push_channel_name),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = context.getString(R.string.push_channel_description)
+            enableVibration(true)
+            setShowBadge(true)
+        }
+        nm.createNotificationChannel(channel)
+    }
+
+    private fun deepLinkIntent(context: Context, parsed: PushPayload.Parsed): PendingIntent {
+        val launch = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            parsed.eventId?.let { putExtra(MainActivity.EXTRA_EVENT_ID, it) }
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        return PendingIntent.getActivity(context, parsed.id.hashCode(), launch, flags)
+    }
+
+    private fun logError(message: String, err: Throwable? = null) {
+        // No PII in logs — only message text + class name. Body/payload omitted.
+        android.util.Log.w("PushReceiver", message + (err?.let { ": ${it.javaClass.simpleName}" } ?: ""))
+    }
+
+    companion object {
+        const val CHANNEL_ID = "push"
+    }
+}

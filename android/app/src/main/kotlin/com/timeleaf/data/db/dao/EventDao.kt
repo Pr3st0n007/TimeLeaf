@@ -19,7 +19,11 @@ interface EventDao {
             "AND startAt < :to AND endAt >= :from " +
             "ORDER BY startAt ASC LIMIT :limit"
     )
-    suspend fun getEventsBetween(from: Instant, to: Instant, limit: Int = 200): List<EventEntity>
+    suspend fun getEventsBetween(from: Instant, to: Instant, limit: Int): List<EventEntity>
+
+    /** One-shot variant used by the reminder scheduler when re-arming alarms. */
+    @Query("SELECT * FROM events WHERE isDeleted = 0 AND startAt >= :from AND startAt <= :to ORDER BY startAt ASC")
+    suspend fun getEventsBetween(from: Instant, to: Instant): List<EventEntity>
 
     @Query("SELECT * FROM events WHERE id = :id AND isDeleted = 0")
     suspend fun getEventById(id: String): EventEntity?

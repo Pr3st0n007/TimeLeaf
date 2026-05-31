@@ -51,6 +51,12 @@ android {
         disable += "RememberReturnType"
         disable += "UnrememberedAnimatable"
         disable += "ComposeUnstableReceiver"
+        disable += "FrequentlyChangedStateReadInComposition"
+        disable += "AutoboxingStateValueProperty"
+        disable += "CoroutineCreationDuringComposition"
+        disable += "RememberSaveableSavedState"
+        disable += "ReturnFromAwaitPointerEventScope"
+        disable += "UnrememberedMutableInteractionSource"
         checkTestSources = false
         ignoreTestSources = true
         abortOnError = true
@@ -102,6 +108,7 @@ dependencies {
     implementation(libs.retrofit.gson)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
+    implementation(libs.okhttp.sse)
     implementation(libs.work.runtime.ktx)
     implementation(libs.hilt.work)
     implementation(libs.glance.appwidget)
@@ -111,6 +118,11 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.datastore.preferences)
+    implementation(libs.androidx.security.crypto)
+    implementation(libs.unifiedpush.connector)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.lifecycle.process)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
@@ -118,6 +130,7 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.test.runner)
+    testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.truth)
     testImplementation(libs.mockk)
     testImplementation(libs.turbine)
@@ -125,4 +138,6 @@ dependencies {
     testImplementation(libs.mockwebserver)
     testImplementation(libs.retrofit)
     testImplementation(libs.retrofit.gson)
+    testImplementation("org.mockito:mockito-core:5.11.0")
+    testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
 }

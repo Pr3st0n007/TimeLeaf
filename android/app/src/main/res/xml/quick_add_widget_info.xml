@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TimeLeaf Quick-Add widget metadata.
+
+  1×1 cell, dark TimeTree card background with a centred green "+" FAB.
+  initialKeyguardLayout omitted — quick-add requires an unlocked device.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/widget_quick_add"
+    android:minWidth="60dp"
+    android:minHeight="60dp"
+    android:minResizeWidth="60dp"
+    android:minResizeHeight="60dp"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
+    android:previewImage="@drawable/widget_quick_add_preview"
+    android:previewLayout="@layout/widget_quick_add"
+    android:resizeMode="none"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    android:description="@string/widget_quick_add_description" />

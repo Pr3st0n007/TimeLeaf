@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const DateFormatSchema = z.enum(['auto', 'iso', 'eu_dot', 'eu_slash', 'us_slash', 'long']);
 export const TimeFormatSchema = z.enum(['auto', 'h24', 'h12']);
-export const WeekStartSchema = z.union([z.literal(0), z.literal(1)]);
+export const WeekStartSchema = z.union([z.literal(0), z.literal(1), z.literal(6)]);
 
 export type DateFormat = z.infer<typeof DateFormatSchema>;
 export type TimeFormat = z.infer<typeof TimeFormatSchema>;

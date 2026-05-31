@@ -44,8 +44,10 @@ export async function ensureSchemaCompatibility(): Promise<void> {
     CHECK (date_format IN ('auto','iso','eu_dot','eu_slash','us_slash','long'))`;
   await sql`ALTER TABLE IF EXISTS users ADD CONSTRAINT users_time_format_check
     CHECK (time_format IN ('auto','h24','h12'))`;
+  // 006_user_week_start_saturday: allow Saturday (6) as week start.
+  await sql`ALTER TABLE IF EXISTS users DROP CONSTRAINT IF EXISTS users_week_start_check`;
   await sql`ALTER TABLE IF EXISTS users ADD CONSTRAINT users_week_start_check
-    CHECK (week_start IN (0, 1))`;
+    CHECK (week_start IN (0, 1, 6))`;
 
   await sql`
     CREATE TABLE IF NOT EXISTS event_attachments (
@@ -72,6 +74,45 @@ export async function ensureSchemaCompatibility(): Promise<void> {
       ON event_attachments(uploaded_by)
       WHERE deleted_at IS NULL
   `;
+
+  // 007_push_devices: per-device push registrations (UnifiedPush / ntfy).
+  await sql`
+    CREATE TABLE IF NOT EXISTS push_devices (
+      id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      endpoint      TEXT NOT NULL,
+      instance_id   TEXT NOT NULL UNIQUE,
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+      last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_push_devices_user_id ON push_devices(user_id)`;
+
+  // 008_event_comments: chat-style comments on events.
+  await sql`
+    CREATE TABLE IF NOT EXISTS event_comments (
+      id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+      event_id    UUID        NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      author_id   UUID        NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+      body        TEXT        NOT NULL CHECK (length(body) BETWEEN 1 AND 4000),
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+      deleted_at  TIMESTAMPTZ
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_event_comments_event_created ON event_comments(event_id, created_at DESC)`;
+
+  // 009_event_reactions: emoji reactions on events.
+  await sql`
+    CREATE TABLE IF NOT EXISTS event_reactions (
+      event_id   UUID        NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      user_id    UUID        NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+      emoji      TEXT        NOT NULL CHECK (length(emoji) BETWEEN 1 AND 16),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (event_id, user_id, emoji)
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_event_reactions_event_id ON event_reactions(event_id)`;
 
   _schemaEnsured = true;
 }

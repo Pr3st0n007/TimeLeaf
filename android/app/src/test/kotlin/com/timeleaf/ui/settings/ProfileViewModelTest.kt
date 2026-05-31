@@ -1,0 +1,271 @@
+package com.timeleaf.ui.settings
+
+import android.net.Uri
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.PushDeviceDto
+import com.timeleaf.data.network.PushDeviceUpsertRequest
+import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.network.UpdateUserRequest
+import com.timeleaf.data.network.UserDto
+import com.timeleaf.data.preferences.UserFormatPrefs
+import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.ui.auth.BiometricLockController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ProfileViewModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `setDateFormat persists locally and calls api`() = runTest(dispatcher) {
+        val (vm, repo, api, _) = setup()
+
+        vm.setDateFormat("eu_dot")
+        advanceUntilIdle()
+
+        assertEquals("eu_dot", repo.snapshot.dateFormat)
+        assertEquals(1, api.calls.size)
+        assertEquals("eu_dot", api.calls.last().date_format)
+    }
+
+    @Test
+    fun `setTimeFormat 12h is persisted`() = runTest(dispatcher) {
+        val (vm, repo, api, _) = setup()
+
+        vm.setTimeFormat("h12")
+        advanceUntilIdle()
+
+        assertEquals("h12", repo.snapshot.timeFormat)
+        assertEquals("h12", api.calls.last().time_format)
+    }
+
+    @Test
+    fun `setWeekStart accepts Saturday`() = runTest(dispatcher) {
+        val (vm, repo, api, _) = setup()
+
+        vm.setWeekStart(6)
+        advanceUntilIdle()
+
+        assertEquals(6, repo.snapshot.weekStart)
+        assertEquals(6, api.calls.last().week_start)
+    }
+
+    @Test
+    fun `api failure is swallowed and local prefs still persist`() = runTest(dispatcher) {
+        val (vm, repo, api, _) = setup()
+        api.shouldThrow = true
+
+        vm.setWeekStart(0)
+        advanceUntilIdle()
+
+        assertEquals(0, repo.snapshot.weekStart)
+        // No exception bubbled out; status remains Idle.
+        assertSame(AvatarStatus.Idle, vm.avatarStatus.value)
+    }
+
+    @Test
+    fun `avatar pick stores returned file uri and resets status to Idle`() = runTest(dispatcher) {
+        val (vm, repo, _, avatar) = setup()
+        avatar.next = "file:///tmp/test/me.jpg"
+
+        vm.onAvatarPicked(org.mockito.Mockito.mock(Uri::class.java))
+        advanceUntilIdle()
+
+        assertEquals("file:///tmp/test/me.jpg", repo.snapshot.avatarUrl)
+        assertSame(AvatarStatus.Idle, vm.avatarStatus.value)
+    }
+
+    @Test
+    fun `avatar pick reports failure when the store cannot decode`() = runTest(dispatcher) {
+        val (vm, repo, _, avatar) = setup()
+        avatar.next = null
+
+        vm.onAvatarPicked(org.mockito.Mockito.mock(Uri::class.java))
+        advanceUntilIdle()
+
+        assertNull(repo.snapshot.avatarUrl)
+        assertTrue(vm.avatarStatus.value is AvatarStatus.Failed)
+    }
+
+    @Test
+    fun `refreshFromServer applies remote values to local prefs`() = runTest(dispatcher) {
+        val (vm, repo, api, _) = setup()
+        api.nextUser = UserDto(
+            id = "u1",
+            email = "x@example.com",
+            display_name = "X",
+            avatar_url = null,
+            timezone = "Europe/Berlin",
+            use_browser_timezone = true,
+            date_format = "iso",
+            time_format = "h24",
+            week_start = 6,
+            created_at = "2026-01-01T00:00:00Z",
+            updated_at = "2026-01-01T00:00:00Z",
+        )
+
+        vm.refreshFromServer()
+        advanceUntilIdle()
+
+        assertEquals("iso", repo.snapshot.dateFormat)
+        assertEquals("h24", repo.snapshot.timeFormat)
+        assertEquals(6, repo.snapshot.weekStart)
+        assertEquals("X", repo.snapshot.displayName)
+    }
+
+    // --- fakes ----------------------------------------------------------
+
+    private data class Fixture(
+        val vm: ProfileViewModel,
+        val repo: FakeRepo,
+        val api: FakeApi,
+        val avatar: FakeAvatarStore,
+    )
+
+    private fun setup(): Fixture {
+        val repo = FakeRepo()
+        val api = FakeApi()
+        val avatar = FakeAvatarStore()
+        val controller = BiometricLockController()
+        val vm = ProfileViewModel(repo, api, avatar, controller)
+        return Fixture(vm, repo, api, avatar)
+    }
+
+    private class FakeRepo : UserPreferencesRepository(NullContext) {
+        private val state = MutableStateFlow(UserFormatPrefs.DEFAULT)
+        private val biometric = MutableStateFlow(false)
+        val snapshot: UserFormatPrefs get() = state.value
+        override val prefsFlow: Flow<UserFormatPrefs> = state
+        override val biometricEnabledFlow: Flow<Boolean> = biometric
+
+        override suspend fun setDateFormat(value: String) {
+            state.value = state.value.copy(dateFormat = value)
+        }
+        override suspend fun setTimeFormat(value: String) {
+            state.value = state.value.copy(timeFormat = value)
+        }
+        override suspend fun setWeekStart(value: Int) {
+            state.value = state.value.copy(weekStart = value)
+        }
+        override suspend fun setAvatarUrl(value: String?) {
+            state.value = state.value.copy(avatarUrl = value)
+        }
+        override suspend fun setDisplayName(value: String?) {
+            state.value = state.value.copy(displayName = value)
+        }
+        override suspend fun setBiometricEnabled(value: Boolean) {
+            biometric.value = value
+        }
+        override suspend fun applyFromServer(
+            dateFormat: String,
+            timeFormat: String,
+            weekStart: Int,
+            avatarUrl: String?,
+            displayName: String?,
+        ) {
+            state.value = UserFormatPrefs(dateFormat, timeFormat, weekStart, avatarUrl, displayName)
+        }
+    }
+
+    private class FakeApi : TimeLeafApi {
+        val calls = mutableListOf<UpdateUserRequest>()
+        var shouldThrow = false
+        var nextUser: UserDto? = null
+
+        override suspend fun getUsersMe(): ApiResponse<UserDto> {
+            val u = nextUser ?: throw IllegalStateException("no user staged")
+            return ApiResponse(data = u, error = null)
+        }
+
+        override suspend fun updateMe(changes: UpdateUserRequest): ApiResponse<UserDto> {
+            calls += changes
+            if (shouldThrow) throw RuntimeException("network down")
+            return ApiResponse(
+                data = UserDto(
+                    id = "u1",
+                    email = "x@example.com",
+                    display_name = "X",
+                    avatar_url = null,
+                    timezone = "UTC",
+                    use_browser_timezone = false,
+                    date_format = changes.date_format ?: "auto",
+                    time_format = changes.time_format ?: "auto",
+                    week_start = changes.week_start ?: 1,
+                    created_at = "2026-01-01T00:00:00Z",
+                    updated_at = "2026-01-01T00:00:00Z",
+                ),
+                error = null,
+            )
+        }
+
+        // Unused stubs --------------------------------------------------
+        private fun unsupported(): Nothing = throw NotImplementedError("not used in ProfileViewModelTest")
+        override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = unsupported()
+        override suspend fun login(request: com.timeleaf.data.network.LoginRequest) = unsupported()
+        override suspend fun refresh() = unsupported()
+        override suspend fun logout() = unsupported()
+        override suspend fun getMe() = unsupported()
+        override suspend fun getCalendars() = unsupported()
+        override suspend fun getEvents(calendarId: String, start: String, end: String) = unsupported()
+        override suspend fun createEvent(event: Map<String, Any?>) = unsupported()
+        override suspend fun updateEvent(id: String, scope: String, changes: Map<String, Any?>) = unsupported()
+        override suspend fun deleteEvent(id: String) = unsupported()
+        override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = unsupported()
+        override suspend fun createTask(task: Map<String, Any?>) = unsupported()
+        override suspend fun updateTask(id: String, changes: Map<String, Any?>) = unsupported()
+        override suspend fun deleteTask(id: String) = unsupported()
+        override suspend fun getChanges(updatedAfter: String) = unsupported()
+        override suspend fun getNotifications() = unsupported()
+        override suspend fun markNotificationRead(id: String) = unsupported()
+        override suspend fun markAllNotificationsRead() = unsupported()
+        override suspend fun getUnreadNotificationCount() = unsupported()
+        override suspend fun putPushDevice(request: PushDeviceUpsertRequest) = unsupported()
+        override suspend fun deletePushDevice(instanceId: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+        override suspend fun getEventComments(eventId: String, cursor: String?, limit: Int?) = unsupported()
+        override suspend fun createEventComment(eventId: String, request: com.timeleaf.data.network.CreateEventCommentRequest) = unsupported()
+        override suspend fun updateEventComment(eventId: String, commentId: String, request: com.timeleaf.data.network.UpdateEventCommentRequest) = unsupported()
+        override suspend fun deleteEventComment(eventId: String, commentId: String) = unsupported()
+        override suspend fun getEventReactions(eventId: String) = unsupported()
+        override suspend fun addEventReaction(eventId: String, request: com.timeleaf.data.network.AddReactionRequest) = unsupported()
+        override suspend fun removeEventReaction(eventId: String, emoji: String) = unsupported()
+    }
+
+    private class FakeAvatarStore : AvatarStore {
+        var next: String? = null
+        override suspend fun cacheLocally(source: Uri): String? = next
+    }
+}
+
+/**
+ * Sentinel context — never invoked because every member of
+ * [UserPreferencesRepository] is overridden in the FakeRepo above.
+ */
+private val NullContext: android.content.Context = object : android.content.ContextWrapper(null) {}

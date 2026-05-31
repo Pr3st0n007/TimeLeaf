@@ -1,0 +1,301 @@
+package com.timeleaf.data.repository
+
+import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.db.entity.EventEntity
+import com.timeleaf.data.network.ApiError
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.NotificationDto
+import com.timeleaf.data.network.PushDeviceDto
+import com.timeleaf.data.network.PushDeviceUpsertRequest
+import com.timeleaf.data.network.SyncChanges
+import com.timeleaf.data.network.TaskDto
+import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.network.TokenResponse
+import com.timeleaf.data.network.UnreadCountDto
+import com.timeleaf.data.network.AuthResponse
+import com.timeleaf.data.network.LoginRequest
+import com.timeleaf.data.network.RegisterRequest
+import com.timeleaf.data.network.UserDto
+import com.timeleaf.domain.model.EventEditScope
+import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.notifications.ReminderScheduler
+import com.timeleaf.util.RecurrenceRule
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.mockito.Mockito
+import java.time.Instant
+
+class EventRepositoryTest {
+
+    private lateinit var dao: FakeEventDao
+    private lateinit var api: FakeEventApi
+    private lateinit var scheduler: ReminderScheduler
+    private lateinit var repo: EventRepository
+
+    @Before
+    fun setUp() {
+        dao = FakeEventDao()
+        api = FakeEventApi()
+        scheduler = Mockito.mock(ReminderScheduler::class.java)
+        repo = EventRepository(dao, api, scheduler)
+    }
+
+    @Test
+    fun `createEvent stages dirty row and replaces id on api success`() = runTest {
+        api.createResponse = ApiResponse(
+            data = eventDto("server-1", title = "Standup", version = 1),
+            error = null,
+        )
+        val id = repo.createEvent(draft(title = "Standup"))
+        assertEquals("server-1", id)
+        assertEquals(1, dao.storage.size)
+        val stored = dao.storage.values.first()
+        assertEquals("server-1", stored.id)
+        assertEquals(false, stored.isDirty)
+    }
+
+    @Test
+    fun `createEvent keeps local row dirty when api fails`() = runTest {
+        api.failCreate = true
+        val id = repo.createEvent(draft(title = "Offline"))
+        // Returned temporary id stays in store with isDirty=true.
+        assertEquals(1, dao.storage.size)
+        val stored = dao.storage[id]!!
+        assertTrue(stored.isDirty)
+    }
+
+    @Test
+    fun `updateEvent forwards selected scope and clears dirty on success`() = runTest {
+        dao.storage["e1"] = entity("e1", version = 3)
+        api.updateResponse = ApiResponse(eventDto("e1", title = "Edited", version = 4), null)
+
+        repo.updateEvent(
+            eventId = "e1",
+            draft = draft(title = "Edited"),
+            scope = EventEditScope.THIS_AND_FUTURE,
+            occurrenceStart = Instant.parse("2026-05-14T10:00:00Z"),
+        )
+
+        assertEquals("this_and_future", api.lastUpdateScope)
+        assertEquals(3, api.lastUpdatePayload?.get("version"))
+        assertEquals("2026-05-14T10:00:00Z", api.lastUpdatePayload?.get("occurrence_start"))
+        val stored = dao.storage["e1"]!!
+        assertEquals(4, stored.version)
+        assertEquals(false, stored.isDirty)
+        assertEquals("this", stored.pendingScope)
+    }
+
+    @Test
+    fun `updateEvent records pendingScope when api fails so MutationQueue can retry`() = runTest {
+        dao.storage["e1"] = entity("e1", version = 1)
+        api.failUpdate = true
+
+        repo.updateEvent("e1", draft(title = "Try"), scope = EventEditScope.ALL)
+
+        val stored = dao.storage["e1"]!!
+        assertTrue(stored.isDirty)
+        assertEquals("all", stored.pendingScope)
+    }
+
+    @Test
+    fun `updateEvent is no-op when event id unknown`() = runTest {
+        repo.updateEvent("missing", draft(title = "Nope"))
+        assertTrue(dao.storage.isEmpty())
+        assertNull(api.lastUpdateScope)
+    }
+
+    @Test
+    fun `deleteEvent stages local soft delete then removes on api success`() = runTest {
+        dao.storage["e1"] = entity("e1")
+        repo.deleteEvent("e1", scope = EventEditScope.THIS)
+        assertTrue(dao.storage.isEmpty()) // hard delete after successful api call
+        assertEquals("e1", api.lastDeleteId)
+    }
+
+    @Test
+    fun `deleteEvent leaves dirty soft-deleted row when api fails`() = runTest {
+        dao.storage["e1"] = entity("e1")
+        api.failDelete = true
+
+        repo.deleteEvent("e1", scope = EventEditScope.THIS_AND_FUTURE)
+
+        val stored = dao.storage["e1"]!!
+        assertTrue(stored.isDeleted)
+        assertTrue(stored.isDirty)
+        assertEquals("this_and_future", stored.pendingScope)
+    }
+
+    @Test
+    fun `updateEvent populates recurrenceUntil from rule when not explicit`() = runTest {
+        dao.storage["e1"] = entity("e1")
+        api.updateResponse = ApiResponse(eventDto("e1", title = "Rec", version = 2), null)
+
+        repo.updateEvent(
+            "e1",
+            draft(title = "Rec", recurrenceRule = "FREQ=DAILY;UNTIL=20270101T000000Z"),
+        )
+
+        val stored = dao.storage["e1"]!!
+        assertEquals(
+            Instant.parse("2027-01-01T00:00:00Z"),
+            stored.recurrenceUntil,
+        )
+    }
+
+    // -----------------------------------------------------------------------
+    // Helpers
+    // -----------------------------------------------------------------------
+    private fun draft(
+        title: String,
+        recurrenceRule: String? = null,
+    ) = EventDraft(
+        calendarId = "cal-1",
+        title = title,
+        description = null,
+        startAt = Instant.parse("2026-05-14T10:00:00Z"),
+        endAt = Instant.parse("2026-05-14T11:00:00Z"),
+        allDay = false,
+        location = null,
+        url = null,
+        labelColor = null,
+        recurrenceRule = recurrenceRule,
+        recurrenceUntil = null,
+        reminderOffsets = emptyList(),
+        status = EventStatus.CONFIRMED,
+    )
+
+    private fun entity(id: String, version: Int = 1) = EventEntity(
+        id = id,
+        calendarId = "cal-1",
+        createdBy = "user-1",
+        title = "T",
+        description = null,
+        startAt = Instant.parse("2026-05-14T10:00:00Z"),
+        endAt = Instant.parse("2026-05-14T11:00:00Z"),
+        allDay = false,
+        location = null,
+        recurrenceRule = null,
+        status = "confirmed",
+        version = version,
+        syncedAt = Instant.parse("2026-05-13T00:00:00Z"),
+        createdAt = Instant.parse("2026-05-13T00:00:00Z"),
+        updatedAt = Instant.parse("2026-05-13T00:00:00Z"),
+    )
+
+    private fun eventDto(id: String, title: String, version: Int) = EventDto(
+        id = id,
+        calendar_id = "cal-1",
+        created_by = "user-1",
+        title = title,
+        description = null,
+        start_at = "2026-05-14T10:00:00Z",
+        end_at = "2026-05-14T11:00:00Z",
+        all_day = false,
+        location = null,
+        recurrence_rule = null,
+        status = "confirmed",
+        version = version,
+        created_at = "2026-05-13T00:00:00Z",
+        updated_at = "2026-05-13T00:00:00Z",
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Fakes
+// ---------------------------------------------------------------------------
+private class FakeEventDao : EventDao {
+    val storage = mutableMapOf<String, EventEntity>()
+
+    override fun getEventsInRange(from: Instant, to: Instant): Flow<List<EventEntity>> =
+        flowOf(storage.values.filter { !it.isDeleted && it.startAt >= from && it.endAt <= to })
+
+    override suspend fun getEventsBetween(from: Instant, to: Instant): List<EventEntity> =
+        storage.values.filter { !it.isDeleted && it.startAt >= from && it.startAt <= to }
+
+    override suspend fun getEventsBetween(from: Instant, to: Instant, limit: Int): List<EventEntity> =
+        storage.values
+            .filter { !it.isDeleted && it.startAt < to && it.endAt >= from }
+            .sortedBy { it.startAt }
+            .take(limit)
+
+    override suspend fun getEventById(id: String): EventEntity? =
+        storage[id]?.takeUnless { it.isDeleted }
+
+    override suspend fun getDirtyEvents(): List<EventEntity> = storage.values.filter { it.isDirty }
+
+    override suspend fun upsert(event: EventEntity) { storage[event.id] = event }
+    override suspend fun upsertAll(events: List<EventEntity>) { events.forEach { storage[it.id] = it } }
+    override suspend fun softDelete(id: String) { storage[id]?.let { storage[id] = it.copy(isDeleted = true, isDirty = true) } }
+    override suspend fun delete(id: String) { storage.remove(id) }
+}
+
+private class FakeEventApi : TimeLeafApi {
+    var createResponse: ApiResponse<EventDto> = ApiResponse(null, ApiError("X", "x", null))
+    var updateResponse: ApiResponse<EventDto> = ApiResponse(null, ApiError("X", "x", null))
+    var failCreate = false
+    var failUpdate = false
+    var failDelete = false
+
+    var lastUpdateScope: String? = null
+    var lastUpdatePayload: Map<String, Any?>? = null
+    var lastDeleteId: String? = null
+
+    override suspend fun register(request: RegisterRequest): ApiResponse<AuthResponse> = unsupported()
+    override suspend fun login(request: LoginRequest): ApiResponse<AuthResponse> = unsupported()
+    override suspend fun refresh(): ApiResponse<TokenResponse> = unsupported()
+    override suspend fun logout(): ApiResponse<Map<String, String>> = unsupported()
+    override suspend fun getMe(): ApiResponse<UserDto> = unsupported()
+    override suspend fun getUsersMe(): ApiResponse<UserDto> = unsupported()
+    override suspend fun updateMe(changes: com.timeleaf.data.network.UpdateUserRequest): ApiResponse<UserDto> = unsupported()
+    override suspend fun getCalendars(): ApiResponse<List<CalendarDto>> = unsupported()
+
+    override suspend fun getEvents(calendarId: String, start: String, end: String): ApiResponse<List<EventDto>> =
+        ApiResponse(emptyList(), null)
+
+    override suspend fun createEvent(event: Map<String, Any?>): ApiResponse<EventDto> {
+        if (failCreate) throw RuntimeException("network")
+        return createResponse
+    }
+
+    override suspend fun updateEvent(id: String, scope: String, changes: Map<String, Any?>): ApiResponse<EventDto> {
+        if (failUpdate) throw RuntimeException("network")
+        lastUpdateScope = scope
+        lastUpdatePayload = changes
+        return updateResponse
+    }
+
+    override suspend fun deleteEvent(id: String): ApiResponse<Map<String, String>> {
+        if (failDelete) throw RuntimeException("network")
+        lastDeleteId = id
+        return ApiResponse(emptyMap(), null)
+    }
+
+    override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = ApiResponse(emptyList<TaskDto>(), null)
+    override suspend fun createTask(task: Map<String, Any?>): ApiResponse<TaskDto> = unsupported()
+    override suspend fun updateTask(id: String, changes: Map<String, Any?>): ApiResponse<TaskDto> = unsupported()
+    override suspend fun deleteTask(id: String): ApiResponse<Map<String, String>> = unsupported()
+    override suspend fun getChanges(updatedAfter: String): ApiResponse<SyncChanges> = unsupported()
+    override suspend fun getNotifications(): ApiResponse<List<NotificationDto>> = ApiResponse(emptyList(), null)
+    override suspend fun markNotificationRead(id: String): ApiResponse<NotificationDto> = unsupported()
+    override suspend fun markAllNotificationsRead(): ApiResponse<Map<String, Any?>> = unsupported()
+    override suspend fun getUnreadNotificationCount(): ApiResponse<UnreadCountDto> = unsupported()
+    override suspend fun putPushDevice(request: PushDeviceUpsertRequest): ApiResponse<PushDeviceDto> = unsupported()
+    override suspend fun deletePushDevice(instanceId: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+    override suspend fun getEventComments(eventId: String, cursor: String?, limit: Int?): ApiResponse<com.timeleaf.data.network.EventCommentPageDto> = unsupported()
+    override suspend fun createEventComment(eventId: String, request: com.timeleaf.data.network.CreateEventCommentRequest): ApiResponse<com.timeleaf.data.network.EventCommentDto> = unsupported()
+    override suspend fun updateEventComment(eventId: String, commentId: String, request: com.timeleaf.data.network.UpdateEventCommentRequest): ApiResponse<com.timeleaf.data.network.EventCommentDto> = unsupported()
+    override suspend fun deleteEventComment(eventId: String, commentId: String): ApiResponse<Map<String, String>> = unsupported()
+    override suspend fun getEventReactions(eventId: String): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> = unsupported()
+    override suspend fun addEventReaction(eventId: String, request: com.timeleaf.data.network.AddReactionRequest): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> = unsupported()
+    override suspend fun removeEventReaction(eventId: String, emoji: String): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> = unsupported()
+
+    private fun <T> unsupported(): ApiResponse<T> = throw UnsupportedOperationException("not used in tests")
+}

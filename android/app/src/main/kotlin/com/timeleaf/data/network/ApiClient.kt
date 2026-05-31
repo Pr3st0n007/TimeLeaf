@@ -30,8 +30,21 @@ data class UserDto(
     val avatar_url: String?,
     val timezone: String,
     val use_browser_timezone: Boolean = false,
+    val date_format: String = "auto",
+    val time_format: String = "auto",
+    val week_start: Int = 1,
     val created_at: String,
     val updated_at: String,
+)
+
+data class UpdateUserRequest(
+    val display_name: String? = null,
+    val avatar_url: String? = null,
+    val timezone: String? = null,
+    val use_browser_timezone: Boolean? = null,
+    val date_format: String? = null,
+    val time_format: String? = null,
+    val week_start: Int? = null,
 )
 
 data class EventDto(
@@ -112,6 +125,64 @@ data class MembersResponse(
 
 data class PendingInvitesResponse(val items: List<PendingInviteDto>)
 
+data class NotificationDto(
+    val id: String,
+    val user_id: String,
+    val reference_type: String?,
+    val reference_id: String?,
+    val type: String,
+    val channel: String?,
+    val payload: Map<String, Any?>?,
+    val trigger_at: String?,
+    val sent_at: String?,
+    val read_at: String?,
+    val created_at: String,
+    val updated_at: String?,
+)
+
+data class UnreadCountDto(val count: Int)
+
+data class PushDeviceUpsertRequest(val endpoint: String, val instanceId: String)
+
+data class PushDeviceDto(
+    val id: String,
+    val endpoint: String,
+    val instanceId: String,
+    val createdAt: String,
+    val lastSeenAt: String,
+)
+
+// ---- T-D1: event comments ------------------------------------------------
+
+data class EventCommentDto(
+    val id: String,
+    val event_id: String,
+    val author_id: String,
+    val body: String,
+    val created_at: String,
+    val updated_at: String,
+    val deleted_at: String?,
+)
+
+data class EventCommentPageDto(
+    val items: List<EventCommentDto>,
+    val next_cursor: String?,
+)
+
+data class CreateEventCommentRequest(val body: String)
+data class UpdateEventCommentRequest(val body: String)
+
+// ---- T-D2: event reactions -----------------------------------------------
+
+data class EventReactionAggregateDto(
+    val emoji: String,
+    val count: Int,
+    val reactedByMe: Boolean,
+    val users: List<String>,
+)
+
+data class AddReactionRequest(val emoji: String)
+
 interface TimeLeafApi {
     @POST("api/v1/auth/register")
     suspend fun register(@Body request: RegisterRequest): ApiResponse<AuthResponse>
@@ -128,8 +199,14 @@ interface TimeLeafApi {
     @GET("api/v1/auth/me")
     suspend fun getMe(): ApiResponse<UserDto>
 
+    @GET("api/v1/users/me")
+    suspend fun getUsersMe(): ApiResponse<UserDto>
+
     @PATCH("api/v1/users/me")
-        suspend fun updateMe(@Body changes: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<UserDto>
+    suspend fun updateMe(@Body changes: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<UserDto>
+
+    @PATCH("api/v1/users/me")
+    suspend fun updateMe(@Body changes: UpdateUserRequest): ApiResponse<UserDto>
 
     @GET("api/v1/calendars")
     suspend fun getCalendars(): ApiResponse<List<CalendarDto>>
@@ -144,7 +221,7 @@ interface TimeLeafApi {
     ): ApiResponse<CalendarDto>
 
     @DELETE("api/v1/calendars/{id}")
-    suspend fun deleteCalendar(@Path("id") id: String): ApiResponse<Map<String, String>>
+    suspend fun deleteCalendar(@Path("id") id: String): retrofit2.Response<Unit>
 
     @GET("api/v1/events")
     suspend fun getEvents(
@@ -190,15 +267,6 @@ interface TimeLeafApi {
     suspend fun getChanges(@Query("updated_after") updatedAfter: String): ApiResponse<SyncChanges>
 
     // Calendar members & invites (T-B2)
-    @PATCH("api/v1/calendars/{id}")
-    suspend fun updateCalendar(
-        @Path("id") id: String,
-        @Body changes: @JvmSuppressWildcards Map<String, Any?>,
-    ): ApiResponse<CalendarDto>
-
-    @DELETE("api/v1/calendars/{id}")
-    suspend fun deleteCalendar(@Path("id") id: String): retrofit2.Response<Unit>
-
     @GET("api/v1/calendars/{id}/members")
     suspend fun getCalendarMembers(@Path("id") id: String): ApiResponse<MembersResponse>
 
@@ -230,6 +298,71 @@ interface TimeLeafApi {
         @Path("inviteId") inviteId: String,
         @Body body: Map<String, String>,
     ): ApiResponse<CalendarMemberDto>
+
+    @GET("api/v1/notifications")
+    suspend fun getNotifications(): ApiResponse<List<NotificationDto>>
+
+    @PATCH("api/v1/notifications/{id}/read")
+    suspend fun markNotificationRead(@Path("id") id: String): ApiResponse<NotificationDto>
+
+    @POST("api/v1/notifications/read-all")
+    suspend fun markAllNotificationsRead(): ApiResponse<Map<String, Any?>>
+
+    @GET("api/v1/notifications/unread-count")
+    suspend fun getUnreadNotificationCount(): ApiResponse<UnreadCountDto>
+
+    @PUT("api/v1/devices/push")
+    suspend fun putPushDevice(@Body request: PushDeviceUpsertRequest): ApiResponse<PushDeviceDto>
+
+    @DELETE("api/v1/devices/push/{instanceId}")
+    suspend fun deletePushDevice(@Path("instanceId") instanceId: String): retrofit2.Response<Unit>
+
+    // ---- T-D1: event comments --------------------------------------------
+
+    @GET("api/v1/events/{id}/comments")
+    suspend fun getEventComments(
+        @Path("id") eventId: String,
+        @Query("cursor") cursor: String? = null,
+        @Query("limit") limit: Int? = null,
+    ): ApiResponse<EventCommentPageDto>
+
+    @POST("api/v1/events/{id}/comments")
+    suspend fun createEventComment(
+        @Path("id") eventId: String,
+        @Body request: CreateEventCommentRequest,
+    ): ApiResponse<EventCommentDto>
+
+    @PATCH("api/v1/events/{id}/comments/{cid}")
+    suspend fun updateEventComment(
+        @Path("id") eventId: String,
+        @Path("cid") commentId: String,
+        @Body request: UpdateEventCommentRequest,
+    ): ApiResponse<EventCommentDto>
+
+    @DELETE("api/v1/events/{id}/comments/{cid}")
+    suspend fun deleteEventComment(
+        @Path("id") eventId: String,
+        @Path("cid") commentId: String,
+    ): ApiResponse<Map<String, String>>
+
+    // ---- T-D2: event reactions -------------------------------------------
+
+    @GET("api/v1/events/{id}/reactions")
+    suspend fun getEventReactions(
+        @Path("id") eventId: String,
+    ): ApiResponse<List<EventReactionAggregateDto>>
+
+    @POST("api/v1/events/{id}/reactions")
+    suspend fun addEventReaction(
+        @Path("id") eventId: String,
+        @Body request: AddReactionRequest,
+    ): ApiResponse<List<EventReactionAggregateDto>>
+
+    @DELETE("api/v1/events/{id}/reactions/{emoji}")
+    suspend fun removeEventReaction(
+        @Path("id") eventId: String,
+        @Path(value = "emoji", encoded = false) emoji: String,
+    ): ApiResponse<List<EventReactionAggregateDto>>
 }
 
 data class SyncChanges(
@@ -239,8 +372,14 @@ data class SyncChanges(
 )
 
 fun createApiClient(baseUrl: String, tokenProvider: () -> String?): TimeLeafApi {
+    // SECURITY (T-C3, OWASP A09): never log request/response BODY or HEADERS
+    // because both can contain bearer tokens (Authorization header, login &
+    // refresh response bodies). BASIC logs only method + URL + status code.
     val logging = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
+        level = HttpLoggingInterceptor.Level.BASIC
+        redactHeader("Authorization")
+        redactHeader("Cookie")
+        redactHeader("Set-Cookie")
     }
     val client = OkHttpClient.Builder()
         .addInterceptor(logging)

@@ -1,6 +1,7 @@
 package com.timeleaf.data.sync
 
 import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.TimeLeafApi
@@ -12,11 +13,13 @@ class MutationQueue @Inject constructor(
     private val api: TimeLeafApi,
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
+    private val notificationDao: NotificationDao,
     private val conflictResolver: ConflictResolver,
 ) {
     suspend fun flush() {
         flushEvents()
         flushTasks()
+        flushNotifications()
     }
 
     /**
@@ -75,18 +78,31 @@ class MutationQueue @Inject constructor(
                 } else {
                     val response = api.updateEvent(
                         event.id,
+                        scope = event.pendingScope,
                         changes = mapOf(
                             "title" to event.title,
                             "description" to event.description,
                             "start_at" to event.startAt.toString(),
                             "end_at" to event.endAt.toString(),
+                            "all_day" to event.allDay,
+                            "location" to event.location,
+                            "url" to event.url,
+                            "label_color" to event.labelColor,
+                            "recurrence_rule" to event.recurrenceRule,
+                            "recurrence_until" to event.recurrenceUntil?.toString(),
+                            "reminder_offsets" to event.reminderOffsets,
+                            "status" to event.status,
                             "version" to event.version,
                         )
                     )
                     if (response.error?.code == "CONFLICT") {
                         conflictResolver.resolveEventConflict(event, response.error.details)
                     } else if (response.data != null) {
-                        eventDao.upsert(event.copy(isDirty = false))
+                        eventDao.upsert(event.copy(
+                            isDirty = false,
+                            pendingScope = "this",
+                            version = response.data.version,
+                        ))
                     }
                 }
             } catch (_: Exception) {
@@ -155,6 +171,20 @@ class MutationQueue @Inject constructor(
                         }
                     }
                 }
+            } catch (_: Exception) {
+                // Keep in queue for next sync
+            }
+        }
+    }
+
+    private suspend fun flushNotifications() {
+        val dirty = notificationDao.getDirty()
+        for (n in dirty) {
+            try {
+                if (n.readAt != null) {
+                    api.markNotificationRead(n.id)
+                }
+                notificationDao.clearDirty(n.id)
             } catch (_: Exception) {
                 // Keep in queue for next sync
             }

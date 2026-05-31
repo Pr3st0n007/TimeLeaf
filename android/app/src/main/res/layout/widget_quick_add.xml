@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TimeLeaf Quick-Add widget layout (1×1).
+
+  Dark TimeTree card (#1B2024) with a centred 56dp round green FAB
+  (#2EBD6B) and a small "Termin" label below. Whole surface is clickable.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_quick_add_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:background="@drawable/widget_quick_add_background"
+    android:padding="8dp">
+
+    <ImageView
+        android:id="@+id/widget_quick_add_fab"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:background="@drawable/widget_quick_add_fab"
+        android:src="@drawable/widget_quick_add_plus"
+        android:scaleType="center"
+        android:contentDescription="@string/widget_quick_add_cd" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/widget_quick_add_label"
+        android:textColor="#E6EAEC"
+        android:textSize="11sp"
+        android:maxLines="1"
+        android:ellipsize="end" />
+</LinearLayout>
