@@ -1,6 +1,7 @@
 package com.timeleaf.data.sync
 
 import android.content.Context
+import androidx.glance.appwidget.updateAll
 import androidx.hilt.work.HiltWorker
 import androidx.work.*
 import com.timeleaf.data.db.dao.CalendarDao
@@ -11,6 +12,8 @@ import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.TaskDto
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.ui.widgets.AgendaWidget
+import com.timeleaf.ui.widgets.MonthCalendarWidget
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.time.Instant
@@ -36,6 +39,16 @@ class SyncWorker @AssistedInject constructor(
 
             val tasks = changes.tasks.map { it.toEntity() }
             taskDao.upsertAll(tasks)
+
+            // Update widgets after successful sync. updateAll() is suspend-capable and
+            // safe to invoke directly from the worker's coroutine context, so we don't
+            // need to switch to the main dispatcher.
+            try {
+                MonthCalendarWidget().updateAll(applicationContext)
+                AgendaWidget().updateAll(applicationContext)
+            } catch (e: Exception) {
+                android.util.Log.e("SyncWorker", "Failed to update widgets", e)
+            }
 
             Result.success(
                 workDataOf("synced_at" to Instant.now().toString())

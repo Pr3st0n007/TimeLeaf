@@ -1,0 +1,147 @@
+package com.timeleaf.ui.tasks
+
+import com.google.common.truth.Truth.assertThat
+import com.timeleaf.data.repository.SyncRepository
+import com.timeleaf.data.repository.TaskRepository
+import com.timeleaf.domain.model.Task
+import com.timeleaf.domain.model.TaskPriority
+import com.timeleaf.domain.model.TaskStatus
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TaskListViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+    private lateinit var taskRepository: TaskRepository
+    private lateinit var syncRepository: SyncRepository
+
+    private fun sampleTask(
+        id: String = "t1",
+        title: String = "Test task",
+        status: TaskStatus = TaskStatus.OPEN,
+    ): Task = Task(
+        id = id,
+        calendarId = null,
+        createdBy = "u1",
+        assignedTo = null,
+        title = title,
+        description = null,
+        priority = TaskPriority.MEDIUM,
+        dueDate = null,
+        status = status,
+        version = 1,
+    )
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        taskRepository = mockk(relaxed = true)
+        syncRepository = mockk(relaxed = true)
+        coEvery { syncRepository.pullTasks(any()) } returns Unit
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `initial state has OPEN filter and empty query`() = runTest(testDispatcher) {
+        coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
+
+        val vm = TaskListViewModel(taskRepository, syncRepository)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertThat(state.filter).containsExactly(TaskStatus.OPEN)
+        assertThat(state.query).isEmpty()
+    }
+
+    @Test
+    fun `toggleFilter adds and removes a status`() = runTest(testDispatcher) {
+        coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
+
+        val vm = TaskListViewModel(taskRepository, syncRepository)
+        advanceUntilIdle()
+
+        vm.toggleFilter(TaskStatus.DONE)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.filter).containsExactly(TaskStatus.OPEN, TaskStatus.DONE)
+
+        vm.toggleFilter(TaskStatus.OPEN)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.filter).containsExactly(TaskStatus.DONE)
+    }
+
+    @Test
+    fun `setQuery propagates after debounce`() = runTest(testDispatcher) {
+        val flow = MutableStateFlow(listOf(sampleTask()))
+        coEvery { taskRepository.observeTasks(any(), any()) } returns flow
+
+        val vm = TaskListViewModel(taskRepository, syncRepository)
+        advanceUntilIdle()
+
+        vm.setQuery("foo")
+        // Debounce window is 250 ms — before the window expires the query should
+        // already be reflected in the UI state (raw value) but the repository
+        // should not have been called with the new query yet.
+        advanceTimeBy(50)
+        assertThat(vm.uiState.value.query).isEqualTo("foo")
+
+        advanceTimeBy(300)
+        advanceUntilIdle()
+        coVerify { taskRepository.observeTasks(setOf(TaskStatus.OPEN), "foo") }
+    }
+
+    @Test
+    fun `updateStatus delegates to repository`() = runTest(testDispatcher) {
+        coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
+        coEvery { taskRepository.updateStatus(any(), any()) } returns Unit
+
+        val vm = TaskListViewModel(taskRepository, syncRepository)
+        advanceUntilIdle()
+
+        vm.updateStatus("t1", TaskStatus.DONE)
+        advanceUntilIdle()
+
+        coVerify { taskRepository.updateStatus("t1", TaskStatus.DONE) }
+    }
+
+    @Test
+    fun `repository error surfaces in uiState`() = runTest(testDispatcher) {
+        coEvery { taskRepository.observeTasks(any(), any()) } throws IllegalStateException("boom")
+
+        val vm = TaskListViewModel(taskRepository, syncRepository)
+        advanceUntilIdle()
+
+        assertThat(vm.uiState.value.error).isEqualTo("boom")
+    }
+
+    @Test
+    fun `clearError resets error state`() = runTest(testDispatcher) {
+        coEvery { taskRepository.observeTasks(any(), any()) } throws IllegalStateException("boom")
+
+        val vm = TaskListViewModel(taskRepository, syncRepository)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.error).isNotNull()
+
+        vm.clearError()
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.error).isNull()
+    }
+}

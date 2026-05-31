@@ -7,8 +7,19 @@ import java.time.Instant
 
 @Dao
 interface EventDao {
-    @Query("SELECT * FROM events WHERE isDeleted = 0 AND startAt >= :from AND endAt <= :to ORDER BY startAt ASC")
+    @Query("SELECT * FROM events WHERE isDeleted = 0 AND startAt < :to AND endAt >= :from ORDER BY startAt ASC")
     fun getEventsInRange(from: Instant, to: Instant): Flow<List<EventEntity>>
+
+    /**
+     * One-shot query used by home-screen widgets (Glance) and other non-Flow callers.
+     * Returns events that overlap the [from, to] window so multi-day events are not missed.
+     */
+    @Query(
+        "SELECT * FROM events WHERE isDeleted = 0 " +
+            "AND startAt < :to AND endAt >= :from " +
+            "ORDER BY startAt ASC LIMIT :limit"
+    )
+    suspend fun getEventsBetween(from: Instant, to: Instant, limit: Int = 200): List<EventEntity>
 
     @Query("SELECT * FROM events WHERE id = :id AND isDeleted = 0")
     suspend fun getEventById(id: String): EventEntity?

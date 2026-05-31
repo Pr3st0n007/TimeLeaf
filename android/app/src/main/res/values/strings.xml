@@ -1,4 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TimeLeaf</string>
+    <string name="month_calendar_widget_description">Monthly calendar with event dots</string>
+    <string name="agenda_widget_description">Upcoming events list</string>
+
+    <!-- Tasks screen -->
+    <string name="tasks_title">Tasks</string>
+    <string name="tasks_search_placeholder">Search tasks</string>
+    <string name="tasks_search_label">Search</string>
+    <string name="tasks_clear_search">Clear search</string>
+    <string name="tasks_filter_label">Filter</string>
+    <string name="tasks_empty_with_filters">No tasks match your filters</string>
+    <string name="tasks_empty_default">No tasks yet. Tap + to create one.</string>
+    <string name="tasks_new">New task</string>
+    <string name="tasks_edit">Edit task</string>
+    <string name="tasks_create_action">Create task</string>
+    <string name="tasks_delete_action">Delete task</string>
+    <string name="tasks_delete_confirm_title">Delete task?</string>
+    <string name="tasks_delete_confirm_body">This will remove the task for everyone with access.</string>
+    <string name="tasks_save">Save</string>
+    <string name="tasks_create">Create</string>
+    <string name="tasks_cancel">Cancel</string>
+    <string name="tasks_delete">Delete</string>
+    <string name="tasks_saving">Saving…</string>
+    <string name="tasks_deleting">Deleting…</string>
+    <string name="tasks_field_title">Title</string>
+    <string name="tasks_field_description">Description</string>
+    <string name="tasks_field_calendar">Calendar</string>
+    <string name="tasks_field_priority">Priority</string>
+    <string name="tasks_field_status">Status</string>
+    <string name="tasks_field_assignee">Assigned to (user ID)</string>
+    <string name="tasks_field_due_date">Due date</string>
+    <string name="tasks_field_due_date_clear">Clear due date</string>
+    <string name="tasks_filter_open">To Do</string>
+    <string name="tasks_filter_in_progress">In Progress</string>
+    <string name="tasks_filter_done">Done</string>
+    <string name="tasks_filter_cancelled">Cancelled</string>
+    <string name="tasks_priority_low">Low</string>
+    <string name="tasks_priority_medium">Medium</string>
+    <string name="tasks_priority_high">High</string>
+    <string name="tasks_priority_urgent">Urgent</string>
+    <string name="tasks_no_calendar">No calendar</string>
+    <string name="tasks_no_calendars_warning">No calendars available. Create one in Settings first.</string>
+    <string name="tasks_load_error">Failed to load tasks</string>
+    <string name="tasks_save_error_create">Failed to create task</string>
+    <string name="tasks_save_error_update">Failed to update task</string>
+    <string name="tasks_save_error_delete">Failed to delete task</string>
+    <string name="tasks_due_prefix">Due: %1$s</string>
 </resources>

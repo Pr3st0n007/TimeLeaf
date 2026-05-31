@@ -9,6 +9,10 @@ interface CalendarDao {
     @Query("SELECT * FROM calendars WHERE isDirty = 0 OR isDirty = 1")
     fun getAllCalendars(): Flow<List<CalendarEntity>>
 
+    /** One-shot variant for non-Flow callers (e.g. Glance widgets). */
+    @Query("SELECT * FROM calendars")
+    suspend fun getAllCalendarsOnce(): List<CalendarEntity>
+
     @Query("SELECT * FROM calendars WHERE id = :id")
     suspend fun getCalendarById(id: String): CalendarEntity?
 

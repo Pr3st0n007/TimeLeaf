@@ -5,6 +5,7 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.*
+import kotlin.jvm.JvmSuppressWildcards
 
 data class ApiResponse<T>(
     val data: T?,
@@ -92,8 +93,23 @@ interface TimeLeafApi {
     @GET("api/v1/auth/me")
     suspend fun getMe(): ApiResponse<UserDto>
 
+    @PATCH("api/v1/users/me")
+        suspend fun updateMe(@Body changes: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<UserDto>
+
     @GET("api/v1/calendars")
     suspend fun getCalendars(): ApiResponse<List<CalendarDto>>
+
+    @POST("api/v1/calendars")
+        suspend fun createCalendar(@Body calendar: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<CalendarDto>
+
+    @PATCH("api/v1/calendars/{id}")
+    suspend fun updateCalendar(
+        @Path("id") id: String,
+           @Body changes: Map<String, @JvmSuppressWildcards Any?>,
+    ): ApiResponse<CalendarDto>
+
+    @DELETE("api/v1/calendars/{id}")
+    suspend fun deleteCalendar(@Path("id") id: String): ApiResponse<Map<String, String>>
 
     @GET("api/v1/events")
     suspend fun getEvents(
@@ -103,13 +119,13 @@ interface TimeLeafApi {
     ): ApiResponse<List<EventDto>>
 
     @POST("api/v1/events")
-    suspend fun createEvent(@Body event: Map<String, Any?>): ApiResponse<EventDto>
+        suspend fun createEvent(@Body event: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<EventDto>
 
     @PATCH("api/v1/events/{id}")
     suspend fun updateEvent(
         @Path("id") id: String,
         @Query("scope") scope: String = "this",
-        @Body changes: Map<String, Any?>,
+           @Body changes: Map<String, @JvmSuppressWildcards Any?>,
     ): ApiResponse<EventDto>
 
     @DELETE("api/v1/events/{id}")
@@ -124,12 +140,12 @@ interface TimeLeafApi {
     ): ApiResponse<List<TaskDto>>
 
     @POST("api/v1/tasks")
-    suspend fun createTask(@Body task: Map<String, Any?>): ApiResponse<TaskDto>
+        suspend fun createTask(@Body task: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<TaskDto>
 
     @PATCH("api/v1/tasks/{id}")
     suspend fun updateTask(
         @Path("id") id: String,
-        @Body changes: Map<String, Any?>,
+           @Body changes: Map<String, @JvmSuppressWildcards Any?>,
     ): ApiResponse<TaskDto>
 
     @DELETE("api/v1/tasks/{id}")
