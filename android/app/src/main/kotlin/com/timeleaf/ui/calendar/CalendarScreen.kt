@@ -45,6 +45,9 @@ fun CalendarScreen(
     var showViewModePicker by remember { mutableStateOf(false) }
     var showEventEditor by remember { mutableStateOf(false) }
     var editingEvent by remember { mutableStateOf<Event?>(null) }
+    // Pre-filled times for new events created via long-press on the week view.
+    var creatingStartTime by remember { mutableStateOf<LocalTime?>(null) }
+    var creatingEndTime by remember { mutableStateOf<LocalTime?>(null) }
 
     val context = LocalContext.current
     val deps = remember(context) { context.uiDeps() }
@@ -244,7 +247,39 @@ fun CalendarScreen(
                         viewMode = ViewMode.DAY
                     },
                 )
-                ViewMode.WEEK -> WeekView(selectedDate, events)
+                ViewMode.WEEK -> WeekView(
+                    currentDate = selectedDate,
+                    eventsLoader = { day ->
+                        val dayStart = day.atStartOfDay(zone).toInstant()
+                        val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant()
+                        events.filter {
+                            it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd)
+                        }
+                    },
+                    calendarsById = calendarsById,
+                    fallbackColor = fallbackColor,
+                    onWeekChanged = { newMonday ->
+                        // Keep selectedDate in the same week so the header label and
+                        // the events query window track the visible page.
+                        val currentMonday = selectedDate.minusDays(
+                            (selectedDate.dayOfWeek.value - 1).toLong()
+                        )
+                        if (newMonday != currentMonday) {
+                            selectedDate = newMonday
+                        }
+                    },
+                    onEventClick = { event ->
+                        editingEvent = event
+                        showEventEditor = true
+                    },
+                    onCreateAt = { date, time ->
+                        selectedDate = date
+                        editingEvent = null
+                        creatingStartTime = time
+                        creatingEndTime = time.plusHours(1)
+                        showEventEditor = true
+                    },
+                )
                 ViewMode.DAY -> DayView(
                     currentDate = selectedDate,
                     events = events,
@@ -305,13 +340,19 @@ fun CalendarScreen(
         EventEditorDialog(
             initialDate = selectedDate,
             existingEvent = editingEvent,
+            initialStartTime = creatingStartTime,
+            initialEndTime = creatingEndTime,
             onDismiss = {
                 showEventEditor = false
                 editingEvent = null
+                creatingStartTime = null
+                creatingEndTime = null
             },
             onSaved = {
                 showEventEditor = false
                 editingEvent = null
+                creatingStartTime = null
+                creatingEndTime = null
                 refreshTick++
             },
         )
@@ -465,17 +506,6 @@ fun MonthView(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun WeekView(currentDate: LocalDate, events: List<Event>) {
-    // TODO: Implement week view
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Text("Week View - Coming Soon", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
