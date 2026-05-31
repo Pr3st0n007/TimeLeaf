@@ -71,4 +71,56 @@
     <string name="register_error_network">Network error. Please check your connection.</string>
     <string name="register_error_server">Server error. Please try again later.</string>
     <string name="register_error_generic">Something went wrong. Please try again.</string>
+
+    <!-- Calendars list -->
+    <string name="calendars_title">Kalender</string>
+    <string name="calendars_empty">Noch keine Kalender</string>
+    <string name="calendars_pending_invites">Ausstehende Einladungen</string>
+    <string name="calendars_pending_count">%1$d ausstehend</string>
+
+    <!-- Calendar detail -->
+    <string name="calendar_detail_members">Mitglieder</string>
+    <string name="calendar_detail_description_hint">Beschreibung hinzufügen</string>
+    <string name="calendar_detail_edit">Bearbeiten</string>
+    <string name="calendar_detail_invite">Einladen</string>
+    <string name="calendar_detail_leave">Kalender verlassen</string>
+    <string name="calendar_detail_delete">Kalender löschen</string>
+    <string name="calendar_detail_loading">Wird geladen…</string>
+
+    <!-- Member roles -->
+    <string name="role_owner">Owner</string>
+    <string name="role_member">Editor</string>
+
+    <!-- Member actions -->
+    <string name="member_action_make_owner">Zum Owner machen</string>
+    <string name="member_action_make_member">Zum Editor machen</string>
+    <string name="member_action_remove">Entfernen</string>
+    <string name="member_actions_label">Mitglieder-Aktionen</string>
+
+    <!-- Invite dialog -->
+    <string name="invite_dialog_title">Mitglied einladen</string>
+    <string name="invite_dialog_email">E-Mail</string>
+    <string name="invite_dialog_send">Senden</string>
+    <string name="invite_dialog_cancel">Abbrechen</string>
+    <string name="invite_dialog_email_invalid">Bitte eine gültige E-Mail-Adresse eingeben</string>
+    <string name="invite_dialog_user_not_found">Benutzer nicht gefunden</string>
+    <string name="invite_dialog_already_member">Bereits Mitglied oder eingeladen</string>
+
+    <!-- Edit dialog -->
+    <string name="edit_dialog_title">Kalender bearbeiten</string>
+    <string name="edit_dialog_description">Beschreibung</string>
+    <string name="edit_dialog_duration">Standard-Event-Dauer (Minuten)</string>
+    <string name="edit_dialog_start_hour">Standard-Start-Stunde (0–23)</string>
+    <string name="edit_dialog_save">Speichern</string>
+    <string name="edit_dialog_cancel">Abbrechen</string>
+
+    <!-- Invites screen -->
+    <string name="invites_title">Einladungen</string>
+    <string name="invites_empty">Keine ausstehenden Einladungen</string>
+    <string name="invites_accept">Annehmen</string>
+    <string name="invites_decline">Ablehnen</string>
+
+    <!-- Common -->
+    <string name="common_error_generic">Etwas ist schiefgelaufen</string>
+    <string name="common_back">Zurück</string>
 </resources>

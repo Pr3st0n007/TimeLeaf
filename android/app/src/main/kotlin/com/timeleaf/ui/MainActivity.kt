@@ -25,6 +25,7 @@ import com.timeleaf.ui.auth.RegisterScreen
 import com.timeleaf.ui.auth.SplashScreen
 import com.timeleaf.ui.calendar.CalendarScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
+import com.timeleaf.ui.settings.CalendarDetailScreen
 import com.timeleaf.ui.settings.CalendarsScreen
 import com.timeleaf.ui.settings.ProfileScreen
 import com.timeleaf.ui.settings.SettingsScreen
@@ -104,6 +105,10 @@ class MainActivity : ComponentActivity() {
                             }
                             composable(Screen.Profile.route) { ProfileScreen(navController) }
                             composable(Screen.Calendars.route) { CalendarsScreen(navController) }
+                            composable(
+                                route = "calendar_detail/{calendarId}",
+                                arguments = listOf(navArgument("calendarId") { type = NavType.StringType }),
+                            ) { CalendarDetailScreen(navController) }
                             
                             // Deep link routes
                             composable(
