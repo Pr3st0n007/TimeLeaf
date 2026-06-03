@@ -89,6 +89,9 @@ class MainActivity : FragmentActivity() {
         // Ensure periodic sync is scheduled if the user is logged in.
         if (SessionStore.hasSession(this)) {
             syncRepository.schedulePeriodicSync()
+            lifecycleScope.launch {
+                runCatching { syncRepository.pullAll(force = false) }
+            }
         }
 
         setContent {

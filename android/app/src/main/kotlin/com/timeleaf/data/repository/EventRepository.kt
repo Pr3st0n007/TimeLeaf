@@ -44,7 +44,22 @@ class EventRepository @Inject constructor(
 ) {
     fun getEventsInRange(from: Instant, to: Instant): Flow<List<Event>> {
         return eventDao.getEventsInRange(from, to).map { entities ->
-            entities.map { it.toDomain() }
+            entities.flatMap { entity ->
+                val master = entity.toDomain()
+                val rule = RecurrenceRule.parseOrNull(entity.recurrenceRule)
+                if (rule == null) {
+                    listOf(master)
+                } else {
+                    val duration = java.time.Duration.between(entity.startAt, entity.endAt)
+                    rule.expand(entity.startAt, from, to).map { occurrenceStart ->
+                        master.copy(
+                            startAt = occurrenceStart,
+                            endAt = occurrenceStart.plus(duration),
+                            occurrenceStartAt = occurrenceStart
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -60,6 +75,10 @@ class EventRepository @Inject constructor(
         val toStr = to.toString()
         for (calendarId in calendarIds) {
             val response = api.getEvents(calendarId, fromStr, toStr)
+            if (response.error != null) {
+                android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId: ${response.error.message}")
+                continue
+            }
             val dtos = response.data.orEmpty()
             if (dtos.isEmpty()) continue
             val entities = dtos.map { dto ->
@@ -69,18 +88,23 @@ class EventRepository @Inject constructor(
                     createdBy = dto.created_by,
                     title = dto.title,
                     description = dto.description,
-                    startAt = Instant.parse(dto.start_at),
-                    endAt = Instant.parse(dto.end_at),
+                    startAt = parseInstant(dto.start_at, now),
+                    endAt = parseInstant(dto.end_at, now.plusSeconds(3600)),
                     allDay = dto.all_day,
                     location = dto.location,
+                    url = dto.url,
+                    labelColor = dto.label_color,
                     recurrenceRule = dto.recurrence_rule,
+                    recurrenceUntil = dto.recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it) }
+                        ?: RecurrenceRule.parseOrNull(dto.recurrence_rule)?.until,
+                    reminderOffsets = dto.reminder_offsets ?: emptyList(),
                     status = dto.status,
                     version = dto.version,
                     syncedAt = now,
                     isDirty = false,
                     isDeleted = false,
-                    createdAt = Instant.parse(dto.created_at),
-                    updatedAt = Instant.parse(dto.updated_at),
+                    createdAt = parseInstant(dto.created_at, now),
+                    updatedAt = parseInstant(dto.updated_at, now),
                 )
             }
             eventDao.upsertAll(entities)
@@ -338,7 +362,20 @@ class EventRepository @Inject constructor(
         version = version,
         syncedAt = syncedAt,
         isDirty = isDirty,
+        occurrenceStartAt = null,
     )
+
+    private fun parseInstant(value: String?, fallback: Instant = Instant.now()): Instant {
+        if (value.isNullOrBlank()) return fallback
+        return runCatching { Instant.parse(value) }
+            .getOrElse {
+                runCatching {
+                    // Try parsing without Z (assume UTC)
+                    java.time.LocalDateTime.parse(value.replace(" ", "T"))
+                        .toInstant(java.time.ZoneOffset.UTC)
+                }.getOrDefault(fallback)
+            }
+    }
 
     private fun EventStatus.apiValue(): String = when (this) {
         EventStatus.CONFIRMED -> "confirmed"

@@ -1,8 +1,11 @@
 package com.timeleaf.util
 
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 
 /**
  * Minimal RRULE (RFC 5545) builder/parser covering the presets exposed by
@@ -22,12 +25,21 @@ data class RecurrenceRule(
 ) {
     enum class Frequency { DAILY, WEEKLY, MONTHLY, YEARLY }
 
-    enum class Weekday(val token: String) {
-        MO("MO"), TU("TU"), WE("WE"), TH("TH"), FR("FR"), SA("SA"), SU("SU");
+    enum class Weekday(val token: String, val javaDay: java.time.DayOfWeek) {
+        MO("MO", java.time.DayOfWeek.MONDAY),
+        TU("TU", java.time.DayOfWeek.TUESDAY),
+        WE("WE", java.time.DayOfWeek.WEDNESDAY),
+        TH("TH", java.time.DayOfWeek.THURSDAY),
+        FR("FR", java.time.DayOfWeek.FRIDAY),
+        SA("SA", java.time.DayOfWeek.SATURDAY),
+        SU("SU", java.time.DayOfWeek.SUNDAY);
 
         companion object {
             fun fromToken(token: String): Weekday? =
                 entries.firstOrNull { it.token == token.uppercase() }
+            
+            fun fromJava(day: java.time.DayOfWeek): Weekday =
+                entries.first { it.javaDay == day }
         }
     }
 
@@ -40,6 +52,75 @@ data class RecurrenceRule(
         if (byMonthDay != null) require(byMonthDay in 1..31) {
             "BYMONTHDAY must be between 1 and 31"
         }
+    }
+
+    /**
+     * Expands the rule into a list of start times between [rangeStart] and [rangeEnd].
+     * [baseStart] is the start time of the first occurrence in the series.
+     */
+    fun expand(
+        baseStart: Instant,
+        rangeStart: Instant,
+        rangeEnd: Instant,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): List<Instant> {
+        val occurrences = mutableListOf<Instant>()
+        var current = baseStart.atZone(zoneId)
+        val untilLimit = until?.atZone(zoneId)
+        var countRemaining = count ?: Int.MAX_VALUE
+
+        // The first occurrence is always baseStart, regardless of BYDAY etc.
+        // according to many implementations, but RFC 5545 says baseStart MUST 
+        // match the rule. We'll assume it matches and check if it's in range.
+        
+        fun addIfInRange(time: ZonedDateTime): Boolean {
+            val instant = time.toInstant()
+            if (untilLimit != null && instant.isAfter(untilLimit.toInstant())) return false
+            if (!instant.isBefore(rangeStart) && !instant.isAfter(rangeEnd)) {
+                occurrences.add(instant)
+            }
+            countRemaining--
+            return countRemaining > 0
+        }
+
+        // Fast-forward to the start of the range if possible to avoid huge loops
+        // (especially for DAILY with long spans), but be careful with COUNT.
+        // For simplicity and correctness with COUNT, we iterate from baseStart.
+        
+        var iter = current
+        while (countRemaining > 0) {
+            val instant = iter.toInstant()
+            if (untilLimit != null && instant.isAfter(untilLimit.toInstant())) break
+            
+            if (frequency == Frequency.WEEKLY && byDay.isNotEmpty()) {
+                // Handle multiple days per week
+                val weekStart = iter.with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+                val weekDays = byDay.map { it.javaDay }.sorted()
+                for (day in weekDays) {
+                    val occurrence = weekStart.with(TemporalAdjusters.nextOrSame(day))
+                    if (occurrence.toInstant().isBefore(baseStart)) continue
+                    if (untilLimit != null && occurrence.toInstant().isAfter(untilLimit.toInstant())) break
+                    if (!addIfInRange(occurrence)) break
+                }
+                iter = iter.plusWeeks(interval.toLong())
+            } else {
+                if (!addIfInRange(iter)) break
+                
+                iter = when (frequency) {
+                    Frequency.DAILY -> iter.plusDays(interval.toLong())
+                    Frequency.WEEKLY -> iter.plusWeeks(interval.toLong())
+                    Frequency.MONTHLY -> iter.plusMonths(interval.toLong())
+                    Frequency.YEARLY -> iter.plusYears(interval.toLong())
+                }
+            }
+            
+            // Safety break if we're past the range and not counting
+            if (count == null && iter.toInstant().isAfter(rangeEnd)) break
+            // Safety break for extreme cases
+            if (occurrences.size > 1000) break 
+        }
+
+        return occurrences
     }
 
     /** Returns the canonical RFC 5545 representation, e.g. `FREQ=WEEKLY;BYDAY=MO,WE;COUNT=8`. */

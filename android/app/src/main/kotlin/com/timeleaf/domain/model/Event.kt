@@ -21,6 +21,11 @@ data class Event(
     val version: Int,
     val syncedAt: Instant?,
     val isDirty: Boolean,
+    /**
+     * For recurring events, the start time of this specific occurrence.
+     * Matches the server's `occurrence_start` query param.
+     */
+    val occurrenceStartAt: Instant? = null,
 )
 
 enum class EventStatus { CONFIRMED, TENTATIVE, CANCELLED }

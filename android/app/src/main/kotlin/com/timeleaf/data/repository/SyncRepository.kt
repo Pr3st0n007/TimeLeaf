@@ -20,6 +20,7 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.sync.SseRemoteSink
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.notifications.ReminderScheduler
+import com.timeleaf.util.RecurrenceRule
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import javax.inject.Inject
@@ -174,39 +175,61 @@ class SyncRepository @Inject constructor(
     }
 }
 
-internal fun EventDto.toEntity(): EventEntity = EventEntity(
-    id = id,
-    calendarId = calendar_id,
-    createdBy = created_by,
-    title = title,
-    description = description,
-    startAt = Instant.parse(start_at),
-    endAt = Instant.parse(end_at),
-    allDay = all_day,
-    location = location,
-    recurrenceRule = recurrence_rule,
-    status = status,
-    version = version,
-    syncedAt = Instant.now(),
-    createdAt = Instant.parse(created_at),
-    updatedAt = Instant.parse(updated_at),
-)
+internal fun EventDto.toEntity(): EventEntity {
+    val now = Instant.now()
+    return EventEntity(
+        id = id,
+        calendarId = calendar_id,
+        createdBy = created_by,
+        title = title,
+        description = description,
+        startAt = parseInstant(start_at, now),
+        endAt = parseInstant(end_at, now.plusSeconds(3600)),
+        allDay = all_day,
+        location = location,
+        url = url,
+        labelColor = label_color,
+        recurrenceRule = recurrence_rule,
+        recurrenceUntil = recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it, now) }
+            ?: RecurrenceRule.parseOrNull(recurrence_rule)?.until,
+        reminderOffsets = reminder_offsets ?: emptyList(),
+        status = status,
+        version = version,
+        syncedAt = now,
+        createdAt = parseInstant(created_at, now),
+        updatedAt = parseInstant(updated_at, now),
+    )
+}
 
-internal fun TaskDto.toEntity(): TaskEntity = TaskEntity(
-    id = id,
-    calendarId = calendar_id,
-    createdBy = created_by,
-    assignedTo = assigned_to,
-    title = title,
-    description = description,
-    priority = priority,
-    dueDate = due_date,
-    status = status,
-    version = version,
-    syncedAt = Instant.now(),
-    createdAt = Instant.parse(created_at),
-    updatedAt = Instant.parse(updated_at),
-)
+private fun parseInstant(value: String?, fallback: Instant): Instant {
+    if (value.isNullOrBlank()) return fallback
+    return runCatching { Instant.parse(value) }
+        .getOrElse {
+            runCatching {
+                java.time.LocalDateTime.parse(value.replace(" ", "T"))
+                    .toInstant(java.time.ZoneOffset.UTC)
+            }.getOrDefault(fallback)
+        }
+}
+
+internal fun TaskDto.toEntity(): TaskEntity {
+    val now = Instant.now()
+    return TaskEntity(
+        id = id,
+        calendarId = calendar_id,
+        createdBy = created_by,
+        assignedTo = assigned_to,
+        title = title,
+        description = description,
+        priority = priority,
+        dueDate = due_date,
+        status = status,
+        version = version,
+        syncedAt = now,
+        createdAt = parseInstant(created_at, now),
+        updatedAt = parseInstant(updated_at, now),
+    )
+}
 
 internal fun CalendarDto.toEntity(): CalendarEntity = CalendarEntity(
     id = id,

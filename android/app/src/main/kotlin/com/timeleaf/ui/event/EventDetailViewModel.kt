@@ -136,4 +136,5 @@ private fun com.timeleaf.data.db.entity.EventEntity.toDomain(): Event = Event(
     version = version,
     syncedAt = syncedAt,
     isDirty = isDirty,
+    occurrenceStartAt = null,
 )

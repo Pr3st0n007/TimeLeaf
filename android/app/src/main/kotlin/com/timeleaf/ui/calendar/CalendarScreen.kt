@@ -445,9 +445,11 @@ fun MonthView(
                 week.forEach { date ->
                     val isCurrentMonth = date.month == currentDate.month
                     val isToday = date == LocalDate.now()
+                    val zone = ZoneId.systemDefault()
+                    val dayStart = date.atStartOfDay(zone).toInstant()
+                    val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
                     val dayEvents = events.filter {
-                        val eventDate = it.startAt.atZone(ZoneId.systemDefault()).toLocalDate()
-                        eventDate == date
+                        it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd)
                     }
                     
                     Box(
@@ -517,9 +519,10 @@ fun DayView(
     fallbackColor: Color,
     onEventClick: (Event) -> Unit,
 ) {
+    val dayStart = currentDate.atStartOfDay(ZoneId.systemDefault()).toInstant()
+    val dayEnd = currentDate.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()
     val dayEvents = events.filter {
-        val eventDate = it.startAt.atZone(ZoneId.systemDefault()).toLocalDate()
-        eventDate == currentDate
+        it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd)
     }
     
     LazyColumn(
