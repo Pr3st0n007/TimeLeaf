@@ -2,6 +2,7 @@ package com.timeleaf.di
 
 import android.content.Context
 import androidx.room.Room
+import com.timeleaf.data.db.ALL_MIGRATIONS
 import com.timeleaf.data.db.TimeLeafDatabase
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.EventDao
@@ -24,7 +25,9 @@ object DatabaseModule {
             context,
             TimeLeafDatabase::class.java,
             TimeLeafDatabase.DATABASE_NAME
-        ).build()
+        )
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
 
     @Provides
     fun provideEventDao(db: TimeLeafDatabase): EventDao = db.eventDao()

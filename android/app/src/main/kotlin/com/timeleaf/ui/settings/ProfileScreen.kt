@@ -122,7 +122,7 @@ fun ProfileScreen(navController: NavController) {
                     enabled = !useBrowserTimezone,
                     label = { Text("Default timezone") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = tzMenuOpen) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, !useBrowserTimezone).fillMaxWidth(),
                 )
                 ExposedDropdownMenu(
                     expanded = tzMenuOpen,

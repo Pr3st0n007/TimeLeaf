@@ -151,7 +151,7 @@ fun EventEditorDialog(
                         readOnly = true,
                         label = { Text("Calendar") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = calendarMenuOpen) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
                         expanded = calendarMenuOpen,

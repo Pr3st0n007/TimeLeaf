@@ -129,7 +129,7 @@ fun TaskEditorDialog(
                         readOnly = true,
                         label = { Text(stringResource(R.string.tasks_field_calendar)) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = calendarMenuOpen) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
                         expanded = calendarMenuOpen,
@@ -164,7 +164,7 @@ fun TaskEditorDialog(
                         readOnly = true,
                         label = { Text(stringResource(R.string.tasks_field_priority)) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = priorityMenuOpen) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
                         expanded = priorityMenuOpen,
@@ -192,7 +192,7 @@ fun TaskEditorDialog(
                         readOnly = true,
                         label = { Text(stringResource(R.string.tasks_field_status)) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = statusMenuOpen) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
                         expanded = statusMenuOpen,

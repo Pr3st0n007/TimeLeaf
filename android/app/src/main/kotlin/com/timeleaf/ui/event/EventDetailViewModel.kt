@@ -134,4 +134,6 @@ private fun com.timeleaf.data.db.entity.EventEntity.toDomain(): Event = Event(
     reminderOffsets = reminderOffsets,
     status = runCatching { EventStatus.valueOf(status.uppercase()) }.getOrDefault(EventStatus.CONFIRMED),
     version = version,
+    syncedAt = syncedAt,
+    isDirty = isDirty,
 )
