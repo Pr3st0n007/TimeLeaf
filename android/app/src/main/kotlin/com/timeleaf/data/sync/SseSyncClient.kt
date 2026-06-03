@@ -3,6 +3,8 @@ package com.timeleaf.data.sync
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import com.timeleaf.BuildConfig
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.EventCommentDto
 import com.timeleaf.data.network.EventDto
@@ -88,7 +90,7 @@ class SseSyncClient internal constructor(
     private val backoff: (Int) -> Long,
 ) {
     @Inject constructor(
-        @ApplicationContext @Suppress("UNUSED_PARAMETER") context: Context,
+        @ApplicationContext context: Context,
         syncRepository: SyncRepository,
     ) : this(
         sink = syncRepository,
@@ -98,7 +100,11 @@ class SseSyncClient internal constructor(
             .build(),
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         backoff = ::computeBackoffMs,
-    )
+    ) {
+        val baseUrl = SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)
+        val token = SessionStore.accessToken(context)
+        configure(baseUrl, token)
+    }
 
     private val gson = Gson()
 

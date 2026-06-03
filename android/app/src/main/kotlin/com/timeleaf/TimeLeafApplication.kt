@@ -1,6 +1,8 @@
 package com.timeleaf
 
 import android.app.Application
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.work.Configuration
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.ui.auth.BiometricLockController
 import com.timeleaf.ui.auth.BiometricLockLifecycleObserver
@@ -13,12 +15,28 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @HiltAndroidApp
-class TimeLeafApplication : Application() {
+class TimeLeafApplication : Application(), Configuration.Provider {
     @Inject lateinit var biometricLockController: BiometricLockController
     @Inject lateinit var biometricLockLifecycleObserver: BiometricLockLifecycleObserver
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setWorkerFactory(
+                dagger.hilt.android.EntryPointAccessors.fromApplication(
+                    this,
+                    WorkManagerEntryPoint::class.java
+                ).workerFactory()
+            )
+            .build()
+
+    @dagger.hilt.EntryPoint
+    @dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+    interface WorkManagerEntryPoint {
+        fun workerFactory(): HiltWorkerFactory
+    }
 
     override fun onCreate() {
         super.onCreate()

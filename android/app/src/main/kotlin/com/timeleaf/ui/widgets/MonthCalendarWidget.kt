@@ -161,79 +161,81 @@ class MonthCalendarWidget : GlanceAppWidget() {
                 }
             }
             
-            weeks.forEach { week ->
-                Row(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .padding(vertical = 2.dp)
-                ) {
-                    week.forEach { date ->
-                        val isCurrentMonth = date.month == currentDate.month
-                        val isToday = date == LocalDate.now()
-                        
-                        Box(
-                            modifier = GlanceModifier
-                                .defaultWeight()
-                                .fillMaxHeight()
-                                .padding(1.dp)
-                                .cornerRadius(4.dp)
-                                .then(
-                                    if (isToday) GlanceModifier.background(
-                                        ColorProvider(androidx.compose.ui.graphics.Color(0xFFE8F5E9))
-                                    ) else GlanceModifier
-                                )
-                                .then(
-                                    if (isCurrentMonth) GlanceModifier.clickable(
-                                        androidx.glance.appwidget.action.actionStartActivity(
-                                            Intent(
-                                                Intent.ACTION_VIEW,
-                                                Uri.parse("timeleaf://calendar?date=${date}")
-                                            ).apply {
-                                                setPackage(context.packageName)
+            Column(modifier = GlanceModifier.fillMaxWidth()) {
+                weeks.forEach { week ->
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .height(32.dp)
+                            .padding(vertical = 2.dp)
+                    ) {
+                        week.forEach { date ->
+                            val isCurrentMonth = date.month == currentDate.month
+                            val isToday = date == LocalDate.now()
+                            
+                            Box(
+                                modifier = GlanceModifier
+                                    .defaultWeight()
+                                    .fillMaxHeight()
+                                    .padding(1.dp)
+                                    .cornerRadius(4.dp)
+                                    .then(
+                                        if (isToday) GlanceModifier.background(
+                                            ColorProvider(androidx.compose.ui.graphics.Color(0xFFE8F5E9))
+                                        ) else GlanceModifier
+                                    )
+                                    .then(
+                                        if (isCurrentMonth) GlanceModifier.clickable(
+                                            androidx.glance.appwidget.action.actionStartActivity(
+                                                Intent(
+                                                    Intent.ACTION_VIEW,
+                                                    Uri.parse("timeleaf://calendar?date=${date}")
+                                                ).apply {
+                                                    setPackage(context.packageName)
+                                                }
+                                            )
+                                        ) else GlanceModifier
+                                    ),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = GlanceModifier.padding(2.dp)
+                                ) {
+                                    Text(
+                                        date.dayOfMonth.toString(),
+                                        style = TextStyle(
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                            color = when {
+                                                isToday -> colorScheme.primary
+                                                !isCurrentMonth -> ColorProvider(
+                                                    androidx.compose.ui.graphics.Color(0xFF9CA3AF)
+                                                )
+                                                else -> colorScheme.onSurface
                                             }
                                         )
-                                    ) else GlanceModifier
-                                ),
-                            contentAlignment = Alignment.TopCenter
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = GlanceModifier.padding(2.dp)
-                            ) {
-                                Text(
-                                    date.dayOfMonth.toString(),
-                                    style = TextStyle(
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                                        color = when {
-                                            isToday -> colorScheme.primary
-                                            !isCurrentMonth -> ColorProvider(
-                                                androidx.compose.ui.graphics.Color(0xFF9CA3AF)
-                                            )
-                                            else -> colorScheme.onSurface
-                                        }
                                     )
-                                )
-                                
-                                // Real event dots, up to 3 per day (one per calendar color).
-                                Spacer(modifier = GlanceModifier.height(2.dp))
-                                Row(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = GlanceModifier.fillMaxWidth()
-                                ) {
-                                    if (isCurrentMonth) {
-                                        val colors = dayColors[date].orEmpty()
-                                        colors.forEachIndexed { index, hex ->
-                                            if (index > 0) {
-                                                Spacer(modifier = GlanceModifier.width(2.dp))
+                                    
+                                    // Real event dots, up to 3 per day (one per calendar color).
+                                    Spacer(modifier = GlanceModifier.height(2.dp))
+                                    Row(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = GlanceModifier.fillMaxWidth()
+                                    ) {
+                                        if (isCurrentMonth) {
+                                            val colors = dayColors[date].orEmpty()
+                                            colors.forEachIndexed { index, hex ->
+                                                if (index > 0) {
+                                                    Spacer(modifier = GlanceModifier.width(2.dp))
+                                                }
+                                                Box(
+                                                    modifier = GlanceModifier
+                                                        .size(4.dp)
+                                                        .cornerRadius(2.dp)
+                                                        .background(ColorProvider(parseCalendarColor(hex)))
+                                                ) {}
                                             }
-                                            Box(
-                                                modifier = GlanceModifier
-                                                    .size(4.dp)
-                                                    .cornerRadius(2.dp)
-                                                    .background(ColorProvider(parseCalendarColor(hex)))
-                                            ) {}
                                         }
                                     }
                                 }

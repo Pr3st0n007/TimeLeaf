@@ -16,6 +16,7 @@ import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.LoginRequest
 import com.timeleaf.data.network.createApiClient
 import com.timeleaf.ui.Screen
+import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
@@ -156,6 +157,7 @@ fun LoginScreen(navController: NavController) {
                                     displayName = auth.user.display_name,
                                     email = auth.user.email,
                                 )
+                                context.uiDeps().syncRepository().schedulePeriodicSync()
                                 navController.navigate(Screen.Calendar.route) {
                                     popUpTo(Screen.Login.route) { inclusive = true }
                                 }

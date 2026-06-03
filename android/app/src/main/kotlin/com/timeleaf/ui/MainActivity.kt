@@ -29,6 +29,7 @@ import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.sync.SseSyncClient
 import com.timeleaf.push.PushRegistration
 import com.timeleaf.ui.auth.BiometricGate
@@ -76,6 +77,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var pushRegistration: PushRegistration
     @Inject lateinit var biometricLockController: BiometricLockController
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
+    @Inject lateinit var syncRepository: SyncRepository
 
     private var pendingStopJob: Job? = null
 
@@ -83,6 +85,11 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         // Forward QuickAdd / reminder intent extras onto the in-app buses.
         handleAppIntent(intent)
+        
+        // Ensure periodic sync is scheduled if the user is logged in.
+        if (SessionStore.hasSession(this)) {
+            syncRepository.schedulePeriodicSync()
+        }
 
         setContent {
             val context = LocalContext.current
@@ -211,6 +218,12 @@ class MainActivity : FragmentActivity() {
         // Foreground: cancel any scheduled SSE stop and ensure the stream is live.
         pendingStopJob?.cancel()
         pendingStopJob = null
+        
+        // Ensure the client has the latest base URL and token before starting.
+        val token = SessionStore.accessToken(this)
+        val baseUrl = SessionStore.serverBaseUrl(this, com.timeleaf.BuildConfig.API_BASE_URL)
+        sseSyncClient.configure(baseUrl, token)
+
         runCatching { sseSyncClient.start() }
         // UnifiedPush registration is idempotent; only attempt with a session.
         if (SessionStore.hasSession(this)) {
