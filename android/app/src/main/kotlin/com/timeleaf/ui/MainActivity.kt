@@ -30,7 +30,7 @@ import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.repository.SyncRepository
-import com.timeleaf.data.sync.SseSyncClient
+import com.timeleaf.data.sync.SseService
 import com.timeleaf.push.PushRegistration
 import com.timeleaf.ui.auth.BiometricGate
 import com.timeleaf.ui.auth.BiometricLockController
@@ -73,7 +73,6 @@ internal fun eventDetailRoute(eventId: String): String = "event_detail/$eventId"
 class MainActivity : FragmentActivity() {
 
     // d-d2 app-level integrations. All Hilt singletons; safe to inject here.
-    @Inject lateinit var sseSyncClient: SseSyncClient
     @Inject lateinit var pushRegistration: PushRegistration
     @Inject lateinit var biometricLockController: BiometricLockController
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
@@ -218,16 +217,13 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Foreground: cancel any scheduled SSE stop and ensure the stream is live.
+        // Foreground: ensure the SSE service is running.
         pendingStopJob?.cancel()
         pendingStopJob = null
+        if (SessionStore.hasSession(this)) {
+            SseService.start(this)
+        }
         
-        // Ensure the client has the latest base URL and token before starting.
-        val token = SessionStore.accessToken(this)
-        val baseUrl = SessionStore.serverBaseUrl(this, com.timeleaf.BuildConfig.API_BASE_URL)
-        sseSyncClient.configure(baseUrl, token)
-
-        runCatching { sseSyncClient.start() }
         // UnifiedPush registration is idempotent; only attempt with a session.
         if (SessionStore.hasSession(this)) {
             runCatching { pushRegistration.ensureRegistered() }
@@ -236,12 +232,12 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Backgrounded: keep SSE alive briefly so quick task-switches don't
+        // Backgrounded: keep SSE service running briefly so quick task-switches don't
         // churn the socket, then close it. The fallback WorkManager job remains.
         pendingStopJob?.cancel()
         pendingStopJob = lifecycleScope.launch {
             delay(SSE_GRACE_MS)
-            runCatching { sseSyncClient.stop() }
+            runCatching { SseService.stop(this@MainActivity) }
         }
     }
 
@@ -295,7 +291,7 @@ class MainActivity : FragmentActivity() {
         }
 
     companion object {
-        private const val SSE_GRACE_MS = 30_000L
+        private const val SSE_GRACE_MS = 10_000L  // 10 seconds grace period before stopping service
         /** Intent extra used by reminder PendingIntents to deep-link to an event. */
         const val EXTRA_EVENT_ID = "event_id"
     }

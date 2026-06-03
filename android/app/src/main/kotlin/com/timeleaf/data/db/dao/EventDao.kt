@@ -56,4 +56,24 @@ interface EventDao {
 
     @Query("DELETE FROM events WHERE id = :id")
     suspend fun delete(id: String)
+
+    /**
+     * Server-synced, non-dirty, single (non-recurring) events overlapping the
+     * [from, to] window that were last synced at or before [cutoff]. Used by
+     * range refresh to reconcile remote deletions: any returned id that the
+     * authoritative server response no longer contains has been deleted
+     * remotely and must be removed locally. The [cutoff] guard excludes events
+     * that arrived (e.g. via SSE) after the refresh snapshot was taken, so a
+     * concurrently created event is never mistaken for a remote deletion.
+     */
+    @Query("""
+        SELECT id FROM events
+        WHERE isDirty = 0 AND recurrenceRule IS NULL AND calendarId = :calendarId
+        AND startAt < :to AND endAt >= :from
+        AND syncedAt IS NOT NULL AND syncedAt <= :cutoff
+    """)
+    suspend fun getReconcilableIdsInRange(calendarId: String, from: Instant, to: Instant, cutoff: Instant): List<String>
+
+    @Query("DELETE FROM events WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
 }

@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -44,6 +45,8 @@ import androidx.navigation.NavController
 import com.timeleaf.R
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
+import com.timeleaf.data.sync.SseService
+import com.timeleaf.ui.uiDeps
 
 // TimeTree-inspired palette: dark background with green accents and rounded
 // fields. Kept private to this screen to avoid leaking ad-hoc colors.
@@ -61,6 +64,7 @@ fun RegisterScreen(
     navController: NavController,
     viewModel: RegisterViewModel = hiltViewModel(),
 ) {
+    val context = LocalContext.current
     val state by viewModel.state.collectAsState()
 
     var email by remember { mutableStateOf("") }
@@ -73,6 +77,11 @@ fun RegisterScreen(
 
     LaunchedEffect(state) {
         if (state is RegisterUiState.Success) {
+            val syncRepository = context.uiDeps().syncRepository()
+            syncRepository.schedulePeriodicSync()
+            SseService.start(context)
+            runCatching { syncRepository.pullAll(force = false) }
+
             navController.navigate("calendar") {
                 popUpTo("login") { inclusive = true }
             }

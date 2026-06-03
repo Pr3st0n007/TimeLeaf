@@ -59,6 +59,7 @@ interface SseRemoteSink {
     suspend fun applyRemoteTask(dto: TaskDto)
     suspend fun applyRemoteTaskDelete(taskId: String)
     suspend fun applyRemoteCalendar(dto: CalendarDto)
+    suspend fun applyRemoteCalendarDelete(calendarId: String)
     suspend fun applyRemoteNotification(dto: NotificationDto)
     suspend fun applyRemoteMembershipChange()
     suspend fun applyRemoteCommentUpsert(eventId: String, dto: EventCommentDto)
@@ -246,6 +247,8 @@ class SseSyncClient internal constructor(
             TYPE_MEMBERSHIP_CHANGED -> sink.applyRemoteMembershipChange()
             TYPE_CALENDAR_UPSERTED ->
                 handleCalendarPayload(payload.getAsJsonObject("payload"))
+            TYPE_CALENDAR_DELETED ->
+                handleCalendarDeletePayload(payload.getAsJsonObject("payload"))
             TYPE_COMMENT_UPSERTED ->
                 handleCommentUpsertPayload(payload.getAsJsonObject("payload"))
             TYPE_COMMENT_DELETED ->
@@ -288,6 +291,12 @@ class SseSyncClient internal constructor(
         val dto = runCatching { gson.fromJson(calNode, CalendarDto::class.java) }.getOrNull()
             ?: return
         sink.applyRemoteCalendar(dto)
+    }
+
+    private suspend fun handleCalendarDeletePayload(payload: JsonObject?) {
+        if (payload == null) return
+        val id = payload.get("calendar_id")?.asString ?: return
+        sink.applyRemoteCalendarDelete(id)
     }
 
     private suspend fun handleNotificationPayload(payload: JsonObject?) {
@@ -340,6 +349,7 @@ class SseSyncClient internal constructor(
         const val TYPE_NOTIFICATION_CREATED = "notification_created"
         const val TYPE_MEMBERSHIP_CHANGED = "membership_changed"
         const val TYPE_CALENDAR_UPSERTED = "calendar_upserted"
+        const val TYPE_CALENDAR_DELETED = "calendar_deleted"
         const val TYPE_COMMENT_UPSERTED = "comment.upserted"
         const val TYPE_COMMENT_DELETED = "comment.deleted"
 

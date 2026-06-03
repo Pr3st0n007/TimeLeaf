@@ -25,7 +25,10 @@ export type SseEventType =
   | 'notification_created'
   | 'comment.upserted'
   | 'comment.deleted'
-  | 'reaction.changed';
+  | 'reaction.changed'
+  | 'calendar_updated'
+  | 'calendar_deleted'
+  | 'membership_changed';
 
 export interface SseMessage {
   type: SseEventType;

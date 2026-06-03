@@ -21,4 +21,7 @@ interface CalendarDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(calendars: List<CalendarEntity>)
+
+    @Query("DELETE FROM calendars WHERE id = :id")
+    suspend fun delete(id: String)
 }

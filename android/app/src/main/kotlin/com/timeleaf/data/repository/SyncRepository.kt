@@ -70,8 +70,15 @@ class SyncRepository @Inject constructor(
         val changes = response.data ?: return
         val dirtyIds = taskDao.getDirtyTasks().map { it.id }.toSet()
         val now = Instant.now()
+
+        // Remove tasks deleted on the server (deleted_at set). Skip dirty rows
+        // so pending offline edits are not clobbered.
+        changes.tasks
+            .filter { it.deleted_at != null && it.id !in dirtyIds }
+            .forEach { taskDao.delete(it.id) }
+
         val entities = changes.tasks
-            .filter { it.id !in dirtyIds }
+            .filter { it.deleted_at == null && it.id !in dirtyIds }
             .map { dto ->
                 TaskEntity(
                     id = dto.id,
@@ -106,11 +113,27 @@ class SyncRepository @Inject constructor(
         val response = api.getChanges(cursor)
         val changes = response.data ?: return
 
-        if (changes.events.isNotEmpty()) {
-            eventDao.upsertAll(changes.events.map { it.toEntity() })
+        // The /sync/changes endpoint returns soft-deleted rows too (deleted_at
+        // set, updated_at bumped). Partition them so deletions are applied
+        // locally instead of being re-inserted as visible rows.
+        val dirtyEventIds = eventDao.getDirtyEvents().map { it.id }.toSet()
+        val (deletedEvents, activeEvents) = changes.events.partition { it.deleted_at != null }
+        deletedEvents
+            .filter { it.id !in dirtyEventIds }
+            .forEach { eventDao.delete(it.id) }
+        val activeEntities = activeEvents.filter { it.id !in dirtyEventIds }.map { it.toEntity() }
+        if (activeEntities.isNotEmpty()) {
+            eventDao.upsertAll(activeEntities)
         }
-        if (changes.tasks.isNotEmpty()) {
-            taskDao.upsertAll(changes.tasks.map { it.toEntity() })
+
+        val dirtyTaskIds = taskDao.getDirtyTasks().map { it.id }.toSet()
+        val (deletedTasks, activeTasks) = changes.tasks.partition { it.deleted_at != null }
+        deletedTasks
+            .filter { it.id !in dirtyTaskIds }
+            .forEach { taskDao.delete(it.id) }
+        val activeTaskEntities = activeTasks.filter { it.id !in dirtyTaskIds }.map { it.toEntity() }
+        if (activeTaskEntities.isNotEmpty()) {
+            taskDao.upsertAll(activeTaskEntities)
         }
 
         prefs.edit().putString(KEY_CURSOR, Instant.now().toString()).apply()
@@ -138,6 +161,10 @@ class SyncRepository @Inject constructor(
 
     override suspend fun applyRemoteCalendar(dto: CalendarDto) {
         calendarDao.upsert(dto.toEntity())
+    }
+
+    override suspend fun applyRemoteCalendarDelete(calendarId: String) {
+        calendarDao.delete(calendarId)
     }
 
     override suspend fun applyRemoteNotification(dto: NotificationDto) {

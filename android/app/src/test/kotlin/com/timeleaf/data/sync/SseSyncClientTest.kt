@@ -157,6 +157,7 @@ class SseSyncClientTest {
         override suspend fun applyRemoteTask(dto: TaskDto) {}
         override suspend fun applyRemoteTaskDelete(taskId: String) {}
         override suspend fun applyRemoteCalendar(dto: CalendarDto) {}
+        override suspend fun applyRemoteCalendarDelete(calendarId: String) {}
         override suspend fun applyRemoteNotification(dto: NotificationDto) {}
         override suspend fun applyRemoteMembershipChange() {}
         override suspend fun applyRemoteCommentUpsert(eventId: String, dto: com.timeleaf.data.network.EventCommentDto) {}

@@ -66,6 +66,7 @@ data class EventDto(
     val version: Int,
     val created_at: String,
     val updated_at: String,
+    val deleted_at: String? = null,
 )
 
 data class TaskDto(
@@ -81,6 +82,7 @@ data class TaskDto(
     val version: Int,
     val created_at: String,
     val updated_at: String,
+    val deleted_at: String? = null,
 )
 
 data class CalendarDto(

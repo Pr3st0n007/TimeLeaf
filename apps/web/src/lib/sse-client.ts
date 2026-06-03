@@ -1,4 +1,7 @@
 export type SseEventType = 'calendar_event_updated' | 'task_updated' | 'notification_created' | 'connected';
++  | 'calendar_deleted'
++  | 'calendar_updated'
++  | 'membership_changed';
 
 export interface SseMessage {
   type: SseEventType;

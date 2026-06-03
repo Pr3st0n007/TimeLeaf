@@ -15,6 +15,7 @@ import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.LoginRequest
 import com.timeleaf.data.network.createApiClient
+import com.timeleaf.data.sync.SseService
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.launch
@@ -157,7 +158,15 @@ fun LoginScreen(navController: NavController) {
                                     displayName = auth.user.display_name,
                                     email = auth.user.email,
                                 )
-                                context.uiDeps().syncRepository().schedulePeriodicSync()
+                                val syncRepository = context.uiDeps().syncRepository()
+                                syncRepository.schedulePeriodicSync()
+
+                                // Login can happen without an Activity restart.
+                                // Start/reconfigure real-time sync immediately so
+                                // an already-open calendar view updates live.
+                                SseService.start(context)
+                                runCatching { syncRepository.pullAll(force = false) }
+
                                 navController.navigate(Screen.Calendar.route) {
                                     popUpTo(Screen.Login.route) { inclusive = true }
                                 }

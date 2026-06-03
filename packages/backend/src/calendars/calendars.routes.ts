@@ -58,6 +58,18 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.delete<{ Params: { id: string } }>('/api/v1/calendars/:id', {
     preHandler: [authorizeCalendarOwner],
   }, async (request, reply) => {
+    try {
+      // Notify all members of the calendar deletion before deleting
+      const { listCalendarMembers } = await import('../calendars/calendars.repo.js');
+      const members = await listCalendarMembers(request.params.id);
+      for (const member of members) {
+        if (member.accepted_at) {
+          broadcastToUser(member.user_id, { type: 'calendar_deleted', payload: { calendar_id: request.params.id } });
+        }
+      }
+    } catch {
+      // broadcast failure must not crash the request
+    }
     await service.deleteCalendar(request.params.id);
     return reply.send({ data: { message: 'Calendar deleted' }, error: null });
   });
@@ -135,6 +147,16 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
   }, async (request, reply) => {
     try {
       await service.removeMember(request.params.id, request.params.memberId, request.user.sub);
+      // Notify the removed member
+      broadcastToUser(request.params.memberId, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'removed' } });
+      // Notify remaining members
+      const { listCalendarMembers } = await import('../calendars/calendars.repo.js');
+      const members = await listCalendarMembers(request.params.id);
+      for (const member of members) {
+        if (member.accepted_at && member.user_id !== request.params.memberId) {
+          broadcastToUser(member.user_id, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'member_removed' } });
+        }
+      }
       return reply.status(204).send();
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });

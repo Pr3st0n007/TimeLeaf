@@ -13,10 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
+import com.timeleaf.data.sync.SseService
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.ui.Screen
 import kotlinx.coroutines.launch
@@ -122,7 +122,7 @@ fun SettingsScreen(
                     subtitle = "Fetch latest changes from server",
                     onClick = {
                         WorkManager.getInstance(context).enqueue(
-                            OneTimeWorkRequestBuilder<SyncWorker>().build()
+                            SyncWorker.forceRequest()
                         )
                         scope.launch { snackbarHost.showSnackbar("Sync started") }
                     },
@@ -202,6 +202,7 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         showLogoutDialog = false
+                        SseService.stop(context)
                         SessionStore.clear(context)
                         navController.navigate(Screen.Login.route) {
                             popUpTo(0) { inclusive = true }

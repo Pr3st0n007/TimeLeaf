@@ -6,6 +6,8 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkerParameters
@@ -32,7 +34,8 @@ class SyncWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         return try {
-            syncRepository.pullAll(force = false)
+            val force = inputData.getBoolean(KEY_FORCE, false)
+            syncRepository.pullAll(force = force)
 
             // Update widgets after a successful sync. updateAll() is suspend-capable
             // and safe to invoke directly from the worker's coroutine context.
@@ -51,9 +54,18 @@ class SyncWorker @AssistedInject constructor(
 
     companion object {
         const val WORK_NAME = "timeleaf_sync"
+        const val KEY_FORCE = "force"
+
+        /** One-time full reconciliation used by the manual "Sync Now" action.
+         *  force = true resets the cursor so server-side deletions that were
+         *  missed by earlier incremental pulls are applied locally. */
+        fun forceRequest(): OneTimeWorkRequest =
+            OneTimeWorkRequestBuilder<SyncWorker>()
+                .setInputData(workDataOf(KEY_FORCE to true))
+                .build()
 
         fun periodicRequest(): PeriodicWorkRequest {
-            return PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
+            return PeriodicWorkRequestBuilder<SyncWorker>(5, TimeUnit.MINUTES)
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)

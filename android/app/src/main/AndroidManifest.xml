@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Device-calendar overlay (T-C5). Read-only; events are NEVER synced to backend. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Biometric / device-credential unlock (T-C6). -->
@@ -125,6 +127,12 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+
+        <!-- SSE Foreground Service for real-time sync -->
+        <service
+            android:name=".data.sync.SseService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

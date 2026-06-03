@@ -65,8 +65,16 @@ class EventRepository @Inject constructor(
 
     /**
      * Refreshes events for the given calendars in [from, to] by fetching from the API
-     * and upserting into the local DB. Local dirty events are not touched.
-     * Throws on first network/parse error so callers can surface it.
+     * and reconciling the local DB against the authoritative server response.
+     *
+     * The server's list endpoint only returns non-deleted events, so any local
+     * single (non-recurring) event in the window that the server no longer
+     * returns has been deleted remotely and is removed. This prevents events
+     * that were resurrected by an in-flight refresh (whose upsert landed after a
+     * delete) from lingering forever in the UI. Local dirty events and
+     * recurring masters are never touched; events synced after this refresh
+     * started (e.g. via SSE) are excluded from deletion to avoid a create/refresh
+     * race removing a freshly created event.
      */
     suspend fun refresh(calendarIds: List<String>, from: Instant, to: Instant) {
         if (calendarIds.isEmpty()) return
@@ -74,13 +82,17 @@ class EventRepository @Inject constructor(
         val fromStr = from.toString()
         val toStr = to.toString()
         for (calendarId in calendarIds) {
-            val response = api.getEvents(calendarId, fromStr, toStr)
+            val response = try {
+                api.getEvents(calendarId, fromStr, toStr)
+            } catch (e: Exception) {
+                android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId", e)
+                continue
+            }
             if (response.error != null) {
                 android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId: ${response.error.message}")
                 continue
             }
             val dtos = response.data.orEmpty()
-            if (dtos.isEmpty()) continue
             val entities = dtos.map { dto ->
                 EventEntity(
                     id = dto.id,
@@ -107,7 +119,18 @@ class EventRepository @Inject constructor(
                     updatedAt = parseInstant(dto.updated_at, now),
                 )
             }
-            eventDao.upsertAll(entities)
+            if (entities.isNotEmpty()) {
+                eventDao.upsertAll(entities)
+            }
+
+            // Reconcile remote deletions: drop local non-recurring, non-dirty
+            // events in this window that the server no longer returns.
+            val serverIds = dtos.mapTo(HashSet()) { it.id }
+            val staleIds = eventDao.getReconcilableIdsInRange(calendarId, from, to, now)
+                .filter { it !in serverIds }
+            if (staleIds.isNotEmpty()) {
+                eventDao.deleteByIds(staleIds)
+            }
         }
     }
 
