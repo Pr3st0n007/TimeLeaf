@@ -20,6 +20,8 @@ data class RecurrenceRule(
     val interval: Int = 1,
     val byDay: List<Weekday> = emptyList(),
     val byMonthDay: Int? = null,
+    val bySetPos: Int? = null,
+    val byMonth: Int? = null,
     val count: Int? = null,
     val until: Instant? = null,
 ) {
@@ -51,6 +53,12 @@ data class RecurrenceRule(
         if (count != null) require(count >= 1) { "COUNT must be >= 1" }
         if (byMonthDay != null) require(byMonthDay in 1..31) {
             "BYMONTHDAY must be between 1 and 31"
+        }
+        if (bySetPos != null) require(bySetPos in -5..5 && bySetPos != 0) {
+            "BYSETPOS must be between -5..-1 or 1..5"
+        }
+        if (byMonth != null) require(byMonth in 1..12) {
+            "BYMONTH must be between 1 and 12"
         }
     }
 
@@ -103,6 +111,26 @@ data class RecurrenceRule(
                     if (!addIfInRange(occurrence)) break
                 }
                 iter = iter.plusWeeks(interval.toLong())
+            } else if (frequency == Frequency.MONTHLY && bySetPos != null && byDay.isNotEmpty()) {
+                val candidate = nthWeekdayInMonth(
+                    year = iter.year,
+                    month = iter.monthValue,
+                    weekday = byDay.first().javaDay,
+                    setPos = bySetPos,
+                    template = iter,
+                )
+                if (!addIfInRange(candidate)) break
+                iter = iter.plusMonths(interval.toLong())
+            } else if (frequency == Frequency.YEARLY && bySetPos != null && byDay.isNotEmpty() && byMonth != null) {
+                val candidate = nthWeekdayInMonth(
+                    year = iter.year,
+                    month = byMonth,
+                    weekday = byDay.first().javaDay,
+                    setPos = bySetPos,
+                    template = iter,
+                )
+                if (!addIfInRange(candidate)) break
+                iter = iter.plusYears(interval.toLong())
             } else {
                 if (!addIfInRange(iter)) break
                 
@@ -129,6 +157,8 @@ data class RecurrenceRule(
         if (interval != 1) parts += "INTERVAL=$interval"
         if (byDay.isNotEmpty()) parts += "BYDAY=" + byDay.joinToString(",") { it.token }
         byMonthDay?.let { parts += "BYMONTHDAY=$it" }
+        bySetPos?.let { parts += "BYSETPOS=$it" }
+        byMonth?.let { parts += "BYMONTH=$it" }
         count?.let { parts += "COUNT=$it" }
         until?.let { parts += "UNTIL=" + UTC_BASIC.format(it.atOffset(ZoneOffset.UTC)) }
         return parts.joinToString(";")
@@ -164,6 +194,8 @@ data class RecurrenceRule(
                 ?.mapNotNull { Weekday.fromToken(it.trim()) }
                 ?: emptyList()
             val byMonthDay = parts["BYMONTHDAY"]?.toIntOrNull()
+            val bySetPos = parts["BYSETPOS"]?.toIntOrNull()
+            val byMonth = parts["BYMONTH"]?.toIntOrNull()
             val count = parts["COUNT"]?.toIntOrNull()
             val until = parts["UNTIL"]?.let { runCatching {
                 UTC_BASIC.parse(it).let { ta -> Instant.from(java.time.ZonedDateTime.of(
@@ -182,15 +214,56 @@ data class RecurrenceRule(
             if (count != null && until != null) return null
             // BYMONTHDAY is only meaningful for monthly/yearly recurrences.
             if (byMonthDay != null && freq != Frequency.MONTHLY && freq != Frequency.YEARLY) return null
+            // BYSETPOS is only supported for monthly/yearly with BYDAY.
+            if (bySetPos != null && (freq != Frequency.MONTHLY && freq != Frequency.YEARLY)) return null
+            if (bySetPos != null && byDay.isEmpty()) return null
+            if (byMonth != null && freq != Frequency.YEARLY) return null
 
             return RecurrenceRule(
                 frequency = freq,
                 interval = interval.coerceAtLeast(1),
                 byDay = byDay,
                 byMonthDay = byMonthDay,
+                bySetPos = bySetPos,
+                byMonth = byMonth,
                 count = count,
                 until = until,
             )
         }
     }
+}
+
+private fun nthWeekdayInMonth(
+    year: Int,
+    month: Int,
+    weekday: java.time.DayOfWeek,
+    setPos: Int,
+    template: ZonedDateTime,
+): ZonedDateTime {
+    val firstOfMonth = ZonedDateTime.of(
+        year,
+        month,
+        1,
+        template.hour,
+        template.minute,
+        template.second,
+        template.nano,
+        template.zone,
+    )
+
+    val candidateDate = if (setPos > 0) {
+        firstOfMonth.with(TemporalAdjusters.dayOfWeekInMonth(setPos, weekday)).toLocalDate()
+    } else {
+        val monthEnd = firstOfMonth.with(TemporalAdjusters.lastDayOfMonth()).toLocalDate()
+        generateSequence(monthEnd) { prev -> prev.minusDays(1) }
+            .filter { it.dayOfWeek == weekday }
+            .drop((-setPos) - 1)
+            .first()
+    }
+
+    return ZonedDateTime.of(
+        candidateDate,
+        template.toLocalTime(),
+        template.zone,
+    )
 }

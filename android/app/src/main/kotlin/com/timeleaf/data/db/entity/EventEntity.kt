@@ -21,6 +21,8 @@ data class EventEntity(
     val recurrenceRule: String?,
     /** Optional series end derived from UNTIL; cached for range queries. */
     val recurrenceUntil: Instant? = null,
+    /** Set for single-occurrence overrides spawned from a recurring series. */
+    val parentEventId: String? = null,
     /** Minute offsets at which a reminder should fire before [startAt]. */
     val reminderOffsets: List<Int> = emptyList(),
     val status: String,
@@ -35,6 +37,8 @@ data class EventEntity(
      * One of `this`, `this_and_future`, `all`.
      */
     val pendingScope: String = "this",
+    /** Original occurrence date used for recurring partial-scope edits/deletes. */
+    val pendingOccurrenceStart: Instant? = null,
     val createdAt: Instant,
     val updatedAt: Instant,
 )

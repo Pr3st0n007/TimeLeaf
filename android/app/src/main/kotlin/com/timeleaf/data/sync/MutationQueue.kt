@@ -44,7 +44,11 @@ class MutationQueue @Inject constructor(
             try {
                 if (event.isDeleted) {
                     if (event.syncedAt != null) {
-                        api.deleteEvent(event.id)
+                        api.deleteEvent(
+                            id = event.id,
+                            scope = event.pendingScope,
+                            occurrenceStart = event.pendingOccurrenceStart?.toString(),
+                        )
                     }
                     eventDao.delete(event.id)
                 } else if (event.syncedAt == null) {
@@ -81,6 +85,7 @@ class MutationQueue @Inject constructor(
                     val response = api.updateEvent(
                         event.id,
                         scope = event.pendingScope,
+                        occurrenceStart = event.pendingOccurrenceStart?.toString(),
                         changes = mapOf(
                             "title" to event.title,
                             "description" to event.description,
@@ -103,6 +108,7 @@ class MutationQueue @Inject constructor(
                         eventDao.upsert(event.copy(
                             isDirty = false,
                             pendingScope = "this",
+                            pendingOccurrenceStart = null,
                             version = response.data.version,
                         ))
                     }

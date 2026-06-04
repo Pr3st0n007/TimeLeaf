@@ -8,6 +8,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 
 class RecurrenceRuleTest {
 
@@ -47,6 +49,28 @@ class RecurrenceRuleTest {
     fun `monthly on the 15th`() {
         val rule = RecurrenceRule(Frequency.MONTHLY, byMonthDay = 15)
         assertEquals("FREQ=MONTHLY;BYMONTHDAY=15", rule.toRRuleString())
+    }
+
+    @Test
+    fun `monthly nth weekday emits bysetpos and byday`() {
+        val rule = RecurrenceRule(
+            frequency = Frequency.MONTHLY,
+            byDay = listOf(Weekday.TU),
+            bySetPos = 2,
+        )
+        assertEquals("FREQ=MONTHLY;BYDAY=TU;BYSETPOS=2", rule.toRRuleString())
+    }
+
+    @Test
+    fun `yearly nth weekday emits bymonth and bysetpos`() {
+        val rule = RecurrenceRule(
+            frequency = Frequency.YEARLY,
+            byDay = listOf(Weekday.TH),
+            bySetPos = -1,
+            byMonth = 6,
+            interval = 2,
+        )
+        assertEquals("FREQ=YEARLY;INTERVAL=2;BYDAY=TH;BYSETPOS=-1;BYMONTH=6", rule.toRRuleString())
     }
 
     @Test
@@ -104,6 +128,49 @@ class RecurrenceRuleTest {
         assertNotNull(parsed)
         assertEquals(Frequency.MONTHLY, parsed!!.frequency)
         assertEquals(1, parsed.byMonthDay)
+    }
+
+    @Test
+    fun `parseOrNull handles monthly nth weekday`() {
+        val parsed = RecurrenceRule.parseOrNull("FREQ=MONTHLY;BYDAY=MO;BYSETPOS=3")
+        assertNotNull(parsed)
+        assertEquals(Frequency.MONTHLY, parsed!!.frequency)
+        assertEquals(listOf(Weekday.MO), parsed.byDay)
+        assertEquals(3, parsed.bySetPos)
+    }
+
+    @Test
+    fun `parseOrNull handles yearly nth weekday with month`() {
+        val parsed = RecurrenceRule.parseOrNull("FREQ=YEARLY;BYDAY=FR;BYSETPOS=-1;BYMONTH=12")
+        assertNotNull(parsed)
+        assertEquals(Frequency.YEARLY, parsed!!.frequency)
+        assertEquals(-1, parsed.bySetPos)
+        assertEquals(12, parsed.byMonth)
+    }
+
+    @Test
+    fun `monthly nth weekday expansion follows expected dates`() {
+        val rule = RecurrenceRule(
+            frequency = Frequency.MONTHLY,
+            byDay = listOf(Weekday.TU),
+            bySetPos = 2,
+            count = 3,
+        )
+        val base = ZonedDateTime.of(2026, 6, 9, 10, 0, 0, 0, ZoneOffset.UTC).toInstant() // second Tuesday
+        val occurrences = rule.expand(
+            baseStart = base,
+            rangeStart = Instant.parse("2026-06-01T00:00:00Z"),
+            rangeEnd = Instant.parse("2026-09-01T00:00:00Z"),
+            zoneId = ZoneOffset.UTC,
+        )
+        assertEquals(
+            listOf(
+                Instant.parse("2026-06-09T10:00:00Z"),
+                Instant.parse("2026-07-14T10:00:00Z"),
+                Instant.parse("2026-08-11T10:00:00Z"),
+            ),
+            occurrences,
+        )
     }
 
     @Test

@@ -20,7 +20,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.repository.EventDraft
 import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.EventEditScope
+import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.domain.usecase.CreateEventParams
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.util.RecurrenceRule
@@ -33,6 +36,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.Instant
 import java.time.format.TextStyle
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -44,6 +48,10 @@ private enum class RecurrenceMode(val label: String, val frequency: RecurrenceRu
     MONTHLY("Monthly", RecurrenceRule.Frequency.MONTHLY),
     YEARLY("Yearly", RecurrenceRule.Frequency.YEARLY),
 }
+
+private enum class RecurrenceEndKind { NEVER, ON, AFTER }
+
+private enum class ScopeDialogMode { SAVE, DELETE }
 
 private fun RecurrenceRule.Frequency.toMode(): RecurrenceMode = when (this) {
     RecurrenceRule.Frequency.DAILY -> RecurrenceMode.DAILY
@@ -57,19 +65,47 @@ private fun buildRecurrenceRule(
     interval: Int,
     weeklyDays: List<RecurrenceRule.Weekday>,
     startDate: LocalDate,
+    endKind: RecurrenceEndKind,
+    untilDate: LocalDate?,
+    count: Int,
 ): String? {
     val frequency = mode.frequency ?: return null
     val normalizedInterval = interval.coerceAtLeast(1)
-    val normalizedDays = if (mode == RecurrenceMode.WEEKLY) {
+    val startWeekday = RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek)
+    val nth = ((startDate.dayOfMonth + 6) / 7).coerceAtMost(5)
+    val setPos = if (nth >= 5) -1 else nth
+
+    val normalizedDays = when (mode) {
+        RecurrenceMode.WEEKLY -> {
         if (weeklyDays.isEmpty()) listOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek)) else weeklyDays
-    } else {
-        emptyList()
+        }
+        RecurrenceMode.MONTHLY, RecurrenceMode.YEARLY -> listOf(startWeekday)
+        else -> emptyList()
+    }
+
+    val untilInstant = when (endKind) {
+        RecurrenceEndKind.ON -> untilDate?.plusDays(1)
+            ?.atStartOfDay(ZoneId.systemDefault())
+            ?.toInstant()
+            ?.minusSeconds(1)
+        else -> null
+    }
+    val countValue = when (endKind) {
+        RecurrenceEndKind.AFTER -> count.coerceAtLeast(1)
+        else -> null
     }
 
     return RecurrenceRule(
         frequency = frequency,
         interval = normalizedInterval,
         byDay = normalizedDays,
+        bySetPos = when (mode) {
+            RecurrenceMode.MONTHLY, RecurrenceMode.YEARLY -> setPos
+            else -> null
+        },
+        byMonth = if (mode == RecurrenceMode.YEARLY) startDate.monthValue else null,
+        count = countValue,
+        until = untilInstant,
     ).toRRuleString()
 }
 
@@ -79,10 +115,13 @@ private fun recurrenceSummary(
     weeklyDays: List<RecurrenceRule.Weekday>,
     startDate: LocalDate,
     locale: Locale,
+    endKind: RecurrenceEndKind,
+    untilDate: LocalDate?,
+    count: Int,
 ): String {
     if (mode == RecurrenceMode.NONE) return "Does not repeat"
     val everyN = interval.coerceAtLeast(1)
-    return when (mode) {
+    val core = when (mode) {
         RecurrenceMode.DAILY -> {
             if (everyN == 1) "Daily" else "Every $everyN days"
         }
@@ -130,6 +169,19 @@ private fun recurrenceSummary(
         }
         RecurrenceMode.NONE -> "Does not repeat"
     }
+
+    val suffix = when (endKind) {
+        RecurrenceEndKind.NEVER -> ""
+        RecurrenceEndKind.ON -> untilDate?.let {
+            ", until ${it.format(DateTimeFormatter.ofPattern("d. MMM yyyy", locale))}"
+        } ?: ""
+        RecurrenceEndKind.AFTER -> {
+            val n = count.coerceAtLeast(1)
+            ", $n time${if (n == 1) "" else "s"}"
+        }
+    }
+
+    return core + suffix
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -193,12 +245,27 @@ fun EventEditorDialog(
     val parsedRecurrence = remember(existingEvent?.recurrenceRule) {
         RecurrenceRule.parseOrNull(existingEvent?.recurrenceRule)
     }
+    val isRecurringEdit = isEdit && (existingEvent?.recurrenceRule != null || existingEvent?.parentEventId != null)
+    val isOverride = isEdit && existingEvent?.parentEventId != null
     var recurrenceMode by remember {
         mutableStateOf(parsedRecurrence?.frequency?.toMode() ?: RecurrenceMode.NONE)
     }
     var recurrenceInterval by remember {
         mutableStateOf(parsedRecurrence?.interval ?: 1)
     }
+    var recurrenceEndKind by remember {
+        mutableStateOf(
+            when {
+                parsedRecurrence?.count != null -> RecurrenceEndKind.AFTER
+                parsedRecurrence?.until != null -> RecurrenceEndKind.ON
+                else -> RecurrenceEndKind.NEVER
+            }
+        )
+    }
+    var recurrenceUntilDate by remember {
+        mutableStateOf(parsedRecurrence?.until?.atZone(zone)?.toLocalDate())
+    }
+    var recurrenceCount by remember { mutableStateOf(parsedRecurrence?.count ?: 10) }
     val weeklyDays = remember {
         mutableStateListOf<RecurrenceRule.Weekday>().apply {
             addAll(
@@ -216,10 +283,13 @@ fun EventEditorDialog(
                 interval = recurrenceInterval,
                 weeklyDays = weeklyDays.toList(),
                 startDate = startDate,
+                endKind = recurrenceEndKind,
+                untilDate = recurrenceUntilDate,
+                count = recurrenceCount,
             )
         }
     }
-    val recurrenceSummaryText by remember(recurrenceMode, recurrenceInterval, startDate) {
+    val recurrenceSummaryText by remember(recurrenceMode, recurrenceInterval, startDate, recurrenceEndKind, recurrenceUntilDate, recurrenceCount) {
         derivedStateOf {
             recurrenceSummary(
                 mode = recurrenceMode,
@@ -227,6 +297,9 @@ fun EventEditorDialog(
                 weeklyDays = weeklyDays.toList(),
                 startDate = startDate,
                 locale = Locale.getDefault(),
+                endKind = recurrenceEndKind,
+                untilDate = recurrenceUntilDate,
+                count = recurrenceCount,
             )
         }
     }
@@ -245,6 +318,7 @@ fun EventEditorDialog(
     var uploadingAttachments by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var scopeDialog by remember { mutableStateOf<ScopeDialogMode?>(null) }
 
     fun displayNameFor(uri: Uri): String {
         return runCatching {
@@ -317,6 +391,98 @@ fun EventEditorDialog(
             { _, h, min -> onPick(LocalTime.of(h, min)) },
             current.hour, current.minute, true,
         ).show()
+    }
+
+    fun occurrenceAnchorFor(scope: EventEditScope): Instant? {
+        if (scope == EventEditScope.ALL || existingEvent == null) return null
+        return existingEvent.occurrenceStartAt ?: existingEvent.startAt
+    }
+
+    suspend fun runSave(scopeSelection: EventEditScope?) {
+        val cal = selectedCalendar ?: return
+        val start = if (allDay) startDate.atStartOfDay(zone).toInstant()
+        else startDate.atTime(startTime).atZone(zone).toInstant()
+        val end = if (allDay) endDate.plusDays(1).atStartOfDay(zone).toInstant()
+        else endDate.atTime(endTime).atZone(zone).toInstant()
+
+        if (!end.isAfter(start)) {
+            throw IllegalStateException("End must be after start")
+        }
+
+        val effectiveScope = scopeSelection ?: EventEditScope.THIS
+        val isRecurringRow = existingEvent != null &&
+            (existingEvent.recurrenceRule != null || existingEvent.parentEventId != null)
+        val effectiveCalendarId = if (
+            existingEvent != null &&
+            isRecurringRow &&
+            effectiveScope != EventEditScope.ALL
+        ) {
+            existingEvent.calendarId
+        } else {
+            cal.id
+        }
+
+        val savedEventId = if (existingEvent == null) {
+            withContext(Dispatchers.IO) {
+                context.uiDeps().createEvent()(
+                    CreateEventParams(
+                        calendarId = effectiveCalendarId,
+                        title = title.trim(),
+                        description = description.ifBlank { null },
+                        startAt = start,
+                        endAt = end,
+                        allDay = allDay,
+                        location = location.ifBlank { null },
+                        url = url.ifBlank { null },
+                        recurrenceRule = recurrenceRule,
+                    )
+                )
+            }
+        } else {
+            val draft = EventDraft(
+                calendarId = effectiveCalendarId,
+                title = title.trim(),
+                description = description.ifBlank { null },
+                startAt = start,
+                endAt = end,
+                allDay = allDay,
+                location = location.ifBlank { null },
+                url = url.ifBlank { null },
+                labelColor = existingEvent.labelColor,
+                recurrenceRule = recurrenceRule,
+                recurrenceUntil = RecurrenceRule.parseOrNull(recurrenceRule)?.until,
+                reminderOffsets = existingEvent.reminderOffsets,
+                status = existingEvent.status,
+            )
+            withContext(Dispatchers.IO) {
+                context.uiDeps().eventRepository().updateEvent(
+                    eventId = existingEvent.id,
+                    draft = draft,
+                    scope = effectiveScope,
+                    occurrenceStart = occurrenceAnchorFor(effectiveScope),
+                )
+            }
+            existingEvent.id
+        }
+
+        if (queuedAttachmentUris.isNotEmpty()) {
+            uploadingAttachments = true
+            withContext(Dispatchers.IO) {
+                uploadQueuedAttachments(savedEventId)
+            }
+        }
+        queuedAttachmentUris.clear()
+    }
+
+    suspend fun runDelete(scopeSelection: EventEditScope) {
+        val existing = existingEvent ?: return
+        withContext(Dispatchers.IO) {
+            context.uiDeps().eventRepository().deleteEvent(
+                eventId = existing.id,
+                scope = scopeSelection,
+                occurrenceStart = occurrenceAnchorFor(scopeSelection),
+            )
+        }
     }
 
     AlertDialog(
@@ -451,6 +617,15 @@ fun EventEditorDialog(
                         }
                     }
                 }
+
+                if (isRecurringEdit) {
+                    Text(
+                        text = if (isOverride) "Single occurrence override" else "Part of a recurring series",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+
                 if (recurrenceMode != RecurrenceMode.NONE) {
                     OutlinedTextField(
                         value = recurrenceInterval.toString(),
@@ -502,7 +677,16 @@ fun EventEditorDialog(
 
                 if (recurrenceMode == RecurrenceMode.MONTHLY) {
                     Text(
-                        text = "Monthly on day ${startDate.dayOfMonth}",
+                        text = recurrenceSummary(
+                            mode = RecurrenceMode.MONTHLY,
+                            interval = recurrenceInterval,
+                            weeklyDays = weeklyDays,
+                            startDate = startDate,
+                            locale = Locale.getDefault(),
+                            endKind = RecurrenceEndKind.NEVER,
+                            untilDate = null,
+                            count = 0,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -510,10 +694,67 @@ fun EventEditorDialog(
 
                 if (recurrenceMode == RecurrenceMode.YEARLY) {
                     Text(
-                        text = "Yearly on ${startDate.format(DateTimeFormatter.ofPattern("d. MMMM", Locale.getDefault()))}",
+                        text = recurrenceSummary(
+                            mode = RecurrenceMode.YEARLY,
+                            interval = recurrenceInterval,
+                            weeklyDays = weeklyDays,
+                            startDate = startDate,
+                            locale = Locale.getDefault(),
+                            endKind = RecurrenceEndKind.NEVER,
+                            untilDate = null,
+                            count = 0,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                }
+
+                if (recurrenceMode != RecurrenceMode.NONE) {
+                    Text("Ends", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = recurrenceEndKind == RecurrenceEndKind.NEVER,
+                            onClick = { recurrenceEndKind = RecurrenceEndKind.NEVER },
+                            label = { Text("Never") },
+                        )
+                        FilterChip(
+                            selected = recurrenceEndKind == RecurrenceEndKind.ON,
+                            onClick = { recurrenceEndKind = RecurrenceEndKind.ON },
+                            label = { Text("On") },
+                        )
+                        FilterChip(
+                            selected = recurrenceEndKind == RecurrenceEndKind.AFTER,
+                            onClick = { recurrenceEndKind = RecurrenceEndKind.AFTER },
+                            label = { Text("After") },
+                        )
+                    }
+
+                    if (recurrenceEndKind == RecurrenceEndKind.ON) {
+                        OutlinedButton(
+                            onClick = {
+                                showDate(recurrenceUntilDate ?: startDate) { picked ->
+                                    recurrenceUntilDate = picked
+                                }
+                            },
+                        ) {
+                            Text(
+                                recurrenceUntilDate?.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy"))
+                                    ?: "Select end date"
+                            )
+                        }
+                    }
+
+                    if (recurrenceEndKind == RecurrenceEndKind.AFTER) {
+                        OutlinedTextField(
+                            value = recurrenceCount.toString(),
+                            onValueChange = { input ->
+                                recurrenceCount = input.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                            },
+                            label = { Text("Occurrences") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
 
                 if (recurrenceMode != RecurrenceMode.NONE) {
@@ -564,7 +805,13 @@ fun EventEditorDialog(
                 if (isEdit) {
                     TextButton(
                         enabled = !saving && !deleting,
-                        onClick = { confirmDelete = true },
+                        onClick = {
+                            if (isRecurringEdit) {
+                                scopeDialog = ScopeDialogMode.DELETE
+                            } else {
+                                confirmDelete = true
+                            }
+                        },
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
@@ -580,64 +827,15 @@ fun EventEditorDialog(
             TextButton(
                 enabled = !saving && !deleting && !uploadingAttachments && title.isNotBlank() && selectedCalendar != null,
                 onClick = {
-                    val cal = selectedCalendar ?: return@TextButton
-                    saving = true
-                    saveError = null
-                    val start = if (allDay) startDate.atStartOfDay(zone).toInstant()
-                                else startDate.atTime(startTime).atZone(zone).toInstant()
-                    val end = if (allDay) endDate.plusDays(1).atStartOfDay(zone).toInstant()
-                              else endDate.atTime(endTime).atZone(zone).toInstant()
-
-                    if (!end.isAfter(start)) {
-                        saving = false
-                        saveError = "End must be after start"
+                    if (isRecurringEdit) {
+                        scopeDialog = ScopeDialogMode.SAVE
                         return@TextButton
                     }
-
+                    saving = true
+                    saveError = null
                     scope.launch {
                         try {
-                            val savedEventId = if (existingEvent == null) {
-                                withContext(Dispatchers.IO) {
-                                    context.uiDeps().createEvent()(
-                                        CreateEventParams(
-                                            calendarId = cal.id,
-                                            title = title.trim(),
-                                            description = description.ifBlank { null },
-                                            startAt = start,
-                                            endAt = end,
-                                            allDay = allDay,
-                                            location = location.ifBlank { null },
-                                            url = url.ifBlank { null },
-                                            recurrenceRule = recurrenceRule,
-                                        )
-                                    )
-                                }
-                            } else {
-                                withContext(Dispatchers.IO) {
-                                    context.uiDeps().eventRepository().saveEvent(
-                                        existing = existingEvent,
-                                        calendarId = cal.id,
-                                        title = title.trim(),
-                                        description = description.ifBlank { null },
-                                        startAt = start,
-                                        endAt = end,
-                                        allDay = allDay,
-                                        location = location.ifBlank { null },
-                                        url = url.ifBlank { null },
-                                        recurrenceRule = recurrenceRule,
-                                    )
-                                }
-                                existingEvent.id
-                            }
-
-                            if (queuedAttachmentUris.isNotEmpty()) {
-                                uploadingAttachments = true
-                                withContext(Dispatchers.IO) {
-                                    uploadQueuedAttachments(savedEventId)
-                                }
-                            }
-
-                            queuedAttachmentUris.clear()
+                            runSave(null)
                             onSaved()
                         } catch (e: Exception) {
                             saveError = (if (isEdit) "Failed to update event: " else "Failed to create event: ") +
@@ -678,7 +876,7 @@ fun EventEditorDialog(
                         scope.launch {
                             try {
                                 withContext(Dispatchers.IO) {
-                                    context.uiDeps().eventRepository().deleteEvent(existingEvent)
+                                    context.uiDeps().eventRepository().deleteEvent(existingEvent.id)
                                 }
                                 onSaved()
                             } catch (e: Exception) {
@@ -697,5 +895,105 @@ fun EventEditorDialog(
                 TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
             },
         )
+    }
+
+    if (scopeDialog != null && existingEvent != null) {
+        ScopeSelectionDialog(
+            mode = scopeDialog!!,
+            occurrenceLabel = startDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.getDefault())),
+            onCancel = { scopeDialog = null },
+            onConfirm = { selectedScope ->
+                val mode = scopeDialog
+                scopeDialog = null
+                when (mode) {
+                    ScopeDialogMode.SAVE -> {
+                        saving = true
+                        saveError = null
+                        scope.launch {
+                            try {
+                                runSave(selectedScope)
+                                onSaved()
+                            } catch (e: Exception) {
+                                saveError = "Failed to update event: ${e.message ?: "unknown error"}"
+                            } finally {
+                                saving = false
+                                uploadingAttachments = false
+                            }
+                        }
+                    }
+                    ScopeDialogMode.DELETE -> {
+                        deleting = true
+                        saveError = null
+                        scope.launch {
+                            try {
+                                runDelete(selectedScope)
+                                onSaved()
+                            } catch (e: Exception) {
+                                saveError = "Failed to delete: ${e.message ?: "unknown error"}"
+                            } finally {
+                                deleting = false
+                            }
+                        }
+                    }
+                    null -> Unit
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ScopeSelectionDialog(
+    mode: ScopeDialogMode,
+    occurrenceLabel: String,
+    onCancel: () -> Unit,
+    onConfirm: (EventEditScope) -> Unit,
+) {
+    var selected by remember { mutableStateOf(EventEditScope.THIS) }
+    val title = if (mode == ScopeDialogMode.DELETE) "Delete recurring event" else "Apply changes to"
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Occurrence: $occurrenceLabel", style = MaterialTheme.typography.bodySmall)
+                ScopeOptionRow(
+                    selected = selected == EventEditScope.THIS,
+                    label = "Only this occurrence",
+                    onClick = { selected = EventEditScope.THIS },
+                )
+                ScopeOptionRow(
+                    selected = selected == EventEditScope.THIS_AND_FUTURE,
+                    label = "This and future occurrences",
+                    onClick = { selected = EventEditScope.THIS_AND_FUTURE },
+                )
+                ScopeOptionRow(
+                    selected = selected == EventEditScope.ALL,
+                    label = "Complete series",
+                    onClick = { selected = EventEditScope.ALL },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(selected) }) {
+                Text(if (mode == ScopeDialogMode.DELETE) "Delete" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun ScopeOptionRow(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(text = label)
     }
 }

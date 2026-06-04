@@ -40,6 +40,7 @@ class CreateEventUseCase @Inject constructor(
             url = params.url,
             labelColor = params.labelColor,
             recurrenceRule = params.recurrenceRule,
+            parentEventId = null,
             status = "confirmed",
             version = 1,
             syncedAt = null,

@@ -219,6 +219,7 @@ internal fun EventDto.toEntity(): EventEntity {
         recurrenceRule = recurrence_rule,
         recurrenceUntil = recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it, now) }
             ?: RecurrenceRule.parseOrNull(recurrence_rule)?.until,
+        parentEventId = parent_event_id,
         reminderOffsets = reminder_offsets ?: emptyList(),
         status = status,
         version = version,

@@ -62,6 +62,7 @@ data class EventDto(
     val label_color: String?,
     val recurrence_rule: String?,
     val recurrence_until: String?,
+    val parent_event_id: String? = null,
     val reminder_offsets: List<Int>?,
     val status: String,
     val version: Int,
@@ -255,11 +256,16 @@ interface TimeLeafApi {
     suspend fun updateEvent(
         @Path("id") id: String,
         @Query("scope") scope: String = "this",
+        @Query("occurrence_start") occurrenceStart: String? = null,
            @Body changes: Map<String, @JvmSuppressWildcards Any?>,
     ): ApiResponse<EventDto>
 
     @DELETE("api/v1/events/{id}")
-    suspend fun deleteEvent(@Path("id") id: String): ApiResponse<Map<String, String>>
+    suspend fun deleteEvent(
+        @Path("id") id: String,
+        @Query("scope") scope: String = "this",
+        @Query("occurrence_start") occurrenceStart: String? = null,
+    ): ApiResponse<Map<String, String>>
 
     @Multipart
     @POST("api/v1/events/{id}/attachments")

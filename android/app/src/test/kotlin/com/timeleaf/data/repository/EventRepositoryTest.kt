@@ -86,11 +86,13 @@ class EventRepositoryTest {
 
         assertEquals("this_and_future", api.lastUpdateScope)
         assertEquals(3, api.lastUpdatePayload?.get("version"))
-        assertEquals("2026-05-14T10:00:00Z", api.lastUpdatePayload?.get("occurrence_start"))
+    assertEquals("2026-05-14T10:00:00Z", api.lastUpdateOccurrenceStart)
+    assertEquals(null, api.lastUpdatePayload?.get("occurrence_start"))
         val stored = dao.storage["e1"]!!
         assertEquals(4, stored.version)
         assertEquals(false, stored.isDirty)
         assertEquals("this", stored.pendingScope)
+    assertEquals(null, stored.pendingOccurrenceStart)
     }
 
     @Test
@@ -115,9 +117,15 @@ class EventRepositoryTest {
     @Test
     fun `deleteEvent stages local soft delete then removes on api success`() = runTest {
         dao.storage["e1"] = entity("e1")
-        repo.deleteEvent("e1", scope = EventEditScope.THIS)
+        repo.deleteEvent(
+            "e1",
+            scope = EventEditScope.THIS,
+            occurrenceStart = Instant.parse("2026-05-14T10:00:00Z"),
+        )
         assertTrue(dao.storage.isEmpty()) // hard delete after successful api call
         assertEquals("e1", api.lastDeleteId)
+        assertEquals("this", api.lastDeleteScope)
+        assertEquals("2026-05-14T10:00:00Z", api.lastDeleteOccurrenceStart)
     }
 
     @Test
@@ -131,6 +139,29 @@ class EventRepositoryTest {
         assertTrue(stored.isDeleted)
         assertTrue(stored.isDirty)
         assertEquals("this_and_future", stored.pendingScope)
+    }
+
+    @Test
+    fun `updateEvent preserves override parent id and stores pending occurrence for retry`() = runTest {
+        dao.storage["e-override"] = entity(
+            id = "e-override",
+            version = 2,
+            parentEventId = "series-1",
+            recurrenceRule = null,
+        )
+        api.failUpdate = true
+
+        repo.updateEvent(
+            eventId = "e-override",
+            draft = draft(title = "Edited override"),
+            scope = EventEditScope.THIS,
+            occurrenceStart = Instant.parse("2026-05-21T10:00:00Z"),
+        )
+
+        val stored = dao.storage["e-override"]!!
+        assertEquals("series-1", stored.parentEventId)
+        assertEquals("this", stored.pendingScope)
+        assertEquals(Instant.parse("2026-05-21T10:00:00Z"), stored.pendingOccurrenceStart)
     }
 
     @Test
@@ -172,7 +203,12 @@ class EventRepositoryTest {
         status = EventStatus.CONFIRMED,
     )
 
-    private fun entity(id: String, version: Int = 1) = EventEntity(
+    private fun entity(
+        id: String,
+        version: Int = 1,
+        parentEventId: String? = null,
+        recurrenceRule: String? = null,
+    ) = EventEntity(
         id = id,
         calendarId = "cal-1",
         createdBy = "user-1",
@@ -182,10 +218,19 @@ class EventRepositoryTest {
         endAt = Instant.parse("2026-05-14T11:00:00Z"),
         allDay = false,
         location = null,
-        recurrenceRule = null,
+        url = null,
+        labelColor = null,
+        recurrenceRule = recurrenceRule,
+        recurrenceUntil = null,
+        parentEventId = parentEventId,
+        reminderOffsets = emptyList(),
         status = "confirmed",
         version = version,
         syncedAt = Instant.parse("2026-05-13T00:00:00Z"),
+        isDirty = false,
+        isDeleted = false,
+        pendingScope = "this",
+        pendingOccurrenceStart = null,
         createdAt = Instant.parse("2026-05-13T00:00:00Z"),
         updatedAt = Instant.parse("2026-05-13T00:00:00Z"),
     )
@@ -200,7 +245,12 @@ class EventRepositoryTest {
         end_at = "2026-05-14T11:00:00Z",
         all_day = false,
         location = null,
+        url = null,
+        label_color = null,
         recurrence_rule = null,
+        recurrence_until = null,
+        parent_event_id = null,
+        reminder_offsets = emptyList(),
         status = "confirmed",
         version = version,
         created_at = "2026-05-13T00:00:00Z",
@@ -235,6 +285,15 @@ private class FakeEventDao : EventDao {
     override suspend fun upsertAll(events: List<EventEntity>) { events.forEach { storage[it.id] = it } }
     override suspend fun softDelete(id: String) { storage[id]?.let { storage[id] = it.copy(isDeleted = true, isDirty = true) } }
     override suspend fun delete(id: String) { storage.remove(id) }
+    override suspend fun getReconcilableIdsInRange(calendarId: String, from: Instant, to: Instant, cutoff: Instant): List<String> =
+        storage.values
+            .filter {
+                !it.isDirty && !it.isDeleted && it.recurrenceRule == null && it.calendarId == calendarId &&
+                    it.startAt < to && it.endAt >= from && (it.syncedAt?.let { s -> s <= cutoff } ?: false)
+            }
+            .map { it.id }
+
+    override suspend fun deleteByIds(ids: List<String>) { ids.forEach { storage.remove(it) } }
 }
 
 private class FakeEventApi : TimeLeafApi {
@@ -245,8 +304,11 @@ private class FakeEventApi : TimeLeafApi {
     var failDelete = false
 
     var lastUpdateScope: String? = null
+    var lastUpdateOccurrenceStart: String? = null
     var lastUpdatePayload: Map<String, Any?>? = null
     var lastDeleteId: String? = null
+    var lastDeleteScope: String? = null
+    var lastDeleteOccurrenceStart: String? = null
 
     override suspend fun register(request: RegisterRequest): ApiResponse<AuthResponse> = unsupported()
     override suspend fun login(request: LoginRequest): ApiResponse<AuthResponse> = unsupported()
@@ -265,18 +327,32 @@ private class FakeEventApi : TimeLeafApi {
         return createResponse
     }
 
-    override suspend fun updateEvent(id: String, scope: String, changes: Map<String, Any?>): ApiResponse<EventDto> {
+    override suspend fun updateEvent(
+        id: String,
+        scope: String,
+        occurrenceStart: String?,
+        changes: Map<String, Any?>,
+    ): ApiResponse<EventDto> {
         if (failUpdate) throw RuntimeException("network")
         lastUpdateScope = scope
+        lastUpdateOccurrenceStart = occurrenceStart
         lastUpdatePayload = changes
         return updateResponse
     }
 
-    override suspend fun deleteEvent(id: String): ApiResponse<Map<String, String>> {
+    override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?): ApiResponse<Map<String, String>> {
         if (failDelete) throw RuntimeException("network")
         lastDeleteId = id
+        lastDeleteScope = scope
+        lastDeleteOccurrenceStart = occurrenceStart
         return ApiResponse(emptyMap(), null)
     }
+
+    override suspend fun uploadEventAttachment(id: String, file: okhttp3.MultipartBody.Part): ApiResponse<com.timeleaf.data.network.EventAttachmentDto> =
+        unsupported()
+
+    override suspend fun getEventAttachments(eventId: String): ApiResponse<List<com.timeleaf.data.network.EventAttachmentDto>> =
+        unsupported()
 
     override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = ApiResponse(emptyList<TaskDto>(), null)
     override suspend fun createTask(task: Map<String, Any?>): ApiResponse<TaskDto> = unsupported()

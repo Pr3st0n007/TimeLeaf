@@ -159,6 +159,7 @@ private fun com.timeleaf.data.db.entity.EventEntity.toDomain(): Event = Event(
     labelColor = labelColor,
     recurrenceRule = recurrenceRule,
     recurrenceUntil = recurrenceUntil,
+    parentEventId = parentEventId,
     reminderOffsets = reminderOffsets,
     status = runCatching { EventStatus.valueOf(status.uppercase()) }.getOrDefault(EventStatus.CONFIRMED),
     version = version,

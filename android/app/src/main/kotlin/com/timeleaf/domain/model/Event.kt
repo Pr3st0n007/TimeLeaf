@@ -16,6 +16,7 @@ data class Event(
     val labelColor: String? = null,
     val recurrenceRule: String?,
     val recurrenceUntil: Instant? = null,
+    val parentEventId: String? = null,
     val reminderOffsets: List<Int> = emptyList(),
     val status: EventStatus,
     val version: Int,

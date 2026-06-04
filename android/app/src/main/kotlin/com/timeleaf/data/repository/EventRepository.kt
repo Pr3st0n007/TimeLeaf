@@ -110,6 +110,7 @@ class EventRepository @Inject constructor(
                     recurrenceRule = dto.recurrence_rule,
                     recurrenceUntil = dto.recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it) }
                         ?: RecurrenceRule.parseOrNull(dto.recurrence_rule)?.until,
+                    parentEventId = dto.parent_event_id,
                     reminderOffsets = dto.reminder_offsets ?: emptyList(),
                     status = dto.status,
                     version = dto.version,
@@ -209,6 +210,7 @@ class EventRepository @Inject constructor(
         try {
             val response = api.updateEvent(
                 existing.id,
+                occurrenceStart = null,
                 changes = mapOf(
                     "calendar_id" to calendarId,
                     "title" to title,
@@ -241,7 +243,7 @@ class EventRepository @Inject constructor(
         }
 
         try {
-            api.deleteEvent(existing.id)
+            api.deleteEvent(existing.id, scope = "all", occurrenceStart = null)
         } finally {
             eventDao.delete(existing.id)
         }
@@ -262,6 +264,7 @@ class EventRepository @Inject constructor(
         recurrenceRule = recurrence_rule,
         recurrenceUntil = recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it) }
             ?: RecurrenceRule.parseOrNull(recurrence_rule)?.until,
+        parentEventId = parent_event_id,
         reminderOffsets = reminder_offsets ?: emptyList(),
         status = status,
         version = version,
@@ -297,6 +300,7 @@ class EventRepository @Inject constructor(
             recurrenceRule = draft.recurrenceRule,
             recurrenceUntil = draft.recurrenceUntil
                 ?: RecurrenceRule.parseOrNull(draft.recurrenceRule)?.until,
+            parentEventId = null,
             reminderOffsets = draft.reminderOffsets,
             status = draft.status.apiValue(),
             version = 1,
@@ -362,6 +366,7 @@ class EventRepository @Inject constructor(
             status = draft.status.apiValue(),
             isDirty = true,
             pendingScope = scope.apiValue,
+            pendingOccurrenceStart = occurrenceStart,
             updatedAt = now,
         )
         eventDao.upsert(staged)
@@ -371,13 +376,15 @@ class EventRepository @Inject constructor(
             val response = api.updateEvent(
                 id = eventId,
                 scope = scope.apiValue,
-                changes = draft.toApiPayload(version = existing.version, occurrenceStart),
+                occurrenceStart = occurrenceStart?.toString(),
+                changes = draft.toApiPayload(version = existing.version),
             )
             response.data?.let { dto ->
                 eventDao.upsert(staged.copy(
                     version = dto.version,
                     isDirty = false,
                     pendingScope = "this",
+                    pendingOccurrenceStart = null,
                     syncedAt = now,
                 ))
             }
@@ -401,11 +408,16 @@ class EventRepository @Inject constructor(
             isDeleted = true,
             isDirty = true,
             pendingScope = scope.apiValue,
+            pendingOccurrenceStart = occurrenceStart,
             updatedAt = Instant.now(),
         ))
         reminderScheduler.cancel(eventId, existing.reminderOffsets)
         try {
-            api.deleteEvent(eventId)
+            api.deleteEvent(
+                id = eventId,
+                scope = scope.apiValue,
+                occurrenceStart = occurrenceStart?.toString(),
+            )
             eventDao.delete(eventId)
         } catch (_: Exception) {
             // MutationQueue will retry.
@@ -426,6 +438,7 @@ class EventRepository @Inject constructor(
         labelColor = labelColor,
         recurrenceRule = recurrenceRule,
         recurrenceUntil = recurrenceUntil,
+        parentEventId = parentEventId,
         reminderOffsets = reminderOffsets,
         status = when (status) {
             "tentative" -> EventStatus.TENTATIVE
@@ -463,7 +476,6 @@ class EventRepository @Inject constructor(
  */
 internal fun EventDraft.toApiPayload(
     version: Int? = null,
-    occurrenceStart: Instant? = null,
 ): Map<String, Any?> {
     val payload = linkedMapOf<String, Any?>(
         "calendar_id" to calendarId,
@@ -485,6 +497,5 @@ internal fun EventDraft.toApiPayload(
         },
     )
     if (version != null) payload["version"] = version
-    if (occurrenceStart != null) payload["occurrence_start"] = occurrenceStart.toString()
     return payload
 }
