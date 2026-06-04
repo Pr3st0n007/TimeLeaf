@@ -6,11 +6,15 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -19,6 +23,7 @@ import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.usecase.CreateEventParams
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.util.RecurrenceRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,24 +33,103 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.TextStyle
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-private data class RecurrenceOption(
-    val label: String,
-    val rule: String?,
-)
+private enum class RecurrenceMode(val label: String, val frequency: RecurrenceRule.Frequency?) {
+    NONE("Does not repeat", null),
+    DAILY("Daily", RecurrenceRule.Frequency.DAILY),
+    WEEKLY("Weekly", RecurrenceRule.Frequency.WEEKLY),
+    MONTHLY("Monthly", RecurrenceRule.Frequency.MONTHLY),
+    YEARLY("Yearly", RecurrenceRule.Frequency.YEARLY),
+}
 
-private fun weeklyRuleFor(date: LocalDate): String {
-    val token = when (date.dayOfWeek.value) {
-        1 -> "MO"
-        2 -> "TU"
-        3 -> "WE"
-        4 -> "TH"
-        5 -> "FR"
-        6 -> "SA"
-        else -> "SU"
+private fun RecurrenceRule.Frequency.toMode(): RecurrenceMode = when (this) {
+    RecurrenceRule.Frequency.DAILY -> RecurrenceMode.DAILY
+    RecurrenceRule.Frequency.WEEKLY -> RecurrenceMode.WEEKLY
+    RecurrenceRule.Frequency.MONTHLY -> RecurrenceMode.MONTHLY
+    RecurrenceRule.Frequency.YEARLY -> RecurrenceMode.YEARLY
+}
+
+private fun buildRecurrenceRule(
+    mode: RecurrenceMode,
+    interval: Int,
+    weeklyDays: List<RecurrenceRule.Weekday>,
+    startDate: LocalDate,
+): String? {
+    val frequency = mode.frequency ?: return null
+    val normalizedInterval = interval.coerceAtLeast(1)
+    val normalizedDays = if (mode == RecurrenceMode.WEEKLY) {
+        if (weeklyDays.isEmpty()) listOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek)) else weeklyDays
+    } else {
+        emptyList()
     }
-    return "FREQ=WEEKLY;BYDAY=$token"
+
+    return RecurrenceRule(
+        frequency = frequency,
+        interval = normalizedInterval,
+        byDay = normalizedDays,
+    ).toRRuleString()
+}
+
+private fun recurrenceSummary(
+    mode: RecurrenceMode,
+    interval: Int,
+    weeklyDays: List<RecurrenceRule.Weekday>,
+    startDate: LocalDate,
+    locale: Locale,
+): String {
+    if (mode == RecurrenceMode.NONE) return "Does not repeat"
+    val everyN = interval.coerceAtLeast(1)
+    return when (mode) {
+        RecurrenceMode.DAILY -> {
+            if (everyN == 1) "Daily" else "Every $everyN days"
+        }
+        RecurrenceMode.WEEKLY -> {
+            val selected = if (weeklyDays.isEmpty()) {
+                listOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek))
+            } else {
+                weeklyDays.sortedBy { it.ordinal }
+            }
+            val labels = selected.joinToString(", ") {
+                it.javaDay.getDisplayName(TextStyle.SHORT, locale)
+            }
+            if (everyN == 1) "Weekly on $labels" else "Every $everyN weeks on $labels"
+        }
+        RecurrenceMode.MONTHLY -> {
+            val weekday = startDate.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+            val ordinal = when ((startDate.dayOfMonth + 6) / 7) {
+                1 -> "first"
+                2 -> "second"
+                3 -> "third"
+                4 -> "fourth"
+                else -> "last"
+            }
+            if (everyN == 1) {
+                "Monthly on the $ordinal $weekday"
+            } else {
+                "Every $everyN months on the $ordinal $weekday"
+            }
+        }
+        RecurrenceMode.YEARLY -> {
+            val weekday = startDate.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+            val ordinal = when ((startDate.dayOfMonth + 6) / 7) {
+                1 -> "first"
+                2 -> "second"
+                3 -> "third"
+                4 -> "fourth"
+                else -> "last"
+            }
+            val month = startDate.month.getDisplayName(TextStyle.FULL, locale)
+            if (everyN == 1) {
+                "Yearly on the $ordinal $weekday of $month"
+            } else {
+                "Every $everyN years on the $ordinal $weekday of $month"
+            }
+        }
+        RecurrenceMode.NONE -> "Does not repeat"
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,9 +147,13 @@ fun EventEditorDialog(
     val prefilledStart = initialStartTime
     val prefilledEnd = initialEndTime
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val isEdit = existingEvent != null
     val zone = remember { ZoneId.systemDefault() }
+    val contentMaxHeight = remember(configuration.screenHeightDp) {
+        (configuration.screenHeightDp.dp * 0.62f)
+    }
 
     var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
     var selectedCalendar by remember { mutableStateOf<CalendarDto?>(null) }
@@ -102,20 +190,47 @@ fun EventEditorDialog(
     var startTime by remember { mutableStateOf(initialStartTime) }
     var endDate by remember { mutableStateOf(initialEndDate) }
     var endTime by remember { mutableStateOf(initialEndTime) }
-    var recurrenceRule by remember { mutableStateOf(existingEvent?.recurrenceRule) }
-    val queuedAttachmentUris = remember { mutableStateListOf<Uri>() }
-
-    val recurrenceOptions = remember(startDate) {
-        listOf(
-            RecurrenceOption("Does not repeat", null),
-            RecurrenceOption("Daily", "FREQ=DAILY"),
-            RecurrenceOption("Weekly", weeklyRuleFor(startDate)),
-            RecurrenceOption("Monthly", "FREQ=MONTHLY"),
-            RecurrenceOption("Yearly", "FREQ=YEARLY"),
-        )
+    val parsedRecurrence = remember(existingEvent?.recurrenceRule) {
+        RecurrenceRule.parseOrNull(existingEvent?.recurrenceRule)
     }
-    val selectedRecurrence = recurrenceOptions.firstOrNull { it.rule == recurrenceRule }
-        ?: RecurrenceOption("Custom", recurrenceRule)
+    var recurrenceMode by remember {
+        mutableStateOf(parsedRecurrence?.frequency?.toMode() ?: RecurrenceMode.NONE)
+    }
+    var recurrenceInterval by remember {
+        mutableStateOf(parsedRecurrence?.interval ?: 1)
+    }
+    val weeklyDays = remember {
+        mutableStateListOf<RecurrenceRule.Weekday>().apply {
+            addAll(
+                parsedRecurrence?.byDay?.ifEmpty {
+                    listOf(RecurrenceRule.Weekday.fromJava(initialStartDate.dayOfWeek))
+                }
+                    ?: listOf(RecurrenceRule.Weekday.fromJava(initialStartDate.dayOfWeek))
+            )
+        }
+    }
+    val recurrenceRule by remember(recurrenceMode, recurrenceInterval, startDate) {
+        derivedStateOf {
+            buildRecurrenceRule(
+                mode = recurrenceMode,
+                interval = recurrenceInterval,
+                weeklyDays = weeklyDays.toList(),
+                startDate = startDate,
+            )
+        }
+    }
+    val recurrenceSummaryText by remember(recurrenceMode, recurrenceInterval, startDate) {
+        derivedStateOf {
+            recurrenceSummary(
+                mode = recurrenceMode,
+                interval = recurrenceInterval,
+                weeklyDays = weeklyDays.toList(),
+                startDate = startDate,
+                locale = Locale.getDefault(),
+            )
+        }
+    }
+    val queuedAttachmentUris = remember { mutableStateListOf<Uri>() }
 
     val pickAttachmentsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
@@ -210,8 +325,12 @@ fun EventEditorDialog(
         modifier = Modifier.padding(16.dp),
         title = { Text(if (isEdit) "Edit event" else "New event") },
         text = {
+            val scrollState = rememberScrollState()
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = contentMaxHeight)
+                    .verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (loadError != null) {
@@ -310,7 +429,7 @@ fun EventEditorDialog(
                     onExpandedChange = { recurrenceMenuOpen = !recurrenceMenuOpen },
                 ) {
                     OutlinedTextField(
-                        value = selectedRecurrence.label,
+                        value = recurrenceMode.label,
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Recurrence") },
@@ -321,29 +440,107 @@ fun EventEditorDialog(
                         expanded = recurrenceMenuOpen,
                         onDismissRequest = { recurrenceMenuOpen = false },
                     ) {
-                        recurrenceOptions.forEach { option ->
+                        RecurrenceMode.entries.forEach { option ->
                             DropdownMenuItem(
                                 text = { Text(option.label) },
                                 onClick = {
-                                    recurrenceRule = option.rule
+                                    recurrenceMode = option
                                     recurrenceMenuOpen = false
                                 },
                             )
                         }
                     }
                 }
+                if (recurrenceMode != RecurrenceMode.NONE) {
+                    OutlinedTextField(
+                        value = recurrenceInterval.toString(),
+                        onValueChange = { input ->
+                            recurrenceInterval = input.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                        },
+                        label = {
+                            Text(
+                                when (recurrenceMode) {
+                                    RecurrenceMode.DAILY -> "Repeat every N day(s)"
+                                    RecurrenceMode.WEEKLY -> "Repeat every N week(s)"
+                                    RecurrenceMode.MONTHLY -> "Repeat every N month(s)"
+                                    RecurrenceMode.YEARLY -> "Repeat every N year(s)"
+                                    RecurrenceMode.NONE -> "Repeat interval"
+                                }
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (recurrenceMode == RecurrenceMode.WEEKLY) {
+                    Text("Repeat on", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        RecurrenceRule.Weekday.entries.forEach { day ->
+                            FilterChip(
+                                selected = weeklyDays.contains(day),
+                                onClick = {
+                                    if (weeklyDays.contains(day)) {
+                                        if (weeklyDays.size > 1) weeklyDays.remove(day)
+                                    } else {
+                                        weeklyDays.add(day)
+                                        weeklyDays.sortBy { it.ordinal }
+                                    }
+                                },
+                                label = {
+                                    Text(day.javaDay.getDisplayName(TextStyle.SHORT, Locale.getDefault()))
+                                },
+                            )
+                        }
+                    }
+                }
+
+                if (recurrenceMode == RecurrenceMode.MONTHLY) {
+                    Text(
+                        text = "Monthly on day ${startDate.dayOfMonth}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                if (recurrenceMode == RecurrenceMode.YEARLY) {
+                    Text(
+                        text = "Yearly on ${startDate.format(DateTimeFormatter.ofPattern("d. MMMM", Locale.getDefault()))}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                if (recurrenceMode != RecurrenceMode.NONE) {
+                    Text(
+                        text = recurrenceSummaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Attachments", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = if (queuedAttachmentUris.isEmpty()) {
+                            "No files selected"
+                        } else {
+                            "${queuedAttachmentUris.size} file(s) selected"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     OutlinedButton(
                         onClick = { pickAttachmentsLauncher.launch(arrayOf("*/*")) },
                         enabled = !saving && !deleting && !uploadingAttachments,
                     ) {
                         Text("Add file")
                     }
-                    if (queuedAttachmentUris.isEmpty()) {
-                        Text("No files selected", style = MaterialTheme.typography.bodySmall)
-                    } else {
+                    if (queuedAttachmentUris.isNotEmpty()) {
                         queuedAttachmentUris.forEach { uri ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

@@ -2,6 +2,7 @@ package com.timeleaf.data.repository
 
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.entity.EventEntity
+import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventEditScope
@@ -92,7 +93,7 @@ class EventRepository @Inject constructor(
                 android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId: ${response.error.message}")
                 continue
             }
-            val dtos = response.data.orEmpty()
+            val dtos = collapseExpandedRecurringRows(response.data.orEmpty(), now)
             val entities = dtos.map { dto ->
                 EventEntity(
                     id = dto.id,
@@ -132,6 +133,43 @@ class EventRepository @Inject constructor(
                 eventDao.deleteByIds(staleIds)
             }
         }
+    }
+
+    /**
+     * The backend list endpoint expands recurring series into occurrences but
+     * keeps the same `id` for all expanded rows of a series. If we upsert those
+     * rows directly, the last occurrence overwrites the others and the event
+     * appears to jump/flicker between months.
+     *
+     * We collapse expanded rows to one canonical row per recurring event id
+     * (earliest start in the fetched window), then expand locally for display.
+     */
+    private fun collapseExpandedRecurringRows(dtos: List<EventDto>, now: Instant): List<EventDto> {
+        if (dtos.isEmpty()) return emptyList()
+
+        val nonRecurring = mutableListOf<EventDto>()
+        val recurringById = LinkedHashMap<String, EventDto>()
+
+        for (dto in dtos) {
+            if (dto.recurrence_rule.isNullOrBlank()) {
+                nonRecurring += dto
+                continue
+            }
+
+            val current = recurringById[dto.id]
+            if (current == null) {
+                recurringById[dto.id] = dto
+                continue
+            }
+
+            val currentStart = parseInstant(current.start_at, now)
+            val nextStart = parseInstant(dto.start_at, now)
+            if (nextStart.isBefore(currentStart)) {
+                recurringById[dto.id] = dto
+            }
+        }
+
+        return nonRecurring + recurringById.values
     }
 
     suspend fun saveEvent(
