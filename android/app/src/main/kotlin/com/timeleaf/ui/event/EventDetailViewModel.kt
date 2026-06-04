@@ -7,6 +7,7 @@ import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.repository.CommentsRepository
 import com.timeleaf.data.repository.ReactionsRepository
+import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventComment
 import com.timeleaf.domain.model.EventStatus
@@ -43,6 +44,12 @@ class EventDetailViewModel @Inject constructor(
     private val _currentUserId = MutableStateFlow<String?>(null)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
 
+    private val _attachments = MutableStateFlow<List<EventAttachmentDto>>(emptyList())
+    val attachments: StateFlow<List<EventAttachmentDto>> = _attachments.asStateFlow()
+
+    private val _attachmentsLoading = MutableStateFlow(false)
+    val attachmentsLoading: StateFlow<Boolean> = _attachmentsLoading.asStateFlow()
+
     val comments: StateFlow<List<EventComment>> = commentsRepository.observe(eventId)
         .map { it.comments }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -57,6 +64,7 @@ class EventDetailViewModel @Inject constructor(
         if (eventId.isNotBlank()) {
             viewModelScope.launch { loadEvent() }
             viewModelScope.launch { loadMe() }
+            viewModelScope.launch { loadAttachments() }
             viewModelScope.launch { commentsRepository.loadInitial(eventId) }
             viewModelScope.launch { reactionsRepository.loadInitial(eventId) }
         }
@@ -71,6 +79,22 @@ class EventDetailViewModel @Inject constructor(
     private suspend fun loadMe() {
         runCatching { api.getMe().data }.getOrNull()?.let { user ->
             _currentUserId.value = user.id
+        }
+    }
+
+    private suspend fun loadAttachments() {
+        _attachmentsLoading.value = true
+        try {
+            val res = api.getEventAttachments(eventId)
+            if (res.error != null) {
+                android.util.Log.e("EventDetailViewModel", "Failed to load attachments: ${res.error.message}")
+            } else {
+                _attachments.value = res.data ?: emptyList()
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("EventDetailViewModel", "Exception loading attachments", e)
+        } finally {
+            _attachmentsLoading.value = false
         }
     }
 
@@ -114,6 +138,10 @@ class EventDetailViewModel @Inject constructor(
 
     fun clearError() {
         commentsRepository.clearError(eventId)
+    }
+
+    fun refreshAttachments() {
+        viewModelScope.launch { loadAttachments() }
     }
 }
 

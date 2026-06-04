@@ -2,6 +2,10 @@ package com.timeleaf.ui.calendar
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,10 +22,31 @@ import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+private data class RecurrenceOption(
+    val label: String,
+    val rule: String?,
+)
+
+private fun weeklyRuleFor(date: LocalDate): String {
+    val token = when (date.dayOfWeek.value) {
+        1 -> "MO"
+        2 -> "TU"
+        3 -> "WE"
+        4 -> "TH"
+        5 -> "FR"
+        6 -> "SA"
+        else -> "SU"
+    }
+    return "FREQ=WEEKLY;BYDAY=$token"
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,6 +70,7 @@ fun EventEditorDialog(
     var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
     var selectedCalendar by remember { mutableStateOf<CalendarDto?>(null) }
     var calendarMenuOpen by remember { mutableStateOf(false) }
+    var recurrenceMenuOpen by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
 
     // Prefill from the existing event when editing; otherwise start blank.
@@ -69,17 +95,75 @@ fun EventEditorDialog(
 
     var title by remember { mutableStateOf(existingEvent?.title ?: "") }
     var location by remember { mutableStateOf(existingEvent?.location ?: "") }
+    var url by remember { mutableStateOf(existingEvent?.url ?: "") }
     var description by remember { mutableStateOf(existingEvent?.description ?: "") }
     var allDay by remember { mutableStateOf(existingEvent?.allDay ?: false) }
     var startDate by remember { mutableStateOf(initialStartDate) }
     var startTime by remember { mutableStateOf(initialStartTime) }
     var endDate by remember { mutableStateOf(initialEndDate) }
     var endTime by remember { mutableStateOf(initialEndTime) }
+    var recurrenceRule by remember { mutableStateOf(existingEvent?.recurrenceRule) }
+    val queuedAttachmentUris = remember { mutableStateListOf<Uri>() }
+
+    val recurrenceOptions = remember(startDate) {
+        listOf(
+            RecurrenceOption("Does not repeat", null),
+            RecurrenceOption("Daily", "FREQ=DAILY"),
+            RecurrenceOption("Weekly", weeklyRuleFor(startDate)),
+            RecurrenceOption("Monthly", "FREQ=MONTHLY"),
+            RecurrenceOption("Yearly", "FREQ=YEARLY"),
+        )
+    }
+    val selectedRecurrence = recurrenceOptions.firstOrNull { it.rule == recurrenceRule }
+        ?: RecurrenceOption("Custom", recurrenceRule)
+
+    val pickAttachmentsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val existing = queuedAttachmentUris.toSet()
+        queuedAttachmentUris.addAll(uris.filterNot { it in existing })
+    }
 
     var saving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var uploadingAttachments by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+
+    fun displayNameFor(uri: Uri): String {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (index >= 0) cursor.getString(index) else null
+                    } else {
+                        null
+                    }
+                }
+        }.getOrNull() ?: uri.lastPathSegment ?: "attachment"
+    }
+
+    suspend fun uploadQueuedAttachments(eventId: String) {
+        if (queuedAttachmentUris.isEmpty()) return
+        for (uri in queuedAttachmentUris.toList()) {
+            val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+            val fileName = displayNameFor(uri)
+            val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                input.readBytes()
+            } ?: throw IllegalStateException("Unable to read attachment: $fileName")
+            val part = MultipartBody.Part.createFormData(
+                "file",
+                fileName,
+                bytes.toRequestBody(mimeType.toMediaTypeOrNull()),
+            )
+            val res = context.uiDeps().api().uploadEventAttachment(eventId, part)
+            if (res.error != null) {
+                throw IllegalStateException("Attachment upload failed for $fileName: ${res.error.message}")
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         try {
@@ -207,12 +291,78 @@ fun EventEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
                     label = { Text("Description") },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                 )
+
+                ExposedDropdownMenuBox(
+                    expanded = recurrenceMenuOpen,
+                    onExpandedChange = { recurrenceMenuOpen = !recurrenceMenuOpen },
+                ) {
+                    OutlinedTextField(
+                        value = selectedRecurrence.label,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Recurrence") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = recurrenceMenuOpen) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = recurrenceMenuOpen,
+                        onDismissRequest = { recurrenceMenuOpen = false },
+                    ) {
+                        recurrenceOptions.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    recurrenceRule = option.rule
+                                    recurrenceMenuOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Attachments", style = MaterialTheme.typography.labelMedium)
+                    OutlinedButton(
+                        onClick = { pickAttachmentsLauncher.launch(arrayOf("*/*")) },
+                        enabled = !saving && !deleting && !uploadingAttachments,
+                    ) {
+                        Text("Add file")
+                    }
+                    if (queuedAttachmentUris.isEmpty()) {
+                        Text("No files selected", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        queuedAttachmentUris.forEach { uri ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = displayNameFor(uri),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { queuedAttachmentUris.remove(uri) }) {
+                                    Text("Remove")
+                                }
+                            }
+                        }
+                    }
+                }
 
                 if (isEdit) {
                     TextButton(
@@ -231,7 +381,7 @@ fun EventEditorDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !saving && !deleting && title.isNotBlank() && selectedCalendar != null,
+                enabled = !saving && !deleting && !uploadingAttachments && title.isNotBlank() && selectedCalendar != null,
                 onClick = {
                     val cal = selectedCalendar ?: return@TextButton
                     saving = true
@@ -249,7 +399,7 @@ fun EventEditorDialog(
 
                     scope.launch {
                         try {
-                            if (existingEvent == null) {
+                            val savedEventId = if (existingEvent == null) {
                                 withContext(Dispatchers.IO) {
                                     context.uiDeps().createEvent()(
                                         CreateEventParams(
@@ -260,6 +410,8 @@ fun EventEditorDialog(
                                             endAt = end,
                                             allDay = allDay,
                                             location = location.ifBlank { null },
+                                            url = url.ifBlank { null },
+                                            recurrenceRule = recurrenceRule,
                                         )
                                     )
                                 }
@@ -274,22 +426,44 @@ fun EventEditorDialog(
                                         endAt = end,
                                         allDay = allDay,
                                         location = location.ifBlank { null },
+                                        url = url.ifBlank { null },
+                                        recurrenceRule = recurrenceRule,
                                     )
                                 }
+                                existingEvent.id
                             }
+
+                            if (queuedAttachmentUris.isNotEmpty()) {
+                                uploadingAttachments = true
+                                withContext(Dispatchers.IO) {
+                                    uploadQueuedAttachments(savedEventId)
+                                }
+                            }
+
+                            queuedAttachmentUris.clear()
                             onSaved()
                         } catch (e: Exception) {
                             saveError = (if (isEdit) "Failed to update event: " else "Failed to create event: ") +
                                 (e.message ?: "unknown error")
                         } finally {
                             saving = false
+                            uploadingAttachments = false
                         }
                     }
                 },
-            ) { Text(if (saving) "Saving…" else if (isEdit) "Save" else "Create") }
+            ) {
+                Text(
+                    when {
+                        uploadingAttachments -> "Uploading files…"
+                        saving -> "Saving…"
+                        isEdit -> "Save"
+                        else -> "Create"
+                    }
+                )
+            }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !saving && !deleting) { Text("Cancel") }
+            TextButton(onClick = onDismiss, enabled = !saving && !deleting && !uploadingAttachments) { Text("Cancel") }
         },
     )
 

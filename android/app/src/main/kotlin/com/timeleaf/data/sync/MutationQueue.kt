@@ -57,6 +57,8 @@ class MutationQueue @Inject constructor(
                             "end_at" to event.endAt.toString(),
                             "all_day" to event.allDay,
                             "location" to event.location,
+                            "url" to event.url,
+                            "label_color" to event.labelColor,
                             "recurrence_rule" to event.recurrenceRule,
                         )
                     )

@@ -206,6 +206,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   >(null);
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
   const [downloadLoadingId, setDownloadLoadingId] = useState<string | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<File[]>([]);
 
   // Revoke any object URL when the preview closes / dialog unmounts to avoid
   // leaking blob references in memory.
@@ -258,7 +259,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         // recurring rows to avoid an unnecessary 400.
         const calendarChanged = calendarId !== event.calendar_id;
         const allowCalendarMove = !isRecurringRow || !scope || scope === 'all';
-        return getApiClient().patch(endpoint, {
+        return getApiClient().patch<EventData>(endpoint, {
           ...(calendarChanged && allowCalendarMove ? { calendar_id: calendarId } : {}),
           title,
           description: description || null,
@@ -275,7 +276,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           version: event.version,
         });
       }
-      return getApiClient().post('/api/v1/events', {
+      return getApiClient().post<EventData>('/api/v1/events', {
         calendar_id: calendarId,
         title,
         description: description || null,
@@ -289,7 +290,20 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
       });
     },
-    onSuccess: () => {
+    onSuccess: async (result) => {
+      const createdId = !isEdit ? result.data?.id : null;
+      if (createdId && pendingAttachments.length > 0) {
+        for (const file of pendingAttachments) {
+          const formData = new FormData();
+          formData.append('file', file);
+          const uploadRes = await getApiClient().postForm<EventAttachment>(
+            `/api/v1/events/${createdId}/attachments`,
+            formData,
+          );
+          if (uploadRes.error) break;
+        }
+        setPendingAttachments([]);
+      }
       queryClient.invalidateQueries({ queryKey: ['events'] });
       onClose();
     },
@@ -650,146 +664,175 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             />
           </div>
 
-          {isEdit && event?.id && (
-            <div className="space-y-2 rounded border border-gray-200 bg-gray-50 p-3">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-gray-600">Attachments</label>
-                <label className="cursor-pointer text-xs text-green-700 hover:text-green-800">
-                  + Add file
-                  <input
-                    type="file"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        uploadAttachmentMut.mutate(file);
-                      }
+          <div className="space-y-2 rounded border border-gray-200 bg-gray-50 p-3">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-medium text-gray-600">Attachments</label>
+              <label className="cursor-pointer text-xs text-green-700 hover:text-green-800">
+                + Add file
+                <input
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) {
                       e.currentTarget.value = '';
-                    }}
-                    disabled={uploadAttachmentMut.isPending}
-                  />
-                </label>
-              </div>
+                      return;
+                    }
+                    if (isEdit && event?.id) {
+                      uploadAttachmentMut.mutate(file);
+                    } else {
+                      setPendingAttachments((prev) => [...prev, file]);
+                    }
+                    e.currentTarget.value = '';
+                  }}
+                  disabled={uploadAttachmentMut.isPending || saveMut.isPending}
+                />
+              </label>
+            </div>
 
-              {attachmentsQuery.isLoading && <p className="text-xs text-gray-500">Loading attachments…</p>}
+            {!isEdit && pendingAttachments.length === 0 && (
+              <p className="text-xs text-gray-500">No attachments selected yet.</p>
+            )}
 
-              {attachmentsQuery.isError && (
-                <p className="text-xs text-red-600">
-                  Failed to load attachments
-                  {attachmentsQuery.error instanceof Error && attachmentsQuery.error.message
-                    ? `: ${attachmentsQuery.error.message}`
-                    : '.'}
-                </p>
-              )}
+            {!isEdit && pendingAttachments.length > 0 && (
+              <ul className="space-y-1">
+                {pendingAttachments.map((file, index) => (
+                  <li key={`${file.name}-${file.size}-${index}`} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-gray-700">{file.name}</p>
+                      <p className="text-gray-500">{formatBytes(file.size)} • {file.type || 'application/octet-stream'}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPendingAttachments((prev) => prev.filter((_, i) => i !== index))}
+                      className="rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
 
-              {!attachmentsQuery.isLoading &&
-                !attachmentsQuery.isError &&
-                (attachmentsQuery.data?.length ?? 0) === 0 && (
-                  <p className="text-xs text-gray-500">No attachments yet.</p>
+            {isEdit && event?.id && (
+              <>
+                {attachmentsQuery.isLoading && <p className="text-xs text-gray-500">Loading attachments…</p>}
+
+                {attachmentsQuery.isError && (
+                  <p className="text-xs text-red-600">
+                    Failed to load attachments
+                    {attachmentsQuery.error instanceof Error && attachmentsQuery.error.message
+                      ? `: ${attachmentsQuery.error.message}`
+                      : '.'}
+                  </p>
                 )}
 
-              {!attachmentsQuery.isError && (
-                <ul className="space-y-1">
-                  {(attachmentsQuery.data ?? []).map((a) => {
-                    const previewKind = getPreviewKind(a.mime_type, a.original_name);
-                    const isLoadingPreview = previewLoadingId === a.id;
-                    const isLoadingDownload = downloadLoadingId === a.id;
-                    return (
-                      <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-gray-700">{a.original_name}</p>
-                          <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {previewKind && (
+                {!attachmentsQuery.isLoading &&
+                  !attachmentsQuery.isError &&
+                  (attachmentsQuery.data?.length ?? 0) === 0 && (
+                    <p className="text-xs text-gray-500">No attachments yet.</p>
+                  )}
+
+                {!attachmentsQuery.isError && (
+                  <ul className="space-y-1">
+                    {(attachmentsQuery.data ?? []).map((a) => {
+                      const previewKind = getPreviewKind(a.mime_type, a.original_name);
+                      const isLoadingPreview = previewLoadingId === a.id;
+                      const isLoadingDownload = downloadLoadingId === a.id;
+                      return (
+                        <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-gray-700">{a.original_name}</p>
+                            <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {previewKind && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (!event?.id) return;
+                                  setPreviewLoadingId(a.id);
+                                  setError(null);
+                                  try {
+                                    const blob = await fetchAttachmentBlob(event.id, a.id);
+                                    const url = URL.createObjectURL(blob);
+                                    let text: string | undefined;
+                                    let truncated = false;
+                                    if (previewKind === 'text') {
+                                      if (blob.size > TEXT_PREVIEW_MAX_BYTES) {
+                                        text = await blob.slice(0, TEXT_PREVIEW_MAX_BYTES).text();
+                                        truncated = true;
+                                      } else {
+                                        text = await blob.text();
+                                      }
+                                    }
+                                    setPreview({
+                                      name: a.original_name,
+                                      url,
+                                      mime: a.mime_type,
+                                      kind: previewKind,
+                                      text,
+                                      truncated,
+                                    });
+                                  } catch (err) {
+                                    setError((err as Error).message);
+                                  } finally {
+                                    setPreviewLoadingId(null);
+                                  }
+                                }}
+                                disabled={isLoadingPreview}
+                                className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                              >
+                                {isLoadingPreview ? '…' : 'Preview'}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={async () => {
                                 if (!event?.id) return;
-                                setPreviewLoadingId(a.id);
+                                setDownloadLoadingId(a.id);
                                 setError(null);
+                                let objectUrl: string | null = null;
                                 try {
                                   const blob = await fetchAttachmentBlob(event.id, a.id);
-                                  const url = URL.createObjectURL(blob);
-                                  let text: string | undefined;
-                                  let truncated = false;
-                                  if (previewKind === 'text') {
-                                    if (blob.size > TEXT_PREVIEW_MAX_BYTES) {
-                                      text = await blob.slice(0, TEXT_PREVIEW_MAX_BYTES).text();
-                                      truncated = true;
-                                    } else {
-                                      text = await blob.text();
-                                    }
-                                  }
-                                  setPreview({
-                                    name: a.original_name,
-                                    url,
-                                    mime: a.mime_type,
-                                    kind: previewKind,
-                                    text,
-                                    truncated,
-                                  });
+                                  objectUrl = URL.createObjectURL(blob);
+                                  const link = document.createElement('a');
+                                  link.href = objectUrl;
+                                  link.download = a.original_name;
+                                  document.body.appendChild(link);
+                                  link.click();
+                                  link.remove();
                                 } catch (err) {
                                   setError((err as Error).message);
                                 } finally {
-                                  setPreviewLoadingId(null);
+                                  if (objectUrl) {
+                                    setTimeout(() => URL.revokeObjectURL(objectUrl as string), 60_000);
+                                  }
+                                  setDownloadLoadingId(null);
                                 }
                               }}
-                              disabled={isLoadingPreview}
+                              disabled={isLoadingDownload}
                               className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                             >
-                              {isLoadingPreview ? '…' : 'Preview'}
+                              {isLoadingDownload ? '…' : 'Download'}
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              if (!event?.id) return;
-                              setDownloadLoadingId(a.id);
-                              setError(null);
-                              let objectUrl: string | null = null;
-                              try {
-                                const blob = await fetchAttachmentBlob(event.id, a.id);
-                                objectUrl = URL.createObjectURL(blob);
-                                const link = document.createElement('a');
-                                link.href = objectUrl;
-                                link.download = a.original_name;
-                                document.body.appendChild(link);
-                                link.click();
-                                link.remove();
-                              } catch (err) {
-                                setError((err as Error).message);
-                              } finally {
-                                if (objectUrl) {
-                                  // Revoke shortly after the download starts so
-                                  // the browser has time to begin the transfer
-                                  // before the URL is invalidated.
-                                  setTimeout(() => URL.revokeObjectURL(objectUrl as string), 60_000);
-                                }
-                                setDownloadLoadingId(null);
-                              }
-                            }}
-                            disabled={isLoadingDownload}
-                            className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                          >
-                            {isLoadingDownload ? '…' : 'Download'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteAttachmentMut.mutate(a.id)}
-                            disabled={deleteAttachmentMut.isPending}
-                            className="rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
+                            <button
+                              type="button"
+                              onClick={() => deleteAttachmentMut.mutate(a.id)}
+                              disabled={deleteAttachmentMut.isPending}
+                              className="rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </>
+            )}
+          </div>
 
           {/*
             For unsaved/new events the recurrence rule is set inline so the

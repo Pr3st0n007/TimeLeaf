@@ -15,6 +15,8 @@ data class CreateEventParams(
     val endAt: Instant,
     val allDay: Boolean = false,
     val location: String? = null,
+    val url: String? = null,
+    val labelColor: String? = null,
     val recurrenceRule: String? = null,
 )
 
@@ -22,7 +24,7 @@ class CreateEventUseCase @Inject constructor(
     private val api: TimeLeafApi,
     private val eventDao: EventDao,
 ) {
-    suspend operator fun invoke(params: CreateEventParams) {
+    suspend operator fun invoke(params: CreateEventParams): String {
         val tempId = UUID.randomUUID().toString()
         val now = Instant.now()
         val entity = EventEntity(
@@ -35,6 +37,8 @@ class CreateEventUseCase @Inject constructor(
             endAt = params.endAt,
             allDay = params.allDay,
             location = params.location,
+            url = params.url,
+            labelColor = params.labelColor,
             recurrenceRule = params.recurrenceRule,
             status = "confirmed",
             version = 1,
@@ -55,6 +59,8 @@ class CreateEventUseCase @Inject constructor(
                     "end_at" to params.endAt.toString(),
                     "all_day" to params.allDay,
                     "location" to params.location,
+                    "url" to params.url,
+                    "label_color" to params.labelColor,
                     "recurrence_rule" to params.recurrenceRule,
                 )
             )
@@ -73,8 +79,10 @@ class CreateEventUseCase @Inject constructor(
                 isDirty = false,
                 syncedAt = now,
             ))
+            return response.data.id
         } else if (response.error != null) {
             throw IllegalStateException("API error: ${response.error.code} ${response.error.message}")
         }
+        throw IllegalStateException("API returned no data")
     }
 }

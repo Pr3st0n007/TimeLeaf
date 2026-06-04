@@ -1,6 +1,7 @@
 package com.timeleaf.data.network
 
 import okhttp3.OkHttpClient
+import okhttp3.MultipartBody
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -67,6 +68,17 @@ data class EventDto(
     val created_at: String,
     val updated_at: String,
     val deleted_at: String? = null,
+)
+
+data class EventAttachmentDto(
+    val id: String,
+    val event_id: String,
+    val uploaded_by: String,
+    val original_name: String,
+    val mime_type: String,
+    val size_bytes: Long,
+    val checksum_sha256: String?,
+    val created_at: String,
 )
 
 data class TaskDto(
@@ -248,6 +260,16 @@ interface TimeLeafApi {
 
     @DELETE("api/v1/events/{id}")
     suspend fun deleteEvent(@Path("id") id: String): ApiResponse<Map<String, String>>
+
+    @Multipart
+    @POST("api/v1/events/{id}/attachments")
+    suspend fun uploadEventAttachment(
+        @Path("id") id: String,
+        @Part file: MultipartBody.Part,
+    ): ApiResponse<EventAttachmentDto>
+
+    @GET("api/v1/events/{id}/attachments")
+    suspend fun getEventAttachments(@Path("id") eventId: String): ApiResponse<List<EventAttachmentDto>>
 
     @GET("api/v1/tasks")
     suspend fun getTasks(

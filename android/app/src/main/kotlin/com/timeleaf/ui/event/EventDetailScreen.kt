@@ -63,16 +63,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import com.timeleaf.R
+import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.domain.model.EventComment
 import java.time.Instant
@@ -108,6 +111,8 @@ fun EventDetailScreen(
     val state by viewModel.state.collectAsState()
     val reactionsState by viewModel.reactionsState.collectAsState()
     val currentUserId by viewModel.currentUserId.collectAsState()
+    val attachments by viewModel.attachments.collectAsState()
+    val attachmentsLoading by viewModel.attachmentsLoading.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.error) {
@@ -157,7 +162,14 @@ fun EventDetailScreen(
                 .padding(padding)
                 .background(SurfaceBg),
         ) {
-            EventDetailsSection(event = event)
+            EventDetailsSection(
+                event = event,
+                attachments = attachments,
+                attachmentsLoading = attachmentsLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.5f, false),
+            )
             HorizontalDivider(color = Divider)
             ReactionsBar(
                 aggregates = reactionsState.aggregates,
@@ -182,39 +194,199 @@ fun EventDetailScreen(
 }
 
 @Composable
-private fun EventDetailsSection(event: com.timeleaf.domain.model.Event?) {
-    Surface(color = Color.White) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(
-                text = stringResource(R.string.event_detail_section_details),
-                style = MaterialTheme.typography.labelMedium,
-                color = TextMid,
-            )
-            Spacer(Modifier.height(8.dp))
-            if (event == null) {
+private fun EventDetailsSection(
+    event: com.timeleaf.domain.model.Event?,
+    attachments: List<EventAttachmentDto>,
+    attachmentsLoading: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val uriHandler = LocalUriHandler.current
+    
+    Surface(color = Color.White, modifier = modifier) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(0.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
                 Text(
-                    text = stringResource(R.string.event_detail_loading),
+                    text = stringResource(R.string.event_detail_section_details),
+                    style = MaterialTheme.typography.labelMedium,
                     color = TextMid,
                 )
-                return@Surface
             }
-            Text(
-                text = event.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = TextHigh,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = formatRange(event.startAt, event.endAt, event.allDay),
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextMid,
-            )
-            event.location?.takeIf { it.isNotBlank() }?.let { loc ->
-                Spacer(Modifier.height(4.dp))
-                Text(text = loc, style = MaterialTheme.typography.bodyMedium, color = TextMid)
+
+            if (event == null) {
+                item {
+                    Text(
+                        text = stringResource(R.string.event_detail_loading),
+                        color = TextMid,
+                    )
+                }
+                return@LazyColumn
+            }
+
+            item {
+                Text(
+                    text = event.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextHigh,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            item {
+                Text(
+                    text = formatRange(event.startAt, event.endAt, event.allDay),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextMid,
+                )
+            }
+
+            event.location?.takeIf { it.isNotBlank() }?.let {
+                item {
+                    Text(text = it, style = MaterialTheme.typography.bodyMedium, color = TextMid)
+                }
+            }
+
+            event.description?.takeIf { it.isNotBlank() }?.let {
+                item {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMid,
+                    )
+                }
+            }
+
+            event.url?.takeIf { it.isNotBlank() }?.let { url ->
+                item {
+                    Text(
+                        text = "🔗 Link",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMid,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = url,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TimeTreeGreen,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier
+                            .clickable { uriHandler.openUri(url) }
+                            .padding(4.dp),
+                    )
+                }
+            }
+
+            event.recurrenceRule?.takeIf { it.isNotBlank() }?.let { rrule ->
+                item {
+                    Text(
+                        text = "🔄 Wiederholung",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMid,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = formatRecurrenceRule(rrule),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextHigh,
+                    )
+                }
+            }
+
+            if (attachments.isNotEmpty() || attachmentsLoading) {
+                item {
+                    Text(
+                        text = "📎 Dateien",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMid,
+                    )
+                }
+            }
+
+            if (attachmentsLoading) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            items(attachments) { attachment ->
+                AttachmentRow(attachment = attachment, onOpen = { url -> uriHandler.openUri(url) })
             }
         }
+    }
+}
+
+@Composable
+private fun AttachmentRow(
+    attachment: EventAttachmentDto,
+    onOpen: (String) -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onOpen("/events/${attachment.event_id}/attachments/${attachment.id}/download") }
+            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp)),
+        color = Color(0xFFFAFAFA),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "📄",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = attachment.original_name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextHigh,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "${attachment.mime_type} · ${formatBytes(attachment.size_bytes)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMid,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private fun formatRecurrenceRule(rrule: String): String {
+    // Simple RRULE formatter - handles common patterns
+    return when {
+        rrule.contains("FREQ=DAILY") -> "Täglich"
+        rrule.contains("FREQ=WEEKLY") -> {
+            if (rrule.contains("BYDAY=")) "Wöchentlich" else "Jede Woche"
+        }
+        rrule.contains("FREQ=MONTHLY") -> "Monatlich"
+        rrule.contains("FREQ=YEARLY") -> "Jährlich"
+        else -> rrule
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    return when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+        else -> "${bytes / (1024 * 1024)} MB"
     }
 }
 

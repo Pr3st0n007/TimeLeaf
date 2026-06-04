@@ -143,6 +143,8 @@ class EventRepository @Inject constructor(
         endAt: Instant,
         allDay: Boolean,
         location: String?,
+        url: String?,
+        recurrenceRule: String?,
     ) {
         if (existing.syncedAt == null && existing.isDirty) {
             val response = api.createEvent(
@@ -154,7 +156,9 @@ class EventRepository @Inject constructor(
                     "end_at" to endAt.toString(),
                     "all_day" to allDay,
                     "location" to location,
-                    "recurrence_rule" to existing.recurrenceRule,
+                    "url" to url,
+                    "label_color" to existing.labelColor,
+                    "recurrence_rule" to recurrenceRule,
                 )
             )
             val dto = response.data
@@ -175,6 +179,9 @@ class EventRepository @Inject constructor(
                     "end_at" to endAt.toString(),
                     "all_day" to allDay,
                     "location" to location,
+                    "url" to url,
+                    "label_color" to existing.labelColor,
+                    "recurrence_rule" to recurrenceRule,
                     "version" to existing.version,
                 )
             )
@@ -212,7 +219,12 @@ class EventRepository @Inject constructor(
         endAt = Instant.parse(end_at),
         allDay = all_day,
         location = location,
+        url = url,
+        labelColor = label_color,
         recurrenceRule = recurrence_rule,
+        recurrenceUntil = recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it) }
+            ?: RecurrenceRule.parseOrNull(recurrence_rule)?.until,
+        reminderOffsets = reminder_offsets ?: emptyList(),
         status = status,
         version = version,
         syncedAt = syncedAt,
