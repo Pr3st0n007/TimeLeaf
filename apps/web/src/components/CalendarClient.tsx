@@ -41,6 +41,7 @@ interface CalendarEvent {
   allDay: boolean;
   backgroundColor: string;
   borderColor: string;
+  textColor: string;
   extendedProps: {
     raw: Event;
     calendarColor: string;
@@ -51,6 +52,24 @@ interface PendingCreate {
   start: string;
   end: string;
   calendarId: string;
+}
+
+function getReadableTextColor(color: string): string {
+  const hex = color.trim().replace('#', '');
+  if (!/^[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(hex)) {
+    return '#ffffff';
+  }
+
+  const normalized = hex.length === 3
+    ? hex.split('').map((ch) => `${ch}${ch}`).join('')
+    : hex;
+
+  const r = parseInt(normalized.slice(0, 2), 16);
+  const g = parseInt(normalized.slice(2, 4), 16);
+  const b = parseInt(normalized.slice(4, 6), 16);
+  const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+
+  return luminance > 160 ? '#111827' : '#ffffff';
 }
 
 export function CalendarClient() {
@@ -133,6 +152,7 @@ export function CalendarClient() {
       allDay: e.all_day,
       backgroundColor: eventColor,
       borderColor: eventColor,
+      textColor: getReadableTextColor(eventColor),
       extendedProps: { raw: e, calendarColor: color },
     };
   });
@@ -172,7 +192,7 @@ export function CalendarClient() {
   }, []);
 
   return (
-    <div className="bg-white rounded-lg shadow p-4">
+    <div className="timetree-calendar bg-white rounded-lg shadow p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <label className="flex items-center gap-2 text-xs text-gray-600">
           <span>Timezone:</span>
@@ -229,6 +249,9 @@ export function CalendarClient() {
           right: 'dayGridMonth,timeGridWeek,timeGridDay',
         }}
         events={events}
+        eventDisplay="block"
+        dayMaxEventRows={4}
+        fixedWeekCount={false}
         editable={false}
         selectable={true}
         select={handleSelect}

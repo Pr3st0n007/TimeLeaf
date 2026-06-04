@@ -1,3 +1,31 @@
 @import "tailwindcss";
 
 @source "../**/*.{js,jsx,ts,tsx,mdx}";
+
+.timetree-calendar .fc .fc-dayGridMonth-view .fc-daygrid-day-events {
+	margin-top: 0.2rem;
+}
+
+.timetree-calendar .fc .fc-dayGridMonth-view .fc-daygrid-event {
+	border: 0;
+	border-radius: 0.45rem;
+	box-shadow: none;
+	min-height: 1.35rem;
+}
+
+.timetree-calendar .fc .fc-dayGridMonth-view .fc-daygrid-block-event .fc-event-main {
+	padding: 0.08rem 0.42rem;
+	font-size: 0.86rem;
+	line-height: 1.2;
+	font-weight: 600;
+}
+
+.timetree-calendar .fc .fc-dayGridMonth-view .fc-event-time {
+	display: none;
+}
+
+.timetree-calendar .fc .fc-dayGridMonth-view .fc-event-title {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}

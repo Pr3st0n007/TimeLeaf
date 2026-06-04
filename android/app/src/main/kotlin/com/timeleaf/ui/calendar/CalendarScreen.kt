@@ -18,9 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.timeleaf.data.db.entity.CalendarEntity
@@ -403,6 +405,7 @@ fun MonthView(
     fallbackColor: Color,
     onDateClick: (LocalDate) -> Unit,
 ) {
+    val maxVisibleEventsPerDay = 3
     Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
         // Weekday headers (locale-aware, starting Monday).
         val weekdayLabels = remember {
@@ -427,7 +430,6 @@ fun MonthView(
         
         // Month grid
         val firstDayOfMonth = currentDate.withDayOfMonth(1)
-        val lastDayOfMonth = currentDate.withDayOfMonth(currentDate.lengthOfMonth())
         val startDate = firstDayOfMonth.minusDays((firstDayOfMonth.dayOfWeek.value - 1).toLong())
         
         val weeks = (0..5).map { week ->
@@ -440,7 +442,7 @@ fun MonthView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(60.dp)
+                    .height(96.dp)
             ) {
                 week.forEach { date ->
                     val isCurrentMonth = date.month == currentDate.month
@@ -450,7 +452,9 @@ fun MonthView(
                     val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
                     val dayEvents = events.filter {
                         it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd)
-                    }
+                    }.sortedBy { it.startAt }
+                    val visibleEvents = dayEvents.take(maxVisibleEventsPerDay)
+                    val hiddenEventsCount = (dayEvents.size - visibleEvents.size).coerceAtLeast(0)
                     
                     Box(
                         modifier = Modifier
@@ -467,7 +471,7 @@ fun MonthView(
                         contentAlignment = Alignment.TopCenter
                     ) {
                         Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                            horizontalAlignment = Alignment.Start,
                             modifier = Modifier.padding(4.dp)
                         ) {
                             Text(
@@ -480,25 +484,29 @@ fun MonthView(
                                     else -> MaterialTheme.colorScheme.onSurface
                                 }
                             )
-                            
-                            // Event dots — colour each by its calendar.
-                            if (dayEvents.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Row(
-                                    horizontalArrangement = Arrangement.Center,
+
+                            if (visibleEvents.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    dayEvents.take(3).forEach { event ->
-                                        val dotColor = parseHexColor(
+                                    visibleEvents.forEach { event ->
+                                        val eventColor = parseHexColor(
                                             calendarsById[event.calendarId]?.color,
                                             fallbackColor,
                                         )
-                                        Box(
-                                            modifier = Modifier
-                                                .size(4.dp)
-                                                .padding(horizontal = 1.dp)
-                                                .clip(CircleShape)
-                                                .background(dotColor)
+                                        MonthEventBar(
+                                            title = event.title,
+                                            backgroundColor = eventColor,
+                                        )
+                                    }
+                                    if (hiddenEventsCount > 0) {
+                                        Text(
+                                            text = "+$hiddenEventsCount more",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
                                         )
                                     }
                                 }
@@ -511,6 +519,30 @@ fun MonthView(
     }
 }
 
+
+@Composable
+private fun MonthEventBar(
+    title: String,
+    backgroundColor: Color,
+) {
+    val textColor = if (backgroundColor.luminance() > 0.55f) Color(0xFF111827) else Color.White
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .background(backgroundColor)
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    ) {
+        Text(
+            text = title,
+            color = textColor,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 @Composable
 fun DayView(
     currentDate: LocalDate,
