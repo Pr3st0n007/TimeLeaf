@@ -68,7 +68,9 @@ class AgendaWidget : GlanceAppWidget() {
             onPrimary = ColorProvider(androidx.compose.ui.graphics.Color.White),
             surface = ColorProvider(androidx.compose.ui.graphics.Color.White),
             onSurface = ColorProvider(androidx.compose.ui.graphics.Color(0xFF1A1C1E)),
-            onSurfaceVariant = ColorProvider(androidx.compose.ui.graphics.Color(0xFF6B7280))
+            onSurfaceVariant = ColorProvider(androidx.compose.ui.graphics.Color(0xFF6B7280)),
+            selectedDay = ColorProvider(androidx.compose.ui.graphics.Color(0xFFE8F5E9)),
+            selectedDetailsSurface = ColorProvider(androidx.compose.ui.graphics.Color(0xFFF6F7F9))
         )
         
         Column(
