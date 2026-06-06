@@ -1,7 +1,11 @@
 packages:
-  - 'packages/*'
-  - 'apps/*'
+  - packages/*
+  - apps/*
 allowBuilds:
   argon2: true
   esbuild: true
   sharp: true
+onlyBuiltDependencies:
+  - argon2
+  - esbuild
+  - sharp

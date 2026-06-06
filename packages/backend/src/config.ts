@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { config as loadEnv } from 'dotenv';
+import path from 'path';
+
+loadEnv({ path: path.resolve(process.cwd(), '.env') });
 
 const ConfigSchema = z.object({
   DATABASE_URL: z.string().min(1),
