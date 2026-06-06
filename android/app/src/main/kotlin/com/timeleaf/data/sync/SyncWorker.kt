@@ -37,10 +37,9 @@ class SyncWorker @AssistedInject constructor(
             val force = inputData.getBoolean(KEY_FORCE, false)
             syncRepository.pullAll(force = force)
 
-            // Update widgets after a successful sync. updateAll() is suspend-capable
-            // and safe to invoke directly from the worker's coroutine context.
+            // Update widgets after a successful sync.
             try {
-                MonthCalendarWidget().updateAll(applicationContext)
+                MonthCalendarWidget.refreshAll(applicationContext)
                 AgendaWidget().updateAll(applicationContext)
             } catch (e: Exception) {
                 android.util.Log.e("SyncWorker", "Failed to update widgets", e)

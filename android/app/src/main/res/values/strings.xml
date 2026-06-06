@@ -230,6 +230,7 @@
     <string name="widget_quick_add_label">Termin</string>
     <string name="widget_quick_add_cd">Neuen Termin anlegen</string>
     <string name="widget_quick_add_description">Schnell einen neuen Termin anlegen.</string>
+    <string name="widget_month_no_events">Keine Termine</string>
     <string name="quick_add_login_required">Bitte erst anmelden, um schnell einen Termin anzulegen.</string>
     <string name="quick_add_no_calendar">Kein Kalender verfügbar.</string>
 

@@ -52,7 +52,7 @@
         </activity>
         <!-- Month Calendar Widget -->
         <receiver
-            android:name=".ui.widgets.MonthCalendarWidgetReceiver"
+            android:name=".ui.widgets.MonthCalendarWidget"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -61,6 +61,16 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/month_calendar_widget_info" />
         </receiver>
+
+        <service
+            android:name=".ui.widgets.MonthDayGridService"
+            android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false" />
+
+        <service
+            android:name=".ui.widgets.MonthSelectedEventsService"
+            android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false" />
         
         <!-- Agenda Widget -->
         <receiver

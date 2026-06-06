@@ -4,7 +4,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
 /**
@@ -96,6 +98,14 @@ data class RecurrenceRule(
         // For simplicity and correctness with COUNT, we iterate from baseStart.
         
         var iter = current
+
+        // Performance: for open-ended recurrences (no COUNT), jump close to the visible
+        // query range instead of iterating from the original series start over years.
+        if (count == null && iter.toInstant().isBefore(rangeStart)) {
+            val rangeStartZdt = rangeStart.atZone(zoneId)
+            iter = fastForwardToRangeStart(iter, rangeStartZdt)
+        }
+
         while (countRemaining > 0) {
             val instant = iter.toInstant()
             if (untilLimit != null && instant.isAfter(untilLimit.toInstant())) break
@@ -149,6 +159,58 @@ data class RecurrenceRule(
         }
 
         return occurrences
+    }
+
+    private fun fastForwardToRangeStart(iter: ZonedDateTime, rangeStart: ZonedDateTime): ZonedDateTime {
+        if (!iter.toInstant().isBefore(rangeStart.toInstant())) return iter
+
+        return when {
+            frequency == Frequency.WEEKLY && byDay.isNotEmpty() -> {
+                val baseWeekStart = iter.with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).toLocalDate()
+                val targetWeekStart = rangeStart.with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).toLocalDate()
+                val weeksBetween = ChronoUnit.WEEKS.between(baseWeekStart, targetWeekStart).coerceAtLeast(0)
+                val intervalsToSkip = weeksBetween / interval
+                if (intervalsToSkip > 0) iter.plusWeeks(intervalsToSkip * interval.toLong()) else iter
+            }
+
+            frequency == Frequency.MONTHLY && bySetPos != null && byDay.isNotEmpty() -> {
+                val monthsBetween = ChronoUnit.MONTHS.between(YearMonth.from(iter), YearMonth.from(rangeStart)).coerceAtLeast(0)
+                val intervalsToSkip = monthsBetween / interval
+                if (intervalsToSkip > 0) iter.plusMonths(intervalsToSkip * interval.toLong()) else iter
+            }
+
+            frequency == Frequency.YEARLY && bySetPos != null && byDay.isNotEmpty() && byMonth != null -> {
+                val yearsBetween = ChronoUnit.YEARS.between(iter.toLocalDate(), rangeStart.toLocalDate()).coerceAtLeast(0)
+                val intervalsToSkip = yearsBetween / interval
+                if (intervalsToSkip > 0) iter.plusYears(intervalsToSkip * interval.toLong()) else iter
+            }
+
+            frequency == Frequency.DAILY -> {
+                val daysBetween = ChronoUnit.DAYS.between(iter.toLocalDate(), rangeStart.toLocalDate()).coerceAtLeast(0)
+                val intervalsToSkip = daysBetween / interval
+                if (intervalsToSkip > 0) iter.plusDays(intervalsToSkip * interval.toLong()) else iter
+            }
+
+            frequency == Frequency.WEEKLY -> {
+                val weeksBetween = ChronoUnit.WEEKS.between(iter.toLocalDate(), rangeStart.toLocalDate()).coerceAtLeast(0)
+                val intervalsToSkip = weeksBetween / interval
+                if (intervalsToSkip > 0) iter.plusWeeks(intervalsToSkip * interval.toLong()) else iter
+            }
+
+            frequency == Frequency.MONTHLY -> {
+                val monthsBetween = ChronoUnit.MONTHS.between(YearMonth.from(iter), YearMonth.from(rangeStart)).coerceAtLeast(0)
+                val intervalsToSkip = monthsBetween / interval
+                if (intervalsToSkip > 0) iter.plusMonths(intervalsToSkip * interval.toLong()) else iter
+            }
+
+            frequency == Frequency.YEARLY -> {
+                val yearsBetween = ChronoUnit.YEARS.between(iter.toLocalDate(), rangeStart.toLocalDate()).coerceAtLeast(0)
+                val intervalsToSkip = yearsBetween / interval
+                if (intervalsToSkip > 0) iter.plusYears(intervalsToSkip * interval.toLong()) else iter
+            }
+
+            else -> iter
+        }
     }
 
     /** Returns the canonical RFC 5545 representation, e.g. `FREQ=WEEKLY;BYDAY=MO,WE;COUNT=8`. */
