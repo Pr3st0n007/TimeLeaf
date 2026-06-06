@@ -40,13 +40,26 @@ class MonthCalendarWidget : AppWidgetProvider() {
     ) {
         appWidgetIds.forEach { appWidgetId ->
             ensureDefaults(context, appWidgetId)
-            updateWidget(context, appWidgetManager, appWidgetId)
+            val state = MonthWidgetDataSource.resolveWidgetState(context, appWidgetId)
+            updateWidget(context, appWidgetManager, appWidgetId, state)
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_month_grid)
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_month_events)
         }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         appWidgetIds.forEach { MonthWidgetPrefs.clear(context, it) }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: android.os.Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        refreshSingle(context, appWidgetId)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -115,6 +128,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
         internal const val ACTION_SELECT_DATE = "com.timeleaf.widget.month.SELECT_DATE"
 
         internal const val EXTRA_SELECTED_EPOCH_DAY = "selected_epoch_day"
+        internal const val EXTRA_MONTH_OFFSET = "month_offset"
         internal const val EXTRA_APP_WIDGET_ID = "widget_id"
 
         private const val REQUEST_BASE_PREV = 0x4D10
@@ -133,8 +147,9 @@ class MonthCalendarWidget : AppWidgetProvider() {
 
         fun refreshSingle(context: Context, appWidgetId: Int) {
             val manager = AppWidgetManager.getInstance(context)
+            val state = MonthWidgetDataSource.resolveWidgetState(context, appWidgetId)
             MonthWidgetPrefs.clearCache(context, appWidgetId)
-            updateWidget(context, manager, appWidgetId)
+            updateWidget(context, manager, appWidgetId, state)
             manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_month_grid)
             manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_month_events)
         }
@@ -152,9 +167,15 @@ class MonthCalendarWidget : AppWidgetProvider() {
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
+            state: MonthWidgetState,
         ) {
             val startedAt = SystemClock.elapsedRealtime()
-            val model = MonthWidgetDataSource.getModel(context, appWidgetId)
+            val model = try {
+                MonthWidgetDataSource.getModel(context, appWidgetId, state)
+            } catch (e: Exception) {
+                Log.e(WIDGET_ACTION_TAG, "getModel failed for widget $appWidgetId", e)
+                return
+            }
 
             val views = RemoteViews(context.packageName, R.layout.widget_month_calendar)
 
@@ -170,7 +191,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
 
             applyWeekdayHeader(views)
             bindHeaderActions(context, views, appWidgetId)
-            bindCollections(context, views, appWidgetId)
+            bindCollections(context, views, appWidgetId, state)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
             Log.d(
@@ -242,11 +263,13 @@ class MonthCalendarWidget : AppWidgetProvider() {
             )
         }
 
-        private fun bindCollections(context: Context, views: RemoteViews, appWidgetId: Int) {
+        private fun bindCollections(context: Context, views: RemoteViews, appWidgetId: Int, state: MonthWidgetState) {
             val dayIntent = Intent(context, MonthDayGridService::class.java).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 putExtra(EXTRA_APP_WIDGET_ID, appWidgetId)
-                data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                putExtra(EXTRA_SELECTED_EPOCH_DAY, state.selectedEpochDay)
+                putExtra(EXTRA_MONTH_OFFSET, state.monthOffset)
+                data = Uri.parse("timeleaf://widget/month/$appWidgetId/grid/${state.monthOffset}/${state.selectedEpochDay}")
             }
             views.setRemoteAdapter(R.id.widget_month_grid, dayIntent)
 
@@ -267,7 +290,9 @@ class MonthCalendarWidget : AppWidgetProvider() {
             val eventsIntent = Intent(context, MonthSelectedEventsService::class.java).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 putExtra(EXTRA_APP_WIDGET_ID, appWidgetId)
-                data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                putExtra(EXTRA_SELECTED_EPOCH_DAY, state.selectedEpochDay)
+                putExtra(EXTRA_MONTH_OFFSET, state.monthOffset)
+                data = Uri.parse("timeleaf://widget/month/$appWidgetId/events/${state.monthOffset}/${state.selectedEpochDay}")
             }
             views.setRemoteAdapter(R.id.widget_month_events, eventsIntent)
             views.setEmptyView(R.id.widget_month_events, R.id.widget_month_empty)
@@ -309,13 +334,17 @@ class MonthCalendarWidget : AppWidgetProvider() {
 class MonthDayGridService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
         val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        return MonthDayGridFactory(applicationContext, appWidgetId)
+        val monthOffset = intent.getIntExtra(MonthCalendarWidget.EXTRA_MONTH_OFFSET, 0)
+        val selectedEpochDay = intent.getLongExtra(MonthCalendarWidget.EXTRA_SELECTED_EPOCH_DAY, Long.MIN_VALUE)
+        return MonthDayGridFactory(applicationContext, appWidgetId, monthOffset, selectedEpochDay)
     }
 }
 
 private class MonthDayGridFactory(
     private val context: Context,
     private val appWidgetId: Int,
+    private val monthOffset: Int,
+    private val selectedEpochDay: Long,
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var days: List<WidgetDayCell> = emptyList()
@@ -324,7 +353,15 @@ private class MonthDayGridFactory(
 
     override fun onDataSetChanged() {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
-        days = MonthWidgetDataSource.getModel(context, appWidgetId).dayCells
+        val safeState = if (selectedEpochDay == Long.MIN_VALUE)
+            MonthWidgetDataSource.resolveWidgetState(context, appWidgetId)
+        else
+            MonthWidgetState(monthOffset = monthOffset, selectedEpochDay = selectedEpochDay)
+        days = try {
+            MonthWidgetDataSource.getModel(context, appWidgetId, safeState).dayCells
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     override fun onDestroy() {
@@ -382,13 +419,17 @@ private class MonthDayGridFactory(
 class MonthSelectedEventsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
         val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        return MonthSelectedEventsFactory(applicationContext, appWidgetId)
+        val monthOffset = intent.getIntExtra(MonthCalendarWidget.EXTRA_MONTH_OFFSET, 0)
+        val selectedEpochDay = intent.getLongExtra(MonthCalendarWidget.EXTRA_SELECTED_EPOCH_DAY, Long.MIN_VALUE)
+        return MonthSelectedEventsFactory(applicationContext, appWidgetId, monthOffset, selectedEpochDay)
     }
 }
 
 private class MonthSelectedEventsFactory(
     private val context: Context,
     private val appWidgetId: Int,
+    private val monthOffset: Int,
+    private val selectedEpochDay: Long,
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var events: List<WidgetDayEvent> = emptyList()
@@ -397,7 +438,15 @@ private class MonthSelectedEventsFactory(
 
     override fun onDataSetChanged() {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
-        events = MonthWidgetDataSource.getModel(context, appWidgetId).selectedEvents
+        val safeState = if (selectedEpochDay == Long.MIN_VALUE)
+            MonthWidgetDataSource.resolveWidgetState(context, appWidgetId)
+        else
+            MonthWidgetState(monthOffset = monthOffset, selectedEpochDay = selectedEpochDay)
+        events = try {
+            MonthWidgetDataSource.getModel(context, appWidgetId, safeState).selectedEvents
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     override fun onDestroy() {
@@ -503,73 +552,81 @@ private object MonthWidgetPrefs {
 private object MonthWidgetDataSource {
     private const val MONTH_CACHE_TTL_MS = 15_000L
 
-    fun getModel(context: Context, appWidgetId: Int): MonthWidgetModel {
-        return runBlocking {
-            val today = LocalDate.now()
-            val zone = ZoneId.systemDefault()
+    fun getModel(
+        context: Context,
+        appWidgetId: Int,
+        state: MonthWidgetState = resolveWidgetState(context, appWidgetId),
+    ): MonthWidgetModel = runBlocking {
+        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
 
-            val monthOffset = MonthWidgetPrefs.getMonthOffset(context, appWidgetId)
-            val currentMonth = today.withDayOfMonth(1).plusMonths(monthOffset.toLong())
-            val selectedDate = resolveSelectedDate(
-                MonthWidgetPrefs.getSelectedEpochDay(context, appWidgetId),
-                currentMonth,
-                today,
-            )
+        val monthOffset = state.monthOffset
+        val currentMonth = today.withDayOfMonth(1).plusMonths(monthOffset.toLong())
+        val selectedDate = resolveSelectedDate(
+            state.selectedEpochDay,
+            currentMonth,
+            today,
+        )
 
-            val (gridStart, gridEnd) = monthGrid(currentMonth)
+        val (gridStart, gridEnd) = monthGrid(currentMonth)
 
-            val cacheUsable =
-                MonthWidgetPrefs.getCacheMonthOffset(context, appWidgetId) == monthOffset &&
-                    !MonthWidgetPrefs.getCachePayload(context, appWidgetId).isNullOrBlank() &&
-                    !isCacheExpired(MonthWidgetPrefs.getCacheWrittenAtEpochMs(context, appWidgetId))
+        val cacheUsable =
+            MonthWidgetPrefs.getCacheMonthOffset(context, appWidgetId) == monthOffset &&
+                !MonthWidgetPrefs.getCachePayload(context, appWidgetId).isNullOrBlank() &&
+                !isCacheExpired(MonthWidgetPrefs.getCacheWrittenAtEpochMs(context, appWidgetId))
 
-            val occurrences = if (cacheUsable) {
-                deserializeOccurrences(MonthWidgetPrefs.getCachePayload(context, appWidgetId)!!)
-            } else {
-                val computed = computeOccurrences(context, zone, gridStart, gridEnd)
-                MonthWidgetPrefs.setCache(context, appWidgetId, monthOffset, serializeOccurrences(computed))
-                computed
-            }
+        val occurrences = if (cacheUsable) {
+            deserializeOccurrences(MonthWidgetPrefs.getCachePayload(context, appWidgetId)!!)
+        } else {
+            val computed = computeOccurrences(context, zone, gridStart, gridEnd)
+            MonthWidgetPrefs.setCache(context, appWidgetId, monthOffset, serializeOccurrences(computed))
+            computed
+        }
 
         val dayColors = buildDayColors(occurrences, zone, gridStart, gridEnd)
 
-            val weeks = (0..5).flatMap { week ->
-                (0..6).map { day -> gridStart.plusDays((week * 7 + day).toLong()) }
-            }
+        val weeks = (0..5).flatMap { week ->
+            (0..6).map { day -> gridStart.plusDays((week * 7 + day).toLong()) }
+        }
 
-            val dayCells = weeks.map { date ->
-                WidgetDayCell(
-                    date = date,
-                    isCurrentMonth = date.month == currentMonth.month,
-                    isToday = date == today,
-                    isSelected = date == selectedDate,
-                    dotColors = dayColors[date].orEmpty().map { parseCalendarColorInt(it) }.take(3),
-                )
-            }
-
-            val selectedEvents = occurrences
-                .asSequence()
-                .filter { it.overlaps(selectedDate, zone) }
-                .sortedBy { it.start }
-                .take(6)
-                .map {
-                    WidgetDayEvent(
-                        id = it.id,
-                        title = it.title,
-                        timeLabel = it.toTimeLabel(selectedDate, zone),
-                        colorInt = parseCalendarColorInt(it.colorHex),
-                    )
-                }
-                .toList()
-
-            MonthWidgetModel(
-                currentMonth = currentMonth,
-                selectedDate = selectedDate,
-                occurrences = occurrences,
-                dayCells = dayCells,
-                selectedEvents = selectedEvents,
+        val dayCells = weeks.map { date ->
+            WidgetDayCell(
+                date = date,
+                isCurrentMonth = date.month == currentMonth.month,
+                isToday = date == today,
+                isSelected = date == selectedDate,
+                dotColors = dayColors[date].orEmpty().map { parseCalendarColorInt(it) }.take(3),
             )
         }
+
+        val selectedEvents = occurrences
+            .asSequence()
+            .filter { it.overlaps(selectedDate, zone) }
+            .sortedBy { it.start }
+            .take(6)
+            .map {
+                WidgetDayEvent(
+                    id = it.id,
+                    title = it.title,
+                    timeLabel = it.toTimeLabel(selectedDate, zone),
+                    colorInt = parseCalendarColorInt(it.colorHex),
+                )
+            }
+            .toList()
+
+        MonthWidgetModel(
+            currentMonth = currentMonth,
+            selectedDate = selectedDate,
+            occurrences = occurrences,
+            dayCells = dayCells,
+            selectedEvents = selectedEvents,
+        )
+    }
+
+    internal fun resolveWidgetState(context: Context, appWidgetId: Int): MonthWidgetState {
+        val monthOffset = MonthWidgetPrefs.getMonthOffset(context, appWidgetId)
+        val selectedEpochDay = MonthWidgetPrefs.getSelectedEpochDay(context, appWidgetId) ?: LocalDate.now().toEpochDay()
+        return MonthWidgetState(monthOffset = monthOffset, selectedEpochDay = selectedEpochDay)
     }
 
     private suspend fun computeOccurrences(
@@ -599,7 +656,8 @@ private object MonthWidgetDataSource {
         currentMonth: LocalDate,
         today: LocalDate,
     ): LocalDate {
-        val saved = selectedEpochDay?.let(LocalDate::ofEpochDay)
+        val safe = selectedEpochDay?.takeIf { it != Long.MIN_VALUE && it > -365_243_219_162L && it < 365_241_780_471L }
+        val saved = safe?.let(LocalDate::ofEpochDay)
         return when {
             saved != null && saved.year == currentMonth.year && saved.month == currentMonth.month -> saved
             today.year == currentMonth.year && today.month == currentMonth.month -> today
@@ -720,6 +778,11 @@ private object MonthWidgetDataSource {
     }.getOrDefault(emptyList())
 }
 
+private data class MonthWidgetState(
+    val monthOffset: Int,
+    val selectedEpochDay: Long,
+)
+
 private data class MonthWidgetModel(
     val currentMonth: LocalDate,
     val selectedDate: LocalDate,
@@ -813,3 +876,4 @@ internal fun parseCalendarColor(hex: String?): Color {
         Color(0xFF3B8752)
     }
 }
+
