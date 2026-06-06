@@ -143,16 +143,12 @@
             android:textColor="#FFC84B43" />
     </LinearLayout>
 
-    <GridView
+    <LinearLayout
         android:id="@+id/widget_month_grid"
         android:layout_width="match_parent"
         android:layout_height="192dp"
         android:layout_marginTop="4dp"
-        android:numColumns="7"
-        android:gravity="center"
-        android:horizontalSpacing="2dp"
-        android:verticalSpacing="2dp"
-        android:stretchMode="columnWidth" />
+        android:orientation="vertical" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -171,14 +167,13 @@
             android:textStyle="bold"
             android:textColor="#FF1A1C1E" />
 
-        <ListView
+        <LinearLayout
             android:id="@+id/widget_month_events"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
             android:layout_marginTop="6dp"
-            android:divider="@android:color/transparent"
-            android:dividerHeight="4dp" />
+            android:orientation="vertical" />
 
         <TextView
             android:id="@+id/widget_month_empty"

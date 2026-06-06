@@ -62,16 +62,6 @@
                 android:resource="@xml/month_calendar_widget_info" />
         </receiver>
 
-        <service
-            android:name=".ui.widgets.MonthDayGridService"
-            android:permission="android.permission.BIND_REMOTEVIEWS"
-            android:exported="false" />
-
-        <service
-            android:name=".ui.widgets.MonthSelectedEventsService"
-            android:permission="android.permission.BIND_REMOTEVIEWS"
-            android:exported="false" />
-        
         <!-- Agenda Widget -->
         <receiver
             android:name=".ui.widgets.AgendaWidgetReceiver"
