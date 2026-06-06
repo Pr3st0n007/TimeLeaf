@@ -7,6 +7,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -23,6 +27,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.timeleaf.R
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.PendingInviteDto
 import com.timeleaf.data.network.TimeLeafApi
@@ -36,13 +41,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** TimeTree-inspired dark palette used across the settings screens. */
-internal val TimeTreeBg = Color(0xFF1A1A1A)
-internal val TimeTreeSurface = Color(0xFF2A2A2A)
+/** Shared accent tokens used by calendar-management screens. */
 internal val TimeTreeGreen = Color(0xFF2E6F40)
 internal val TimeTreeOrange = Color(0xFFE67E22)
-internal val TimeTreeOnSurface = Color(0xFFEAEAEA)
-internal val TimeTreeOnSurfaceVariant = Color(0xFF9E9E9E)
 
 data class CalendarsUiState(
     val calendars: List<CalendarDto> = emptyList(),
@@ -80,6 +81,56 @@ class CalendarsViewModel @Inject constructor(
             }
         }
     }
+
+    fun createCalendar(
+        name: String,
+        description: String?,
+        onResult: (String?) -> Unit,
+    ) {
+        val trimmedName = name.trim()
+        if (trimmedName.isBlank()) {
+            onResult("Name is required")
+            return
+        }
+
+        viewModelScope.launch {
+            try {
+                val response = api.createCalendar(
+                    mapOf(
+                        "name" to trimmedName,
+                        "description" to description?.trim()?.ifBlank { null },
+                    ),
+                )
+                if (response.data != null) {
+                    refresh()
+                    onResult(null)
+                } else {
+                    onResult(response.error?.message ?: "Could not create calendar")
+                }
+            } catch (t: Throwable) {
+                onResult(t.message ?: "Could not create calendar")
+            }
+        }
+    }
+
+    fun deleteCalendar(
+        calendarId: String,
+        onResult: (String?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            try {
+                val response = api.deleteCalendar(calendarId)
+                if (response.isSuccessful) {
+                    refresh()
+                    onResult(null)
+                } else {
+                    onResult("Could not delete calendar")
+                }
+            } catch (t: Throwable) {
+                onResult(t.message ?: "Could not delete calendar")
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,18 +138,34 @@ class CalendarsViewModel @Inject constructor(
 fun CalendarsScreen(navController: NavController) {
     val vm: CalendarsViewModel = hiltViewModel()
     val state by vm.state.collectAsState()
+    val context = LocalContext.current
+    val currentUserId = remember(context) { SessionStore.userId(context) }
     var showInvites by remember { mutableStateOf(false) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var pendingDeleteCalendar by remember { mutableStateOf<CalendarDto?>(null) }
 
     Scaffold(
-        containerColor = TimeTreeBg,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.calendars_title), color = TimeTreeOnSurface) },
+                title = { Text(stringResource(R.string.calendars_title)) },
+                navigationIcon = {
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Text(stringResource(R.string.common_back), color = MaterialTheme.colorScheme.primary)
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = TimeTreeBg,
-                    titleContentColor = TimeTreeOnSurface,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
                 actions = {
+                    IconButton(onClick = { showCreateDialog = true }) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = stringResource(R.string.calendars_create_action),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     if (state.pendingInvites.isNotEmpty()) {
                         BadgedBox(
                             badge = {
@@ -112,7 +179,7 @@ fun CalendarsScreen(navController: NavController) {
                                 Icon(
                                     Icons.Default.Email,
                                     contentDescription = stringResource(R.string.calendars_pending_invites),
-                                    tint = TimeTreeOnSurface,
+                                    tint = MaterialTheme.colorScheme.onBackground,
                                 )
                             }
                         }
@@ -129,25 +196,80 @@ fun CalendarsScreen(navController: NavController) {
             when {
                 state.loading -> CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.Center),
-                    color = TimeTreeGreen,
-                )
-                state.calendars.isEmpty() -> Text(
-                    stringResource(R.string.calendars_empty),
-                    color = TimeTreeOnSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Center),
+                    color = MaterialTheme.colorScheme.primary,
                 )
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 8.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    item {
+                        ElevatedCard(
+                            colors = CardDefaults.elevatedCardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ),
+                        ) {
+                            Column(modifier = Modifier.padding(18.dp)) {
+                                Text(
+                                    text = stringResource(R.string.calendars_manage_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = stringResource(R.string.calendars_manage_subtitle),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                Button(onClick = { showCreateDialog = true }) {
+                                    Icon(
+                                        Icons.Default.Add,
+                                        contentDescription = null,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.calendars_create_action))
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.error != null) {
+                        item {
+                            AssistChip(
+                                onClick = { vm.refresh() },
+                                label = { Text(state.error ?: "") },
+                            )
+                        }
+                    }
+
+                    if (state.calendars.isEmpty()) {
+                        item {
+                            Text(
+                                stringResource(R.string.calendars_empty),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        item {
+                            Text(
+                                text = stringResource(R.string.calendars_list_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
                     items(state.calendars, key = { it.id }) { cal ->
                         val hasPending = state.pendingInvites.any { it.calendar_id == cal.id }
                         CalendarRow(
                             calendar = cal,
                             hasPendingInvite = hasPending,
+                            canDelete = currentUserId != null && cal.owner_id == currentUserId,
                             onClick = { navController.navigate("calendar_detail/${cal.id}") },
+                            onDelete = { pendingDeleteCalendar = cal },
                         )
-                        HorizontalDivider(color = TimeTreeSurface)
                     }
                 }
             }
@@ -155,7 +277,7 @@ fun CalendarsScreen(navController: NavController) {
             if (showInvites) {
                 ModalBottomSheet(
                     onDismissRequest = { showInvites = false },
-                    containerColor = TimeTreeSurface,
+                    containerColor = MaterialTheme.colorScheme.surface,
                 ) {
                     InvitesScreen(
                         onDone = {
@@ -165,6 +287,35 @@ fun CalendarsScreen(navController: NavController) {
                     )
                 }
             }
+
+            if (showCreateDialog) {
+                CreateCalendarDialog(
+                    onDismiss = { showCreateDialog = false },
+                    onSubmit = { name, description, onResult ->
+                        vm.createCalendar(name, description) { error ->
+                            onResult(error)
+                            if (error == null) {
+                                showCreateDialog = false
+                            }
+                        }
+                    },
+                )
+            }
+
+            pendingDeleteCalendar?.let { calendar ->
+                DeleteCalendarDialog(
+                    calendar = calendar,
+                    onDismiss = { pendingDeleteCalendar = null },
+                    onConfirm = { onResult ->
+                        vm.deleteCalendar(calendar.id) { error ->
+                            onResult(error)
+                            if (error == null) {
+                                pendingDeleteCalendar = null
+                            }
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -173,45 +324,212 @@ fun CalendarsScreen(navController: NavController) {
 private fun CalendarRow(
     calendar: CalendarDto,
     hasPendingInvite: Boolean,
+    canDelete: Boolean,
     onClick: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val color = runCatching { Color(android.graphics.Color.parseColor(calendar.color)) }
-        .getOrDefault(TimeTreeGreen)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(TimeTreeBg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        .getOrDefault(MaterialTheme.colorScheme.primary)
+    ElevatedCard(
+        onClick = onClick,
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(14.dp)
-                .clip(CircleShape)
-                .background(color),
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                calendar.name,
-                color = TimeTreeOnSurface,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 16.sp,
-            )
-            calendar.description?.takeIf { it.isNotBlank() }?.let {
-                Text(it, color = TimeTreeOnSurfaceVariant, fontSize = 13.sp)
-            }
-        }
-        if (hasPendingInvite) {
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(16.dp)
                     .clip(CircleShape)
-                    .background(TimeTreeOrange),
+                    .background(color),
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    calendar.name,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = calendar.description?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.calendars_no_description),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AssistChip(
+                        onClick = onClick,
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (calendar.is_default) R.string.calendars_label_default
+                                    else R.string.calendars_label_custom,
+                                ),
+                            )
+                        },
+                    )
+                    if (hasPendingInvite) {
+                        Spacer(Modifier.width(8.dp))
+                        AssistChip(
+                            onClick = onClick,
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = TimeTreeOrange.copy(alpha = 0.18f),
+                                labelColor = TimeTreeOrange,
+                            ),
+                            label = { Text(stringResource(R.string.calendars_label_invites)) },
+                        )
+                    }
+                }
+            }
+
+            if (canDelete) {
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        Icons.Default.DeleteOutline,
+                        contentDescription = stringResource(R.string.calendars_delete_action),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
         }
-        Text("›", color = TimeTreeGreen, fontSize = 22.sp)
     }
+}
+
+@Composable
+private fun CreateCalendarDialog(
+    onDismiss: () -> Unit,
+    onSubmit: (String, String?, (String?) -> Unit) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var submitting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!submitting) onDismiss() },
+        title = { Text(stringResource(R.string.calendars_create_title)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        error = null
+                    },
+                    label = { Text(stringResource(R.string.calendars_create_name_label)) },
+                    singleLine = true,
+                    enabled = !submitting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = {
+                        description = it
+                        error = null
+                    },
+                    label = { Text(stringResource(R.string.calendars_create_description_label)) },
+                    enabled = !submitting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !submitting,
+                onClick = {
+                    submitting = true
+                    onSubmit(name, description.ifBlank { null }) { submitError ->
+                        submitting = false
+                        error = submitError
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.calendars_create_action))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !submitting,
+                onClick = onDismiss,
+            ) {
+                Text(stringResource(R.string.calendars_create_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun DeleteCalendarDialog(
+    calendar: CalendarDto,
+    onDismiss: () -> Unit,
+    onConfirm: ((String?) -> Unit) -> Unit,
+) {
+    var deleting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!deleting) onDismiss() },
+        title = { Text(stringResource(R.string.calendars_delete_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.calendars_delete_message, calendar.name))
+                error?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !deleting,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+                onClick = {
+                    deleting = true
+                    onConfirm { deleteError ->
+                        deleting = false
+                        error = deleteError
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.calendars_delete_action))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !deleting,
+                onClick = onDismiss,
+            ) {
+                Text(stringResource(R.string.calendars_create_cancel))
+            }
+        },
+    )
 }

@@ -69,15 +69,15 @@ fun InvitesScreen(onDone: () -> Unit) {
         Text(
             stringResource(R.string.invites_title),
             style = MaterialTheme.typography.titleLarge,
-            color = TimeTreeOnSurface,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(12.dp))
         when {
-            loading -> CircularProgressIndicator(color = TimeTreeGreen)
+            loading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             invites.isEmpty() -> Text(
                 error ?: stringResource(R.string.invites_empty),
-                color = TimeTreeOnSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(invites, key = { it.id }) { invite ->
@@ -105,7 +105,7 @@ fun InvitesScreen(onDone: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         TextButton(onClick = onDone) {
-            Text(stringResource(R.string.common_back), color = TimeTreeOnSurfaceVariant)
+            Text(stringResource(R.string.common_back), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         error?.let {
             Spacer(Modifier.height(4.dp))
@@ -121,9 +121,9 @@ private fun InviteCard(
     onDecline: () -> Unit,
 ) {
     val color = runCatching { Color(android.graphics.Color.parseColor(invite.calendar_color)) }
-        .getOrDefault(TimeTreeGreen)
+        .getOrDefault(MaterialTheme.colorScheme.primary)
     Card(
-        colors = CardDefaults.cardColors(containerColor = TimeTreeBg),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -137,7 +137,7 @@ private fun InviteCard(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     invite.calendar_name,
-                    color = TimeTreeOnSurface,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -145,13 +145,13 @@ private fun InviteCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onAccept,
-                    colors = ButtonDefaults.buttonColors(containerColor = TimeTreeGreen),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier.weight(1f),
                 ) { Text(stringResource(R.string.invites_accept)) }
                 OutlinedButton(
                     onClick = onDecline,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TimeTreeOnSurface),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                 ) { Text(stringResource(R.string.invites_decline)) }
             }
         }

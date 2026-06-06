@@ -77,6 +77,21 @@
     <string name="calendars_empty">Noch keine Kalender</string>
     <string name="calendars_pending_invites">Ausstehende Einladungen</string>
     <string name="calendars_pending_count">%1$d ausstehend</string>
+    <string name="calendars_manage_title">Kalender verwalten</string>
+    <string name="calendars_manage_subtitle">Erstelle neue Kalender oder bearbeite bestehende direkt in dieser Ansicht.</string>
+    <string name="calendars_list_title">Deine Kalender</string>
+    <string name="calendars_create_action">Kalender erstellen</string>
+    <string name="calendars_create_title">Neuen Kalender erstellen</string>
+    <string name="calendars_create_name_label">Name</string>
+    <string name="calendars_create_description_label">Beschreibung (optional)</string>
+    <string name="calendars_create_cancel">Abbrechen</string>
+    <string name="calendars_delete_action">Löschen</string>
+    <string name="calendars_delete_title">Kalender löschen?</string>
+    <string name="calendars_delete_message">„%1$s“ wird für alle Mitglieder entfernt.</string>
+    <string name="calendars_no_description">Keine Beschreibung</string>
+    <string name="calendars_label_default">Standard</string>
+    <string name="calendars_label_custom">Kalender</string>
+    <string name="calendars_label_invites">Einladungen</string>
 
     <!-- Calendar detail -->
     <string name="calendar_detail_members">Mitglieder</string>

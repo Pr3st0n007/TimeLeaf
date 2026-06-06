@@ -202,31 +202,31 @@ fun CalendarDetailScreen(navController: NavController) {
     val isOwner = state.currentUserRole == "owner"
 
     Scaffold(
-        containerColor = TimeTreeBg,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
                         cal?.name ?: stringResource(R.string.calendar_detail_loading),
-                        color = TimeTreeOnSurface,
+                        color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.Bold,
                     )
                 },
                 navigationIcon = {
                     TextButton(onClick = { navController.popBackStack() }) {
-                        Text(stringResource(R.string.common_back), color = TimeTreeGreen)
+                        Text(stringResource(R.string.common_back), color = MaterialTheme.colorScheme.primary)
                     }
                 },
                 actions = {
                     if (isOwner) {
                         TextButton(onClick = { vm.openEditDialog() }) {
-                            Text(stringResource(R.string.calendar_detail_edit), color = TimeTreeGreen)
+                            Text(stringResource(R.string.calendar_detail_edit), color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = TimeTreeBg,
-                    titleContentColor = TimeTreeOnSurface,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
             )
         },
@@ -249,8 +249,9 @@ fun CalendarDetailScreen(navController: NavController) {
         ) {
             // Color strip under header
             val colorParsed = cal?.let {
-                runCatching { Color(android.graphics.Color.parseColor(it.color)) }.getOrDefault(TimeTreeGreen)
-            } ?: TimeTreeGreen
+                runCatching { Color(android.graphics.Color.parseColor(it.color)) }
+                    .getOrDefault(MaterialTheme.colorScheme.primary)
+            } ?: MaterialTheme.colorScheme.primary
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -260,7 +261,7 @@ fun CalendarDetailScreen(navController: NavController) {
 
             if (state.loading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = TimeTreeGreen)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
                 return@Column
             }
@@ -278,7 +279,7 @@ fun CalendarDetailScreen(navController: NavController) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                colors = CardDefaults.cardColors(containerColor = TimeTreeSurface),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 shape = RoundedCornerShape(12.dp),
                 onClick = { if (isOwner) vm.openEditDialog() },
             ) {
@@ -286,14 +287,18 @@ fun CalendarDetailScreen(navController: NavController) {
                     Text(
                         cal.description?.takeIf { it.isNotBlank() }
                             ?: stringResource(R.string.calendar_detail_description_hint),
-                        color = if (cal.description.isNullOrBlank()) TimeTreeOnSurfaceVariant else TimeTreeOnSurface,
+                        color = if (cal.description.isNullOrBlank()) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                     )
                 }
             }
 
             Text(
                 stringResource(R.string.calendar_detail_members),
-                color = TimeTreeOnSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp),
@@ -307,12 +312,12 @@ fun CalendarDetailScreen(navController: NavController) {
                         onRoleChange = { newRole -> vm.updateMemberRole(m.id, newRole) },
                         onRemove = { vm.removeMember(m.id) },
                     )
-                    HorizontalDivider(color = TimeTreeBg)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
 
             // Footer: leave / delete
-            HorizontalDivider(color = TimeTreeSurface)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             if (isOwner) {
                 TextButton(
                     onClick = { vm.deleteCalendar { navController.popBackStack() } },
@@ -334,7 +339,7 @@ fun CalendarDetailScreen(navController: NavController) {
                 ) {
                     Text(
                         stringResource(R.string.calendar_detail_leave),
-                        color = TimeTreeOnSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -382,7 +387,7 @@ private fun MemberRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(TimeTreeGreen),
+                .background(MaterialTheme.colorScheme.primary),
             contentAlignment = Alignment.Center,
         ) {
             Text(monogram, color = Color.White, fontWeight = FontWeight.Bold)
@@ -391,11 +396,11 @@ private fun MemberRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 member.display_name ?: member.email ?: "?",
-                color = TimeTreeOnSurface,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Medium,
             )
             member.email?.let {
-                Text(it, color = TimeTreeOnSurfaceVariant, fontSize = 12.sp)
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
         }
         RoleChip(member.role)
@@ -405,7 +410,7 @@ private fun MemberRow(
                     Icon(
                         Icons.Default.MoreVert,
                         contentDescription = stringResource(R.string.member_actions_label),
-                        tint = TimeTreeOnSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 DropdownMenu(
@@ -436,8 +441,8 @@ private fun MemberRow(
 @Composable
 private fun RoleChip(role: String) {
     val (label, color) = when (role) {
-        "owner" -> stringResource(R.string.role_owner) to TimeTreeGreen
-        else -> stringResource(R.string.role_member) to TimeTreeOnSurfaceVariant
+        "owner" -> stringResource(R.string.role_owner) to MaterialTheme.colorScheme.primary
+        else -> stringResource(R.string.role_member) to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(
         color = color.copy(alpha = 0.15f),
@@ -468,9 +473,9 @@ private fun InviteDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = TimeTreeSurface,
-        titleContentColor = TimeTreeOnSurface,
-        textContentColor = TimeTreeOnSurface,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         title = { Text(stringResource(R.string.invite_dialog_title)) },
         text = {
             Column {
@@ -509,13 +514,13 @@ private fun InviteDialog(
                         }
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = TimeTreeGreen),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 enabled = !sending,
             ) { Text(stringResource(R.string.invite_dialog_send)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.invite_dialog_cancel), color = TimeTreeOnSurfaceVariant)
+                Text(stringResource(R.string.invite_dialog_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )
@@ -534,9 +539,9 @@ private fun EditCalendarDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = TimeTreeSurface,
-        titleContentColor = TimeTreeOnSurface,
-        textContentColor = TimeTreeOnSurface,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         title = { Text(stringResource(R.string.edit_dialog_title)) },
         text = {
             Column {
@@ -583,12 +588,12 @@ private fun EditCalendarDialog(
                         if (result is CalendarUpdateResult.Failure) error = result.message
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = TimeTreeGreen),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) { Text(stringResource(R.string.edit_dialog_save)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.edit_dialog_cancel), color = TimeTreeOnSurfaceVariant)
+                Text(stringResource(R.string.edit_dialog_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )
