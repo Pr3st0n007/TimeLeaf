@@ -110,6 +110,7 @@ data class CalendarDto(
     val default_event_start_hour: Int? = null,
     val created_at: String,
     val updated_at: String,
+    val deleted_at: String? = null,
 )
 
 data class CalendarMemberDto(
@@ -442,6 +443,7 @@ interface TimeLeafApi {
 }
 
 data class SyncChanges(
+    val calendars: List<CalendarDto>,
     val events: List<EventDto>,
     val tasks: List<TaskDto>,
     val notifications: List<Any>,

@@ -12,6 +12,7 @@ export async function POST() {
   // Server-side URL — see ../login/route.ts for the rationale.
   const apiUrl =
     process.env['INTERNAL_API_URL'] ??
+    process.env['BACKEND_URL'] ??
     process.env['NEXT_PUBLIC_API_URL'] ??
     'http://backend:3000';
   const res = await fetch(`${apiUrl}/api/v1/auth/refresh`, {

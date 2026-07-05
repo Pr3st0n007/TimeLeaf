@@ -15,6 +15,10 @@ function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
 function generateAccessToken(userId: string, email: string): string {
   return jwt.sign({ sub: userId, email }, config.JWT_PRIVATE_KEY, {
     algorithm: 'RS256',
@@ -34,13 +38,14 @@ export async function register(params: {
   display_name: string;
   timezone?: string;
 }): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
-  const existing = await repo.findUserByEmail(params.email);
+  const normalizedEmail = normalizeEmail(params.email);
+  const existing = await repo.findUserByEmail(normalizedEmail);
   if (existing) {
     throw new AppError(ErrorCodes.CONFLICT, 'Email already registered', 409);
   }
   const password_hash = await argon2.hash(params.password, ARGON2_OPTIONS);
   const user = await repo.createUser({
-    email: params.email,
+    email: normalizedEmail,
     password_hash,
     display_name: params.display_name,
     timezone: params.timezone ?? 'UTC',
@@ -56,7 +61,7 @@ export async function login(
   userAgent: string | null,
   ipAddr: string | null,
 ): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
-  const user = await repo.findUserByEmail(email);
+  const user = await repo.findUserByEmail(normalizeEmail(email));
   if (!user) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid credentials', 401);
   }

@@ -9,6 +9,7 @@ export async function POST(req: Request) {
   // See ../login/route.ts for the rationale on INTERNAL_API_URL.
   const apiUrl =
     process.env['INTERNAL_API_URL'] ??
+    process.env['BACKEND_URL'] ??
     process.env['NEXT_PUBLIC_API_URL'] ??
     'http://backend:3000';
 

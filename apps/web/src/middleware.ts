@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-const PUBLIC_PATHS = ['/login', '/register', '/api/auth'];
+const PUBLIC_PATHS = ['/login', '/register', '/api/auth', '/api/v1'];
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -9,6 +9,7 @@ export function middleware(request: NextRequest) {
   // Use the httpOnly refresh_token cookie as the session signal.
   // The access token lives only in memory (Zustand); it is never stored in a
   // JS-readable cookie so it cannot be exfiltrated by XSS.
+  // API routes use Authorization header (Bearer token), not refresh_token.
   const hasSession = request.cookies.has('refresh_token');
 
   if (!isPublic && !hasSession) {

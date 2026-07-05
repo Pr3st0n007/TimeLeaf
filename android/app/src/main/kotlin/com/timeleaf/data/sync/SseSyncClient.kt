@@ -245,6 +245,7 @@ class SseSyncClient internal constructor(
             TYPE_NOTIFICATION_CREATED ->
                 handleNotificationPayload(payload.getAsJsonObject("payload"))
             TYPE_MEMBERSHIP_CHANGED -> sink.applyRemoteMembershipChange()
+            TYPE_CALENDAR_UPDATED,
             TYPE_CALENDAR_UPSERTED ->
                 handleCalendarPayload(payload.getAsJsonObject("payload"))
             TYPE_CALENDAR_DELETED ->
@@ -348,6 +349,7 @@ class SseSyncClient internal constructor(
         const val TYPE_TASK_UPDATED = "task_updated"
         const val TYPE_NOTIFICATION_CREATED = "notification_created"
         const val TYPE_MEMBERSHIP_CHANGED = "membership_changed"
+        const val TYPE_CALENDAR_UPDATED = "calendar_updated"
         const val TYPE_CALENDAR_UPSERTED = "calendar_upserted"
         const val TYPE_CALENDAR_DELETED = "calendar_deleted"
         const val TYPE_COMMENT_UPSERTED = "comment.upserted"

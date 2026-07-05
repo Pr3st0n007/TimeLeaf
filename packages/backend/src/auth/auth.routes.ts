@@ -10,8 +10,8 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
   const refreshCookieOptions = {
     httpOnly: true,
     secure: config.NODE_ENV === 'production',
-    sameSite: 'strict' as const,
-    path: '/api/v1/auth',
+    sameSite: config.NODE_ENV === 'production' ? ('strict' as const) : ('lax' as const),
+    path: '/',  // Set to '/' so the middleware can read it everywhere
     maxAge: config.JWT_REFRESH_EXPIRY,
   };
 

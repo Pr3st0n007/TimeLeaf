@@ -5,12 +5,10 @@ import { SseClient } from '@/lib/sse-client';
 import { useAuthStore } from '@/store/auth.store';
 
 function resolveApiBase(): string {
-  const env = process.env['NEXT_PUBLIC_API_URL'];
-  if (env) return env;
   if (typeof window !== 'undefined') {
-    return `${window.location.protocol}//${window.location.hostname}:3000`;
+    return '';
   }
-  return 'http://localhost:3000';
+  return process.env.INTERNAL_API_URL || process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
 }
 
 export function SyncProvider({ children }: { children: React.ReactNode }) {
@@ -18,6 +16,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const setAccessToken = useAuthStore((s) => s.setAccessToken);
   const sseRef = useRef<SseClient | null>(null);
+
+  const invalidateCalendarQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ['calendars'] });
+    queryClient.invalidateQueries({ queryKey: ['calendars', 'invites', 'pending'] });
+  };
 
   // Create the SSE client once and register message handlers
   useEffect(() => {
@@ -50,6 +53,17 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         // so always invalidate by the top-level prefix to make sure all variants refetch.
         queryClient.invalidateQueries({ queryKey: ['events'] });
       } else if (type === 'task_updated') {
+        queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      } else if (type === 'calendar_updated') {
+        invalidateCalendarQueries();
+        queryClient.invalidateQueries({ queryKey: ['events'] });
+      } else if (type === 'calendar_deleted') {
+        invalidateCalendarQueries();
+        queryClient.invalidateQueries({ queryKey: ['events'] });
+        queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      } else if (type === 'membership_changed') {
+        invalidateCalendarQueries();
+        queryClient.invalidateQueries({ queryKey: ['events'] });
         queryClient.invalidateQueries({ queryKey: ['tasks'] });
       } else if (type === 'notification_created') {
         queryClient.invalidateQueries({ queryKey: ['notifications'] });

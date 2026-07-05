@@ -6,6 +6,16 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@timeleaf/shared'],
   output: 'standalone',
   distDir: process.env['NEXT_DIST_DIR'] ?? '.next',
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: '/api/v1/:path*',
+          destination: `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/v1/:path*`,
+        },
+      ],
+    };
+  },
 };
 
 export default nextConfig;

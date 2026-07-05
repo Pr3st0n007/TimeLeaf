@@ -4,17 +4,14 @@ import { useAuthStore } from '@/store/auth.store';
 let _client: ApiClient | null = null;
 
 export function resolveApiBaseUrl(): string {
-  const configuredUrl = process.env['NEXT_PUBLIC_API_URL'];
-  if (configuredUrl) {
-    return configuredUrl;
-  }
-
+  // In browser, use relative URLs so requests go through the same origin.
+  // Next.js rewrites /api/v1/* to the backend (localhost:3000 in dev, via Caddy in prod).
   if (typeof window !== 'undefined') {
-    const { protocol, hostname } = window.location;
-    return `${protocol}//${hostname}:3000`;
+    return '';
   }
 
-  return 'http://localhost:3000';
+  // Server-side rendering — use direct backend URL
+  return process.env.INTERNAL_API_URL || process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
 }
 
 export function getApiClient(): ApiClient {

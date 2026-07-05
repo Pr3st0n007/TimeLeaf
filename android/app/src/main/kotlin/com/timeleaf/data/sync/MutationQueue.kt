@@ -14,9 +14,11 @@ class MutationQueue @Inject constructor(
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
     private val notificationDao: NotificationDao,
+    private val calendarDao: com.timeleaf.data.db.dao.CalendarDao,
     private val conflictResolver: ConflictResolver,
 ) {
     suspend fun flush() {
+        flushCalendars()
         flushEvents()
         flushTasks()
         flushNotifications()
@@ -36,6 +38,100 @@ class MutationQueue @Inject constructor(
     suspend fun enqueueTaskDelete(id: String) {
         taskDao.softDelete(id)
         flushTasks()
+    }
+
+    /** Offline-first calendar creation. Stores locally first, then syncs. */
+    suspend fun enqueueCalendarCreate(
+        id: String,
+        name: String,
+        color: String,
+        description: String?,
+    ) {
+        val entity = com.timeleaf.data.db.entity.CalendarEntity(
+            id = id,
+            ownerId = "", // Will be updated on sync
+            name = name,
+            color = color,
+            description = description,
+            isDefault = false,
+            syncedAt = null, // Marks as locally-created
+            isDirty = true,
+            isDeleted = false,
+            createdAt = java.time.Instant.now(),
+            updatedAt = java.time.Instant.now(),
+        )
+        calendarDao.upsert(entity)
+        flushCalendars()
+    }
+
+    suspend fun enqueueCalendarUpdate(calendar: com.timeleaf.data.db.entity.CalendarEntity) {
+        if (!calendar.isDirty) {
+            calendarDao.upsert(calendar.copy(isDirty = true))
+        }
+        flushCalendars()
+    }
+
+    suspend fun enqueueCalendarDelete(id: String) {
+        calendarDao.softDelete(id)
+        flushCalendars()
+    }
+
+    private suspend fun flushCalendars() {
+        val dirty = calendarDao.getDirtyCalendars()
+        for (calendar in dirty) {
+            try {
+                if (calendar.isDeleted) {
+                    if (calendar.syncedAt != null) {
+                        api.deleteCalendar(calendar.id)
+                    }
+                    calendarDao.delete(calendar.id)
+                } else if (calendar.syncedAt == null) {
+                    // Locally-created calendar — push as create.
+                    val response = api.createCalendar(
+                        mapOf(
+                            "name" to calendar.name,
+                            "color" to calendar.color,
+                            "description" to calendar.description,
+                        )
+                    )
+                    val created = response.data
+                    if (created != null) {
+                        calendarDao.delete(calendar.id)
+                        calendarDao.upsert(
+                            calendar.copy(
+                                id = created.id,
+                                ownerId = created.owner_id,
+                                color = created.color,
+                                syncedAt = java.time.Instant.now(),
+                                isDirty = false,
+                                createdAt = java.time.Instant.parse(created.created_at),
+                                updatedAt = java.time.Instant.parse(created.updated_at),
+                            )
+                        )
+                    }
+                } else {
+                    // Update existing calendar.
+                    val response = api.updateCalendar(
+                        calendar.id,
+                        mapOf(
+                            "name" to calendar.name,
+                            "color" to calendar.color,
+                            "description" to calendar.description,
+                        )
+                    )
+                    if (response.data != null) {
+                        calendarDao.upsert(
+                            calendar.copy(
+                                isDirty = false,
+                                updatedAt = java.time.Instant.parse(response.data.updated_at),
+                            )
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                // Keep in queue for next sync
+            }
+        }
     }
 
     private suspend fun flushEvents() {

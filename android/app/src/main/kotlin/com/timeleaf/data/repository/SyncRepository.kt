@@ -113,6 +113,10 @@ class SyncRepository @Inject constructor(
         val response = api.getChanges(cursor)
         val changes = response.data ?: return
 
+        applyCalendarChanges(changes.calendars)
+        runCatching { api.getCalendars().data ?: emptyList() }
+            .onSuccess { reconcileCalendarSnapshot(it) }
+
         // The /sync/changes endpoint returns soft-deleted rows too (deleted_at
         // set, updated_at bumped). Partition them so deletions are applied
         // locally instead of being re-inserted as visible rows.
@@ -141,6 +145,38 @@ class SyncRepository @Inject constructor(
         // After every pull the upcoming-7-day window is re-armed so newly
         // synced events get their reminders even if the app was offline.
         reminderScheduler.rescheduleNext7Days()
+    }
+
+    private suspend fun applyCalendarChanges(calendars: List<CalendarDto>) {
+        if (calendars.isEmpty()) return
+
+        val dirtyIds = calendarDao.getDirtyCalendars().map { it.id }.toSet()
+        calendars
+            .filter { it.deleted_at != null && it.id !in dirtyIds }
+            .forEach { calendarDao.delete(it.id) }
+
+        val activeEntities = calendars
+            .filter { it.deleted_at == null && it.id !in dirtyIds }
+            .map { it.toEntity() }
+        if (activeEntities.isNotEmpty()) {
+            calendarDao.upsertAll(activeEntities)
+        }
+    }
+
+    private suspend fun reconcileCalendarSnapshot(calendars: List<CalendarDto>) {
+        val dirtyIds = calendarDao.getDirtyCalendars().map { it.id }.toSet()
+        val authoritativeIds = calendars.map { it.id }.toSet()
+
+        calendarDao.getAllCalendarsOnce()
+            .filter { !it.isDirty && it.id !in authoritativeIds }
+            .forEach { calendarDao.delete(it.id) }
+
+        val activeEntities = calendars
+            .filter { it.id !in dirtyIds }
+            .map { it.toEntity() }
+        if (activeEntities.isNotEmpty()) {
+            calendarDao.upsertAll(activeEntities)
+        }
     }
 
     override suspend fun applyRemoteEvent(dto: EventDto) {

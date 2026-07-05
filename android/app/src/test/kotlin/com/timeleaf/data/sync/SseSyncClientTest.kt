@@ -128,6 +128,21 @@ class SseSyncClientTest {
         assertEquals(0, client.attemptCount)
     }
 
+    @Test
+    fun `parses calendar updated frame`() {
+        server.enqueue(sseResponse(
+            "data: {\"type\":\"connected\"}\n\n" +
+            "data: ${calendarFrame("cal-1")}\n\n"
+        ))
+
+        client = newClient { 0L }
+        client.configure(server.url("/").toString().trimEnd('/'), accessToken = "tok")
+        client.start()
+
+        val received = runBlocking { withTimeout(5_000L) { sink.calendars.receive() } }
+        assertEquals("cal-1", received.id)
+    }
+
     private fun newClient(backoff: (Int) -> Long): SseSyncClient =
         SseSyncClient.forTest(sink, http, scope, backoff)
 
@@ -145,8 +160,15 @@ class SseSyncClientTest {
     private fun eventDtoJson(id: String): String =
         """{"id":"$id","calendar_id":"cal-1","created_by":"u1","title":"Test","description":null,"start_at":"2026-05-01T10:00:00Z","end_at":"2026-05-01T11:00:00Z","all_day":false,"location":null,"recurrence_rule":null,"status":"confirmed","version":1,"created_at":"2026-05-01T09:00:00Z","updated_at":"2026-05-01T09:00:00Z"}"""
 
+    private fun calendarFrame(id: String): String =
+        "{\"type\":\"calendar_updated\",\"payload\":{\"calendar\":${calendarDtoJson(id)}}}"
+
+    private fun calendarDtoJson(id: String): String =
+        """{"id":"$id","owner_id":"u1","name":"Shared","color":"#2E6F40","description":null,"is_default":false,"created_at":"2026-05-01T09:00:00Z","updated_at":"2026-05-01T09:00:00Z","deleted_at":null}"""
+
     private class RecordingSink : SseRemoteSink {
         val events = Channel<EventDto>(capacity = Channel.UNLIMITED)
+        val calendars = Channel<CalendarDto>(capacity = Channel.UNLIMITED)
         val pullCount = AtomicInteger(0)
 
         override suspend fun applyRemoteEvent(dto: EventDto) {
@@ -156,7 +178,9 @@ class SseSyncClientTest {
         override suspend fun applyRemoteEventDelete(eventId: String) {}
         override suspend fun applyRemoteTask(dto: TaskDto) {}
         override suspend fun applyRemoteTaskDelete(taskId: String) {}
-        override suspend fun applyRemoteCalendar(dto: CalendarDto) {}
+        override suspend fun applyRemoteCalendar(dto: CalendarDto) {
+            calendars.send(dto)
+        }
         override suspend fun applyRemoteCalendarDelete(calendarId: String) {}
         override suspend fun applyRemoteNotification(dto: NotificationDto) {}
         override suspend fun applyRemoteMembershipChange() {}

@@ -59,7 +59,12 @@ export const syncRoutes: FastifyPluginAsync = async (fastify) => {
     const userId = request.user.sub;
     const since = new Date(updated_after);
 
-    const [events, tasks, notifications] = await Promise.all([
+    const [calendars, events, tasks, notifications] = await Promise.all([
+      sql`
+        SELECT c.* FROM calendars c
+        JOIN calendar_members cm ON cm.calendar_id = c.id AND cm.user_id = ${userId}
+        WHERE c.updated_at > ${since} AND cm.accepted_at IS NOT NULL
+      `,
       sql`
         SELECT e.* FROM events e
         JOIN calendar_members cm ON cm.calendar_id = e.calendar_id AND cm.user_id = ${userId}
@@ -73,6 +78,6 @@ export const syncRoutes: FastifyPluginAsync = async (fastify) => {
       sql`SELECT * FROM notifications WHERE user_id = ${userId} AND updated_at > ${since}`,
     ]);
 
-    return reply.send({ data: { events, tasks, notifications }, error: null });
+    return reply.send({ data: { calendars, events, tasks, notifications }, error: null });
   });
 };

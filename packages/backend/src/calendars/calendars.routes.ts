@@ -8,6 +8,36 @@ import { listCalendarMembers } from './calendars.repo.js';
 import { AppError } from '@timeleaf/shared';
 import { broadcastToUser } from '../sync/sse.js';
 
+async function broadcastCalendarUpdated(calendarId: string, calendar: unknown): Promise<void> {
+  try {
+    const members = await listCalendarMembers(calendarId);
+    for (const member of members) {
+      if (member.accepted_at) {
+        broadcastToUser(member.user_id, { type: 'calendar_updated', payload: { calendar } });
+      }
+    }
+  } catch {
+    // broadcast failure must not crash the request
+  }
+}
+
+async function broadcastMembershipChanged(calendarId: string, extraUserIds: string[] = []): Promise<void> {
+  try {
+    const userIds = new Set(extraUserIds);
+    const members = await listCalendarMembers(calendarId);
+    for (const member of members) {
+      if (member.accepted_at) {
+        userIds.add(member.user_id);
+      }
+    }
+    for (const userId of userIds) {
+      broadcastToUser(userId, { type: 'membership_changed', payload: { calendar_id: calendarId } });
+    }
+  } catch {
+    // broadcast failure must not crash the request
+  }
+}
+
 export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', authenticate);
 
@@ -23,6 +53,7 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
     }
     try {
       const calendar = await service.createCalendar(request.user.sub, parsed.data);
+      await broadcastCalendarUpdated(calendar.id, calendar);
       return reply.status(201).send({ data: calendar, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
@@ -49,6 +80,7 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
     }
     try {
       const updated = await service.updateCalendar(request.params.id, parsed.data);
+      await broadcastCalendarUpdated(updated.id, updated);
       return reply.send({ data: updated, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
@@ -60,8 +92,7 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
     preHandler: [authorizeCalendarOwner],
   }, async (request, reply) => {
     try {
-      // Notify all members of the calendar deletion before deleting
-      const { listCalendarMembers } = await import('../calendars/calendars.repo.js');
+      // Notify all members of the calendar deletion before deleting.
       const members = await listCalendarMembers(request.params.id);
       for (const member of members) {
         if (member.accepted_at) {
@@ -100,6 +131,7 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
     }
     try {
       const result = await service.respondToInvite(request.params.id, request.params.inviteId, request.user.sub, parsed.data.action);
+      await broadcastMembershipChanged(request.params.id, [request.user.sub]);
       return reply.send({ data: result, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });

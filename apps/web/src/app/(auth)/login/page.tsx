@@ -18,6 +18,11 @@ export default function LoginPage() {
   });
 
   const onSubmit = async (data: Login) => {
+    const normalized = {
+      ...data,
+      email: data.email.trim().toLowerCase(),
+    };
+
     // Call the same-origin proxy so the refresh_token cookie is bound to the
     // Next.js host (the middleware reads it to gate protected routes).
     let body: ApiResponse<LoginResponse>;
@@ -25,7 +30,7 @@ export default function LoginPage() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify(normalized),
         credentials: 'include',
       });
       body = await res.json() as ApiResponse<LoginResponse>;

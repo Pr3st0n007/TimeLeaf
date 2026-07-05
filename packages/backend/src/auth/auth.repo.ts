@@ -27,7 +27,11 @@ export interface DbRefreshToken {
 
 export async function findUserByEmail(email: string): Promise<DbUser | null> {
   const sql = getDb();
-  const rows = await sql<DbUser[]>`SELECT * FROM users WHERE email = ${email} LIMIT 1`;
+  const rows = await sql<DbUser[]>`
+    SELECT * FROM users
+    WHERE lower(email) = lower(${email})
+    LIMIT 1
+  `;
   return rows[0] ?? null;
 }
 

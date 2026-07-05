@@ -16,6 +16,9 @@ interface CalendarDao {
     @Query("SELECT * FROM calendars WHERE id = :id")
     suspend fun getCalendarById(id: String): CalendarEntity?
 
+    @Query("SELECT * FROM calendars WHERE isDirty = 1")
+    suspend fun getDirtyCalendars(): List<CalendarEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(calendar: CalendarEntity)
 
@@ -24,4 +27,7 @@ interface CalendarDao {
 
     @Query("DELETE FROM calendars WHERE id = :id")
     suspend fun delete(id: String)
+
+    @Query("UPDATE calendars SET isDeleted = 1 WHERE id = :id")
+    suspend fun softDelete(id: String)
 }

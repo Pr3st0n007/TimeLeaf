@@ -28,11 +28,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.PendingInviteDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.repository.InvitesListResult
 import com.timeleaf.data.repository.InvitesRepository
+import com.timeleaf.data.sync.MutationQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +58,8 @@ data class CalendarsUiState(
 class CalendarsViewModel @Inject constructor(
     private val api: TimeLeafApi,
     private val invitesRepository: InvitesRepository,
+    private val calendarDao: CalendarDao,
+    private val mutationQueue: MutationQueue,
 ) : ViewModel() {
     private val _state = MutableStateFlow(CalendarsUiState())
     val state: StateFlow<CalendarsUiState> = _state.asStateFlow()
@@ -67,11 +71,32 @@ class CalendarsViewModel @Inject constructor(
             _state.update { it.copy(loading = true, error = null) }
             try {
                 val calsResp = api.getCalendars()
-                val cals = calsResp.data ?: emptyList()
+                val serverCals = calsResp.data ?: emptyList()
+                
+                // Load local dirty calendars (offline-created or pending sync)
+                val localDirtyCals = calendarDao.getDirtyCalendars()
+                    .filter { it.isDeleted == false }
+                    .map { entity ->
+                        CalendarDto(
+                            id = entity.id,
+                            owner_id = entity.ownerId,
+                            name = entity.name,
+                            color = entity.color,
+                            description = entity.description,
+                            is_default = entity.isDefault,
+                            created_at = entity.createdAt.toString(),
+                            updated_at = entity.updatedAt.toString(),
+                        )
+                    }
+                
+                // Merge: server calendars + local dirty calendars (server takes precedence)
+                val serverIds = serverCals.map { it.id }.toSet()
+                val merged = serverCals + localDirtyCals.filter { it.id !in serverIds }
+                
                 val invitesResult = invitesRepository.listPending()
                 val invites = (invitesResult as? InvitesListResult.Success)?.invites ?: emptyList()
                 _state.value = CalendarsUiState(
-                    calendars = cals,
+                    calendars = merged,
                     pendingInvites = invites,
                     loading = false,
                     error = calsResp.error?.message,
@@ -95,18 +120,15 @@ class CalendarsViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val response = api.createCalendar(
-                    mapOf(
-                        "name" to trimmedName,
-                        "description" to description?.trim()?.ifBlank { null },
-                    ),
+                val calendarId = java.util.UUID.randomUUID().toString()
+                mutationQueue.enqueueCalendarCreate(
+                    id = calendarId,
+                    name = trimmedName,
+                    color = "#2E6F40", // Default TimeTree green
+                    description = description?.trim()?.ifBlank { null },
                 )
-                if (response.data != null) {
-                    refresh()
-                    onResult(null)
-                } else {
-                    onResult(response.error?.message ?: "Could not create calendar")
-                }
+                refresh()
+                onResult(null)
             } catch (t: Throwable) {
                 onResult(t.message ?: "Could not create calendar")
             }
@@ -119,13 +141,9 @@ class CalendarsViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             try {
-                val response = api.deleteCalendar(calendarId)
-                if (response.isSuccessful) {
-                    refresh()
-                    onResult(null)
-                } else {
-                    onResult("Could not delete calendar")
-                }
+                mutationQueue.enqueueCalendarDelete(calendarId)
+                refresh()
+                onResult(null)
             } catch (t: Throwable) {
                 onResult(t.message ?: "Could not delete calendar")
             }
