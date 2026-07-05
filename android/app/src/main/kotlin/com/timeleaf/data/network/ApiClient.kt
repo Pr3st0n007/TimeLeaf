@@ -64,6 +64,7 @@ data class EventDto(
     val recurrence_until: String?,
     val parent_event_id: String? = null,
     val reminder_offsets: List<Int>?,
+    val pinned: Boolean = false,
     val status: String,
     val version: Int,
     val created_at: String,
@@ -202,6 +203,21 @@ data class EventReactionAggregateDto(
 
 data class AddReactionRequest(val emoji: String)
 
+// ---- T-E2: calendar memos (Keep) -------------------------------------------
+
+data class MemoDto(
+    val id: String,
+    val calendar_id: String,
+    val author_id: String,
+    val author_name: String,
+    val body: String,
+    val created_at: String,
+    val updated_at: String,
+)
+
+data class CreateMemoRequest(val body: String)
+data class UpdateMemoRequest(val body: String)
+
 interface TimeLeafApi {
     @POST("api/v1/auth/register")
     suspend fun register(@Body request: RegisterRequest): ApiResponse<AuthResponse>
@@ -247,6 +263,12 @@ interface TimeLeafApi {
         @Query("calendar_id") calendarId: String,
         @Query("start") start: String,
         @Query("end") end: String,
+    ): ApiResponse<List<EventDto>>
+
+    @GET("api/v1/events/search")
+    suspend fun searchEvents(
+        @Query("query") query: String,
+        @Query("limit") limit: Int = 30,
     ): ApiResponse<List<EventDto>>
 
     @POST("api/v1/events")
@@ -397,6 +419,26 @@ interface TimeLeafApi {
         @Path("id") eventId: String,
         @Path(value = "emoji", encoded = false) emoji: String,
     ): ApiResponse<List<EventReactionAggregateDto>>
+
+    // ---- T-E2: calendar memos (Keep) ---------------------------------------
+
+    @GET("api/v1/calendars/{calendarId}/memos")
+    suspend fun getMemos(@Path("calendarId") calendarId: String): ApiResponse<List<MemoDto>>
+
+    @POST("api/v1/calendars/{calendarId}/memos")
+    suspend fun createMemo(
+        @Path("calendarId") calendarId: String,
+        @Body request: CreateMemoRequest,
+    ): ApiResponse<MemoDto>
+
+    @PATCH("api/v1/memos/{id}")
+    suspend fun updateMemo(
+        @Path("id") id: String,
+        @Body request: UpdateMemoRequest,
+    ): ApiResponse<MemoDto>
+
+    @DELETE("api/v1/memos/{id}")
+    suspend fun deleteMemo(@Path("id") id: String): retrofit2.Response<Unit>
 }
 
 data class SyncChanges(

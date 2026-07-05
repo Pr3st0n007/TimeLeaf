@@ -4,6 +4,7 @@ export * from './schemas/event.schema.js';
 export * from './schemas/attachment.schema.js';
 export * from './schemas/event-comment.schema.js';
 export * from './schemas/event-reaction.schema.js';
+export * from './schemas/memo.schema.js';
 export * from './schemas/task.schema.js';
 export * from './schemas/notification.schema.js';
 export * from './schemas/push.schema.js';

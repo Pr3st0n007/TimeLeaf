@@ -51,6 +51,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               Tasks
             </Link>
+            <Link
+              href="/keep"
+              className={`px-3 py-1.5 rounded text-sm font-medium transition-colors ${isActive('/keep') ? 'bg-green-100 text-green-700' : 'text-gray-600 hover:text-green-600 hover:bg-gray-100'}`}
+            >
+              Keep
+            </Link>
           </div>
         </div>
 

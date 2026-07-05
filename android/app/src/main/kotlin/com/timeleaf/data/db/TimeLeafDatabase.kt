@@ -19,7 +19,7 @@ import com.timeleaf.data.db.entity.TaskEntity
         CalendarEntity::class,
         NotificationEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

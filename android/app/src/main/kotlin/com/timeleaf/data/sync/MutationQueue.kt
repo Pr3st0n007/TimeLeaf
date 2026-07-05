@@ -64,6 +64,7 @@ class MutationQueue @Inject constructor(
                             "url" to event.url,
                             "label_color" to event.labelColor,
                             "recurrence_rule" to event.recurrenceRule,
+                            "pinned" to event.pinned,
                         )
                     )
                     val created = response.data
@@ -98,6 +99,7 @@ class MutationQueue @Inject constructor(
                             "recurrence_rule" to event.recurrenceRule,
                             "recurrence_until" to event.recurrenceUntil?.toString(),
                             "reminder_offsets" to event.reminderOffsets,
+                            "pinned" to event.pinned,
                             "status" to event.status,
                             "version" to event.version,
                         )

@@ -25,6 +25,8 @@ data class EventEntity(
     val parentEventId: String? = null,
     /** Minute offsets at which a reminder should fire before [startAt]. */
     val reminderOffsets: List<Int> = emptyList(),
+    /** Pinned events sort first in day cells and the day sheet (T-E1). */
+    val pinned: Boolean = false,
     val status: String,
     val version: Int,
     val syncedAt: Instant?,

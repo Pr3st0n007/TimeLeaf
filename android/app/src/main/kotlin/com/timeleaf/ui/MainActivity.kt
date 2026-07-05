@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.StickyNote2
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,6 +40,7 @@ import com.timeleaf.ui.auth.RegisterScreen
 import com.timeleaf.ui.auth.SplashScreen
 import com.timeleaf.ui.calendar.CalendarScreen
 import com.timeleaf.ui.event.EventDetailScreen
+import com.timeleaf.ui.keep.KeepScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
 import com.timeleaf.ui.settings.CalendarDetailScreen
 import com.timeleaf.ui.settings.CalendarsScreen
@@ -60,6 +62,7 @@ sealed class Screen(val route: String) {
     data object Register : Screen("register")
     data object Calendar : Screen("calendar")
     data object Tasks : Screen("tasks")
+    data object Keep : Screen("keep")
     data object Notifications : Screen("notifications")
     data object Settings : Screen("settings")
     data object Profile : Screen("settings/profile")
@@ -166,6 +169,7 @@ class MainActivity : FragmentActivity() {
                 composable(Screen.Register.route) { RegisterScreen(navController) }
                 composable(Screen.Calendar.route) { CalendarScreen(navController) }
                 composable(Screen.Tasks.route) { TaskBoardScreen(navController) }
+                composable(Screen.Keep.route) { KeepScreen(navController) }
                 composable(Screen.Notifications.route) { NotificationsScreen(navController) }
                 composable(Screen.Settings.route) {
                     SettingsScreen(
@@ -341,6 +345,17 @@ fun BottomNavigationBar(
             onClick = { navController.navigate(Screen.Tasks.route) { launchSingleTop = true } },
             icon = { Icon(Icons.Default.CheckCircle, contentDescription = "Tasks") },
             label = { Text("Tasks") },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = MaterialTheme.colorScheme.primary,
+                selectedTextColor = MaterialTheme.colorScheme.primary,
+                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+            ),
+        )
+        NavigationBarItem(
+            selected = currentRoute == Screen.Keep.route,
+            onClick = { navController.navigate(Screen.Keep.route) { launchSingleTop = true } },
+            icon = { Icon(Icons.AutoMirrored.Filled.StickyNote2, contentDescription = "Keep") },
+            label = { Text("Keep") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = MaterialTheme.colorScheme.primary,
                 selectedTextColor = MaterialTheme.colorScheme.primary,

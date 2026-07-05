@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,15 +26,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
 import com.timeleaf.data.db.entity.CalendarEntity
+import com.timeleaf.data.network.EventDto
 import com.timeleaf.domain.model.Event
+import com.timeleaf.ui.eventDetailRoute
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as DateTextStyle
+import java.time.temporal.ChronoUnit
 import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -46,7 +55,11 @@ fun CalendarScreen(
     var viewMode by remember { mutableStateOf(ViewMode.MONTH) }
     var showViewModePicker by remember { mutableStateOf(false) }
     var showEventEditor by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
     var editingEvent by remember { mutableStateOf<Event?>(null) }
+    // TimeTree-style day sheet: tapping a day in the month grid opens a bottom
+    // sheet with that day's events instead of switching the view mode.
+    var daySheetDate by remember { mutableStateOf<LocalDate?>(null) }
     // Pre-filled times for new events created via long-press on the week view.
     var creatingStartTime by remember { mutableStateOf<LocalTime?>(null) }
     var creatingEndTime by remember { mutableStateOf<LocalTime?>(null) }
@@ -201,6 +214,9 @@ fun CalendarScreen(
                     }) {
                         Icon(Icons.Default.ChevronRight, contentDescription = "Next")
                     }
+                    IconButton(onClick = { showSearch = true }) {
+                        Icon(Icons.Default.Search, contentDescription = "Search events")
+                    }
                     IconButton(onClick = { showViewModePicker = true }) {
                         Icon(Icons.Default.ViewWeek, contentDescription = "View mode")
                     }
@@ -239,16 +255,55 @@ fun CalendarScreen(
                 )
             }
             when (viewMode) {
-                ViewMode.MONTH -> MonthView(
-                    currentDate = selectedDate,
-                    events = events,
-                    calendarsById = calendarsById,
-                    fallbackColor = fallbackColor,
-                    onDateClick = { date ->
-                        selectedDate = date
-                        viewMode = ViewMode.DAY
-                    },
-                )
+                ViewMode.MONTH -> {
+                    // TimeTree-style month pager: swipe horizontally between months.
+                    val anchorMonth = remember { YearMonth.now() }
+                    val monthPageCount = 2400
+                    val monthBasePage = monthPageCount / 2
+                    fun pageForMonth(month: YearMonth): Int =
+                        monthBasePage + ChronoUnit.MONTHS.between(anchorMonth, month).toInt()
+                    val pagerState = rememberPagerState(
+                        initialPage = pageForMonth(YearMonth.from(selectedDate)),
+                        pageCount = { monthPageCount },
+                    )
+                    // Header navigation (chevrons / today) → move the pager along.
+                    LaunchedEffect(selectedDate) {
+                        val target = pageForMonth(YearMonth.from(selectedDate))
+                        if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
+                            pagerState.animateScrollToPage(target)
+                        }
+                    }
+                    // Swipe → keep selectedDate (and the events window) in sync.
+                    LaunchedEffect(pagerState) {
+                        snapshotFlow { pagerState.settledPage }
+                            .distinctUntilChanged()
+                            .collect { page ->
+                                val month = anchorMonth.plusMonths((page - monthBasePage).toLong())
+                                if (YearMonth.from(selectedDate) != month) {
+                                    selectedDate =
+                                        if (month == YearMonth.now()) LocalDate.now()
+                                        else month.atDay(1)
+                                }
+                            }
+                    }
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.weight(1f),
+                        beyondViewportPageCount = 1,
+                    ) { page ->
+                        val month = anchorMonth.plusMonths((page - monthBasePage).toLong())
+                        MonthView(
+                            month = month,
+                            events = events,
+                            calendarsById = calendarsById,
+                            fallbackColor = fallbackColor,
+                            onDateClick = { date ->
+                                selectedDate = date
+                                daySheetDate = date
+                            },
+                        )
+                    }
+                }
                 ViewMode.WEEK -> WeekView(
                     currentDate = selectedDate,
                     eventsLoader = { day ->
@@ -288,6 +343,9 @@ fun CalendarScreen(
                     calendarsById = calendarsById,
                     fallbackColor = fallbackColor,
                     onEventClick = { event ->
+                        navController.navigate(eventDetailRoute(event.id))
+                    },
+                    onEditEvent = { event ->
                         editingEvent = event
                         showEventEditor = true
                     },
@@ -334,6 +392,51 @@ fun CalendarScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showViewModePicker = false }) { Text("Close") }
+            },
+        )
+    }
+
+    val sheetDate = daySheetDate
+    if (sheetDate != null) {
+        val zoneNow = ZoneId.systemDefault()
+        val sheetStart = sheetDate.atStartOfDay(zoneNow).toInstant()
+        val sheetEnd = sheetDate.plusDays(1).atStartOfDay(zoneNow).toInstant()
+        DayEventsSheet(
+            date = sheetDate,
+            events = events
+                .filter { it.endAt.isAfter(sheetStart) && it.startAt.isBefore(sheetEnd) }
+                .sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt }),
+            calendarsById = calendarsById,
+            fallbackColor = fallbackColor,
+            onDismiss = { daySheetDate = null },
+            onEventClick = { event ->
+                daySheetDate = null
+                navController.navigate(eventDetailRoute(event.id))
+            },
+            onEditEvent = { event ->
+                daySheetDate = null
+                editingEvent = event
+                showEventEditor = true
+            },
+            onAddEvent = {
+                daySheetDate = null
+                editingEvent = null
+                showEventEditor = true
+            },
+        )
+    }
+
+    if (showSearch) {
+        EventSearchDialog(
+            calendarsById = calendarsById,
+            fallbackColor = fallbackColor,
+            onDismiss = { showSearch = false },
+            onEventSelected = { dto ->
+                showSearch = false
+                runCatching { Instant.parse(dto.start_at) }.getOrNull()?.let { start ->
+                    selectedDate = start.atZone(zone).toLocalDate()
+                }
+                navController.navigate(eventDetailRoute(dto.id))
             },
         )
     }
@@ -397,121 +500,238 @@ private fun CalendarFilterRow(
     }
 }
 
+// TimeTree-style weekend accents: Sunday red, Saturday blue.
+private val SundayRed = Color(0xFFE4574B)
+private val SaturdayBlue = Color(0xFF4E86E0)
+
+private fun weekdayAccent(dayOfWeek: DayOfWeek, default: Color): Color = when (dayOfWeek) {
+    DayOfWeek.SUNDAY -> SundayRed
+    DayOfWeek.SATURDAY -> SaturdayBlue
+    else -> default
+}
+
+/**
+ * TimeTree-style month grid: full-bleed cells separated by hairline grid
+ * lines, rows stretched to fill the available height, weekend day numbers
+ * tinted (Sun red / Sat blue) and today marked with a filled circle.
+ */
 @Composable
 fun MonthView(
-    currentDate: LocalDate,
+    month: YearMonth,
     events: List<Event>,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onDateClick: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val maxVisibleEventsPerDay = 3
-    Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+    val zone = remember { ZoneId.systemDefault() }
+    val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    val today = LocalDate.now()
+
+    Column(modifier = modifier.fillMaxSize()) {
         // Weekday headers (locale-aware, starting Monday).
-        val weekdayLabels = remember {
-            (0..6).map { offset ->
-                DayOfWeek.MONDAY.plus(offset.toLong())
-                    .getDisplayName(DateTextStyle.SHORT, Locale.getDefault())
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth()) {
-            weekdayLabels.forEach { day ->
+        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            (0..6).forEach { offset ->
+                val dayOfWeek = DayOfWeek.MONDAY.plus(offset.toLong())
                 Text(
-                    day,
+                    dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.getDefault()),
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = weekdayAccent(dayOfWeek, MaterialTheme.colorScheme.onSurfaceVariant),
                 )
             }
         }
-        
-        Spacer(modifier = Modifier.height(8.dp))
-        
-        // Month grid
-        val firstDayOfMonth = currentDate.withDayOfMonth(1)
-        val startDate = firstDayOfMonth.minusDays((firstDayOfMonth.dayOfWeek.value - 1).toLong())
-        
-        val weeks = (0..5).map { week ->
-            (0..6).map { day ->
-                startDate.plusDays((week * 7 + day).toLong())
-            }
-        }
-        
-        weeks.forEach { week ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(96.dp)
-            ) {
-                week.forEach { date ->
-                    val isCurrentMonth = date.month == currentDate.month
-                    val isToday = date == LocalDate.now()
-                    val zone = ZoneId.systemDefault()
+        HorizontalDivider(thickness = 0.5.dp, color = gridLine)
+
+        // Only as many week rows as the month needs, each filling equal height.
+        val firstOfMonth = month.atDay(1)
+        val gridStart = firstOfMonth.minusDays((firstOfMonth.dayOfWeek.value - 1).toLong())
+        val weekCount =
+            (ChronoUnit.DAYS.between(gridStart, month.atEndOfMonth()).toInt() / 7) + 1
+
+        for (week in 0 until weekCount) {
+            Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                for (dayIndex in 0..6) {
+                    val date = gridStart.plusDays((week * 7 + dayIndex).toLong())
                     val dayStart = date.atStartOfDay(zone).toInstant()
                     val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
                     val dayEvents = events.filter {
                         it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd)
-                    }.sortedBy { it.startAt }
-                    val visibleEvents = dayEvents.take(maxVisibleEventsPerDay)
-                    val hiddenEventsCount = (dayEvents.size - visibleEvents.size).coerceAtLeast(0)
-                    
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .padding(2.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { if (isCurrentMonth) onDateClick(date) }
-                            .then(
-                                if (isToday) Modifier.background(
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                                ) else Modifier
-                            ),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.Start,
-                            modifier = Modifier.padding(4.dp)
-                        ) {
-                            Text(
-                                date.dayOfMonth.toString(),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                                color = when {
-                                    isToday -> MaterialTheme.colorScheme.primary
-                                    !isCurrentMonth -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                    else -> MaterialTheme.colorScheme.onSurface
-                                }
-                            )
+                    }.sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt })
+                    MonthDayCell(
+                        date = date,
+                        inMonth = YearMonth.from(date) == month,
+                        isToday = date == today,
+                        events = dayEvents,
+                        calendarsById = calendarsById,
+                        fallbackColor = fallbackColor,
+                        onClick = { onDateClick(date) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                    if (dayIndex < 6) {
+                        VerticalDivider(
+                            thickness = 0.5.dp,
+                            color = gridLine,
+                            modifier = Modifier.fillMaxHeight(),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = gridLine)
+        }
+    }
+}
 
-                            if (visibleEvents.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    visibleEvents.forEach { event ->
-                                        val eventColor = parseHexColor(
-                                            calendarsById[event.calendarId]?.color,
-                                            fallbackColor,
-                                        )
-                                        MonthEventBar(
-                                            title = event.title,
-                                            backgroundColor = eventColor,
-                                        )
-                                    }
-                                    if (hiddenEventsCount > 0) {
-                                        Text(
-                                            text = "+$hiddenEventsCount more",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+@Composable
+private fun MonthDayCell(
+    date: LocalDate,
+    inMonth: Boolean,
+    isToday: Boolean,
+    events: List<Event>,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val maxVisibleEvents = 4
+    val visibleEvents = events.take(maxVisibleEvents)
+    val hiddenCount = (events.size - visibleEvents.size).coerceAtLeast(0)
+    val accent = weekdayAccent(date.dayOfWeek, MaterialTheme.colorScheme.onSurface)
+
+    Column(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 1.5.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                date.dayOfMonth.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                color = when {
+                    isToday -> MaterialTheme.colorScheme.onPrimary
+                    !inMonth -> accent.copy(alpha = 0.35f)
+                    else -> accent
+                },
+            )
+        }
+        if (visibleEvents.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Column(
+                verticalArrangement = Arrangement.spacedBy(1.5.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                visibleEvents.forEach { event ->
+                    val eventColor = parseHexColor(
+                        calendarsById[event.calendarId]?.color,
+                        fallbackColor,
+                    )
+                    MonthEventBar(
+                        title = if (event.pinned) "\uD83D\uDCCC ${event.title}" else event.title,
+                        backgroundColor = if (inMonth) eventColor else eventColor.copy(alpha = 0.45f),
+                    )
+                }
+                if (hiddenCount > 0) {
+                    Text(
+                        text = "+$hiddenCount",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * TimeTree-style day sheet: shown when a day in the month grid is tapped.
+ * Lists the day's events; tapping an event opens the detail (comments) screen,
+ * the pencil opens the editor, and the plus creates a new event on that day.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayEventsSheet(
+    date: LocalDate,
+    events: List<Event>,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onDismiss: () -> Unit,
+    onEventClick: (Event) -> Unit,
+    onEditEvent: (Event) -> Unit,
+    onAddEvent: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        date.format(DateTimeFormatter.ofPattern("EEEE")),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = weekdayAccent(
+                            date.dayOfWeek,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                    Text(
+                        date.format(DateTimeFormatter.ofPattern("MMMM d, yyyy")),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                FilledIconButton(onClick = onAddEvent) {
+                    Icon(Icons.Default.Add, contentDescription = "Add event on this day")
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            if (events.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "No events",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(events) { event ->
+                        EventCard(
+                            event = event,
+                            accentColor = parseHexColor(
+                                calendarsById[event.calendarId]?.color,
+                                fallbackColor,
+                            ),
+                            calendarName = calendarsById[event.calendarId]?.name,
+                            onClick = { onEventClick(event) },
+                            onEdit = { onEditEvent(event) },
+                        )
                     }
                 }
             }
@@ -550,6 +770,7 @@ fun DayView(
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onEventClick: (Event) -> Unit,
+    onEditEvent: ((Event) -> Unit)? = null,
 ) {
     val dayStart = currentDate.atStartOfDay(ZoneId.systemDefault()).toInstant()
     val dayEnd = currentDate.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()
@@ -588,6 +809,7 @@ fun DayView(
                     accentColor = color,
                     calendarName = calendarsById[event.calendarId]?.name,
                     onClick = { onEventClick(event) },
+                    onEdit = onEditEvent?.let { edit -> { edit(event) } },
                 )
             }
         }
@@ -600,6 +822,7 @@ fun EventCard(
     accentColor: Color,
     calendarName: String?,
     onClick: () -> Unit = {},
+    onEdit: (() -> Unit)? = null,
 ) {
     Card(
         modifier = Modifier
@@ -610,7 +833,10 @@ fun EventCard(
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Row(modifier = Modifier.padding(12.dp)) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
                 modifier = Modifier
                     .width(4.dp)
@@ -623,7 +849,7 @@ fun EventCard(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    event.title,
+                    if (event.pinned) "\uD83D\uDCCC ${event.title}" else event.title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -656,10 +882,201 @@ fun EventCard(
                     }
                 }
             }
+            if (onEdit != null) {
+                IconButton(onClick = onEdit) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Edit event",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
 
 enum class ViewMode {
     MONTH, WEEK, DAY
+}
+
+/**
+ * Full-screen search over all events the user can see. Queries
+ * `GET /events/search` with a 300 ms debounce; tapping a result jumps the
+ * calendar to the event's start date and opens the event detail screen.
+ */
+@Composable
+private fun EventSearchDialog(
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onDismiss: () -> Unit,
+    onEventSelected: (EventDto) -> Unit,
+) {
+    val context = LocalContext.current
+    val deps = remember(context) { context.uiDeps() }
+    val zone = remember { ZoneId.systemDefault() }
+
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<EventDto>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+
+    // Debounced remote search: each keystroke restarts this effect, so the
+    // request only fires after the query has been stable for 300 ms.
+    LaunchedEffect(query) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            results = emptyList()
+            searching = false
+            searchError = null
+            return@LaunchedEffect
+        }
+        searching = true
+        searchError = null
+        delay(300)
+        try {
+            val response = withContext(Dispatchers.IO) {
+                deps.api().searchEvents(query = trimmed, limit = 30)
+            }
+            if (response.error != null) {
+                searchError = response.error.message
+                results = emptyList()
+            } else {
+                results = response.data.orEmpty()
+            }
+        } catch (e: Exception) {
+            searchError = e.message ?: "Search failed"
+            results = emptyList()
+        } finally {
+            searching = false
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close search")
+                    }
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search events…") },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                HorizontalDivider()
+
+                when {
+                    searching -> Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                    searchError != null -> Text(
+                        searchError!!,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                    query.isNotBlank() && results.isEmpty() -> Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "No matching events",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                    else -> LazyColumn(modifier = Modifier.weight(1f)) {
+                        items(results, key = { "${it.id}-${it.start_at}" }) { dto ->
+                            SearchResultRow(
+                                dto = dto,
+                                accentColor = parseHexColor(
+                                    calendarsById[dto.calendar_id]?.color,
+                                    fallbackColor,
+                                ),
+                                zone = zone,
+                                onClick = { onEventSelected(dto) },
+                            )
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultRow(
+    dto: EventDto,
+    accentColor: Color,
+    zone: ZoneId,
+    onClick: () -> Unit,
+) {
+    val start = remember(dto.start_at) {
+        runCatching { Instant.parse(dto.start_at).atZone(zone) }.getOrNull()
+    }
+    val dateLabel = when {
+        start == null -> ""
+        dto.all_day -> start.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy"))
+        else -> start.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy · HH:mm"))
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(accentColor),
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                if (dto.pinned) "\uD83D\uDCCC ${dto.title}" else dto.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (dateLabel.isNotEmpty()) {
+                Text(
+                    dateLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }

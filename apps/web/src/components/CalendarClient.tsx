@@ -11,6 +11,8 @@ import { getApiClient } from '@/lib/api';
 import type { Event } from '@timeleaf/shared';
 import { useAuthStore } from '@/store/auth.store';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
+import { EventDetailDialog } from './calendar/EventDetailDialog';
+import { EventSearch } from './calendar/EventSearch';
 import { ConflictDialog } from './ConflictDialog';
 import {
   TIMEZONES,
@@ -89,6 +91,7 @@ export function CalendarClient() {
     setViewTzOverrideState(tz);
   }, []);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(null);
+  const [detailEvent, setDetailEvent] = useState<Event | null>(null);
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
   const [conflictData, setConflictData] = useState<{ yourChanges: Record<string, unknown>; serverState: Record<string, unknown> } | null>(null);
   const [dateRange, setDateRange] = useState(() => {
@@ -146,14 +149,16 @@ export function CalendarClient() {
     const occurrenceKey = `${e.id}_${new Date(startStr).getTime()}`;
     return {
       id: occurrenceKey,
-      title: e.title,
+      title: e.pinned ? `📌 ${e.title}` : e.title,
       start: startStr,
       end: endStr,
       allDay: e.all_day,
       backgroundColor: eventColor,
       borderColor: eventColor,
       textColor: getReadableTextColor(eventColor),
-      extendedProps: { raw: e, calendarColor: color },
+      // pinnedSort feeds FullCalendar's eventOrder so pinned events sort
+      // first within their day (0 = pinned, 1 = not pinned).
+      extendedProps: { raw: e, calendarColor: color, pinnedSort: e.pinned ? 0 : 1 },
     };
   });
 
@@ -184,7 +189,15 @@ export function CalendarClient() {
 
   const handleEventClick = useCallback((arg: EventClickArg) => {
     const raw = arg.event.extendedProps.raw as Event;
-    setEditingEvent(raw);
+    setDetailEvent(raw);
+  }, []);
+
+  const handleSearchSelect = useCallback((event: Event) => {
+    const api = calendarRef.current?.getApi();
+    if (api) {
+      api.gotoDate(event.start_at);
+    }
+    setDetailEvent(event);
   }, []);
 
   const handleDatesSet = useCallback((arg: { startStr: string; endStr: string }) => {
@@ -213,24 +226,31 @@ export function CalendarClient() {
             ))}
           </select>
         </label>
-        <button
-          onClick={() => {
-            const cal = calendars[0];
-            if (!cal) return;
-            const tz = displayTz;
-            const startHour = cal.default_event_start_hour ?? 12;
-            const durationMin = cal.default_event_duration_minutes ?? 60;
-            const today = utcToWallDate(new Date().toISOString(), tz);
-            const startIso = wallDateToUtc(today, startHour, 0, tz);
-            const endIso = new Date(
-              new Date(startIso).getTime() + durationMin * 60_000,
-            ).toISOString();
-            setPendingCreate({ start: startIso, end: endIso, calendarId: cal.id });
-          }}
-          className="bg-green-600 text-white px-4 py-1.5 rounded text-sm hover:bg-green-700"
-        >
-          + New Event
-        </button>
+        <div className="flex items-center gap-2">
+          <EventSearch
+            calendars={calendars}
+            displayTz={displayTz}
+            onSelect={handleSearchSelect}
+          />
+          <button
+            onClick={() => {
+              const cal = calendars[0];
+              if (!cal) return;
+              const tz = displayTz;
+              const startHour = cal.default_event_start_hour ?? 12;
+              const durationMin = cal.default_event_duration_minutes ?? 60;
+              const today = utcToWallDate(new Date().toISOString(), tz);
+              const startIso = wallDateToUtc(today, startHour, 0, tz);
+              const endIso = new Date(
+                new Date(startIso).getTime() + durationMin * 60_000,
+              ).toISOString();
+              setPendingCreate({ start: startIso, end: endIso, calendarId: cal.id });
+            }}
+            className="bg-green-600 text-white px-4 py-1.5 rounded text-sm hover:bg-green-700"
+          >
+            + New Event
+          </button>
+        </div>
       </div>
       <FullCalendar
         ref={calendarRef}
@@ -246,9 +266,17 @@ export function CalendarClient() {
         headerToolbar={{
           left: 'prev,next today',
           center: 'title',
-          right: 'dayGridMonth,timeGridWeek,timeGridDay',
+          right: 'dayGridMonth,timeGridWeek,timeGridThreeDay,timeGridDay',
+        }}
+        views={{
+          timeGridThreeDay: {
+            type: 'timeGrid',
+            duration: { days: 3 },
+            buttonText: '3 Days',
+          },
         }}
         events={events}
+        eventOrder="pinnedSort,start,-duration,allDay,title"
         eventDisplay="block"
         dayMaxEventRows={4}
         fixedWeekCount={false}
@@ -268,6 +296,19 @@ export function CalendarClient() {
           calendars={calendars}
           displayTz={displayTz}
           onClose={() => setPendingCreate(null)}
+        />
+      )}
+
+      {detailEvent && !editingEvent && (
+        <EventDetailDialog
+          event={detailEvent}
+          calendars={calendars}
+          displayTz={displayTz}
+          onEdit={() => {
+            setEditingEvent(detailEvent);
+            setDetailEvent(null);
+          }}
+          onClose={() => setDetailEvent(null)}
         />
       )}
 

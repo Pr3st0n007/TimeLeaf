@@ -51,6 +51,23 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
+  // NOTE: registered before /api/v1/events/:id so 'search' is never captured as an id.
+  fastify.get<{ Querystring: { query?: string; limit?: string } }>('/api/v1/events/search', async (request, reply) => {
+    const query = request.query.query ?? '';
+    if (query.trim().length === 0) {
+      return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'query must not be empty' } });
+    }
+    const parsedLimit = request.query.limit ? Number.parseInt(request.query.limit, 10) : service.SEARCH_DEFAULT_LIMIT;
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : service.SEARCH_DEFAULT_LIMIT;
+    try {
+      const events = await service.searchEvents(request.user.sub, query, limit);
+      return reply.send({ data: events, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
   fastify.get<{ Params: { id: string } }>('/api/v1/events/:id', async (request, reply) => {
     try {
       const event = await service.getEvent(request.params.id, request.user.sub);

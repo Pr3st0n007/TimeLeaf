@@ -35,6 +35,7 @@ data class EventDraft(
     val recurrenceUntil: Instant?,
     val reminderOffsets: List<Int>,
     val status: EventStatus,
+    val pinned: Boolean = false,
 )
 
 @Singleton
@@ -112,6 +113,7 @@ class EventRepository @Inject constructor(
                         ?: RecurrenceRule.parseOrNull(dto.recurrence_rule)?.until,
                     parentEventId = dto.parent_event_id,
                     reminderOffsets = dto.reminder_offsets ?: emptyList(),
+                    pinned = dto.pinned,
                     status = dto.status,
                     version = dto.version,
                     syncedAt = now,
@@ -198,6 +200,7 @@ class EventRepository @Inject constructor(
                     "url" to url,
                     "label_color" to existing.labelColor,
                     "recurrence_rule" to recurrenceRule,
+                    "pinned" to existing.pinned,
                 )
             )
             val dto = response.data
@@ -222,6 +225,7 @@ class EventRepository @Inject constructor(
                     "url" to url,
                     "label_color" to existing.labelColor,
                     "recurrence_rule" to recurrenceRule,
+                    "pinned" to existing.pinned,
                     "version" to existing.version,
                 )
             )
@@ -266,6 +270,7 @@ class EventRepository @Inject constructor(
             ?: RecurrenceRule.parseOrNull(recurrence_rule)?.until,
         parentEventId = parent_event_id,
         reminderOffsets = reminder_offsets ?: emptyList(),
+        pinned = pinned,
         status = status,
         version = version,
         syncedAt = syncedAt,
@@ -302,6 +307,7 @@ class EventRepository @Inject constructor(
                 ?: RecurrenceRule.parseOrNull(draft.recurrenceRule)?.until,
             parentEventId = null,
             reminderOffsets = draft.reminderOffsets,
+            pinned = draft.pinned,
             status = draft.status.apiValue(),
             version = 1,
             syncedAt = null,
@@ -363,6 +369,7 @@ class EventRepository @Inject constructor(
             recurrenceUntil = draft.recurrenceUntil
                 ?: RecurrenceRule.parseOrNull(draft.recurrenceRule)?.until,
             reminderOffsets = draft.reminderOffsets,
+            pinned = draft.pinned,
             status = draft.status.apiValue(),
             isDirty = true,
             pendingScope = scope.apiValue,
@@ -440,6 +447,7 @@ class EventRepository @Inject constructor(
         recurrenceUntil = recurrenceUntil,
         parentEventId = parentEventId,
         reminderOffsets = reminderOffsets,
+        pinned = pinned,
         status = when (status) {
             "tentative" -> EventStatus.TENTATIVE
             "cancelled" -> EventStatus.CANCELLED
@@ -490,6 +498,7 @@ internal fun EventDraft.toApiPayload(
         "recurrence_rule" to recurrenceRule,
         "recurrence_until" to recurrenceUntil?.toString(),
         "reminder_offsets" to reminderOffsets,
+        "pinned" to pinned,
         "status" to when (status) {
             EventStatus.CONFIRMED -> "confirmed"
             EventStatus.TENTATIVE -> "tentative"

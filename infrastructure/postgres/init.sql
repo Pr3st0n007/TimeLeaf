@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS events (
   recurrence_until TIMESTAMPTZ,
   parent_event_id UUID REFERENCES events(id),
   status VARCHAR(16) NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'tentative', 'cancelled')),
+  pinned BOOLEAN NOT NULL DEFAULT FALSE,
   version INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -72,6 +73,7 @@ ALTER TABLE events DROP COLUMN IF EXISTS timezone;
 
 ALTER TABLE events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16);
 ALTER TABLE events ADD COLUMN IF NOT EXISTS url TEXT;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS event_reminders (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -117,7 +119,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS notifications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id),
-  reference_type VARCHAR(16) NOT NULL CHECK (reference_type IN ('event', 'task')),
+  reference_type VARCHAR(16) NOT NULL CHECK (reference_type IN ('event', 'task', 'calendar')),
   reference_id UUID NOT NULL,
   type VARCHAR(16) NOT NULL CHECK (type IN ('reminder', 'invite', 'update')),
   channel VARCHAR(16) NOT NULL CHECK (channel IN ('push', 'browser', 'email')),
@@ -154,6 +156,19 @@ CREATE INDEX IF NOT EXISTS idx_tasks_assigned_to ON tasks(assigned_to);
 CREATE INDEX IF NOT EXISTS idx_tasks_deleted_at ON tasks(deleted_at) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id);
 CREATE INDEX IF NOT EXISTS idx_refresh_tokens_token_hash ON refresh_tokens(token_hash);
+
+-- 010_memos: Keep/Memos — unscheduled notes attached to a calendar.
+CREATE TABLE IF NOT EXISTS memos (
+  id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  calendar_id  UUID        NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+  author_id    UUID        NOT NULL REFERENCES users(id),
+  body         TEXT        NOT NULL CHECK (length(body) BETWEEN 1 AND 2000),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at   TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_memos_calendar_deleted ON memos(calendar_id, deleted_at);
 
 CREATE TABLE IF NOT EXISTS event_attachments (
   id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),

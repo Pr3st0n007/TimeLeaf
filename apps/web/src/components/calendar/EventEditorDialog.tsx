@@ -83,6 +83,7 @@ interface EventData {
   recurrence_until?: string | null;
   parent_event_id?: string | null;
   status?: string;
+  pinned?: boolean;
   version?: number;
 }
 
@@ -171,6 +172,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [allDay, setAllDay] = useState(event?.all_day ?? false);
   const [location, setLocation] = useState(event?.location ?? '');
   const [url, setUrl] = useState(event?.url ?? '');
+  const [pinned, setPinned] = useState(event?.pinned ?? false);
   const [useLabelColor, setUseLabelColor] = useState(Boolean(event?.label_color));
   const [labelColor, setLabelColor] = useState(event?.label_color ?? '#2E6F40');
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(event?.recurrence_rule ?? null);
@@ -270,6 +272,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           url: url || null,
           label_color: useLabelColor ? labelColor : null,
           recurrence_rule: recurrenceRule || null,
+          pinned,
           // Only include reminder_offsets when the user explicitly changed the reminder
           // to avoid inadvertently clearing existing reminders on the backend.
           ...(reminderChanged && { reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [] }),
@@ -287,6 +290,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         url: url || null,
         label_color: useLabelColor ? labelColor : null,
         recurrence_rule: recurrenceRule || null,
+        pinned,
         reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
       });
     },
@@ -556,6 +560,20 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               className="rounded"
             />
             <label htmlFor="allDay" className="text-sm text-gray-700">All day</label>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              id="pinEvent"
+              type="checkbox"
+              checked={pinned}
+              onChange={(e) => setPinned(e.target.checked)}
+              className="rounded"
+            />
+            <label htmlFor="pinEvent" className="text-sm text-gray-700">
+              📌 Pin event
+              <span className="ml-1 text-xs text-gray-400">(shown first in its day)</span>
+            </label>
           </div>
 
           <div className="space-y-2">
@@ -974,7 +992,6 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             </div>
             {preview.kind === 'image' ? (
               <div className="flex flex-1 items-center justify-center overflow-auto bg-gray-100 p-4">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={preview.url}
                   alt={preview.name}

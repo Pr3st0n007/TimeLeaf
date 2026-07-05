@@ -1,7 +1,7 @@
 import { RRule } from 'rrule';
 import { AppError, ErrorCodes, ConflictError } from '@timeleaf/shared';
 import * as repo from './events.repo.js';
-import { findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
+import { findMemberByCalendarAndUser, listCalendarsForUser } from '../calendars/calendars.repo.js';
 
 function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
   // RRule.fromString silently defaults dtstart to `new Date()` ("today") when the
@@ -74,6 +74,28 @@ export async function getEvent(id: string, userId: string) {
   return event;
 }
 
+export const SEARCH_MAX_LIMIT = 50;
+export const SEARCH_DEFAULT_LIMIT = 20;
+
+/**
+ * Case-insensitive substring search over title, description, and location
+ * across all calendars the user is an accepted member of.
+ */
+export async function searchEvents(userId: string, query: string, limit: number) {
+  const trimmed = query.trim();
+  if (trimmed.length === 0) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'query must not be empty', 400);
+  }
+  const cap = Math.min(Math.max(1, Math.floor(limit)), SEARCH_MAX_LIMIT);
+  const calendars = await listCalendarsForUser(userId);
+  if (calendars.length === 0) return [];
+  return repo.searchEvents({
+    calendarIds: calendars.map((c) => c.id),
+    query: trimmed,
+    limit: cap,
+  });
+}
+
 export async function createEvent(userId: string, params: {
   calendar_id: string;
   title: string;
@@ -87,6 +109,7 @@ export async function createEvent(userId: string, params: {
   recurrence_rule?: string | null;
   recurrence_until?: string | null;
   status?: string;
+  pinned?: boolean;
   reminder_offsets?: number[];
 }) {
   const member = await findMemberByCalendarAndUser(params.calendar_id, userId);
@@ -105,6 +128,7 @@ export async function createEvent(userId: string, params: {
     recurrence_rule: params.recurrence_rule,
     recurrence_until: params.recurrence_until ? new Date(params.recurrence_until) : null,
     status: params.status,
+    pinned: params.pinned,
   });
   if (params.reminder_offsets && params.reminder_offsets.length > 0) {
     await repo.upsertEventReminders(event.id, userId, params.reminder_offsets);
@@ -202,6 +226,7 @@ export async function updateEvent(
         recurrence_rule: null,
         recurrence_until: null,
         status: (params.status as string | undefined) ?? existing.status,
+        pinned: (params.pinned as boolean | undefined) ?? existing.pinned,
       });
       // EXDATE the original occurrence so it isn't rendered alongside the override.
       // Without this, changing the time of a single occurrence produces a duplicate:
@@ -233,6 +258,7 @@ export async function updateEvent(
         recurrence_rule: (params.recurrence_rule as string | null | undefined) ?? existing.recurrence_rule,
         recurrence_until: existing.recurrence_until,
         status: (params.status as string | undefined) ?? existing.status,
+        pinned: (params.pinned as boolean | undefined) ?? existing.pinned,
       });
       // Re-parent any single-occurrence overrides that fell into the new
       // sub-series so the user's prior customizations (e.g. time changes for
@@ -256,6 +282,7 @@ export async function updateEvent(
   if (params.recurrence_rule !== undefined) updateParams.recurrence_rule = params.recurrence_rule as string | null;
   if (params.recurrence_until !== undefined) updateParams.recurrence_until = params.recurrence_until ? new Date(params.recurrence_until as string) : null;
   if (params.status !== undefined) updateParams.status = params.status as string;
+  if (params.pinned !== undefined) updateParams.pinned = params.pinned as boolean;
 
   const updated = await repo.updateEventWithVersionCheck(id, version, updateParams);
   if (!updated) {
@@ -410,6 +437,7 @@ export async function duplicateEvent(id: string, userId: string): Promise<repo.D
     recurrence_rule: isSeriesMaster ? source.recurrence_rule : null,
     recurrence_until: isSeriesMaster ? source.recurrence_until : null,
     status: source.status,
+    pinned: source.pinned,
   });
 
   if (isSeriesMaster) {
@@ -430,6 +458,7 @@ export async function duplicateEvent(id: string, userId: string): Promise<repo.D
         recurrence_rule: null,
         recurrence_until: null,
         status: ov.status,
+        pinned: ov.pinned,
       });
     }
   }

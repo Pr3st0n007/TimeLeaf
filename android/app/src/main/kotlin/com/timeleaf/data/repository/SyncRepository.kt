@@ -221,6 +221,7 @@ internal fun EventDto.toEntity(): EventEntity {
             ?: RecurrenceRule.parseOrNull(recurrence_rule)?.until,
         parentEventId = parent_event_id,
         reminderOffsets = reminder_offsets ?: emptyList(),
+        pinned = pinned,
         status = status,
         version = version,
         syncedAt = now,

@@ -4,6 +4,7 @@ import { CreateCalendarSchema, UpdateCalendarSchema, InviteUserSchema, RespondTo
 import { authenticate } from '../middleware/authenticate.js';
 import { authorizeCalendarOwner } from '../middleware/authorize.js';
 import * as service from './calendars.service.js';
+import { listCalendarMembers } from './calendars.repo.js';
 import { AppError } from '@timeleaf/shared';
 import { broadcastToUser } from '../sync/sse.js';
 
@@ -150,7 +151,6 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
       // Notify the removed member
       broadcastToUser(request.params.memberId, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'removed' } });
       // Notify remaining members
-      const { listCalendarMembers } = await import('../calendars/calendars.repo.js');
       const members = await listCalendarMembers(request.params.id);
       for (const member of members) {
         if (member.accepted_at && member.user_id !== request.params.memberId) {

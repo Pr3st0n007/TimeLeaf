@@ -238,6 +238,7 @@ fun EventEditorDialog(
     var url by remember { mutableStateOf(existingEvent?.url ?: "") }
     var description by remember { mutableStateOf(existingEvent?.description ?: "") }
     var allDay by remember { mutableStateOf(existingEvent?.allDay ?: false) }
+    var pinned by remember { mutableStateOf(existingEvent?.pinned ?: false) }
     var startDate by remember { mutableStateOf(initialStartDate) }
     var startTime by remember { mutableStateOf(initialStartTime) }
     var endDate by remember { mutableStateOf(initialEndDate) }
@@ -435,6 +436,7 @@ fun EventEditorDialog(
                         location = location.ifBlank { null },
                         url = url.ifBlank { null },
                         recurrenceRule = recurrenceRule,
+                        pinned = pinned,
                     )
                 )
             }
@@ -453,6 +455,7 @@ fun EventEditorDialog(
                 recurrenceUntil = RecurrenceRule.parseOrNull(recurrenceRule)?.until,
                 reminderOffsets = existingEvent.reminderOffsets,
                 status = existingEvent.status,
+                pinned = pinned,
             )
             withContext(Dispatchers.IO) {
                 context.uiDeps().eventRepository().updateEvent(
@@ -542,6 +545,12 @@ fun EventEditorDialog(
                     Switch(checked = allDay, onCheckedChange = { allDay = it })
                     Spacer(Modifier.width(8.dp))
                     Text("All-day")
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = pinned, onCheckedChange = { pinned = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text("Pin event")
                 }
 
                 Text("Start", style = MaterialTheme.typography.labelMedium)

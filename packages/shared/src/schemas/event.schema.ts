@@ -19,6 +19,7 @@ export const EventSchema = z.object({
   recurrence_until: z.string().datetime().nullable(),
   parent_event_id: z.string().uuid().nullable(),
   status: EventStatusSchema.default('confirmed'),
+  pinned: z.boolean().default(false),
   version: z.number().int().positive(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
@@ -38,6 +39,7 @@ export const CreateEventSchema = z.object({
   recurrence_rule: z.string().optional().nullable(),
   recurrence_until: z.string().datetime().optional().nullable(),
   status: EventStatusSchema.optional().default('confirmed'),
+  pinned: z.boolean().optional(),
   reminder_offsets: z.array(z.number().int().min(0)).max(3).optional().default([]),
 });
 
@@ -57,6 +59,7 @@ export const UpdateEventSchema = z.object({
   recurrence_rule: z.string().nullable().optional(),
   recurrence_until: z.string().datetime().nullable().optional(),
   status: EventStatusSchema.optional(),
+  pinned: z.boolean().optional(),
   reminder_offsets: z.array(z.number().int().min(0)).max(3).optional(),
   version: z.number().int().positive(),
 });

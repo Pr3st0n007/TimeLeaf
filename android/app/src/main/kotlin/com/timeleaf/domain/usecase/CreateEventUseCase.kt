@@ -18,6 +18,7 @@ data class CreateEventParams(
     val url: String? = null,
     val labelColor: String? = null,
     val recurrenceRule: String? = null,
+    val pinned: Boolean = false,
 )
 
 class CreateEventUseCase @Inject constructor(
@@ -41,6 +42,7 @@ class CreateEventUseCase @Inject constructor(
             labelColor = params.labelColor,
             recurrenceRule = params.recurrenceRule,
             parentEventId = null,
+            pinned = params.pinned,
             status = "confirmed",
             version = 1,
             syncedAt = null,
@@ -63,6 +65,7 @@ class CreateEventUseCase @Inject constructor(
                     "url" to params.url,
                     "label_color" to params.labelColor,
                     "recurrence_rule" to params.recurrenceRule,
+                    "pinned" to params.pinned,
                 )
             )
         } catch (e: Exception) {
