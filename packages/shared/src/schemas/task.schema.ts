@@ -15,6 +15,11 @@ export const TaskSchema = z.object({
   due_time: z.string().nullable(),
   status: TaskStatusSchema.default('open'),
   linked_event_id: z.string().uuid().nullable(),
+  recurrence_rule: z.string().nullable(),
+  recurrence_until: z.string().datetime().nullable(),
+  recurrence_exceptions: z.array(z.string().datetime()).optional(),
+  parent_task_id: z.string().uuid().nullable(),
+  reminder_offsets: z.array(z.number().int().min(0)).optional(),
   version: z.number().int().positive(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
@@ -30,6 +35,11 @@ export const CreateTaskSchema = z.object({
   due_date: z.string().optional().nullable(),
   due_time: z.string().optional().nullable(),
   linked_event_id: z.string().uuid().optional().nullable(),
+  recurrence_rule: z.string().optional().nullable(),
+  recurrence_until: z.string().datetime().optional().nullable(),
+  recurrence_exceptions: z.array(z.string().datetime()).optional(),
+  parent_task_id: z.string().uuid().optional().nullable(),
+  reminder_offsets: z.array(z.number().int().min(0)).optional(),
 });
 
 export const UpdateTaskSchema = z.object({
@@ -41,5 +51,56 @@ export const UpdateTaskSchema = z.object({
   due_time: z.string().nullable().optional(),
   status: TaskStatusSchema.optional(),
   linked_event_id: z.string().uuid().nullable().optional(),
+  recurrence_rule: z.string().nullable().optional(),
+  recurrence_until: z.string().datetime().nullable().optional(),
+  recurrence_exceptions: z.array(z.string().datetime()).optional(),
+  parent_task_id: z.string().uuid().nullable().optional(),
+  reminder_offsets: z.array(z.number().int().min(0)).optional(),
+  scope: z.enum(['this', 'this_and_future', 'all']).optional(),
+  occurrence_due_date: z.string().optional(),
   version: z.number().int().positive(),
+});
+
+export const SubtaskSchema = z.object({
+  id: z.string().uuid(),
+  task_id: z.string().uuid(),
+  created_by: z.string().uuid(),
+  title: z.string().min(1).max(200),
+  is_done: z.boolean(),
+  position: z.number().int().min(0),
+  created_at: z.string().datetime(),
+  updated_at: z.string().datetime(),
+});
+export type Subtask = z.infer<typeof SubtaskSchema>;
+
+export const CreateSubtaskSchema = z.object({
+  title: z.string().min(1).max(200),
+  position: z.number().int().min(0).optional(),
+});
+
+export const UpdateSubtaskSchema = z.object({
+  title: z.string().min(1).max(200).optional(),
+  is_done: z.boolean().optional(),
+  position: z.number().int().min(0).optional(),
+});
+
+export const TaskCommentSchema = z.object({
+  id: z.string().uuid(),
+  task_id: z.string().uuid(),
+  created_by: z.string().uuid(),
+  body: z.string().min(1),
+  created_at: z.string().datetime(),
+  updated_at: z.string().datetime(),
+  deleted_at: z.string().datetime().nullable(),
+  author_display_name: z.string().optional(),
+  author_avatar_url: z.string().nullable().optional(),
+});
+export type TaskComment = z.infer<typeof TaskCommentSchema>;
+
+export const CreateTaskCommentSchema = z.object({
+  body: z.string().min(1).max(10000),
+});
+
+export const UpdateTaskCommentSchema = z.object({
+  body: z.string().min(1).max(10000),
 });

@@ -2,13 +2,90 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import type { Task } from '@timeleaf/shared';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  closestCorners,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragStartEvent,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  verticalListSortingStrategy,
+  useSortable,
+  arrayMove,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { ConflictDialog } from './ConflictDialog';
 import { TaskEditorDialog } from './tasks/TaskEditorDialog';
+import { TaskFilters, type TaskFiltersState } from './tasks/TaskFilters';
+import { TaskListView } from './tasks/TaskListView';
 import { formatDate, formatTime } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
 
 const STATUS_COLUMNS = ['open', 'in_progress', 'done', 'cancelled'] as const;
+
+const PRIORITY_CLASSES: Record<string, string> = {
+  urgent: 'bg-red-100 text-red-700',
+  high: 'bg-orange-100 text-orange-700',
+  medium: 'bg-yellow-100 text-yellow-700',
+  low: 'bg-gray-100 text-gray-600',
+};
+
+// ── Sortable task card ───────────────────────────────────────────────────────
+
+interface SortableTaskCardProps {
+  task: Task;
+  onClick: () => void;
+  prefs: ReturnType<typeof usePreferences>;
+}
+
+function SortableTaskCard({ task, onClick, prefs }: SortableTaskCardProps) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: task.id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.4 : 1,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
+      className="p-3 bg-gray-50 rounded border border-gray-200 cursor-grab active:cursor-grabbing hover:bg-gray-100 touch-none"
+      onClick={onClick}
+    >
+      <TaskCardContent task={task} prefs={prefs} />
+    </div>
+  );
+}
+
+function TaskCardContent({ task, prefs }: { task: Task; prefs: ReturnType<typeof usePreferences> }) {
+  return (
+    <>
+      <p className="text-sm font-medium text-gray-800">{task.title}</p>
+      {task.due_date && (
+        <p className="text-xs text-gray-500 mt-1">
+          Due: {formatDate(task.due_date, prefs)}
+          {task.due_time ? ` ${formatTime(`${task.due_date}T${task.due_time}`, prefs)}` : ''}
+        </p>
+      )}
+      <span className={`text-xs px-2 py-0.5 rounded-full mt-1 inline-block ${PRIORITY_CLASSES[task.priority] ?? 'bg-gray-100 text-gray-600'}`}>
+        {task.priority}
+      </span>
+    </>
+  );
+}
+
+// ── Main board ───────────────────────────────────────────────────────────────
 
 export function TaskBoard() {
   const queryClient = useQueryClient();
@@ -18,15 +95,67 @@ export function TaskBoard() {
     your_changes: Record<string, unknown>;
     current_server_state: Record<string, unknown>;
   } | null>(null);
-  // Keep a reference to the pending mutation so we can retry it on conflict resolution
   const pendingMutation = useRef<{ id: string; changes: Record<string, unknown> } | null>(null);
-
-  const { data: tasksRes } = useQuery({
-    queryKey: ['tasks'],
-    queryFn: () => getApiClient().get<Task[]>('/api/v1/tasks'),
+  const [activeTask, setActiveTask] = useState<Task | null>(null);
+  const [localOrder, setLocalOrder] = useState<Record<string, string[]>>({});
+  const [filters, setFilters] = useState<TaskFiltersState>({});
+  const [viewMode, setViewMode] = useState<'kanban' | 'list'>(() => {
+    if (typeof window !== 'undefined') {
+      return (localStorage.getItem('task-view') as 'kanban' | 'list') ?? 'kanban';
+    }
+    return 'kanban';
   });
 
-  const tasks = tasksRes?.data ?? [];
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+  );
+
+  // Build query string from filters
+  const queryParams = new URLSearchParams();
+  if (filters.status) queryParams.set('status', filters.status);
+  if (filters.priority) queryParams.set('priority', filters.priority);
+  if (filters.calendar_id) queryParams.set('calendar_id', filters.calendar_id);
+  if (filters.due === 'today') {
+    const today = new Date().toISOString().slice(0, 10);
+    queryParams.set('due_from', today);
+    queryParams.set('due_to', today);
+  } else if (filters.due === 'week') {
+    const today = new Date();
+    const endOfWeek = new Date(today);
+    endOfWeek.setDate(today.getDate() + 7);
+    queryParams.set('due_from', today.toISOString().slice(0, 10));
+    queryParams.set('due_to', endOfWeek.toISOString().slice(0, 10));
+  } else if (filters.due === 'overdue') {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    queryParams.set('due_to', yesterday.toISOString().slice(0, 10));
+  }
+  const qs = queryParams.toString();
+
+  const { data: tasksRes } = useQuery({
+    queryKey: ['tasks', filters],
+    queryFn: () => getApiClient().get<Task[]>(`/api/v1/tasks${qs ? `?${qs}` : ''}`),
+  });
+
+  const allTasks = tasksRes?.data ?? [];
+
+  // Client-side search filter
+  const tasks = filters.search
+    ? allTasks.filter(
+        (t) =>
+          t.title.toLowerCase().includes(filters.search!.toLowerCase()) ||
+          (t.description ?? '').toLowerCase().includes(filters.search!.toLowerCase()),
+      )
+    : allTasks;
+
+  // Sync localOrder when tasks change
+  useEffect(() => {
+    const newOrder: Record<string, string[]> = {};
+    for (const status of STATUS_COLUMNS) {
+      newOrder[status] = tasks.filter((t) => t.status === status).map((t) => t.id);
+    }
+    setLocalOrder(newOrder);
+  }, [tasks]);
 
   const updateMutation = useMutation({
     mutationFn: async ({ id, changes }: { id: string; changes: Record<string, unknown> }) => {
@@ -39,6 +168,7 @@ export function TaskBoard() {
         });
         throw new Error('Conflict');
       }
+      if (res.error) throw new Error(res.error.message);
       return res;
     },
     onSuccess: () => {
@@ -47,15 +177,11 @@ export function TaskBoard() {
   });
 
   function handleKeepYours() {
-    if (!conflictData || !pendingMutation.current) {
-      setConflictData(null);
-      return;
-    }
+    if (!conflictData || !pendingMutation.current) { setConflictData(null); return; }
     const { id, changes } = pendingMutation.current;
     const serverVersion = (conflictData.current_server_state as { version?: number }).version;
     setConflictData(null);
     pendingMutation.current = null;
-    // Re-submit with the server's current version so optimistic lock succeeds
     updateMutation.mutate({ id, changes: { ...changes, version: serverVersion } });
   }
 
@@ -65,10 +191,59 @@ export function TaskBoard() {
     queryClient.invalidateQueries({ queryKey: ['tasks'] });
   }
 
-  const tasksByStatus = STATUS_COLUMNS.reduce((acc, status) => {
-    acc[status] = tasks.filter((t) => t.status === status);
-    return acc;
-  }, {} as Record<string, Task[]>);
+  function handleDragStart(event: DragStartEvent) {
+    const found = tasks.find((t) => t.id === event.active.id);
+    setActiveTask(found ?? null);
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    setActiveTask(null);
+    const { active, over } = event;
+    if (!over) return;
+
+    const activeId = active.id as string;
+    const overId = over.id as string;
+
+    const activeTask = tasks.find((t) => t.id === activeId);
+    if (!activeTask) return;
+
+    // Determine target column: over might be a column id or a task id
+    const targetStatus = STATUS_COLUMNS.find((s) => s === overId)
+      ?? tasks.find((t) => t.id === overId)?.status;
+
+    if (!targetStatus) return;
+
+    if (targetStatus !== activeTask.status) {
+      // Cross-column move → update status via API
+      updateMutation.mutate({
+        id: activeId,
+        changes: { status: targetStatus, version: activeTask.version },
+      });
+    } else {
+      // Same-column reorder → optimistic local reorder only (no position field on tasks)
+      const columnIds = localOrder[targetStatus] ?? [];
+      const oldIndex = columnIds.indexOf(activeId);
+      const newIndex = columnIds.indexOf(overId);
+      if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
+        setLocalOrder((prev) => ({
+          ...prev,
+          [targetStatus]: arrayMove(columnIds, oldIndex, newIndex),
+        }));
+      }
+    }
+  }
+
+  const taskMap = Object.fromEntries(tasks.map((t) => [t.id, t]));
+
+  function getOrderedTasks(status: string): Task[] {
+    const ids = localOrder[status] ?? [];
+    return ids.map((id) => taskMap[id]).filter(Boolean) as Task[];
+  }
+
+  function switchView(mode: 'kanban' | 'list') {
+    setViewMode(mode);
+    localStorage.setItem('task-view', mode);
+  }
 
   return (
     <>
@@ -87,45 +262,79 @@ export function TaskBoard() {
           onClose={() => setEditingTask(null)}
         />
       )}
-      <div className="grid grid-cols-4 gap-4">
-        {STATUS_COLUMNS.map((status) => (
-          <div key={status} className="bg-white rounded-lg shadow p-4">
-            <h3 className="font-semibold text-gray-700 mb-3 capitalize flex justify-between items-center">
-              {status.replace('_', ' ')}
-              {status === 'open' && (
-                <button
-                  onClick={() => setEditingTask('new')}
-                  className="text-green-600 hover:text-green-800 text-sm font-normal"
-                  title="New task"
-                >+</button>
-              )}
-            </h3>
-            <div className="space-y-2">
-              {tasksByStatus[status]?.map((task) => (
-                <div
-                  key={task.id}
-                  className="p-3 bg-gray-50 rounded border border-gray-200 cursor-pointer hover:bg-gray-100"
-                  onClick={() => setEditingTask(task)}
-                >
-                  <p className="text-sm font-medium text-gray-800">{task.title}</p>
-                  {task.due_date && (
-                    <p className="text-xs text-gray-500 mt-1">
-                      Due: {formatDate(task.due_date, prefs)}
-                      {task.due_time ? ` ${formatTime(`${task.due_date}T${task.due_time}`, prefs)}` : ''}
-                    </p>
-                  )}
-                  <span className={`text-xs px-2 py-0.5 rounded-full mt-1 inline-block ${
-                    task.priority === 'urgent' ? 'bg-red-100 text-red-700' :
-                    task.priority === 'high' ? 'bg-orange-100 text-orange-700' :
-                    task.priority === 'medium' ? 'bg-yellow-100 text-yellow-700' :
-                    'bg-gray-100 text-gray-600'
-                  }`}>{task.priority}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
+
+      {/* Filter bar */}
+      <TaskFilters filters={filters} onChange={setFilters} />
+
+      {/* View toggle + new task */}
+      <div className="flex justify-between items-center mb-4">
+        <div className="flex gap-1 bg-gray-100 rounded-lg p-1">
+          <button
+            onClick={() => switchView('kanban')}
+            className={`px-3 py-1.5 rounded text-sm font-medium transition-colors ${viewMode === 'kanban' ? 'bg-white shadow text-gray-800' : 'text-gray-500 hover:text-gray-700'}`}
+            title="Kanban view"
+          >
+            ⊞ Board
+          </button>
+          <button
+            onClick={() => switchView('list')}
+            className={`px-3 py-1.5 rounded text-sm font-medium transition-colors ${viewMode === 'list' ? 'bg-white shadow text-gray-800' : 'text-gray-500 hover:text-gray-700'}`}
+            title="List view"
+          >
+            ☰ List
+          </button>
+        </div>
+        <button
+          onClick={() => setEditingTask('new')}
+          className="px-3 py-1.5 bg-green-600 text-white text-sm rounded hover:bg-green-700"
+        >
+          + New task
+        </button>
       </div>
+
+      {viewMode === 'list' ? (
+        <TaskListView tasks={tasks} onEdit={(t) => setEditingTask(t)} />
+      ) : (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+        >
+          <div className="grid grid-cols-4 gap-4">
+            {STATUS_COLUMNS.map((status) => {
+              const colTasks = getOrderedTasks(status);
+              return (
+                <div key={status} className="bg-white rounded-lg shadow p-4 min-h-32">
+                  <h3 className="font-semibold text-gray-700 mb-3 capitalize flex justify-between items-center">
+                    {status.replace('_', ' ')}
+                    <span className="text-xs text-gray-400 font-normal">{colTasks.length}</span>
+                  </h3>
+                  <SortableContext items={colTasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+                    <div className="space-y-2">
+                      {colTasks.map((task) => (
+                        <SortableTaskCard
+                          key={task.id}
+                          task={task}
+                          prefs={prefs}
+                          onClick={() => setEditingTask(task)}
+                        />
+                      ))}
+                    </div>
+                  </SortableContext>
+                </div>
+              );
+            })}
+          </div>
+          <DragOverlay>
+            {activeTask && (
+              <div className="p-3 bg-white rounded border border-gray-300 shadow-lg w-52 cursor-grabbing">
+                <TaskCardContent task={activeTask} prefs={prefs} />
+              </div>
+            )}
+          </DragOverlay>
+        </DndContext>
+      )}
     </>
   );
 }

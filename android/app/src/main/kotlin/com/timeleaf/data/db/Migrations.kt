@@ -69,4 +69,42 @@ val MIGRATION_4_5: Migration = object : Migration(4, 5) {
     }
 }
 
-val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+/**
+ * v5 → v6: task recurrence, reminders, and subtasks.
+ *  - Adds recurrence/reminder columns to `tasks` (all nullable/defaulted).
+ *  - Creates the `task_subtasks` checklist table.
+ */
+val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Extend tasks table
+        db.execSQL("ALTER TABLE tasks ADD COLUMN recurrenceRule TEXT")
+        db.execSQL("ALTER TABLE tasks ADD COLUMN recurrenceUntil INTEGER")
+        db.execSQL("ALTER TABLE tasks ADD COLUMN parentTaskId TEXT")
+        db.execSQL("ALTER TABLE tasks ADD COLUMN reminderOffsets TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE tasks ADD COLUMN pendingScope TEXT NOT NULL DEFAULT 'this'")
+        db.execSQL("ALTER TABLE tasks ADD COLUMN pendingOccurrenceDueDate TEXT")
+
+        // Subtasks (checklist items)
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS task_subtasks (
+                id TEXT NOT NULL PRIMARY KEY,
+                taskId TEXT NOT NULL,
+                createdBy TEXT NOT NULL,
+                title TEXT NOT NULL,
+                isDone INTEGER NOT NULL DEFAULT 0,
+                position INTEGER NOT NULL DEFAULT 0,
+                createdAt INTEGER NOT NULL,
+                updatedAt INTEGER NOT NULL,
+                isDirty INTEGER NOT NULL DEFAULT 0,
+                isDeleted INTEGER NOT NULL DEFAULT 0,
+                syncedAt INTEGER,
+                FOREIGN KEY(taskId) REFERENCES tasks(id) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_task_subtasks_taskId ON task_subtasks(taskId)")
+    }
+}
+
+val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)

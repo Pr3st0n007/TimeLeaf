@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.TaskRepository
+import com.timeleaf.data.sync.ConflictEventBus
+import com.timeleaf.data.sync.ConflictResolver
+import com.timeleaf.data.sync.TaskConflictEvent
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
@@ -41,12 +44,17 @@ data class TaskListUiState(
 class TaskListViewModel @Inject constructor(
     private val taskRepository: TaskRepository,
     private val syncRepository: SyncRepository,
+    private val conflictEventBus: ConflictEventBus,
+    private val conflictResolver: ConflictResolver,
 ) : ViewModel() {
 
     private val filter = MutableStateFlow<Set<TaskStatus>>(setOf(TaskStatus.OPEN))
     private val rawQuery = MutableStateFlow("")
     private val isLoading = MutableStateFlow(true)
     private val error = MutableStateFlow<String?>(null)
+
+    private val _pendingConflict = MutableStateFlow<TaskConflictEvent?>(null)
+    val pendingConflict: StateFlow<TaskConflictEvent?> = _pendingConflict
 
     /**
      * Debounced text query — feeds into the DB observation. Kept separate from
@@ -95,6 +103,12 @@ class TaskListViewModel @Inject constructor(
 
     init {
         refresh()
+        // Collect conflict events from MutationQueue and surface them to the UI
+        viewModelScope.launch {
+            conflictEventBus.taskConflicts.collect { event ->
+                _pendingConflict.value = event
+            }
+        }
     }
 
     fun refresh() {
@@ -107,6 +121,30 @@ class TaskListViewModel @Inject constructor(
                 error.value = e.message ?: "Failed to load tasks"
             }
             isLoading.value = false
+        }
+    }
+
+    fun clearPendingConflict() {
+        _pendingConflict.value = null
+    }
+
+    /**
+     * Resolve a task conflict. When [serverWins] the local dirty flag is cleared
+     * so the next pull overwrites. When client wins, the version is bumped and
+     * the mutation queue re-flushes.
+     */
+    fun resolveConflict(taskId: String, serverVersion: Int, serverWins: Boolean) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val task = taskRepository.getTaskFromDb(taskId) ?: return@withContext
+                val strategy = if (serverWins) {
+                    ConflictResolver.ConflictStrategy.SERVER_WINS
+                } else {
+                    ConflictResolver.ConflictStrategy.CLIENT_WINS
+                }
+                conflictResolver.resolveTaskConflict(task, emptyMap(), strategy)
+            }
+            _pendingConflict.value = null
         }
     }
 
@@ -146,6 +184,7 @@ class TaskListViewModel @Inject constructor(
         dueDate: LocalDate?,
         assignedTo: String?,
         createdBy: String,
+        recurrenceRule: String? = null,
     ) {
         viewModelScope.launch {
             runCatching {
@@ -159,6 +198,7 @@ class TaskListViewModel @Inject constructor(
                         dueDate = dueDate,
                         assignedTo = assignedTo,
                         createdBy = createdBy,
+                        recurrenceRule = recurrenceRule,
                     )
                 }
             }.onFailure { e ->
@@ -176,6 +216,9 @@ class TaskListViewModel @Inject constructor(
         dueDate: LocalDate?,
         assignedTo: String?,
         calendarId: String?,
+        recurrenceRule: String? = null,
+        editScope: String = "this",
+        occurrenceDueDate: String? = null,
     ) {
         viewModelScope.launch {
             runCatching {
@@ -189,6 +232,9 @@ class TaskListViewModel @Inject constructor(
                         dueDate = dueDate,
                         assignedTo = assignedTo,
                         calendarId = calendarId,
+                        recurrenceRule = recurrenceRule,
+                        editScope = editScope,
+                        occurrenceDueDate = occurrenceDueDate,
                     )
                 }
             }.onFailure { e ->
@@ -207,3 +253,5 @@ class TaskListViewModel @Inject constructor(
         }
     }
 }
+
+

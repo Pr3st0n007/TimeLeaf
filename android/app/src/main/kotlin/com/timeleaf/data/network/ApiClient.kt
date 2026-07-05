@@ -97,7 +97,42 @@ data class TaskDto(
     val created_at: String,
     val updated_at: String,
     val deleted_at: String? = null,
+    val recurrence_rule: String? = null,
+    val recurrence_until: String? = null,
+    val parent_task_id: String? = null,
+    val reminder_offsets: List<Int>? = null,
 )
+
+// ---- Phase 4: task subtasks ------------------------------------------------
+
+data class SubtaskDto(
+    val id: String,
+    val task_id: String,
+    val title: String,
+    val is_done: Boolean,
+    val position: Int,
+    val created_by: String,
+    val created_at: String,
+    val updated_at: String,
+)
+
+data class SubtasksResponse(val items: List<SubtaskDto>)
+
+// ---- Phase 4: task comments ------------------------------------------------
+
+data class TaskCommentDto(
+    val id: String,
+    val task_id: String,
+    val created_by: String,
+    val body: String,
+    val created_at: String,
+    val updated_at: String,
+    val deleted_at: String? = null,
+    val author_display_name: String? = null,
+    val author_avatar_url: String? = null,
+)
+
+data class TaskCommentsResponse(val comments: List<TaskCommentDto>, val total: Int)
 
 data class CalendarDto(
     val id: String,
@@ -314,8 +349,62 @@ interface TimeLeafApi {
     @PATCH("api/v1/tasks/{id}")
     suspend fun updateTask(
         @Path("id") id: String,
-           @Body changes: Map<String, @JvmSuppressWildcards Any?>,
+        @Query("scope") scope: String = "this",
+        @Query("occurrence_due_date") occurrenceDueDate: String? = null,
+        @Body changes: Map<String, @JvmSuppressWildcards Any?>,
     ): ApiResponse<TaskDto>
+
+    // ---- Phase 4: subtasks -------------------------------------------------
+
+    @GET("api/v1/tasks/{id}/subtasks")
+    suspend fun getSubtasks(@Path("id") taskId: String): ApiResponse<SubtasksResponse>
+
+    @POST("api/v1/tasks/{id}/subtasks")
+    suspend fun createSubtask(
+        @Path("id") taskId: String,
+        @Body body: Map<String, @JvmSuppressWildcards Any?>,
+    ): ApiResponse<SubtaskDto>
+
+    @PATCH("api/v1/tasks/{id}/subtasks/{subId}")
+    suspend fun updateSubtask(
+        @Path("id") taskId: String,
+        @Path("subId") subId: String,
+        @Body body: Map<String, @JvmSuppressWildcards Any?>,
+    ): ApiResponse<SubtaskDto>
+
+    @DELETE("api/v1/tasks/{id}/subtasks/{subId}")
+    suspend fun deleteSubtask(
+        @Path("id") taskId: String,
+        @Path("subId") subId: String,
+    ): ApiResponse<Map<String, String>>
+
+    // ---- Phase 4: task comments --------------------------------------------
+
+    @GET("api/v1/tasks/{id}/comments")
+    suspend fun getTaskComments(
+        @Path("id") taskId: String,
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0,
+    ): ApiResponse<TaskCommentsResponse>
+
+    @POST("api/v1/tasks/{id}/comments")
+    suspend fun createTaskComment(
+        @Path("id") taskId: String,
+        @Body body: Map<String, @JvmSuppressWildcards Any?>,
+    ): ApiResponse<TaskCommentDto>
+
+    @PATCH("api/v1/tasks/{id}/comments/{commentId}")
+    suspend fun updateTaskComment(
+        @Path("id") taskId: String,
+        @Path("commentId") commentId: String,
+        @Body body: Map<String, @JvmSuppressWildcards Any?>,
+    ): ApiResponse<TaskCommentDto>
+
+    @DELETE("api/v1/tasks/{id}/comments/{commentId}")
+    suspend fun deleteTaskComment(
+        @Path("id") taskId: String,
+        @Path("commentId") commentId: String,
+    ): ApiResponse<Map<String, String>>
 
     @DELETE("api/v1/tasks/{id}")
     suspend fun deleteTask(@Path("id") id: String): ApiResponse<Map<String, String>>

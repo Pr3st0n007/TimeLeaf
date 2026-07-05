@@ -8,12 +8,13 @@ import luxon3Plugin from '@fullcalendar/luxon3';
 import type { DateSelectArg, EventClickArg } from '@fullcalendar/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import type { Event } from '@timeleaf/shared';
+import type { Event, Task } from '@timeleaf/shared';
 import { useAuthStore } from '@/store/auth.store';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
 import { EventDetailDialog } from './calendar/EventDetailDialog';
 import { EventSearch } from './calendar/EventSearch';
 import { ConflictDialog } from './ConflictDialog';
+import { TaskEditorDialog } from './tasks/TaskEditorDialog';
 import {
   TIMEZONES,
   wallDateToUtc,
@@ -94,6 +95,7 @@ export function CalendarClient() {
   const [detailEvent, setDetailEvent] = useState<Event | null>(null);
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
   const [conflictData, setConflictData] = useState<{ yourChanges: Record<string, unknown>; serverState: Record<string, unknown> } | null>(null);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [dateRange, setDateRange] = useState(() => {
     const now = new Date();
     return {
@@ -135,6 +137,31 @@ export function CalendarClient() {
     },
     enabled: calendars.length > 0,
   });
+
+  // Fetch tasks with due dates in the visible range (task chips in calendar)
+  const { data: tasksRes } = useQuery({
+    queryKey: ['tasks', { due: 'week', from: dateRange.start, to: dateRange.end }],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        due_from: dateRange.start.slice(0, 10),
+        due_to: dateRange.end.slice(0, 10),
+      });
+      return getApiClient().get<Task[]>(`/api/v1/tasks?${params.toString()}`);
+    },
+  });
+  const taskChips = (tasksRes?.data ?? [])
+    .filter((t) => t.due_date && t.status !== 'done' && t.status !== 'cancelled')
+    .map((t) => ({
+      id: `task_${t.id}`,
+      title: `☑ ${t.title}`,
+      start: t.due_date!,
+      allDay: true,
+      backgroundColor: '#6b7280',
+      borderColor: '#6b7280',
+      textColor: '#ffffff',
+      classNames: ['task-chip'],
+      extendedProps: { isTask: true, rawTask: t },
+    }));
 
   const events: CalendarEvent[] = (eventsRes ?? []).map((e) => {
     const color = calendarColorMap[(e as Event & { _calendarId: string })._calendarId ?? e.calendar_id] ?? '#2E6F40';
@@ -188,6 +215,10 @@ export function CalendarClient() {
   );
 
   const handleEventClick = useCallback((arg: EventClickArg) => {
+    if (arg.event.extendedProps.isTask) {
+      setEditingTask(arg.event.extendedProps.rawTask as Task);
+      return;
+    }
     const raw = arg.event.extendedProps.raw as Event;
     setDetailEvent(raw);
   }, []);
@@ -275,7 +306,7 @@ export function CalendarClient() {
             buttonText: '3 Days',
           },
         }}
-        events={events}
+        events={[...events, ...taskChips]}
         eventOrder="pinnedSort,start,-duration,allDay,title"
         eventDisplay="block"
         dayMaxEventRows={4}
@@ -318,6 +349,13 @@ export function CalendarClient() {
           calendars={calendars}
           displayTz={displayTz}
           onClose={() => setEditingEvent(null)}
+        />
+      )}
+
+      {editingTask && (
+        <TaskEditorDialog
+          task={editingTask}
+          onClose={() => setEditingTask(null)}
         />
       )}
 

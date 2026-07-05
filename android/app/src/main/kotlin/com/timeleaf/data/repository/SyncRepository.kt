@@ -96,10 +96,16 @@ class SyncRepository @Inject constructor(
                     isDeleted = false,
                     createdAt = Instant.parse(dto.created_at),
                     updatedAt = Instant.parse(dto.updated_at),
+                    recurrenceRule = dto.recurrence_rule,
+                    recurrenceUntil = dto.recurrence_until?.let { Instant.parse(it) },
+                    parentTaskId = dto.parent_task_id,
+                    reminderOffsets = dto.reminder_offsets ?: emptyList(),
                 )
             }
         if (entities.isNotEmpty()) {
             taskDao.upsertAll(entities)
+            // Schedule reminders for updated tasks
+            reminderScheduler.scheduleTaskReminders(entities)
         }
     }
 
@@ -135,16 +141,41 @@ class SyncRepository @Inject constructor(
         deletedTasks
             .filter { it.id !in dirtyTaskIds }
             .forEach { taskDao.delete(it.id) }
-        val activeTaskEntities = activeTasks.filter { it.id !in dirtyTaskIds }.map { it.toEntity() }
+        val activeTaskEntities = activeTasks.filter { it.id !in dirtyTaskIds }.map { dto ->
+            TaskEntity(
+                id = dto.id,
+                calendarId = dto.calendar_id,
+                createdBy = dto.created_by,
+                assignedTo = dto.assigned_to,
+                title = dto.title,
+                description = dto.description,
+                priority = dto.priority,
+                dueDate = dto.due_date,
+                status = dto.status,
+                version = dto.version,
+                syncedAt = Instant.now(),
+                isDirty = false,
+                isDeleted = false,
+                createdAt = Instant.parse(dto.created_at),
+                updatedAt = Instant.parse(dto.updated_at),
+                recurrenceRule = dto.recurrence_rule,
+                recurrenceUntil = dto.recurrence_until?.let { Instant.parse(it) },
+                parentTaskId = dto.parent_task_id,
+                reminderOffsets = dto.reminder_offsets ?: emptyList(),
+            )
+        }
         if (activeTaskEntities.isNotEmpty()) {
             taskDao.upsertAll(activeTaskEntities)
+            // Schedule reminders for all pulled tasks
+            reminderScheduler.scheduleTaskReminders(activeTaskEntities)
         }
 
         prefs.edit().putString(KEY_CURSOR, Instant.now().toString()).apply()
 
         // After every pull the upcoming-7-day window is re-armed so newly
-        // synced events get their reminders even if the app was offline.
+        // synced events/tasks get their reminders even if the app was offline.
         reminderScheduler.rescheduleNext7Days()
+        reminderScheduler.rescheduleTaskRemindersNext7Days()
     }
 
     private suspend fun applyCalendarChanges(calendars: List<CalendarDto>) {

@@ -6,6 +6,7 @@ import com.timeleaf.data.db.ALL_MIGRATIONS
 import com.timeleaf.data.db.TimeLeafDatabase
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.db.dao.SubtaskDao
 import com.timeleaf.data.db.dao.TaskDao
 import dagger.Module
 import dagger.Provides
@@ -37,4 +38,7 @@ object DatabaseModule {
 
     @Provides
     fun provideTaskDao(db: TimeLeafDatabase): TaskDao = db.taskDao()
+
+    @Provides
+    fun provideSubtaskDao(db: TimeLeafDatabase): SubtaskDao = db.subtaskDao()
 }

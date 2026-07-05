@@ -4,6 +4,7 @@ import android.content.Context
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.repository.EventRepository
+import com.timeleaf.data.repository.SubtaskRepository
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.domain.usecase.CreateEventUseCase
 import dagger.hilt.EntryPoint
@@ -22,6 +23,7 @@ interface UiEntryPoint {
     fun createEvent(): CreateEventUseCase
     fun syncRepository(): SyncRepository
     fun eventRepository(): EventRepository
+    fun subtaskRepository(): SubtaskRepository
     fun calendarDao(): CalendarDao
 }
 

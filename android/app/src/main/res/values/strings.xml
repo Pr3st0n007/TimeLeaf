@@ -303,4 +303,18 @@
     <string name="reaction_sheet_custom_hint">Eigenes Emoji eingeben</string>
     <string name="reaction_sheet_apply">Anwenden</string>
     <string name="reaction_sheet_cancel">Abbrechen</string>
+
+    <!-- Tasks Phase 4: Subtasks, Comments, Assignment, Recurrence (STEPS 20-23) -->
+    <string name="tasks_field_unassigned">Unassigned</string>
+    <string name="tasks_field_select_calendar_first">Select a calendar first</string>
+    <string name="tasks_field_repeat">Repeat</string>
+    <string name="tasks_field_configure_recurrence">Configure recurrence…</string>
+    <string name="tasks_field_subtasks">Subtasks</string>
+    <string name="tasks_field_add_subtask">Add subtask</string>
+    <string name="tasks_field_comments">Comments</string>
+    <string name="tasks_field_unknown">Unknown</string>
+    <string name="tasks_field_save">Save</string>
+    <string name="tasks_field_cancel">Cancel</string>
+    <string name="tasks_field_new_comment">Add a comment…</string>
+    <string name="tasks_field_post">Post</string>
 </resources>

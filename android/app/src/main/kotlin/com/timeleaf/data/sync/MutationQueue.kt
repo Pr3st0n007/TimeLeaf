@@ -16,6 +16,7 @@ class MutationQueue @Inject constructor(
     private val notificationDao: NotificationDao,
     private val calendarDao: com.timeleaf.data.db.dao.CalendarDao,
     private val conflictResolver: ConflictResolver,
+    private val conflictEventBus: ConflictEventBus,
 ) {
     suspend fun flush() {
         flushCalendars()
@@ -239,6 +240,9 @@ class MutationQueue @Inject constructor(
                                 "status" to task.status,
                                 "due_date" to task.dueDate,
                                 "assigned_to" to task.assignedTo,
+                                "recurrence_rule" to task.recurrenceRule,
+                                "recurrence_until" to task.recurrenceUntil?.toString(),
+                                "reminder_offsets" to task.reminderOffsets.takeIf { it.isNotEmpty() },
                             )
                         )
                         val created = response.data
@@ -253,6 +257,9 @@ class MutationQueue @Inject constructor(
                                     isDirty = false,
                                     createdAt = java.time.Instant.parse(created.created_at),
                                     updatedAt = java.time.Instant.parse(created.updated_at),
+                                    recurrenceRule = created.recurrence_rule,
+                                    recurrenceUntil = created.recurrence_until?.let { java.time.Instant.parse(it) },
+                                    reminderOffsets = created.reminder_offsets ?: emptyList(),
                                 )
                             )
                         }
@@ -260,6 +267,8 @@ class MutationQueue @Inject constructor(
                     else -> {
                         val response = api.updateTask(
                             task.id,
+                            scope = task.pendingScope,
+                            occurrenceDueDate = task.pendingOccurrenceDueDate,
                             changes = mapOf(
                                 "title" to task.title,
                                 "description" to task.description,
@@ -267,13 +276,40 @@ class MutationQueue @Inject constructor(
                                 "status" to task.status,
                                 "due_date" to task.dueDate,
                                 "assigned_to" to task.assignedTo,
+                                "recurrence_rule" to task.recurrenceRule,
+                                "recurrence_until" to task.recurrenceUntil?.toString(),
+                                "parent_task_id" to task.parentTaskId,
+                                "reminder_offsets" to task.reminderOffsets.takeIf { it.isNotEmpty() },
                                 "version" to task.version,
                             )
                         )
                         if (response.error?.code == "CONFLICT") {
-                            conflictResolver.resolveTaskConflict(task, response.error.details)
+                            val serverDetails = response.error.details
+                            conflictEventBus.emitTaskConflict(
+                                TaskConflictEvent(
+                                    localChanges = mapOf(
+                                        "title" to task.title,
+                                        "status" to task.status,
+                                        "priority" to task.priority,
+                                        "due_date" to task.dueDate,
+                                        "assigned_to" to task.assignedTo,
+                                        "description" to task.description,
+                                    ),
+                                    serverState = serverDetails ?: emptyMap(),
+                                    taskId = task.id,
+                                    serverVersion = (serverDetails?.get("version") as? Double)?.toInt()
+                                        ?: (serverDetails?.get("version") as? Int)
+                                        ?: task.version,
+                                )
+                            )
+                            // Keep task dirty — user resolves via ConflictDialog
                         } else if (response.data != null) {
-                            taskDao.upsert(task.copy(isDirty = false))
+                            taskDao.upsert(task.copy(
+                                isDirty = false,
+                                pendingScope = "this",
+                                pendingOccurrenceDueDate = null,
+                                version = response.data.version,
+                            ))
                         }
                     }
                 }

@@ -57,6 +57,7 @@ class TaskRepository @Inject constructor(
         dueDate: LocalDate?,
         assignedTo: String?,
         createdBy: String,
+        recurrenceRule: String? = null,
     ): Task {
         val now = Instant.now()
         val localId = "local-${UUID.randomUUID()}"
@@ -76,6 +77,7 @@ class TaskRepository @Inject constructor(
             isDeleted = false,
             createdAt = now,
             updatedAt = now,
+            recurrenceRule = recurrenceRule,
         )
         taskDao.upsert(entity)
 
@@ -89,6 +91,7 @@ class TaskRepository @Inject constructor(
                     "status" to status.toApi(),
                     "due_date" to dueDate?.toString(),
                     "assigned_to" to assignedTo,
+                    "recurrence_rule" to recurrenceRule,
                 )
             )
             val dto = response.data
@@ -115,6 +118,9 @@ class TaskRepository @Inject constructor(
         dueDate: LocalDate?,
         assignedTo: String?,
         calendarId: String?,
+        recurrenceRule: String? = null,
+        editScope: String = "this",
+        occurrenceDueDate: String? = null,
     ) {
         val existing = taskDao.getTaskById(id) ?: return
         val updated = existing.copy(
@@ -125,6 +131,9 @@ class TaskRepository @Inject constructor(
             dueDate = dueDate?.toString(),
             assignedTo = assignedTo,
             calendarId = calendarId,
+            recurrenceRule = recurrenceRule,
+            pendingScope = editScope,
+            pendingOccurrenceDueDate = occurrenceDueDate,
             isDirty = true,
             updatedAt = Instant.now(),
         )
@@ -154,6 +163,9 @@ class TaskRepository @Inject constructor(
         taskDao.softDelete(id)
         mutationQueue.enqueueTaskDelete(id)
     }
+
+    /** Get a task from the local database by ID. */
+    suspend fun getTaskFromDb(id: String): TaskEntity? = taskDao.getTaskById(id)
 
     private fun TaskPriority.toApi(): String = when (this) {
         TaskPriority.LOW -> "low"

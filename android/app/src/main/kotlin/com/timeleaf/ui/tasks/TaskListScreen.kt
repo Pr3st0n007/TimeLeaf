@@ -17,6 +17,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.timeleaf.R
+import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.sync.ConflictEventBus
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
@@ -35,6 +37,7 @@ fun TaskBoardScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var searchOpen by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
@@ -68,6 +71,7 @@ fun TaskBoardScreen(
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.tasks_create_action))
             }
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -192,12 +196,9 @@ fun TaskBoardScreen(
             onDismiss = { showEditor = false },
             onSave = { title, description, priority, status, dueDate, assignedTo, calendarId ->
                 if (task == null) {
-                    // Resolve current user id for createdBy.
-                    scope.launch {
-                        val createdBy = runCatching {
-                            withContext(Dispatchers.IO) { context.uiDeps().api().getMe() }
-                                .data?.id
-                        }.getOrNull() ?: "local"
+                    // Use cached userId from SessionStore instead of API call
+                    val createdBy = SessionStore.userId(context)
+                    if (createdBy != null) {
                         viewModel.createTask(
                             calendarId = calendarId,
                             title = title,
@@ -209,6 +210,10 @@ fun TaskBoardScreen(
                             createdBy = createdBy,
                         )
                         showEditor = false
+                    } else {
+                        scope.launch {
+                            snackbarHostState.showSnackbar("User not authenticated. Please log in again.")
+                        }
                     }
                 } else {
                     viewModel.updateTask(

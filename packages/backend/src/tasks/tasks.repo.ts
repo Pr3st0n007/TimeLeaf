@@ -12,10 +12,38 @@ export interface DbTask {
   due_time: string | null;
   status: string;
   linked_event_id: string | null;
+  recurrence_rule: string | null;
+  recurrence_until: Date | null;
+  recurrence_exceptions: Date[];
+  parent_task_id: string | null;
+  reminder_offsets: number[];
   version: number;
   created_at: Date;
   updated_at: Date;
   deleted_at: Date | null;
+}
+
+/**
+ * Build a safe PostgreSQL integer array literal from validated integers.
+ * Values must come from Zod z.number().int() — no user-supplied raw strings.
+ */
+function intArraySql(nums: number[]): string {
+  if (nums.length === 0) return "ARRAY[]::integer[]";
+  return `ARRAY[${nums.map((n) => Math.floor(n)).join(',')}]::integer[]`;
+}
+
+/**
+ * Build a safe PostgreSQL timestamptz array literal from Zod-validated ISO datetime strings.
+ * Values must come from Zod z.string().datetime() — no user-supplied raw strings.
+ */
+function tsArraySql(isoStrings: (string | Date)[]): string {
+  if (isoStrings.length === 0) return "ARRAY[]::timestamptz[]";
+  const escaped = isoStrings.map((s) => {
+    const iso = s instanceof Date ? s.toISOString() : s;
+    // Strip any single quotes for safety (ISO dates never contain them).
+    return `'${iso.replace(/'/g, '')}'`;
+  });
+  return `ARRAY[${escaped.join(',')}]::timestamptz[]`;
 }
 
 export async function listTasks(params: {
@@ -63,15 +91,32 @@ export async function createTask(params: {
   priority?: string;
   due_date?: string | null;
   due_time?: string | null;
+  status?: string;
   linked_event_id?: string | null;
+  recurrence_rule?: string | null;
+  recurrence_until?: string | null;
+  recurrence_exceptions?: string[];
+  parent_task_id?: string | null;
+  reminder_offsets?: number[];
 }): Promise<DbTask> {
   const sql = getDb();
   const rows = await sql<DbTask[]>`
-    INSERT INTO tasks (calendar_id, created_by, assigned_to, title, description, priority, due_date, due_time, linked_event_id)
+    INSERT INTO tasks (
+      calendar_id, created_by, assigned_to, title, description, priority,
+      due_date, due_time, status, linked_event_id,
+      recurrence_rule, recurrence_until, recurrence_exceptions,
+      parent_task_id, reminder_offsets
+    )
     VALUES (
       ${params.calendar_id ?? null}, ${params.created_by}, ${params.assigned_to ?? null},
       ${params.title}, ${params.description ?? null}, ${params.priority ?? 'medium'},
-      ${params.due_date ?? null}, ${params.due_time ?? null}, ${params.linked_event_id ?? null}
+      ${params.due_date ?? null}, ${params.due_time ?? null}, ${params.status ?? 'open'},
+      ${params.linked_event_id ?? null},
+      ${params.recurrence_rule ?? null},
+      ${params.recurrence_until ? new Date(params.recurrence_until) : null},
+      ${sql.unsafe(tsArraySql(params.recurrence_exceptions ?? []))},
+      ${params.parent_task_id ?? null},
+      ${sql.unsafe(intArraySql(params.reminder_offsets ?? []))}
     )
     RETURNING *
   `;
@@ -90,6 +135,11 @@ export async function updateTaskWithVersionCheck(
     due_time?: string | null;
     status?: string;
     linked_event_id?: string | null;
+    recurrence_rule?: string | null;
+    recurrence_until?: string | null;
+    recurrence_exceptions?: string[];
+    parent_task_id?: string | null;
+    reminder_offsets?: number[];
   },
 ): Promise<DbTask | null> {
   const sql = getDb();
@@ -103,6 +153,11 @@ export async function updateTaskWithVersionCheck(
       due_time = CASE WHEN ${params.due_time !== undefined}::boolean THEN ${params.due_time ?? null} ELSE due_time END,
       status = COALESCE(${params.status ?? null}, status),
       linked_event_id = CASE WHEN ${params.linked_event_id !== undefined}::boolean THEN ${params.linked_event_id ?? null} ELSE linked_event_id END,
+      recurrence_rule = CASE WHEN ${params.recurrence_rule !== undefined}::boolean THEN ${params.recurrence_rule ?? null} ELSE recurrence_rule END,
+      recurrence_until = CASE WHEN ${params.recurrence_until !== undefined}::boolean THEN ${params.recurrence_until ? new Date(params.recurrence_until) : null} ELSE recurrence_until END,
+      recurrence_exceptions = CASE WHEN ${params.recurrence_exceptions !== undefined}::boolean THEN ${sql.unsafe(tsArraySql(params.recurrence_exceptions ?? []))} ELSE recurrence_exceptions END,
+      parent_task_id = CASE WHEN ${params.parent_task_id !== undefined}::boolean THEN ${params.parent_task_id ?? null} ELSE parent_task_id END,
+      reminder_offsets = CASE WHEN ${params.reminder_offsets !== undefined}::boolean THEN ${sql.unsafe(intArraySql(params.reminder_offsets ?? []))} ELSE reminder_offsets END,
       version = version + 1,
       updated_at = now()
     WHERE id = ${id} AND version = ${version} AND deleted_at IS NULL
@@ -111,7 +166,30 @@ export async function updateTaskWithVersionCheck(
   return rows[0] ?? null;
 }
 
+export async function updateTaskExceptions(id: string, exceptions: Date[]): Promise<void> {
+  const sql = getDb();
+  await sql`
+    UPDATE tasks SET recurrence_exceptions = ${sql.unsafe(tsArraySql(exceptions))}, updated_at = now()
+    WHERE id = ${id}
+  `;
+}
+
 export async function softDeleteTask(id: string): Promise<void> {
   const sql = getDb();
   await sql`UPDATE tasks SET deleted_at = now(), updated_at = now() WHERE id = ${id}`;
+}
+
+export async function softDeleteTasksFromDate(parentId: string, fromDate: string): Promise<void> {
+  const sql = getDb();
+  await sql`
+    UPDATE tasks SET deleted_at = now(), updated_at = now()
+    WHERE parent_task_id = ${parentId} AND due_date >= ${fromDate} AND deleted_at IS NULL
+  `;
+}
+
+export async function findTasksByParent(parentId: string): Promise<DbTask[]> {
+  const sql = getDb();
+  return sql<DbTask[]>`
+    SELECT * FROM tasks WHERE parent_task_id = ${parentId} AND deleted_at IS NULL ORDER BY due_date ASC
+  `;
 }

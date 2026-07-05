@@ -1,7 +1,17 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { CreateTaskSchema, UpdateTaskSchema, ErrorCodes } from '@timeleaf/shared';
+import {
+  CreateTaskSchema,
+  UpdateTaskSchema,
+  CreateSubtaskSchema,
+  UpdateSubtaskSchema,
+  CreateTaskCommentSchema,
+  UpdateTaskCommentSchema,
+  ErrorCodes,
+} from '@timeleaf/shared';
 import { authenticate } from '../middleware/authenticate.js';
 import * as service from './tasks.service.js';
+import * as subtasksService from './subtasks.service.js';
+import * as commentsService from './comments.service.js';
 import { AppError, ConflictError } from '@timeleaf/shared';
 import { broadcastToUser } from '../sync/sse.js';
 import { listCalendarMembers } from '../calendars/calendars.repo.js';
@@ -29,7 +39,16 @@ async function broadcastTaskUpdate(calendarId: string | null | undefined, create
 export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', authenticate);
 
-  fastify.get<{ Querystring: { status?: string; assignee?: string; calendar_id?: string; due?: string } }>('/api/v1/tasks', async (request, reply) => {
+  fastify.get<{
+    Querystring: {
+      status?: string;
+      assignee?: string;
+      calendar_id?: string;
+      due?: string;
+      due_from?: string;
+      due_to?: string;
+    };
+  }>('/api/v1/tasks', async (request, reply) => {
     const tasks = await service.listTasks(request.user.sub, request.query);
     return reply.send({ data: tasks, error: null });
   });
@@ -59,14 +78,21 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
-  fastify.patch<{ Params: { id: string } }>('/api/v1/tasks/:id', async (request, reply) => {
+  fastify.patch<{ Params: { id: string }; Querystring: { occurrence_due_date?: string } }>('/api/v1/tasks/:id', async (request, reply) => {
     const parsed = UpdateTaskSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
     }
-    const { version, ...rest } = parsed.data;
+    const { version, scope, occurrence_due_date, ...rest } = parsed.data;
     try {
-      const updated = await service.updateTask(request.params.id, request.user.sub, version, rest);
+      const updated = await service.updateTask(
+        request.params.id,
+        request.user.sub,
+        version,
+        rest,
+        scope ?? 'all',
+        occurrence_due_date ?? request.query.occurrence_due_date,
+      );
       void broadcastTaskUpdate(updated.calendar_id, updated.created_by, updated.assigned_to, { action: 'updated', task: updated });
       return reply.send({ data: updated, error: null });
     } catch (err) {
@@ -83,6 +109,108 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
       const deleted = await service.deleteTask(request.params.id, request.user.sub);
       if (deleted) void broadcastTaskUpdate(deleted.calendar_id, deleted.created_by, deleted.assigned_to, { action: 'deleted', task_id: request.params.id });
       return reply.send({ data: { message: 'Task deleted' }, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  // ── Subtask routes ─────────────────────────────────────────────────────────
+
+  fastify.get<{ Params: { id: string } }>('/api/v1/tasks/:id/subtasks', async (request, reply) => {
+    try {
+      const subtasks = await subtasksService.listSubtasks(request.params.id, request.user.sub);
+      return reply.send({ data: subtasks, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  fastify.post<{ Params: { id: string } }>('/api/v1/tasks/:id/subtasks', async (request, reply) => {
+    const parsed = CreateSubtaskSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
+    }
+    try {
+      const subtask = await subtasksService.createSubtask(request.params.id, request.user.sub, parsed.data);
+      return reply.status(201).send({ data: subtask, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  fastify.patch<{ Params: { id: string; subId: string } }>('/api/v1/tasks/:id/subtasks/:subId', async (request, reply) => {
+    const parsed = UpdateSubtaskSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
+    }
+    try {
+      const updated = await subtasksService.updateSubtask(request.params.id, request.params.subId, request.user.sub, parsed.data);
+      return reply.send({ data: updated, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  fastify.delete<{ Params: { id: string; subId: string } }>('/api/v1/tasks/:id/subtasks/:subId', async (request, reply) => {
+    try {
+      await subtasksService.deleteSubtask(request.params.id, request.params.subId, request.user.sub);
+      return reply.send({ data: { message: 'Subtask deleted' }, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  // ── Comment routes ─────────────────────────────────────────────────────────
+
+  fastify.get<{ Params: { id: string }; Querystring: { limit?: string; offset?: string } }>('/api/v1/tasks/:id/comments', async (request, reply) => {
+    const limit = Math.min(Math.max(1, parseInt(request.query.limit ?? '20', 10)), 100);
+    const offset = Math.max(0, parseInt(request.query.offset ?? '0', 10));
+    try {
+      const result = await commentsService.listComments(request.params.id, request.user.sub, limit, offset);
+      return reply.send({ data: result, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  fastify.post<{ Params: { id: string } }>('/api/v1/tasks/:id/comments', async (request, reply) => {
+    const parsed = CreateTaskCommentSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
+    }
+    try {
+      const comment = await commentsService.createComment(request.params.id, request.user.sub, parsed.data.body);
+      return reply.status(201).send({ data: comment, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  fastify.patch<{ Params: { id: string; commentId: string } }>('/api/v1/tasks/:id/comments/:commentId', async (request, reply) => {
+    const parsed = UpdateTaskCommentSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
+    }
+    try {
+      const updated = await commentsService.updateComment(request.params.id, request.params.commentId, request.user.sub, parsed.data.body);
+      return reply.send({ data: updated, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  fastify.delete<{ Params: { id: string; commentId: string } }>('/api/v1/tasks/:id/comments/:commentId', async (request, reply) => {
+    try {
+      await commentsService.deleteComment(request.params.id, request.params.commentId, request.user.sub);
+      return reply.send({ data: { message: 'Comment deleted' }, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
       throw err;
