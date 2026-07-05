@@ -2,7 +2,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import type { Task } from '@timeleaf/shared';
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -139,14 +139,15 @@ export function TaskBoard() {
 
   const allTasks = tasksRes?.data ?? [];
 
-  // Client-side search filter
-  const tasks = filters.search
-    ? allTasks.filter(
-        (t) =>
-          t.title.toLowerCase().includes(filters.search!.toLowerCase()) ||
-          (t.description ?? '').toLowerCase().includes(filters.search!.toLowerCase()),
-      )
-    : allTasks;
+  // Client-side search filter — memoized to prevent infinite re-render loops
+  const tasks = useMemo(() => {
+    if (!filters.search) return allTasks;
+    return allTasks.filter(
+      (t) =>
+        t.title.toLowerCase().includes(filters.search!.toLowerCase()) ||
+        (t.description ?? '').toLowerCase().includes(filters.search!.toLowerCase()),
+    );
+  }, [allTasks, filters.search]);
 
   // Sync localOrder when tasks change
   useEffect(() => {
