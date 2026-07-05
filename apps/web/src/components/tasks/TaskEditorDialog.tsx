@@ -21,6 +21,11 @@ interface CalendarMember {
   role: string;
 }
 
+interface CalendarMembersResponse {
+  calendar: Calendar;
+  members: CalendarMember[];
+}
+
 interface Props {
   task?: Task | null;
   onClose: () => void;
@@ -358,10 +363,10 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   const { data: membersRes } = useQuery({
     queryKey: ['calendar-members', calendarId],
     queryFn: () =>
-      getApiClient().get<CalendarMember[]>(`/api/v1/calendars/${calendarId}/members`),
+      getApiClient().get<CalendarMembersResponse>(`/api/v1/calendars/${calendarId}/members`),
     enabled: !!calendarId,
   });
-  const members = membersRes?.data ?? [];
+  const members = membersRes?.data?.members ?? [];
 
   // RecurrenceEditor needs a wall-clock start datetime
   const recurrenceStartAt = dueDate
