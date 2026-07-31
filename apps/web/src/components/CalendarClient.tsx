@@ -3,12 +3,12 @@ import { useRef, useState, useCallback, useEffect } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
-import interactionPlugin from '@fullcalendar/interaction';
+import interactionPlugin, { type EventResizeDoneArg } from "@fullcalendar/interaction";
 import luxon3Plugin from '@fullcalendar/luxon3';
-import type { DateSelectArg, EventClickArg } from '@fullcalendar/core';
+import type { DateSelectArg, EventClickArg, EventDropArg } from "@fullcalendar/core";
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import type { Event, Task } from '@timeleaf/shared';
+import type { ConflictDetails, Event, Task } from "@timeleaf/shared";
 import { useAuthStore } from '@/store/auth.store';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
 import { EventDetailDialog } from './calendar/EventDetailDialog';
@@ -26,6 +26,7 @@ import {
 } from '@/lib/timezones';
 import { getFullCalendarFormats } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
+import { useCalendarVisibilityStore } from "@/store/calendar-visibility.store";
 
 interface CalendarFC {
   id: string;
@@ -49,12 +50,19 @@ interface CalendarEvent {
     raw: Event;
     calendarColor: string;
   };
+  startEditable?: boolean;
+  durationEditable?: boolean;
 }
 
 interface PendingCreate {
   start: string;
   end: string;
   calendarId: string;
+}
+
+interface PendingEventMutation {
+  id: string;
+  changes: Record<string, unknown>;
 }
 
 function getReadableTextColor(color: string): string {
@@ -78,6 +86,7 @@ function getReadableTextColor(color: string): string {
 export function CalendarClient() {
   const calendarRef = useRef<FullCalendar>(null);
   const queryClient = useQueryClient();
+  const visibility = useCalendarVisibilityStore((state) => state.visibility);
   const user = useAuthStore((s) => s.user);
   const prefs = usePreferences();
   const fcFormats = getFullCalendarFormats(prefs.timeFormat, prefs.dateFormat);
@@ -95,6 +104,8 @@ export function CalendarClient() {
   const [detailEvent, setDetailEvent] = useState<Event | null>(null);
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
   const [conflictData, setConflictData] = useState<{ yourChanges: Record<string, unknown>; serverState: Record<string, unknown> } | null>(null);
+  const pendingEventMutation = useRef<PendingEventMutation | null>(null);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [dateRange, setDateRange] = useState(() => {
     const now = new Date();
@@ -111,6 +122,8 @@ export function CalendarClient() {
 
   const calendars = calendarsRes?.data ?? [];
   const calendarColorMap = Object.fromEntries(calendars.map((c) => [c.id, c.color]));
+  const isCalendarVisible = useCallback((calendarId: string) => visibility[calendarId] !== false, [visibility]);
+  const preferredCalendar = calendars.find((calendar) => isCalendarVisible(calendar.id)) ?? calendars[0];
 
   const buildEventsPath = useCallback((calendarId: string, start: string, end: string) => {
     const params = new URLSearchParams({
@@ -151,6 +164,7 @@ export function CalendarClient() {
   });
   const taskChips = (tasksRes?.data ?? [])
     .filter((t) => t.due_date && t.status !== 'done' && t.status !== 'cancelled')
+    .filter((t) => !t.calendar_id || isCalendarVisible(t.calendar_id))
     .map((t) => ({
       id: `task_${t.id}`,
       title: `☑ ${t.title}`,
@@ -161,9 +175,13 @@ export function CalendarClient() {
       textColor: '#ffffff',
       classNames: ['task-chip'],
       extendedProps: { isTask: true, rawTask: t },
+      startEditable: false,
+      durationEditable: false,
     }));
 
-  const events: CalendarEvent[] = (eventsRes ?? []).map((e) => {
+  const events: CalendarEvent[] = (eventsRes ?? [])
+    .filter((event) => isCalendarVisible(event.calendar_id))
+    .map((e) => {
     const color = calendarColorMap[(e as Event & { _calendarId: string })._calendarId ?? e.calendar_id] ?? '#2E6F40';
     const eventColor = e.label_color ?? color;
     const startStr = typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString();
@@ -186,12 +204,14 @@ export function CalendarClient() {
       // pinnedSort feeds FullCalendar's eventOrder so pinned events sort
       // first within their day (0 = pinned, 1 = not pinned).
       extendedProps: { raw: e, calendarColor: color, pinnedSort: e.pinned ? 0 : 1 },
+      startEditable: !e.recurrence_rule && !e.parent_event_id,
+      durationEditable: !e.recurrence_rule && !e.parent_event_id,
     };
   });
 
   const handleSelect = useCallback(
     (arg: DateSelectArg) => {
-      const cal = calendars[0];
+      const cal = preferredCalendar;
       if (!cal) return;
       const tz = displayTz;
       const startHour = cal.default_event_start_hour ?? 12;
@@ -211,7 +231,7 @@ export function CalendarClient() {
         calendarId: cal.id,
       });
     },
-    [calendars, displayTz],
+    [displayTz, preferredCalendar],
   );
 
   const handleEventClick = useCallback((arg: EventClickArg) => {
@@ -235,8 +255,118 @@ export function CalendarClient() {
     setDateRange({ start: arg.startStr, end: arg.endStr });
   }, []);
 
+  const invalidateEventRanges = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ["events"] });
+  }, [queryClient]);
+
+  const buildPlacementChanges = useCallback((arg: EventDropArg | EventResizeDoneArg) => {
+    const raw = arg.event.extendedProps.raw as Event | undefined;
+    if (!raw || arg.event.extendedProps.isTask || raw.recurrence_rule || raw.parent_event_id) {
+      return null;
+    }
+    const start = arg.event.start;
+    if (!start) return null;
+
+    if (arg.event.allDay) {
+      const endExclusive = arg.event.end ?? new Date(start.getTime() + 24 * 60 * 60 * 1000);
+      const inclusiveEnd = new Date(endExclusive.getTime() - 1);
+      return {
+        start_at: wallDateToUtc(utcToWallDate(start.toISOString(), displayTz), 0, 0, displayTz),
+        end_at: wallDateToUtc(utcToWallDate(inclusiveEnd.toISOString(), displayTz), 23, 59, displayTz),
+        all_day: true,
+        version: raw.version,
+      };
+    }
+
+    const originalDuration = new Date(raw.end_at).getTime() - new Date(raw.start_at).getTime();
+    const end = arg.event.end ?? new Date(start.getTime() + originalDuration);
+    return {
+      start_at: start.toISOString(),
+      end_at: end.toISOString(),
+      all_day: false,
+      version: raw.version,
+    };
+  }, [displayTz]);
+
+  const showEventConflict = useCallback((details: Record<string, unknown> | undefined) => {
+    const conflict = details as Partial<ConflictDetails> | undefined;
+    if (conflict?.your_changes && conflict.current_server_state) {
+      setConflictData({
+        yourChanges: conflict.your_changes,
+        serverState: conflict.current_server_state,
+      });
+      return true;
+    }
+    setCalendarError("The event changed on another device. Refresh and try again.");
+    return false;
+  }, []);
+
+  const handleEventPlacement = useCallback(async (arg: EventDropArg | EventResizeDoneArg) => {
+    const raw = arg.event.extendedProps.raw as Event | undefined;
+    const changes = buildPlacementChanges(arg);
+    if (!raw || !changes) {
+      arg.revert();
+      return;
+    }
+
+    setCalendarError(null);
+    try {
+      const response = await getApiClient().patch<Event>(`/api/v1/events/${raw.id}`, changes);
+      if (response.error) {
+        arg.revert();
+        if (response.error.code === "CONFLICT") {
+          pendingEventMutation.current = { id: raw.id, changes };
+          showEventConflict(response.error.details);
+          return;
+        }
+        setCalendarError(response.error.message);
+        return;
+      }
+      invalidateEventRanges();
+    } catch {
+      arg.revert();
+      setCalendarError("Unable to save the event movement. Please try again.");
+    }
+  }, [buildPlacementChanges, invalidateEventRanges, showEventConflict]);
+
+  const handleKeepEventPlacement = useCallback(async () => {
+    const pending = pendingEventMutation.current;
+    const serverVersion = conflictData?.serverState.version;
+    if (!pending || typeof serverVersion !== "number") {
+      setConflictData(null);
+      return;
+    }
+
+    setCalendarError(null);
+    try {
+      const response = await getApiClient().patch<Event>(`/api/v1/events/${pending.id}`, {
+        ...pending.changes,
+        version: serverVersion,
+      });
+      if (response.error) {
+        if (response.error.code === "CONFLICT" && showEventConflict(response.error.details)) {
+          return;
+        }
+        pendingEventMutation.current = null;
+        setConflictData(null);
+        setCalendarError(response.error.message);
+        return;
+      }
+      pendingEventMutation.current = null;
+      setConflictData(null);
+      invalidateEventRanges();
+    } catch {
+      pendingEventMutation.current = null;
+      setConflictData(null);
+      setCalendarError("Unable to keep your event changes. Please try again.");
+    }
+  }, [conflictData, invalidateEventRanges, showEventConflict]);
+
   return (
     <div className="timetree-calendar bg-white rounded-lg shadow p-4">
+      {calendarError && (
+        <p role="alert" className="mb-2 rounded bg-red-50 p-2 text-sm text-red-700">{calendarError}</p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <label className="flex items-center gap-2 text-xs text-gray-600">
           <span>Timezone:</span>
@@ -265,7 +395,7 @@ export function CalendarClient() {
           />
           <button
             onClick={() => {
-              const cal = calendars[0];
+              const cal = preferredCalendar;
               if (!cal) return;
               const tz = displayTz;
               const startHour = cal.default_event_start_hour ?? 12;
@@ -311,10 +441,12 @@ export function CalendarClient() {
         eventDisplay="block"
         dayMaxEventRows={4}
         fixedWeekCount={false}
-        editable={false}
-        selectable={true}
+        editable
+        selectable
         select={handleSelect}
         eventClick={handleEventClick}
+        eventDrop={handleEventPlacement}
+        eventResize={handleEventPlacement}
         datesSet={handleDatesSet}
         height="auto"
       />
@@ -364,11 +496,15 @@ export function CalendarClient() {
           yourChanges={conflictData.yourChanges}
           serverState={conflictData.serverState}
           onAcceptServer={() => {
+            pendingEventMutation.current = null;
             setConflictData(null);
-            queryClient.invalidateQueries({ queryKey: ['events'] });
+            invalidateEventRanges();
           }}
-          onKeepYours={() => setConflictData(null)}
-          onClose={() => setConflictData(null)}
+          onKeepYours={() => { void handleKeepEventPlacement(); }}
+          onClose={() => {
+            pendingEventMutation.current = null;
+            setConflictData(null);
+          }}
         />
       )}
     </div>

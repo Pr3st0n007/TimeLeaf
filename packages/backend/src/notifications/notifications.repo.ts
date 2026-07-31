@@ -134,10 +134,15 @@ export async function listDueNotifications(limit = 100): Promise<DbNotification[
       id, user_id, reference_type, reference_id, type, channel, payload,
       trigger_at, sent_at, read_at, delivery_claimed_at, delivery_attempts,
       created_at, updated_at
-    FROM notifications
-    WHERE sent_at IS NULL
-      AND trigger_at <= now()
-    ORDER BY trigger_at ASC
+    FROM notifications n
+    WHERE n.sent_at IS NULL
+      AND n.trigger_at <= now()
+      AND NOT EXISTS (
+        SELECT 1
+        FROM event_reminder_deliveries erd
+        WHERE erd.notification_id = n.id
+      )
+    ORDER BY n.trigger_at ASC
     LIMIT ${limit}
   `;
 }

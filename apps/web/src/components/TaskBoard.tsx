@@ -2,7 +2,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import type { Task } from '@timeleaf/shared';
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -10,6 +10,7 @@ import {
   PointerSensor,
   useSensor,
   useSensors,
+  useDroppable,
   type DragStartEvent,
   type DragEndEvent,
 } from '@dnd-kit/core';
@@ -64,6 +65,20 @@ function SortableTaskCard({ task, onClick, prefs }: SortableTaskCardProps) {
       onClick={onClick}
     >
       <TaskCardContent task={task} prefs={prefs} />
+    </div>
+  );
+}
+
+function DroppableColumn({ status, children }: { status: string; children: ReactNode }) {
+  const { isOver, setNodeRef } = useDroppable({ id: status });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`min-h-32 rounded-lg bg-white p-4 shadow transition-colors ${
+        isOver ? "ring-2 ring-green-400 ring-offset-2" : ""
+      }`}
+    >
+      {children}
     </div>
   );
 }
@@ -306,12 +321,12 @@ export function TaskBoard() {
             {STATUS_COLUMNS.map((status) => {
               const colTasks = getOrderedTasks(status);
               return (
-                <div key={status} className="bg-white rounded-lg shadow p-4 min-h-32">
-                  <h3 className="font-semibold text-gray-700 mb-3 capitalize flex justify-between items-center">
-                    {status.replace('_', ' ')}
-                    <span className="text-xs text-gray-400 font-normal">{colTasks.length}</span>
+                <DroppableColumn key={status} status={status}>
+                  <h3 className="mb-3 flex items-center justify-between font-semibold capitalize text-gray-700">
+                    {status.replace("_", " ")}
+                    <span className="text-xs font-normal text-gray-400">{colTasks.length}</span>
                   </h3>
-                  <SortableContext items={colTasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+                  <SortableContext items={colTasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
                     <div className="space-y-2">
                       {colTasks.map((task) => (
                         <SortableTaskCard
@@ -323,7 +338,7 @@ export function TaskBoard() {
                       ))}
                     </div>
                   </SortableContext>
-                </div>
+                </DroppableColumn>
               );
             })}
           </div>

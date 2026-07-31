@@ -58,7 +58,7 @@ export function RecurrenceScopeDialog({
   // Always offer "ab diesem Termin" on save — also when the user clicked an
   // override, since the backend redirects to the parent master in that case.
   // For deletes the user explicitly requested only two choices: this one or all.
-  const showThisAndFuture = mode === 'save';
+  const showThisAndFuture = mode === "save";
 
   const occHint = occurrenceLabel ? ` (${occurrenceLabel})` : '';
 
@@ -110,8 +110,9 @@ export function RecurrenceScopeDialog({
                     Ab diesem Termin{occHint}
                   </span>
                   <span className="block text-xs text-gray-500 mt-0.5">
-                    Legt eine neue Teilserie an. Vergangene Termine und einzeln geänderte
-                    Termine bleiben bestehen.
+                    {isOverride
+                      ? "Wendet die Änderung ab diesem Termin auf die zugehörige Serie an."
+                      : "Legt eine neue Teilserie an. Vergangene Termine und einzeln geänderte Termine bleiben bestehen."}
                   </span>
                 </span>
               </label>

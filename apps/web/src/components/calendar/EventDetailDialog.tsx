@@ -12,6 +12,7 @@ import { usePreferences } from '@/lib/usePreferences';
 import { formatDate, formatDateTime } from '@/lib/formatting';
 import type {
   Event,
+   EventAttendee,
   EventComment,
   EventCommentPage,
   EventReactionAggregate,
@@ -89,7 +90,15 @@ export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose
     }
     return map;
   }, [membersQuery.data]);
-  const attendees = (membersQuery.data ?? []).filter((m) => m.accepted_at);
+  const attendeesQuery = useQuery({
+    queryKey: ["event-attendees", event.id],
+    queryFn: async () => {
+      const res = await getApiClient().get<EventAttendee[]>(`/api/v1/events/${event.id}/attendees`);
+      if (res.error) throw new Error(res.error.message);
+      return res.data ?? [];
+    },
+  });
+  const attendees = attendeesQuery.data ?? [];
 
   // --- Reactions ---
   const reactionsQuery = useQuery({
@@ -330,14 +339,19 @@ export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose
                 <div className="flex items-start gap-2">
                   <dt className="w-20 shrink-0 text-xs font-medium uppercase tracking-wide text-gray-400 pt-0.5">Attendees</dt>
                   <dd className="flex flex-wrap gap-1">
-                    {attendees.map((m) => (
-                      <span
-                        key={m.user_id}
-                        className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700"
-                      >
-                        {m.display_name}
-                      </span>
-                    ))}
+                     {attendees.map((attendee) => {
+                       const name = memberNameById[attendee.user_id] ?? "Calendar member";
+                       return (
+                         <span
+                           key={attendee.user_id}
+                           className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700"
+                           aria-label={`${name}: ${attendee.response_status}`}
+                         >
+                           <span>{name}</span>
+                           <span className="ml-1 text-gray-500">({attendee.response_status})</span>
+                         </span>
+                       );
+                     })}
                   </dd>
                 </div>
               )}

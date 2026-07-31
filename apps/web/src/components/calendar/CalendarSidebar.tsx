@@ -5,6 +5,7 @@ import { getApiClient } from '@/lib/api';
 import { useState } from 'react';
 import { CalendarAdminSheet } from './CalendarAdminSheet';
 import { InviteInbox } from '../members/InviteInbox';
+import { useCalendarVisibilityStore } from "@/store/calendar-visibility.store";
 
 interface Calendar {
   id: string;
@@ -14,13 +15,10 @@ interface Calendar {
   role?: string;
 }
 
-interface CalendarVisibility {
-  [id: string]: boolean;
-}
-
 export function CalendarSidebar() {
   const queryClient = useQueryClient();
-  const [visibility, setVisibility] = useState<CalendarVisibility>({});
+  const visibility = useCalendarVisibilityStore((state) => state.visibility);
+  const toggleVisibility = useCalendarVisibilityStore((state) => state.toggle);
   const [adminCalendar, setAdminCalendar] = useState<Calendar | null>(null);
   const [showInvites, setShowInvites] = useState(false);
 
@@ -32,7 +30,7 @@ export function CalendarSidebar() {
   const { data: invitesRes } = useQuery({
     queryKey: ['calendars', 'invites', 'pending'],
     queryFn: () =>
-      getApiClient().get<{ items: { id: string; calendar_name: string; calendar_color: string }[] }>(
+       getApiClient().get<{ items: { id: string; calendar_id: string; calendar_name: string; calendar_color: string }[] }>(
         '/api/v1/calendars/invites/pending',
       ),
   });
@@ -40,13 +38,10 @@ export function CalendarSidebar() {
   const calendars = calRes?.data ?? [];
   const pendingCount = invitesRes?.data?.items?.length ?? 0;
 
-  function toggleVisibility(id: string) {
-    setVisibility((prev) => ({ ...prev, [id]: prev[id] === false }));
-  }
-
   function isVisible(id: string) {
     return visibility[id] !== false;
   }
+
 
   return (
     <>

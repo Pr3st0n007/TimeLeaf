@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/glo
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
+import * as notificationsRepo from '../../src/notifications/notifications.repo.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
@@ -176,5 +177,49 @@ describe("scheduled notification visibility", () => {
       headers: { authorization: ["Bearer", token].join(" ") },
     });
     expect(JSON.parse(unread.body).data.count).toBe(0);
+  });
+});
+
+
+describe("event reminder dispatch ownership", () => {
+  it("excludes notification rows linked to event reminder deliveries from generic due selection", async () => {
+    const user = await createTestUser();
+    const sql = getTestDb();
+    const calendarRows = await sql<{ id: string }[]>`
+      INSERT INTO calendars (owner_id, name)
+      VALUES (${user.id}, 'Reminder calendar')
+      RETURNING id
+    `;
+    const calendarId = calendarRows[0].id;
+    await sql`
+      INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+      VALUES (${calendarId}, ${user.id}, 'owner', now())
+    `;
+    const eventRows = await sql<{ id: string }[]>`
+      INSERT INTO events (calendar_id, created_by, title, start_at, end_at)
+      VALUES (${calendarId}, ${user.id}, 'Reminder event', now() + make_interval(hours => 1), now() + make_interval(hours => 2))
+      RETURNING id
+    `;
+    const eventId = eventRows[0].id;
+    const reminderRows = await sql<{ id: string }[]>`
+      INSERT INTO event_reminders (event_id, user_id, offset_min)
+      VALUES (${eventId}, ${user.id}, 15)
+      RETURNING id
+    `;
+    const linkedNotificationRows = await sql<{ id: string }[]>`
+      INSERT INTO notifications (user_id, reference_type, reference_id, type, channel, trigger_at)
+      VALUES (${user.id}, 'event', ${eventId}, 'reminder', 'push', now())
+      RETURNING id
+    `;
+    await sql`
+      INSERT INTO event_reminder_deliveries (event_reminder_id, occurrence_start, notification_id)
+      VALUES (${reminderRows[0].id}, now() + make_interval(hours => 1), ${linkedNotificationRows[0].id})
+    `;
+    const genericNotificationId = await seedNotification(user.id);
+
+    const due = await notificationsRepo.listDueNotifications();
+    const dueIds = due.map((notification) => notification.id);
+    expect(dueIds).toContain(genericNotificationId);
+    expect(dueIds).not.toContain(linkedNotificationRows[0].id);
   });
 });

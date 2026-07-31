@@ -39,6 +39,13 @@ const DUE_OPTIONS: { label: string; value: TaskFiltersState['due'] }[] = [
 export function TaskFilters({ filters, onChange }: Props) {
   const [searchDraft, setSearchDraft] = useState(filters.search ?? '');
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestFiltersRef = useRef(filters);
+  const latestOnChangeRef = useRef(onChange);
+
+  useEffect(() => {
+    latestFiltersRef.current = filters;
+    latestOnChangeRef.current = onChange;
+  }, [filters, onChange]);
 
   const { data: calRes } = useQuery({
     queryKey: ['calendars'],
@@ -46,19 +53,22 @@ export function TaskFilters({ filters, onChange }: Props) {
   });
   const calendars = calRes?.data ?? [];
 
-  // Debounce search
+  // Debounce only the search draft while merging against the latest filters.
+  // This prevents a pending callback from restoring an earlier status, priority,
+  // calendar, or due selection after the user changes it.
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      onChange({ ...filters, search: searchDraft || undefined });
+      latestOnChangeRef.current({
+        ...latestFiltersRef.current,
+        search: searchDraft || undefined,
+      });
     }, 300);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  // We intentionally depend only on searchDraft, not on filters/onChange
-  // (the debounce only fires the search field, not other filter changes)
-  // eslint-disable-next-line
   }, [searchDraft]);
+
 
   function setStatus(value: string) {
     onChange({ ...filters, status: value || undefined });

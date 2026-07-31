@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import { createTestUser } from '../helpers/fixtures.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
@@ -143,4 +144,22 @@ describe('GET /api/v1/users/search', () => {
     });
     expect(res.statusCode).toBe(422);
   });
+
+  it("treats percent, underscore, and the escape character as literal search input", async () => {
+    const searcher = await createTestUser({ display_name: "Search User" });
+    const matching = await createTestUser({ display_name: "literal%_\\name" });
+    await createTestUser({ display_name: "literalZZname" });
+    const token = await registerAndLogin(app, searcher.email, searcher.password);
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/v1/users/search?query=${encodeURIComponent("literal%_\\")}`,
+      headers: { authorization: ["Bearer", token].join(" ") },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const items = JSON.parse(res.body).data.items as { id: string }[];
+    expect(items.map((item) => item.id)).toEqual([matching.id]);
+  });
+
 });

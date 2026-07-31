@@ -9,6 +9,8 @@ import {
 } from '@tanstack/react-table';
 import { useState } from 'react';
 import type { Task } from '@timeleaf/shared';
+import { formatDate } from "@/lib/formatting";
+import { usePreferences } from "@/lib/usePreferences";
 
 const PRIORITY_CLASSES: Record<string, string> = {
   urgent: 'bg-red-100 text-red-700',
@@ -32,6 +34,7 @@ interface Props {
 const col = createColumnHelper<Task>();
 
 export function TaskListView({ tasks, onEdit }: Props) {
+  const prefs = usePreferences();
   const [sorting, setSorting] = useState<SortingState>([]);
 
   const columns = [
@@ -74,7 +77,7 @@ export function TaskListView({ tasks, onEdit }: Props) {
         const isOverdue = date < new Date() && info.row.original.status !== 'done';
         return (
           <span className={`text-xs ${isOverdue ? 'text-red-600 font-medium' : 'text-gray-600'}`}>
-            {date.toLocaleDateString()}
+            {formatDate(val, prefs)}
           </span>
         );
       },
