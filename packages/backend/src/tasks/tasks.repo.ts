@@ -52,6 +52,8 @@ export async function listTasks(params: {
   assignee?: string;
   calendarId?: string;
   due?: string;
+  dueFrom?: string;
+  dueTo?: string;
 }): Promise<DbTask[]> {
   const sql = getDb();
   const now = new Date();
@@ -184,6 +186,21 @@ export async function softDeleteTasksFromDate(parentId: string, fromDate: string
   await sql`
     UPDATE tasks SET deleted_at = now(), updated_at = now()
     WHERE parent_task_id = ${parentId} AND due_date >= ${fromDate} AND deleted_at IS NULL
+  `;
+}
+
+export async function reparentTasksFromDate(
+  oldParentId: string,
+  newParentId: string,
+  fromDate: string,
+): Promise<void> {
+  const sql = getDb();
+  await sql`
+    UPDATE tasks
+    SET parent_task_id = ${newParentId}, updated_at = now()
+    WHERE parent_task_id = ${oldParentId}
+      AND due_date >= ${fromDate}::date
+      AND deleted_at IS NULL
   `;
 }
 

@@ -89,13 +89,13 @@ export async function listMembers(calendarId: string, requestingUserId: string) 
 
 export async function updateMemberRole(calendarId: string, memberId: string, role: 'owner' | 'member', requestingUserId: string) {
   const requester = await repo.findMemberByCalendarAndUser(calendarId, requestingUserId);
-  if (!requester || requester.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Only owners can update member roles', 403);
+  if (!requester || !requester.accepted_at || requester.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Only owners can update member roles', 403);
   const target = await repo.findMemberById(memberId);
   if (!target || target.calendar_id !== calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Member not found', 404);
   // Prevent removing the last owner
   if (target.role === 'owner' && role === 'member') {
     const members = await repo.listCalendarMembers(calendarId);
-    const ownerCount = members.filter((m) => m.role === 'owner').length;
+    const ownerCount = members.filter((m) => m.role === 'owner' && m.accepted_at).length;
     if (ownerCount <= 1) throw new AppError(ErrorCodes.CONFLICT, 'Cannot demote the last owner', 409);
   }
   return repo.updateMemberRole(memberId, role);
@@ -103,16 +103,17 @@ export async function updateMemberRole(calendarId: string, memberId: string, rol
 
 export async function removeMember(calendarId: string, memberId: string, requestingUserId: string) {
   const requester = await repo.findMemberByCalendarAndUser(calendarId, requestingUserId);
-  if (!requester || requester.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Only owners can remove members', 403);
+  if (!requester || !requester.accepted_at || requester.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Only owners can remove members', 403);
   const target = await repo.findMemberById(memberId);
   if (!target || target.calendar_id !== calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Member not found', 404);
   // Prevent owner from removing themselves if last owner
   if (target.role === 'owner') {
     const members = await repo.listCalendarMembers(calendarId);
-    const ownerCount = members.filter((m) => m.role === 'owner').length;
+    const ownerCount = members.filter((m) => m.role === 'owner' && m.accepted_at).length;
     if (ownerCount <= 1) throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last owner', 409);
   }
   await repo.removeMember(memberId);
+  return target;
 }
 
 export async function listPendingInvites(userId: string) {

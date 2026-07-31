@@ -55,12 +55,9 @@ export async function createMemo(calendarId: string, userId: string, body: strin
 async function loadMemoAndAssertAuthorOrOwner(memoId: string, userId: string) {
   const memo = await repo.findMemoById(memoId);
   if (!memo) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Memo not found', 404);
-  await assertCalendarMember(memo.calendar_id, userId);
-  if (memo.author_id !== userId) {
-    const calendar = await findCalendarById(memo.calendar_id);
-    if (calendar?.owner_id !== userId) {
-      throw new AppError(ErrorCodes.FORBIDDEN, 'Only the author or calendar owner can modify this memo', 403);
-    }
+  const member = await assertCalendarMember(memo.calendar_id, userId);
+  if (memo.author_id !== userId && member.role !== 'owner') {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'Only the author or calendar owner can modify this memo', 403);
   }
   return memo;
 }

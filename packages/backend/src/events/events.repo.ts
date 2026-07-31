@@ -47,7 +47,7 @@ export async function listEvents(params: {
         (start_at >= ${params.start} AND start_at < ${params.end})
         OR (end_at > ${params.start} AND end_at <= ${params.end})
         OR (start_at <= ${params.start} AND end_at >= ${params.end})
-        OR recurrence_rule IS NOT NULL
+        OR (recurrence_rule IS NOT NULL AND (recurrence_until IS NULL OR recurrence_until >= ${params.start}))
       )
     ORDER BY start_at ASC
   `;
@@ -79,7 +79,7 @@ export async function searchEvents(params: {
     SELECT * FROM events
     WHERE calendar_id = ANY(${params.calendarIds}::uuid[])
       AND deleted_at IS NULL
-      AND (title ILIKE ${pattern} OR description ILIKE ${pattern} OR location ILIKE ${pattern})
+       AND (title ILIKE ${pattern} ESCAPE '\' OR description ILIKE ${pattern} ESCAPE '\' OR location ILIKE ${pattern} ESCAPE '\')
     ORDER BY start_at DESC
     LIMIT ${params.limit}
   `;
@@ -184,6 +184,25 @@ export async function appendRecurrenceException(eventId: string, occurrenceStart
         updated_at = now()
     WHERE id = ${eventId} AND deleted_at IS NULL
   `;
+}
+
+/** Atomically records an EXDATE only when the client version is current. */
+export async function appendRecurrenceExceptionWithVersionCheck(
+  eventId: string,
+  occurrenceStart: Date,
+  version: number,
+): Promise<DbEvent | null> {
+  const sql = getDb();
+  const rows = await sql<DbEvent[]>`
+    UPDATE events
+    SET recurrence_exceptions =
+          (SELECT ARRAY(SELECT DISTINCT unnest(array_append(COALESCE(recurrence_exceptions, '{}'), ${occurrenceStart}::timestamptz)))),
+        version = version + 1,
+        updated_at = now()
+    WHERE id = ${eventId} AND version = ${version} AND deleted_at IS NULL
+    RETURNING *
+  `;
+  return rows[0] ?? null;
 }
 
 export async function truncateRecurrence(eventId: string, until: Date): Promise<void> {
@@ -313,9 +332,31 @@ export async function listOverridesByParent(parentId: string, includeDeleted = f
 export async function upsertEventReminders(eventId: string, userId: string, offsets: number[]): Promise<void> {
   const sql = getDb();
   await sql`DELETE FROM event_reminders WHERE event_id = ${eventId} AND user_id = ${userId}`;
-  if (offsets.length === 0) return;
-  const rows = offsets.map((offset_min) => ({ event_id: eventId, user_id: userId, offset_min }));
+  const uniqueOffsets = [...new Set(offsets)];
+  if (uniqueOffsets.length === 0) return;
+  const rows = uniqueOffsets.map((offset_min) => ({ event_id: eventId, user_id: userId, offset_min }));
   await sql`INSERT INTO event_reminders ${sql(rows)}`;
+}
+
+export async function listEventReminderOffsets(eventId: string, userId: string): Promise<number[]> {
+  const sql = getDb();
+  const rows = await sql<{ offset_min: number }[]>`
+    SELECT offset_min
+    FROM event_reminders
+    WHERE event_id = ${eventId} AND user_id = ${userId}
+    ORDER BY offset_min ASC
+  `;
+  return rows.map((row) => Number(row.offset_min));
+}
+
+export async function listAttendeesByEvent(eventId: string): Promise<DbEventAttendee[]> {
+  const sql = getDb();
+  return sql<DbEventAttendee[]>`
+    SELECT id, event_id, user_id, response_status, created_at, updated_at
+    FROM event_attendees
+    WHERE event_id = ${eventId}
+    ORDER BY created_at ASC
+  `;
 }
 
 export async function addAttendee(params: {

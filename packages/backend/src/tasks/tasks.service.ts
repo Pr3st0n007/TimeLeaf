@@ -3,7 +3,6 @@ import { AppError, ErrorCodes, ConflictError } from '@timeleaf/shared';
 import * as repo from './tasks.repo.js';
 import { findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
 import { scheduleTaskReminders, cancelTaskReminders } from '../notifications/task-reminders.js';
-import { getDb } from '../db/index.js';
 
 function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
   const opts = RRule.parseString(ruleString);
@@ -24,6 +23,8 @@ export async function listTasks(userId: string, query: {
     assignee: query.assignee,
     calendarId: query.calendar_id,
     due: query.due,
+    dueFrom: query.due_from,
+    dueTo: query.due_to,
   });
 
   // If a date range is provided, expand recurring tasks into virtual occurrences.
@@ -121,37 +122,50 @@ export async function updateTask(
   userId: string,
   version: number,
   params: Record<string, unknown>,
-  scope: string = 'all',
+  scope: string = "all",
   occurrenceDueDate?: string,
 ) {
   const existing = await repo.findTaskById(id);
-  if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Task not found', 404);
+  if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Task not found", 404);
 
-  // Authorization check — same logic as getTask
   if (existing.calendar_id) {
     const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
     if (!member || !member.accepted_at) {
       if (existing.created_by !== userId && existing.assigned_to !== userId) {
-        throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
+        throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
       }
     }
   } else if (existing.created_by !== userId && existing.assigned_to !== userId) {
-    throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
+    throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
   }
 
-  // For recurring tasks with scoped edits, handle differently.
-  if (existing.recurrence_rule && scope !== 'all') {
+  if (existing.recurrence_rule && scope !== "all") {
     const originalDueDate = occurrenceDueDate ?? (params.due_date as string | undefined) ?? existing.due_date;
     if (!originalDueDate) {
-      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'occurrence_due_date is required for scoped recurring task edits', 400);
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, "occurrence_due_date is required for scoped recurring task edits", 400);
+    }
+    const occurrenceDate = new Date(originalDueDate);
+    if (Number.isNaN(occurrenceDate.getTime())) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, "occurrence_due_date must be a valid date", 400);
     }
 
-    if (scope === 'this') {
-      // Add this occurrence to exceptions on the master, then create a single override.
-      const occDate = new Date(originalDueDate);
-      const newExceptions = [...(existing.recurrence_exceptions ?? []), occDate];
-      await repo.updateTaskExceptions(existing.id, newExceptions);
-
+    if (scope === "this") {
+      const occurrenceExists = (existing.recurrence_exceptions ?? []).some(
+        (exception) => new Date(exception).getTime() === occurrenceDate.getTime(),
+      );
+      const exceptions = occurrenceExists
+        ? existing.recurrence_exceptions ?? []
+        : [...(existing.recurrence_exceptions ?? []), occurrenceDate];
+      const master = await repo.updateTaskWithVersionCheck(existing.id, version, {
+        recurrence_exceptions: exceptions.map((exception) => new Date(exception).toISOString()),
+      });
+      if (!master) {
+        const current = await repo.findTaskById(id);
+        throw new ConflictError("Version conflict", {
+          your_changes: params,
+          current_server_state: current as unknown as Record<string, unknown>,
+        });
+      }
       const overrideTask = await repo.createTask({
         calendar_id: existing.calendar_id,
         created_by: existing.created_by,
@@ -159,32 +173,40 @@ export async function updateTask(
         title: (params.title as string | undefined) ?? existing.title,
         description: (params.description as string | null | undefined) ?? existing.description,
         priority: (params.priority as string | undefined) ?? existing.priority,
-        due_date: (params.due_date as string | null | undefined) ?? existing.due_date,
+        due_date: (params.due_date as string | null | undefined) ?? originalDueDate,
         due_time: (params.due_time as string | null | undefined) ?? existing.due_time,
         status: (params.status as string | undefined) ?? existing.status,
         linked_event_id: existing.linked_event_id,
         parent_task_id: existing.id,
         reminder_offsets: (params.reminder_offsets as number[] | undefined) ?? existing.reminder_offsets,
       });
-      if (overrideTask.due_date && overrideTask.reminder_offsets && overrideTask.reminder_offsets.length > 0) {
+      if (overrideTask.due_date && overrideTask.reminder_offsets.length > 0) {
         await scheduleTaskReminders(overrideTask, userId);
       }
       return overrideTask;
     }
 
-    if (scope === 'this_and_future') {
-      // Truncate master series: set recurrence_until to one day before this occurrence.
-      const cutDate = new Date(originalDueDate);
-      cutDate.setDate(cutDate.getDate() - 1);
-      await repo.updateTaskExceptions(existing.id, existing.recurrence_exceptions ?? []);
-      // Update the master's recurrence_until without bumping version (internal op).
-      const sql = getDb();
-      await sql`
-        UPDATE tasks SET recurrence_until = ${cutDate}, updated_at = now() WHERE id = ${existing.id}
-      `;
-      // Delete override tasks from this date forward.
-      await repo.softDeleteTasksFromDate(existing.id, originalDueDate);
-      // Create a new master for this-and-future.
+    if (scope === "this_and_future") {
+      const cutDate = new Date(occurrenceDate);
+      cutDate.setUTCDate(cutDate.getUTCDate() - 1);
+      const previousExceptions: string[] = [];
+      const futureExceptions: string[] = [];
+      for (const exception of existing.recurrence_exceptions ?? []) {
+        const iso = new Date(exception).toISOString();
+        if (new Date(exception).getTime() < occurrenceDate.getTime()) previousExceptions.push(iso);
+        else futureExceptions.push(iso);
+      }
+      const master = await repo.updateTaskWithVersionCheck(existing.id, version, {
+        recurrence_until: cutDate.toISOString(),
+        recurrence_exceptions: previousExceptions,
+      });
+      if (!master) {
+        const current = await repo.findTaskById(id);
+        throw new ConflictError("Version conflict", {
+          your_changes: params,
+          current_server_state: current as unknown as Record<string, unknown>,
+        });
+      }
       const newMaster = await repo.createTask({
         calendar_id: existing.calendar_id,
         created_by: existing.created_by,
@@ -194,20 +216,23 @@ export async function updateTask(
         priority: (params.priority as string | undefined) ?? existing.priority,
         due_date: (params.due_date as string | null | undefined) ?? originalDueDate,
         due_time: (params.due_time as string | null | undefined) ?? existing.due_time,
-        status: (params.status as string | undefined) ?? 'open',
+        status: (params.status as string | undefined) ?? existing.status,
         linked_event_id: existing.linked_event_id,
-        recurrence_rule: existing.recurrence_rule,
-        recurrence_until: existing.recurrence_until ? existing.recurrence_until.toISOString() : null,
+        recurrence_rule: (params.recurrence_rule as string | null | undefined) ?? existing.recurrence_rule,
+        recurrence_until: params.recurrence_until !== undefined
+          ? params.recurrence_until as string | null
+          : existing.recurrence_until ? existing.recurrence_until.toISOString() : null,
+        recurrence_exceptions: futureExceptions,
         reminder_offsets: (params.reminder_offsets as number[] | undefined) ?? existing.reminder_offsets,
       });
-      if (newMaster.due_date && newMaster.reminder_offsets && newMaster.reminder_offsets.length > 0) {
+      await repo.reparentTasksFromDate(existing.id, newMaster.id, originalDueDate);
+      if (newMaster.due_date && newMaster.reminder_offsets.length > 0) {
         await scheduleTaskReminders(newMaster, userId);
       }
       return newMaster;
     }
   }
 
-  // Default: update the task in place (scope === 'all' or non-recurring).
   const updateParams: Parameters<typeof repo.updateTaskWithVersionCheck>[2] = {};
   if (params.assigned_to !== undefined) updateParams.assigned_to = params.assigned_to as string | null;
   if (params.title !== undefined) updateParams.title = params.title as string;
@@ -226,12 +251,12 @@ export async function updateTask(
   const updated = await repo.updateTaskWithVersionCheck(id, version, updateParams);
   if (!updated) {
     const current = await repo.findTaskById(id);
-    throw new ConflictError('Version conflict', {
+    throw new ConflictError("Version conflict", {
       your_changes: params,
       current_server_state: current as unknown as Record<string, unknown>,
     });
   }
-  if (updated.due_date && updated.reminder_offsets && updated.reminder_offsets.length > 0) {
+  if (updated.due_date && updated.reminder_offsets.length > 0) {
     await scheduleTaskReminders(updated, userId);
   } else {
     await cancelTaskReminders(id);
@@ -245,7 +270,7 @@ export async function deleteTask(id: string, userId: string) {
   if (task.created_by !== userId) {
     if (task.calendar_id) {
       const member = await findMemberByCalendarAndUser(task.calendar_id, userId);
-      if (!member || member.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
+      if (!member || !member.accepted_at || member.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
     } else {
       throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
     }

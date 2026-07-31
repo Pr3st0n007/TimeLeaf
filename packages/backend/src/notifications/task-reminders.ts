@@ -29,8 +29,10 @@ export async function scheduleTaskReminders(task: DbTask, userId: string): Promi
     const triggerAt = new Date(dueMs - offset * 60 * 1000);
     const payload = sql.json({ title: task.title, offset_min: offset } as Parameters<typeof sql.json>[0]);
     await sql`
-      INSERT INTO notifications (user_id, reference_type, reference_id, type, channel, payload, trigger_at)
-      VALUES (${userId}, 'task', ${task.id}, 'reminder', 'push', ${payload}, ${triggerAt})
+      INSERT INTO notifications (
+        user_id, reference_type, reference_id, type, channel, payload, trigger_at, created_at
+      )
+      VALUES (${userId}, 'task', ${task.id}, 'reminder', 'push', ${payload}, ${triggerAt}, ${triggerAt})
     `;
   }
 }

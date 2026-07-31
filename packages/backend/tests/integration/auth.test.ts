@@ -64,3 +64,29 @@ describe('POST /api/v1/auth/login', () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+
+describe("POST /api/v1/auth/logout", () => {
+  it("clears the refresh cookie on the same root path used to set it", async () => {
+    const register = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/register",
+      payload: { email: "logout@example.com", password: "Password123!", display_name: "Logout User" },
+    });
+    const body = JSON.parse(register.body).data;
+    const setCookie = String(register.headers["set-cookie"]);
+    const refreshCookie = setCookie.split(";")[0];
+
+    const logout = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/logout",
+      headers: {
+        authorization: ["Bearer", body.access_token].join(" "),
+        cookie: refreshCookie,
+      },
+    });
+
+    expect(logout.statusCode).toBe(200);
+    expect(String(logout.headers["set-cookie"])).toContain("Path=/");
+  });
+});

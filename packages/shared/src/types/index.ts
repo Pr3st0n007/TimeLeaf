@@ -8,7 +8,7 @@ import {
 } from '../schemas/calendar.schema.js';
 import {
   EventSchema, CreateEventSchema, UpdateEventSchema,
-  EventAttendeeSchema, AddAttendeeSchema, UpdateAttendeeResponseSchema,
+  EventAttendeeSchema, EventAttendeeListSchema, AddAttendeeSchema, UpdateAttendeeResponseSchema,
   EventScopeSchema,
 } from '../schemas/event.schema.js';
 import {
@@ -34,6 +34,7 @@ export type Event = z.infer<typeof EventSchema>;
 export type CreateEvent = z.infer<typeof CreateEventSchema>;
 export type UpdateEvent = z.infer<typeof UpdateEventSchema>;
 export type EventAttendee = z.infer<typeof EventAttendeeSchema>;
+export type EventAttendeeList = z.infer<typeof EventAttendeeListSchema>;
 export type AddAttendee = z.infer<typeof AddAttendeeSchema>;
 export type UpdateAttendeeResponse = z.infer<typeof UpdateAttendeeResponseSchema>;
 export type EventScope = z.infer<typeof EventScopeSchema>;

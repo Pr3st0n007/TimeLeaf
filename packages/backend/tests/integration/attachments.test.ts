@@ -291,4 +291,43 @@ describe('Event Attachments', () => {
     });
     expect(res.statusCode).toBe(400);
   });
+
+  it("forbids an accepted non-owner member from deleting another uploader attachment", async () => {
+    const owner = await createTestUser();
+    const member = await createTestUser();
+    const ownerToken = await loginAndGetToken(owner.email, owner.password);
+    const memberToken = await loginAndGetToken(member.email, member.password);
+    const calId = await createCalendar(ownerToken, "Shared");
+    const eventId = await createEvent(ownerToken, calId);
+
+    const invite = await app.inject({
+      method: "POST",
+      url: `/api/v1/calendars/${calId}/invites`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { email: member.email },
+    });
+    const inviteId = JSON.parse(invite.body).data.id;
+    await app.inject({
+      method: "PATCH",
+      url: `/api/v1/calendars/${calId}/invites/${inviteId}`,
+      headers: { authorization: ["Bearer", memberToken].join(" ") },
+      payload: { action: "accept" },
+    });
+
+    const upload = await multipartUpload({
+      token: ownerToken,
+      eventId,
+      filename: "owner.txt",
+      mime: "text/plain",
+      body: Buffer.from("owner attachment"),
+    });
+    const attachmentId = JSON.parse(upload.body).data.id;
+    const remove = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/events/${eventId}/attachments/${attachmentId}`,
+      headers: { authorization: ["Bearer", memberToken].join(" ") },
+    });
+    expect(remove.statusCode).toBe(403);
+  });
+
 });

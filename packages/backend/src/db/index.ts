@@ -131,6 +131,33 @@ export async function ensureSchemaCompatibility(): Promise<void> {
   // 011_event_pinned: pinned flag for events (TimeTree-style "sort/pin").
   await sql`ALTER TABLE IF EXISTS events ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE`;
 
+  // 012_recurrence_and_reminder_delivery: retained for deployments that predate migrations.
+  await sql`ALTER TABLE IF EXISTS tasks ADD COLUMN IF NOT EXISTS recurrence_rule TEXT`;
+  await sql`ALTER TABLE IF EXISTS tasks ADD COLUMN IF NOT EXISTS recurrence_until TIMESTAMPTZ`;
+  await sql`ALTER TABLE IF EXISTS tasks ADD COLUMN IF NOT EXISTS recurrence_exceptions TIMESTAMPTZ[] NOT NULL DEFAULT '{}'`;
+  await sql`ALTER TABLE IF EXISTS tasks ADD COLUMN IF NOT EXISTS parent_task_id UUID REFERENCES tasks(id) ON DELETE SET NULL`;
+  await sql`ALTER TABLE IF EXISTS tasks ADD COLUMN IF NOT EXISTS reminder_offsets INTEGER[] NOT NULL DEFAULT '{}'`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_tasks_parent_task_id ON tasks(parent_task_id)`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_tasks_recurrence ON tasks(recurrence_rule) WHERE recurrence_rule IS NOT NULL`;
+  await sql`ALTER TABLE IF EXISTS notifications ADD COLUMN IF NOT EXISTS delivery_claimed_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE IF EXISTS notifications ADD COLUMN IF NOT EXISTS delivery_attempts INTEGER NOT NULL DEFAULT 0`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_notifications_due_unclaimed ON notifications(trigger_at, delivery_claimed_at) WHERE sent_at IS NULL`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS event_reminder_deliveries (
+      id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      event_reminder_id   UUID NOT NULL REFERENCES event_reminders(id) ON DELETE CASCADE,
+      occurrence_start    TIMESTAMPTZ NOT NULL,
+      notification_id     UUID REFERENCES notifications(id) ON DELETE SET NULL,
+      delivery_claimed_at TIMESTAMPTZ,
+      delivery_attempts   INTEGER NOT NULL DEFAULT 0,
+      sent_at             TIMESTAMPTZ,
+      created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (event_reminder_id, occurrence_start)
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_event_reminder_deliveries_due ON event_reminder_deliveries(sent_at, delivery_claimed_at) WHERE sent_at IS NULL`;
+
   _schemaEnsured = true;
 }
 

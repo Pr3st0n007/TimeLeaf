@@ -1,0 +1,104 @@
+import { RRule } from "rrule";
+import * as repo from "./notifications.repo.js";
+import { dispatchPushToUser } from "./ntfy.js";
+
+const DISPATCH_INTERVAL_MS = 30_000;
+const EVENT_REMINDER_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+let dispatchInProgress = false;
+
+function reminderMessage(title: string | null): { title: string; message: string } {
+  return {
+    title: "Reminder",
+    message: title ? `Upcoming: ${title}` : "You have an upcoming calendar item",
+  };
+}
+
+function dueOccurrences(
+  reminder: repo.DbDueEventReminder,
+  now: Date,
+): Date[] {
+  const offsetMs = reminder.offset_min * 60_000;
+  if (!reminder.recurrence_rule) {
+    return reminder.start_at.getTime() - offsetMs <= now.getTime() ? [reminder.start_at] : [];
+  }
+
+  try {
+    const options = RRule.parseString(reminder.recurrence_rule);
+    const rule = new RRule({ ...options, dtstart: reminder.start_at });
+    const earliest = new Date(now.getTime() - EVENT_REMINDER_LOOKBACK_MS);
+    const latest = new Date(now.getTime() + offsetMs);
+    const boundedLatest = reminder.recurrence_until && reminder.recurrence_until < latest
+      ? reminder.recurrence_until
+      : latest;
+    if (boundedLatest < earliest) return [];
+    const exceptions = new Set(
+      (reminder.recurrence_exceptions ?? []).map((value) => new Date(value).getTime()),
+    );
+    return rule.between(earliest, boundedLatest, true).filter((occurrence) => {
+      return !exceptions.has(occurrence.getTime())
+        && occurrence.getTime() - offsetMs <= now.getTime();
+    });
+  } catch {
+    return [];
+  }
+}
+
+function notificationTitle(notification: repo.DbNotification): string | null {
+  const title = notification.payload.title;
+  return typeof title === "string" && title.length > 0 ? title : null;
+}
+
+export async function dispatchDueNotifications(): Promise<void> {
+  if (dispatchInProgress) return;
+  dispatchInProgress = true;
+  try {
+    const dueNotifications = await repo.listDueNotifications();
+    for (const candidate of dueNotifications) {
+      const notification = await repo.claimNotificationDelivery(candidate.id);
+      if (!notification) continue;
+      try {
+        const message = reminderMessage(notificationTitle(notification));
+        if (!await dispatchPushToUser(notification.user_id, message)) {
+          throw new Error("Push delivery was not accepted by any registered device");
+        }
+        await repo.markNotificationSent(notification.id);
+      } catch {
+        await repo.releaseNotificationDelivery(notification.id);
+      }
+    }
+
+    const now = new Date();
+    const reminders = await repo.listEventRemindersForDispatch();
+    for (const reminder of reminders) {
+      for (const occurrence of dueOccurrences(reminder, now)) {
+        const triggerAt = new Date(occurrence.getTime() - reminder.offset_min * 60_000);
+        const delivery = await repo.claimEventReminderDelivery({
+          reminder,
+          occurrence_start: occurrence,
+          trigger_at: triggerAt,
+        });
+        if (!delivery) continue;
+        try {
+          const message = reminderMessage(reminder.title);
+          if (!await dispatchPushToUser(reminder.user_id, message)) {
+            throw new Error("Push delivery was not accepted by any registered device");
+          }
+          await repo.markEventReminderDeliverySent(delivery.id);
+        } catch {
+          await repo.releaseEventReminderDelivery(delivery.id);
+        }
+      }
+    }
+  } finally {
+    dispatchInProgress = false;
+  }
+}
+
+export function startNotificationDispatcher(): () => void {
+  const runSafely = () => {
+    void dispatchDueNotifications().catch(() => undefined);
+  };
+  const timer = setInterval(runSafely, DISPATCH_INTERVAL_MS);
+  runSafely();
+  return () => clearInterval(timer);
+}

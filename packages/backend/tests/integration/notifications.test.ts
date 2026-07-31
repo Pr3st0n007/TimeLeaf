@@ -147,3 +147,34 @@ describe('POST /api/v1/notifications/read-all', () => {
     expect(JSON.parse(countRes.body).data.count).toBe(1);
   });
 });
+
+
+describe("scheduled notification visibility", () => {
+  it("excludes rows whose created_at is still in the future from inbox and unread count", async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(user.email, user.password);
+    const sql = getTestDb();
+    await sql`
+      INSERT INTO notifications (
+        user_id, reference_type, reference_id, type, channel, trigger_at, created_at
+      )
+      VALUES (
+        ${user.id}, 'calendar', ${user.id}::uuid, 'invite', 'browser', now(), now() + make_interval(hours => 1)
+      )
+    `;
+
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/notifications",
+      headers: { authorization: ["Bearer", token].join(" ") },
+    });
+    expect(JSON.parse(list.body).data).toEqual([]);
+
+    const unread = await app.inject({
+      method: "GET",
+      url: "/api/v1/notifications/unread-count",
+      headers: { authorization: ["Bearer", token].join(" ") },
+    });
+    expect(JSON.parse(unread.body).data.count).toBe(0);
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
-import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
@@ -161,5 +161,27 @@ describe('DELETE /api/v1/calendars/:id/members/:memberId', () => {
     });
     const calListBody = JSON.parse(calListRes.body);
     expect(calListBody.data.some((c: { id: string }) => c.id === cal.id)).toBe(false);
+  });
+});
+
+
+describe("accepted owner authorization", () => {
+  it("does not authorize a pending owner membership", async () => {
+    const ownerToken = await registerAndLogin(app, "pending-owner@example.com");
+    const cal = await createCalendar(app, ownerToken, "Pending owner");
+    const sql = getTestDb();
+    await sql`
+      UPDATE calendar_members
+      SET accepted_at = NULL
+      WHERE calendar_id = ${cal.id}
+    `;
+
+    const update = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/calendars/${cal.id}`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { name: "Must not update" },
+    });
+    expect(update.statusCode).toBe(403);
   });
 });

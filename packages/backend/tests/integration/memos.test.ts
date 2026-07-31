@@ -280,3 +280,45 @@ describe('Memos', () => {
     expect(patch.statusCode).toBe(404);
   });
 });
+
+
+describe("memo co-owner moderation", () => {
+  it("allows an accepted co-owner to moderate a memo without matching calendars.owner_id", async () => {
+    const owner = await createTestUser();
+    const coOwner = await createTestUser();
+    const ownerToken = await login(owner.email, owner.password);
+    const coOwnerToken = await login(coOwner.email, coOwner.password);
+    const calId = await createCalendar(ownerToken, "Co-owned");
+    await inviteAndAccept(ownerToken, calId, coOwner.email, coOwnerToken);
+
+    const members = await app.inject({
+      method: "GET",
+      url: `/api/v1/calendars/${calId}/members`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+    });
+    const coOwnerMember = JSON.parse(members.body).data.members.find(
+      (member: { user_id: string }) => member.user_id === coOwner.id,
+    );
+    await app.inject({
+      method: "PATCH",
+      url: `/api/v1/calendars/${calId}/members/${coOwnerMember.id}`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { role: "owner" },
+    });
+
+    const memo = await app.inject({
+      method: "POST",
+      url: `/api/v1/calendars/${calId}/memos`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { body: "Owner memo" },
+    });
+    const memoId = JSON.parse(memo.body).data.id;
+    const moderated = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/memos/${memoId}`,
+      headers: { authorization: ["Bearer", coOwnerToken].join(" ") },
+      payload: { body: "Co-owner moderation" },
+    });
+    expect(moderated.statusCode).toBe(200);
+  });
+});

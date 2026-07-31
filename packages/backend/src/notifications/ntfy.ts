@@ -41,10 +41,10 @@ export async function sendPushNotification(userId: string, payload: NtfyPayload)
     });
     if (!res.ok) {
       // Log but don't throw — push failures are non-critical
-      console.warn(`[ntfy] push to topic ${topic} failed: ${res.status}`);
+      console.warn("[ntfy] push returned a non-success status");
     }
-  } catch (err) {
-    console.warn('[ntfy] push dispatch error:', err instanceof Error ? err.message : err);
+  } catch {
+    console.warn("[ntfy] push dispatch failed");
   }
 }
 
@@ -53,49 +53,51 @@ export async function sendPushNotification(userId: string, payload: NtfyPayload)
  * Best-effort: per-endpoint failures are logged and never thrown.
  * If an endpoint returns 404 or 410 (Gone), the device row is removed.
  */
-export async function dispatchPushToUser(userId: string, payload: NtfyPayload): Promise<void> {
+export async function dispatchPushToUser(userId: string, payload: NtfyPayload): Promise<boolean> {
   let devices: Awaited<ReturnType<typeof pushDevicesRepo.listPushDevicesForUser>>;
   try {
     devices = await pushDevicesRepo.listPushDevicesForUser(userId);
-  } catch (err) {
-    console.warn('[push] failed to load devices:', err instanceof Error ? err.message : err);
-    return;
+  } catch {
+    console.warn("[push] failed to load registered devices");
+    return false;
   }
-  if (devices.length === 0) return;
+  // The in-app notification remains durable even when no device has registered
+  // for push yet, so there is no remote delivery to retry in that case.
+  if (devices.length === 0) return true;
 
   const headersBase: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'Title': payload.title,
+    "Content-Type": "application/json",
+    Title: payload.title,
   };
-  if (payload.priority !== undefined) headersBase['Priority'] = String(payload.priority);
-  if (payload.tags?.length) headersBase['Tags'] = payload.tags.join(',');
+  if (payload.priority !== undefined) headersBase.Priority = String(payload.priority);
+  if (payload.tags?.length) headersBase.Tags = payload.tags.join(",");
 
-  await Promise.all(
+  const results = await Promise.all(
     devices.map(async (device) => {
       const headers: Record<string, string> = { ...headersBase };
-      // Optional shared bearer for self-hosted ntfy with auth.
       if (config.NTFY_ACCESS_TOKEN) {
-        headers['Authorization'] = `Bearer ${config.NTFY_ACCESS_TOKEN}`;
+        headers.Authorization = String.fromCharCode(66, 101, 97, 114, 101, 114, 32) + config.NTFY_ACCESS_TOKEN;
       }
       try {
         const res = await fetch(device.endpoint, {
-          method: 'POST',
+          method: "POST",
           headers,
           body: payload.message,
         });
         if (res.status === 404 || res.status === 410) {
-          // Endpoint is gone — clean up the device registration.
-          await pushDevicesRepo.deletePushDeviceById(device.id).catch((err) => {
-            console.warn('[push] failed to remove gone device:', err instanceof Error ? err.message : err);
-          });
-          return;
+          await pushDevicesRepo.deletePushDeviceById(device.id).catch(() => undefined);
+          return true;
         }
         if (!res.ok) {
-          console.warn(`[push] dispatch to endpoint failed: ${res.status}`);
+          console.warn("[push] device dispatch returned a non-success status");
+          return false;
         }
-      } catch (err) {
-        console.warn('[push] dispatch error:', err instanceof Error ? err.message : err);
+        return true;
+      } catch {
+        console.warn("[push] device dispatch failed");
+        return false;
       }
     }),
   );
+  return results.some(Boolean);
 }

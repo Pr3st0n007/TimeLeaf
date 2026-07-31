@@ -1,7 +1,7 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import * as repo from './event-comments.repo.js';
 import * as eventRepo from './events.repo.js';
-import { findCalendarById, findMemberByCalendarAndUser, listCalendarMembers } from '../calendars/calendars.repo.js';
+import { findMemberByCalendarAndUser, listCalendarMembers } from '../calendars/calendars.repo.js';
 import { broadcastToUser } from '../sync/sse.js';
 
 const DEFAULT_LIMIT = 30;
@@ -108,11 +108,7 @@ export async function deleteEventComment(
     throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Comment not found', 404);
   }
   const isAuthor = existing.author_id === userId;
-  let isOwner = false;
-  if (!isAuthor) {
-    const calendar = await findCalendarById(event.calendar_id);
-    isOwner = calendar?.owner_id === userId;
-  }
+  const isOwner = !isAuthor && (await findMemberByCalendarAndUser(event.calendar_id, userId))?.role === 'owner';
   if (!isAuthor && !isOwner) {
     throw new AppError(ErrorCodes.FORBIDDEN, 'Only the author or calendar owner can delete this comment', 403);
   }

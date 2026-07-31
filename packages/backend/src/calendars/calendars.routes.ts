@@ -179,13 +179,13 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
     preHandler: [authorizeCalendarOwner],
   }, async (request, reply) => {
     try {
-      await service.removeMember(request.params.id, request.params.memberId, request.user.sub);
-      // Notify the removed member
-      broadcastToUser(request.params.memberId, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'removed' } });
+      const removedMember = await service.removeMember(request.params.id, request.params.memberId, request.user.sub);
+      // A route parameter is a calendar_members row id; SSE subscribers are keyed by user id.
+      broadcastToUser(removedMember.user_id, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'removed' } });
       // Notify remaining members
       const members = await listCalendarMembers(request.params.id);
       for (const member of members) {
-        if (member.accepted_at && member.user_id !== request.params.memberId) {
+        if (member.accepted_at && member.user_id !== removedMember.user_id) {
           broadcastToUser(member.user_id, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'member_removed' } });
         }
       }

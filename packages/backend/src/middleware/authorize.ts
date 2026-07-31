@@ -30,7 +30,10 @@ export async function authorizeCalendarOwner(
 
   const rows = await sql<{ role: string }[]>`
     SELECT role FROM calendar_members
-    WHERE calendar_id = ${calendarId} AND user_id = ${userId} AND role = 'owner'
+    WHERE calendar_id = ${calendarId}
+      AND user_id = ${userId}
+      AND role = 'owner'
+      AND accepted_at IS NOT NULL
   `;
   if (rows.length === 0) {
     return reply.status(403).send({ data: null, error: { code: ErrorCodes.FORBIDDEN, message: 'Only calendar owner can perform this action' } });

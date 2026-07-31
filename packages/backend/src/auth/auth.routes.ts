@@ -86,7 +86,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     if (rawToken) {
       await service.logout(rawToken);
     }
-    reply.clearCookie('refresh_token', { path: '/api/v1/auth' });
+    reply.clearCookie('refresh_token', { path: '/' });
     return reply.send({ data: { message: 'Logged out' }, error: null });
   });
 

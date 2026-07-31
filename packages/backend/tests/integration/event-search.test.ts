@@ -155,6 +155,31 @@ describe('Event search', () => {
     expect(events[0].title).toBe('100% done party');
   });
 
+  it("treats underscore and the escape character in queries as literals", async () => {
+    const user = await createTestUser();
+    const token = await login(user.email, user.password);
+    const calId = await createCalendar(token);
+
+    await createEvent(token, calId, { title: "slot_1" });
+    await createEvent(token, calId, { title: "slotA1" });
+    await createEvent(token, calId, { title: "folder\\name" });
+    await createEvent(token, calId, { title: "folderXname" });
+
+    const underscore = await app.inject({
+      method: "GET",
+      url: `/api/v1/events/search?query=${encodeURIComponent("slot_")}`,
+      headers: { authorization: ["Bearer", token].join(" ") },
+    });
+    expect(JSON.parse(underscore.body).data.map((event: { title: string }) => event.title)).toEqual(["slot_1"]);
+
+    const slash = await app.inject({
+      method: "GET",
+      url: `/api/v1/events/search?query=${encodeURIComponent("folder\\")}`,
+      headers: { authorization: ["Bearer", token].join(" ") },
+    });
+    expect(JSON.parse(slash.body).data.map((event: { title: string }) => event.title)).toEqual(["folder\\name"]);
+  });
+
   it('caps the limit at 50 and orders results by start_at DESC', async () => {
     const user = await createTestUser();
     const token = await login(user.email, user.password);

@@ -74,6 +74,7 @@ ALTER TABLE events DROP COLUMN IF EXISTS timezone;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16);
 ALTER TABLE events ADD COLUMN IF NOT EXISTS url TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS recurrence_exceptions TIMESTAMPTZ[] NOT NULL DEFAULT '{}';
 
 CREATE TABLE IF NOT EXISTS event_reminders (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -166,6 +167,28 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS delivery_claimed_at TIMESTAMPTZ;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS delivery_attempts INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_notifications_due_unclaimed
+  ON notifications(trigger_at, delivery_claimed_at)
+  WHERE sent_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS event_reminder_deliveries (
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_reminder_id   UUID NOT NULL REFERENCES event_reminders(id) ON DELETE CASCADE,
+  occurrence_start    TIMESTAMPTZ NOT NULL,
+  notification_id     UUID REFERENCES notifications(id) ON DELETE SET NULL,
+  delivery_claimed_at TIMESTAMPTZ,
+  delivery_attempts   INTEGER NOT NULL DEFAULT 0,
+  sent_at             TIMESTAMPTZ,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (event_reminder_id, occurrence_start)
+);
+CREATE INDEX IF NOT EXISTS idx_event_reminder_deliveries_due
+  ON event_reminder_deliveries(sent_at, delivery_claimed_at)
+  WHERE sent_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS refresh_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
