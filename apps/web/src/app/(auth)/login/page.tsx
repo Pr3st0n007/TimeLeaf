@@ -40,7 +40,7 @@ export default function LoginPage() {
   const onSubmit = async (data: Login) => {
     const normalized = {
       ...data,
-      email: data.email.trim().toLowerCase(),
+      username: data.username.trim().toLowerCase(),
     };
 
     // Call the same-origin proxy so the refresh_token cookie is bound to the
@@ -75,9 +75,9 @@ export default function LoginPage() {
         <h2 className="text-3xl font-bold text-center text-gray-900">Sign in to TimeLeaf</h2>
         <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
           <div>
-            <label className="block text-sm font-medium text-gray-700">Email</label>
-            <input {...register('email')} type="email" className="mt-1 block w-full border rounded-md px-3 py-2" />
-            {errors.email && <p className="text-red-500 text-sm">{errors.email.message}</p>}
+            <label className="block text-sm font-medium text-gray-700">Username</label>
+            <input {...register('username')} className="mt-1 block w-full border rounded-md px-3 py-2" />
+            {errors.username && <p className="text-red-500 text-sm">{errors.username.message}</p>}
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700">Password</label>

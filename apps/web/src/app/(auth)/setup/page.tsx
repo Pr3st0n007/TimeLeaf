@@ -91,13 +91,19 @@ export default function SetupPage() {
         <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <label className="text-sm text-gray-700">
+              Admin username
+              <input {...register('username')} className="mt-1 block w-full border rounded-md px-3 py-2" />
+              {errors.username && <p className="text-red-500 text-xs mt-1">{errors.username.message}</p>}
+            </label>
+
+            <label className="text-sm text-gray-700">
               Admin display name
               <input {...register('display_name')} className="mt-1 block w-full border rounded-md px-3 py-2" />
               {errors.display_name && <p className="text-red-500 text-xs mt-1">{errors.display_name.message}</p>}
             </label>
 
             <label className="text-sm text-gray-700">
-              Admin email
+              Admin email (optional)
               <input {...register('email')} type="email" className="mt-1 block w-full border rounded-md px-3 py-2" />
               {errors.email && <p className="text-red-500 text-xs mt-1">{errors.email.message}</p>}
             </label>

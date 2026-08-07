@@ -33,7 +33,8 @@ interface Member {
   id: string;
   user_id: string;
   display_name: string;
-  email: string;
+  username: string;
+  email: string | null;
   role: string;
   accepted_at: string | null;
 }

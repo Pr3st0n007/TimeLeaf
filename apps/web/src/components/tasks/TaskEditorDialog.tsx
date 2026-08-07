@@ -17,7 +17,8 @@ interface Calendar {
 interface CalendarMember {
   user_id: string;
   display_name: string;
-  email: string;
+  username: string;
+  email: string | null;
   role: string;
 }
 
@@ -529,7 +530,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                   <option value="">{calendarId ? 'Unassigned' : '— select a calendar first —'}</option>
                   {members.map((m) => (
                     <option key={m.user_id} value={m.user_id}>
-                      {m.display_name} ({m.email})
+                      {m.display_name} (@{m.username})
                     </option>
                   ))}
                 </select>

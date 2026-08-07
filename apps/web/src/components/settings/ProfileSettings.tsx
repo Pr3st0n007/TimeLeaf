@@ -75,11 +75,21 @@ export function ProfileSettings() {
 
       <div className="space-y-4">
         <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Username</label>
+          <input
+            value={user?.username ?? ''}
+            disabled
+            className="w-full border border-gray-200 rounded px-3 py-2 text-sm bg-gray-50 text-gray-500"
+          />
+        </div>
+
+        <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
           <input
             value={user?.email ?? ''}
             disabled
             className="w-full border border-gray-200 rounded px-3 py-2 text-sm bg-gray-50 text-gray-500"
+            placeholder="Not set"
           />
         </div>
 

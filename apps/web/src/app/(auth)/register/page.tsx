@@ -79,12 +79,17 @@ export default function RegisterPage() {
         )}
         <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
           <div>
+            <label className="block text-sm font-medium text-gray-700">Username</label>
+            <input {...register('username')} className="mt-1 block w-full border rounded-md px-3 py-2" />
+            {errors.username && <p className="text-red-500 text-sm">{errors.username.message}</p>}
+          </div>
+          <div>
             <label className="block text-sm font-medium text-gray-700">Display Name</label>
             <input {...register('display_name')} className="mt-1 block w-full border rounded-md px-3 py-2" />
             {errors.display_name && <p className="text-red-500 text-sm">{errors.display_name.message}</p>}
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700">Email</label>
+            <label className="block text-sm font-medium text-gray-700">Email (optional)</label>
             <input {...register('email')} type="email" className="mt-1 block w-full border rounded-md px-3 py-2" />
             {errors.email && <p className="text-red-500 text-sm">{errors.email.message}</p>}
           </div>

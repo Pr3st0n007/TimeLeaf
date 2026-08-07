@@ -12,7 +12,8 @@ import { getApiClient } from '@/lib/api';
 import { TimezonePicker } from '@/components/timezone/TimezonePicker';
 
 const DEFAULT_NEW_USER: AdminCreateUser = {
-  email: '',
+  username: '',
+  email: undefined,
   password: '',
   display_name: '',
   timezone: 'UTC',
@@ -65,7 +66,7 @@ export function AdminSettings() {
         return;
       }
       setErrorMessage(null);
-      setSavedMessage(`User ${newUser.email} created.`);
+      setSavedMessage(`User ${newUser.username} created.`);
       setNewUser(DEFAULT_NEW_USER);
       usersQuery.refetch();
     },
@@ -139,6 +140,15 @@ export function AdminSettings() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="text-xs text-gray-600">
+              Username
+              <input
+                value={newUser.username}
+                onChange={(e) => setNewUser((prev) => ({ ...prev, username: e.target.value }))}
+                className="mt-1 block w-full border rounded-md px-3 py-2 text-sm"
+              />
+            </label>
+
+            <label className="text-xs text-gray-600">
               Display name
               <input
                 value={newUser.display_name}
@@ -148,11 +158,11 @@ export function AdminSettings() {
             </label>
 
             <label className="text-xs text-gray-600">
-              Email
+              Email (optional)
               <input
                 type="email"
-                value={newUser.email}
-                onChange={(e) => setNewUser((prev) => ({ ...prev, email: e.target.value }))}
+                value={newUser.email ?? ''}
+                onChange={(e) => setNewUser((prev) => ({ ...prev, email: e.target.value || undefined }))}
                 className="mt-1 block w-full border rounded-md px-3 py-2 text-sm"
               />
             </label>
@@ -195,7 +205,7 @@ export function AdminSettings() {
                 setErrorMessage(null);
                 createUserMut.mutate();
               }}
-              disabled={createUserMut.isPending || !newUser.display_name || !newUser.email || !newUser.password}
+              disabled={createUserMut.isPending || !newUser.display_name || !newUser.username || !newUser.password}
               className="bg-green-600 text-white px-4 py-2 rounded text-sm hover:bg-green-700 disabled:opacity-50"
             >
               {createUserMut.isPending ? 'Creating...' : 'Create user'}
@@ -222,7 +232,8 @@ export function AdminSettings() {
                     <div key={user.id} className="rounded-md border border-gray-200 p-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm font-medium text-gray-800">{user.display_name}</p>
-                        <span className="text-xs text-gray-500">{user.email}</span>
+                        <span className="text-xs text-gray-500">@{user.username}</span>
+                        {user.email && <span className="text-xs text-gray-500">{user.email}</span>}
                         {user.is_admin && (
                           <span className="text-[11px] rounded bg-slate-100 text-slate-700 px-2 py-0.5">admin</span>
                         )}

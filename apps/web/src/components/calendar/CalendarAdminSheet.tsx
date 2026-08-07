@@ -14,7 +14,8 @@ interface Member {
   id: string;
   user_id: string;
   display_name: string;
-  email: string;
+  username: string;
+  email: string | null;
   role: string;
   accepted_at: string | null;
 }
@@ -28,7 +29,7 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
   const queryClient = useQueryClient();
   const [name, setName] = useState(calendar.name);
   const [color, setColor] = useState(calendar.color);
-  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteUsername, setInviteUsername] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -51,11 +52,11 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
   });
 
   const inviteMut = useMutation({
-    mutationFn: (email: string) =>
-      getApiClient().post(`/api/v1/calendars/${calendar.id}/invites`, { email }),
+    mutationFn: (username: string) =>
+      getApiClient().post(`/api/v1/calendars/${calendar.id}/invites`, { username }),
     onSuccess: () => {
-      setSuccess(`Invited ${inviteEmail}`);
-      setInviteEmail('');
+      setSuccess(`Invited @${inviteUsername}`);
+      setInviteUsername('');
       refetchMembers();
     },
     onError: (err: unknown) => {
@@ -131,7 +132,8 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
                 <li key={m.id} className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-gray-800 truncate">{m.display_name}</p>
-                    <p className="text-xs text-gray-500 truncate">{m.email}</p>
+                    <p className="text-xs text-gray-500 truncate">@{m.username}</p>
+                    {m.email && <p className="text-xs text-gray-500 truncate">{m.email}</p>}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <span className={`text-xs px-1.5 py-0.5 rounded ${m.role === 'owner' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
@@ -157,22 +159,21 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
             <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Invite someone</h3>
             <div className="flex gap-2">
               <input
-                type="email"
-                placeholder="Email address"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="Username"
+                value={inviteUsername}
+                onChange={(e) => setInviteUsername(e.target.value)}
                 className="flex-1 border border-gray-300 rounded px-2 py-1.5 text-sm"
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && inviteEmail) {
+                  if (e.key === 'Enter' && inviteUsername) {
                     setError(null);
                     setSuccess(null);
-                    inviteMut.mutate(inviteEmail);
+                    inviteMut.mutate(inviteUsername);
                   }
                 }}
               />
               <button
-                onClick={() => { setError(null); setSuccess(null); inviteMut.mutate(inviteEmail); }}
-                disabled={!inviteEmail || inviteMut.isPending}
+                onClick={() => { setError(null); setSuccess(null); inviteMut.mutate(inviteUsername); }}
+                disabled={!inviteUsername || inviteMut.isPending}
                 className="bg-green-600 text-white px-3 py-1.5 rounded text-sm hover:bg-green-700 disabled:opacity-50"
               >
                 Invite
