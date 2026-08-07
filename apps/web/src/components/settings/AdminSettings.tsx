@@ -17,6 +17,7 @@ const DEFAULT_NEW_USER: AdminCreateUser = {
   password: '',
   display_name: '',
   timezone: 'UTC',
+  language: 'en',
   is_admin: false,
 };
 
