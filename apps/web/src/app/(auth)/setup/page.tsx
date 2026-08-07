@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   BootstrapSetupSchema,
@@ -12,6 +12,7 @@ import {
 } from '@timeleaf/shared';
 import { useAuthStore } from '@/store/auth.store';
 import { fetchSetupStatus } from '@/lib/setup-status';
+import { TimezonePicker } from '@/components/timezone/TimezonePicker';
 
 type BootstrapResponse = { user: User; access_token: string; expires_in: number };
 
@@ -22,6 +23,7 @@ export default function SetupPage() {
 
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors, isSubmitting },
     setError,
@@ -108,8 +110,17 @@ export default function SetupPage() {
 
             <label className="text-sm text-gray-700">
               Timezone
-              <input {...register('timezone')} className="mt-1 block w-full border rounded-md px-3 py-2" />
-              {errors.timezone && <p className="text-red-500 text-xs mt-1">{errors.timezone.message}</p>}
+              <Controller
+                control={control}
+                name="timezone"
+                render={({ field }) => (
+                  <TimezonePicker
+                    value={field.value}
+                    onChange={field.onChange}
+                    error={errors.timezone?.message}
+                  />
+                )}
+              />
             </label>
 
             <label className="text-sm text-gray-700">
