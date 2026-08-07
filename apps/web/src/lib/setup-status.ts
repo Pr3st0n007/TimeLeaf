@@ -2,7 +2,7 @@ import type { ApiResponse, SetupStatus } from '@timeleaf/shared';
 
 export async function fetchSetupStatus(): Promise<SetupStatus | null> {
   try {
-    const res = await fetch('/api/v1/setup/status', {
+    const res = await fetch('/api/setup/status', {
       method: 'GET',
       credentials: 'include',
       cache: 'no-store',

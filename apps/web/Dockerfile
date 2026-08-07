@@ -22,6 +22,8 @@ COPY packages/backend ./packages/backend
 COPY apps/web ./apps/web
 RUN mkdir -p /app/apps/web/public
 RUN pnpm --filter @timeleaf/shared build
+ARG BACKEND_URL
+ENV BACKEND_URL=${BACKEND_URL}
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 RUN pnpm --filter @timeleaf/web build

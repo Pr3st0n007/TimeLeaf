@@ -2,16 +2,20 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { resolveInternalApiUrl } from '@/lib/internal-api-url';
 
-const PUBLIC_PATHS = ['/login', '/register', '/setup', '/api/auth', '/api/v1'];
+const PUBLIC_PATHS = ['/login', '/register', '/setup', '/api/auth', '/api/setup', '/api/v1'];
+const SETUP_STATUS_TIMEOUT_MS = 1500;
 
 async function fetchSetupStatus() {
   const apiUrl = resolveInternalApiUrl();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SETUP_STATUS_TIMEOUT_MS);
 
   try {
     const response = await fetch(new URL('/api/v1/setup/status', apiUrl), {
       method: 'GET',
       cache: 'no-store',
       headers: { accept: 'application/json' },
+      signal: controller.signal,
     });
 
     if (!response.ok) {
@@ -22,6 +26,8 @@ async function fetchSetupStatus() {
     return payload.data ?? null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
