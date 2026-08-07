@@ -224,7 +224,9 @@ fun LoginScreen(navController: NavController) {
                         label = { Text("Server URL") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        supportingText = { Text("Beispiel: http://10.0.2.2:3000") },
+                        supportingText = {
+                            Text("Beispiel: http://10.0.0.27:3000 (Geraet) oder http://10.0.2.2:3000 (Emulator)")
+                        },
                     )
                     if (inputError != null) {
                         Spacer(modifier = Modifier.height(8.dp))
