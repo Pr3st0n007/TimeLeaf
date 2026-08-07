@@ -20,6 +20,7 @@ COPY tsconfig.base.json ./
 COPY packages/shared ./packages/shared
 COPY packages/backend ./packages/backend
 COPY apps/web ./apps/web
+RUN mkdir -p /app/apps/web/public
 RUN pnpm --filter @timeleaf/shared build
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
@@ -29,8 +30,8 @@ FROM node:22-alpine AS runtime
 WORKDIR /app
 RUN addgroup -S timeleaf && adduser -S timeleaf -G timeleaf
 RUN npm install -g pnpm
-COPY --from=builder /app/apps/web/.next/standalone ./
-COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder /app/apps/web/.next-build/standalone ./
+COPY --from=builder /app/apps/web/.next-build/static ./apps/web/.next-build/static
 COPY --from=builder /app/apps/web/public ./apps/web/public
 USER timeleaf
 EXPOSE 3001
