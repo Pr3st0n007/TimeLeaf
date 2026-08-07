@@ -35,7 +35,7 @@ export const UserSchema = z.object({
 
 export const CreateUserSchema = z.object({
   username: UsernameSchema,
-  email: z.string().email().max(255).optional(),
+  email: z.string().email().max(255).optional().or(z.literal('')).transform((v) => v || undefined),
   password: z.string().min(8).max(128),
   display_name: z.string().min(1).max(120),
   timezone: z.string().max(64).optional().default('UTC'),
