@@ -1,7 +1,16 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
+
+const USER_SEARCH_DEBOUNCE_MS = 250;
+
+interface UserSearchItem {
+  id: string;
+  username: string;
+  display_name: string;
+  email: string | null;
+}
 
 interface Calendar {
   id: string;
@@ -29,9 +38,13 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
   const queryClient = useQueryClient();
   const [name, setName] = useState(calendar.name);
   const [color, setColor] = useState(calendar.color);
-  const [inviteUsername, setInviteUsername] = useState('');
+  const [inviteQuery, setInviteQuery] = useState('');
+  const [debouncedInviteQuery, setDebouncedInviteQuery] = useState('');
+  const [selectedInviteUser, setSelectedInviteUser] = useState<UserSearchItem | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const inviteWrapperRef = useRef<HTMLDivElement>(null);
 
   const { data: membersRes, refetch: refetchMembers } = useQuery({
     queryKey: ['calendars', calendar.id, 'members'],
@@ -40,6 +53,40 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
   });
 
   const members = membersRes?.data?.members ?? [];
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedInviteQuery(inviteQuery.trim()), USER_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [inviteQuery]);
+
+  useEffect(() => {
+    if (!inviteOpen) {
+      return;
+    }
+    const handleDocumentClick = (event: MouseEvent) => {
+      if (inviteWrapperRef.current && !inviteWrapperRef.current.contains(event.target as Node)) {
+        setInviteOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleDocumentClick);
+    return () => document.removeEventListener('mousedown', handleDocumentClick);
+  }, [inviteOpen]);
+
+  const memberUserIds = useMemo(() => new Set(members.map((member) => member.user_id)), [members]);
+
+  const { data: usersSearchRes, isFetching: isSearchingUsers } = useQuery({
+    queryKey: ['users', 'search', debouncedInviteQuery],
+    queryFn: async () => {
+      const params = new URLSearchParams({ query: debouncedInviteQuery });
+      return getApiClient().get<{ items: UserSearchItem[] }>(`/api/v1/users/search?${params.toString()}`);
+    },
+    enabled: inviteOpen && debouncedInviteQuery.length >= 2,
+  });
+
+  const inviteCandidates = useMemo(() => {
+    const users = usersSearchRes?.data?.data?.items ?? [];
+    return users.filter((user) => !memberUserIds.has(user.id));
+  }, [memberUserIds, usersSearchRes]);
 
   const updateMut = useMutation({
     mutationFn: (data: { name: string; color: string }) =>
@@ -54,9 +101,12 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
   const inviteMut = useMutation({
     mutationFn: (username: string) =>
       getApiClient().post(`/api/v1/calendars/${calendar.id}/invites`, { username }),
-    onSuccess: () => {
-      setSuccess(`Invited @${inviteUsername}`);
-      setInviteUsername('');
+    onSuccess: (_data, username) => {
+      setSuccess(`Invited @${username}`);
+      setInviteQuery('');
+      setDebouncedInviteQuery('');
+      setSelectedInviteUser(null);
+      setInviteOpen(false);
       refetchMembers();
     },
     onError: (err: unknown) => {
@@ -82,6 +132,21 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
     },
     onError: () => setError('Failed to delete calendar'),
   });
+
+  const inviteIdentifier = selectedInviteUser
+    ? selectedInviteUser.username
+    : inviteQuery.trim().replace(/^@/, '').toLowerCase();
+
+  const canInvite = inviteIdentifier.length > 0;
+
+  const submitInvite = () => {
+    if (!canInvite) {
+      return;
+    }
+    setError(null);
+    setSuccess(null);
+    inviteMut.mutate(inviteIdentifier);
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" onClick={onClose}>
@@ -157,23 +222,64 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
           {/* Invite */}
           <div className="pt-2">
             <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Invite someone</h3>
-            <div className="flex gap-2">
-              <input
-                placeholder="Username"
-                value={inviteUsername}
-                onChange={(e) => setInviteUsername(e.target.value)}
-                className="flex-1 border border-gray-300 rounded px-2 py-1.5 text-sm"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && inviteUsername) {
-                    setError(null);
-                    setSuccess(null);
-                    inviteMut.mutate(inviteUsername);
-                  }
-                }}
-              />
+            <div className="flex gap-2" ref={inviteWrapperRef}>
+              <div className="relative flex-1">
+                <input
+                  placeholder="Search user"
+                  value={inviteQuery}
+                  onFocus={() => setInviteOpen(true)}
+                  onChange={(e) => {
+                    setInviteQuery(e.target.value);
+                    setSelectedInviteUser(null);
+                    setInviteOpen(true);
+                  }}
+                  className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setInviteOpen(false);
+                      return;
+                    }
+                    if (e.key === 'Enter' && canInvite) {
+                      e.preventDefault();
+                      submitInvite();
+                    }
+                  }}
+                  aria-label="Search user to invite"
+                  aria-haspopup="listbox"
+                  aria-expanded={inviteOpen}
+                />
+                {inviteOpen && (
+                  <div className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-md border border-gray-200 bg-white shadow-lg" role="listbox" aria-label="User search results">
+                    {inviteQuery.trim().length < 2 ? (
+                      <p className="px-3 py-2 text-xs text-gray-500">Type at least 2 characters</p>
+                    ) : isSearchingUsers ? (
+                      <p className="px-3 py-2 text-xs text-gray-500">Searching users…</p>
+                    ) : inviteCandidates.length === 0 ? (
+                      <p className="px-3 py-2 text-xs text-gray-500">No users found</p>
+                    ) : (
+                      inviteCandidates.map((user) => (
+                        <button
+                          key={user.id}
+                          type="button"
+                          role="option"
+                          onClick={() => {
+                            setSelectedInviteUser(user);
+                            setInviteQuery(user.username);
+                            setInviteOpen(false);
+                          }}
+                          className="w-full border-b border-gray-100 px-3 py-2 text-left hover:bg-gray-50 last:border-b-0"
+                        >
+                          <p className="text-sm text-gray-900 truncate">{user.display_name}</p>
+                          <p className="text-xs text-gray-500 truncate">@{user.username}{user.email ? ` · ${user.email}` : ''}</p>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
               <button
-                onClick={() => { setError(null); setSuccess(null); inviteMut.mutate(inviteUsername); }}
-                disabled={!inviteUsername || inviteMut.isPending}
+                onClick={submitInvite}
+                disabled={!canInvite || inviteMut.isPending}
                 className="bg-green-600 text-white px-3 py-1.5 rounded text-sm hover:bg-green-700 disabled:opacity-50"
               >
                 Invite
