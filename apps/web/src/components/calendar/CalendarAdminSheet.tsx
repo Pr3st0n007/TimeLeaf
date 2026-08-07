@@ -52,6 +52,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   const [success, setSuccess] = useState<string | null>(null);
   const inviteWrapperRef = useRef<HTMLDivElement>(null);
   const inviteListboxId = useId();
+  const normalizedInviteSearchQuery = debouncedInviteQuery.replace(/^@/, '').toLowerCase();
 
   const { data: membersRes, refetch: refetchMembers } = useQuery({
     queryKey: ['calendars', calendar.id, 'members'],
@@ -82,18 +83,21 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   const memberUserIds = useMemo(() => new Set(members.map((member) => member.user_id)), [members]);
 
   const { data: usersSearchRes, isFetching: isSearchingUsers } = useQuery({
-    queryKey: ['users', 'search', debouncedInviteQuery],
+    queryKey: ['users', 'search', normalizedInviteSearchQuery],
     queryFn: async () => {
-      const params = new URLSearchParams({ query: debouncedInviteQuery });
+      const params = new URLSearchParams({ query: normalizedInviteSearchQuery });
       return getApiClient().get<{ items: UserSearchItem[] }>(`/api/v1/users/search?${params.toString()}`);
     },
-    enabled: inviteOpen && debouncedInviteQuery.length >= 2,
+    enabled: inviteOpen && normalizedInviteSearchQuery.length >= 2,
   });
 
+  const matchedUsers = usersSearchRes?.data?.items ?? [];
+
   const inviteCandidates = useMemo(() => {
-    const users = usersSearchRes?.data?.data?.items ?? [];
-    return users.filter((user) => !memberUserIds.has(user.id));
-  }, [memberUserIds, usersSearchRes]);
+    return matchedUsers.filter((user) => !memberUserIds.has(user.id));
+  }, [matchedUsers, memberUserIds]);
+
+  const hasOnlyExistingMembers = matchedUsers.length > 0 && inviteCandidates.length === 0;
 
   useEffect(() => {
     if (!inviteOpen || inviteCandidates.length === 0) {
@@ -340,10 +344,12 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                 />
                 {inviteOpen && (
                   <div id={inviteListboxId} className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-md border border-gray-200 bg-white shadow-lg" role="listbox" aria-label="User search results">
-                    {inviteQuery.trim().length < 2 ? (
+                    {normalizedInviteSearchQuery.length < 2 ? (
                       <p className="px-3 py-2 text-xs text-gray-500">Type at least 2 characters</p>
                     ) : isSearchingUsers ? (
                       <p className="px-3 py-2 text-xs text-gray-500">Searching users…</p>
+                    ) : hasOnlyExistingMembers ? (
+                      <p className="px-3 py-2 text-xs text-gray-500">Matching users are already members</p>
                     ) : inviteCandidates.length === 0 ? (
                       <p className="px-3 py-2 text-xs text-gray-500">No users found</p>
                     ) : (
