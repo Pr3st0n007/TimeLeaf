@@ -3,7 +3,7 @@ import { AppError, ErrorCodes } from '@timeleaf/shared';
 import type { AuthTokens } from '../auth/auth.service.js';
 import * as setupRepo from './setup.repo.js';
 import * as authRepo from '../auth/auth.repo.js';
-import { issueLoginTokensForUser, normalizeEmail } from '../auth/auth.service.js';
+import { issueLoginTokensForUser, normalizeEmail, normalizeUsername } from '../auth/auth.service.js';
 
 const ARGON2_OPTIONS = {
   type: argon2.argon2id,
@@ -30,7 +30,8 @@ export async function assertSelfRegistrationAllowed(): Promise<void> {
 }
 
 export async function bootstrap(params: {
-  email: string;
+  username: string;
+  email?: string;
   password: string;
   display_name: string;
   timezone: string;
@@ -40,17 +41,20 @@ export async function bootstrap(params: {
   userAgent: string | null;
   ipAddr: string | null;
 }): Promise<{ user: Omit<authRepo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
-  const email = normalizeEmail(params.email);
-  const existing = await authRepo.findUserByEmail(email);
+  const username = normalizeUsername(params.username);
+  const existing = await authRepo.findUserByUsername(username);
   if (existing) {
-    throw new AppError(ErrorCodes.CONFLICT, 'Email already registered', 409);
+    throw new AppError(ErrorCodes.CONFLICT, 'Username already registered', 409);
   }
+
+  const email = params.email ? normalizeEmail(params.email) : null;
 
   const password_hash = await argon2.hash(params.password, ARGON2_OPTIONS);
 
   let user: authRepo.DbUser;
   try {
     const created = await setupRepo.bootstrapInitialSetup({
+      username,
       email,
       password_hash,
       display_name: params.display_name,
@@ -67,7 +71,7 @@ export async function bootstrap(params: {
     throw error;
   }
 
-  const tokens = await issueLoginTokensForUser(user.id, user.email, params.userAgent, params.ipAddr);
+  const tokens = await issueLoginTokensForUser(user.id, user.username, params.userAgent, params.ipAddr);
   const { password_hash: _, ...safeUser } = user;
   return { user: safeUser, tokens };
 }

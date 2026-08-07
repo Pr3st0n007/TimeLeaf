@@ -1,6 +1,7 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import * as repo from './calendars.repo.js';
-import { findUserByEmail } from '../auth/auth.repo.js';
+import { findUserByUsername } from '../auth/auth.repo.js';
+import { normalizeUsername } from '../auth/auth.service.js';
 import { createAndDispatch } from '../notifications/notifications.service.js';
 
 export async function listCalendars(userId: string) {
@@ -57,8 +58,8 @@ export async function deleteCalendar(id: string) {
   await repo.softDeleteCalendar(id);
 }
 
-export async function inviteUser(calendarId: string, email: string) {
-  const user = await findUserByEmail(email);
+export async function inviteUser(calendarId: string, username: string) {
+  const user = await findUserByUsername(normalizeUsername(username));
   if (!user) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'User not found', 404);
   const existing = await repo.findMemberByCalendarAndUser(calendarId, user.id);
   if (existing) throw new AppError(ErrorCodes.CONFLICT, 'User already invited or member', 409);
@@ -120,8 +121,8 @@ export async function listPendingInvites(userId: string) {
   return repo.listPendingInvitesForUser(userId);
 }
 
-export async function inviteUserWithNotification(calendarId: string, email: string, invitingUserId: string) {
-  const member = await inviteUser(calendarId, email);
+export async function inviteUserWithNotification(calendarId: string, username: string, invitingUserId: string) {
+  const member = await inviteUser(calendarId, username);
   // Create invite notification for the invited user (best-effort; also triggers ntfy push)
   try {
     await createAndDispatch({

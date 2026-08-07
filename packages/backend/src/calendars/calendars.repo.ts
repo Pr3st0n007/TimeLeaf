@@ -129,14 +129,15 @@ export async function updateMemberAcceptedAt(memberId: string, accepted: boolean
 
 export interface DbCalendarMemberWithUser extends DbCalendarMember {
   display_name: string;
-  email: string;
+  username: string;
+  email: string | null;
   avatar_url: string | null;
 }
 
 export async function listCalendarMembers(calendarId: string): Promise<DbCalendarMemberWithUser[]> {
   const sql = getDb();
   return sql<DbCalendarMemberWithUser[]>`
-    SELECT cm.*, u.display_name, u.email, u.avatar_url
+    SELECT cm.*, u.display_name, u.username, u.email, u.avatar_url
     FROM calendar_members cm
     JOIN users u ON u.id = cm.user_id
     WHERE cm.calendar_id = ${calendarId}
@@ -170,7 +171,7 @@ export async function removeMember(memberId: string): Promise<void> {
 export async function listPendingInvitesForUser(userId: string): Promise<(DbCalendarMemberWithUser & { calendar_name: string; calendar_color: string })[]> {
   const sql = getDb();
   return sql<(DbCalendarMemberWithUser & { calendar_name: string; calendar_color: string })[]>`
-    SELECT cm.*, u.display_name, u.email, u.avatar_url,
+    SELECT cm.*, u.display_name, u.username, u.email, u.avatar_url,
            c.name AS calendar_name, c.color AS calendar_color
     FROM calendar_members cm
     JOIN users u ON u.id = cm.user_id

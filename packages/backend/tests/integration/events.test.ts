@@ -33,7 +33,7 @@ async function createCalendar(token: string, name: string): Promise<string> {
 describe('Events', () => {
   it('creates and updates an event with label color and url', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -71,7 +71,7 @@ describe('Events', () => {
 
   it('rejects invalid label color', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -90,7 +90,7 @@ describe('Events', () => {
 
   it('creates an event with reminder_offsets', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -110,7 +110,7 @@ describe('Events', () => {
 
   it('rejects reminder_offsets with more than 3 entries', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -129,7 +129,7 @@ describe('Events', () => {
 
   it('creates and retrieves an event', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -155,7 +155,7 @@ describe('Events', () => {
 
   it('returns 409 on version conflict', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -188,7 +188,7 @@ describe('Events', () => {
 describe("Event reminders, attendees, and scoped optimistic locking", () => {
   it("round-trips reminder offsets and rejects an invalid event range before persistence", async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, "Work");
 
     const invalid = await app.inject({
@@ -232,9 +232,9 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
     const owner = await createTestUser();
     const member = await createTestUser();
     const outsider = await createTestUser();
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
-    const memberToken = await loginAndGetToken(app, member.email, member.password);
-    const outsiderToken = await loginAndGetToken(app, outsider.email, outsider.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    const outsiderToken = await loginAndGetToken(app, outsider.username, outsider.password);
     const calId = await createCalendar(ownerToken, "Family");
     const eventResponse = await app.inject({
       method: "POST",
@@ -253,7 +253,7 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
       method: "POST",
       url: `/api/v1/calendars/${calId}/invites`,
       headers: { authorization: ["Bearer", ownerToken].join(" ") },
-      payload: { email: member.email },
+      payload: { username: member.username },
     });
     const inviteId = JSON.parse(invite.body).data.id;
 
@@ -307,7 +307,7 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
 
   it("returns a conflict for a stale scoped recurring event edit", async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, "Recurring");
     const created = await app.inject({
       method: "POST",

@@ -35,7 +35,7 @@ describe('PUT /api/v1/devices/push', () => {
 
   it('returns 400 on invalid payload', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const res = await app.inject({
       method: 'PUT',
       url: '/api/v1/devices/push',
@@ -49,7 +49,7 @@ describe('PUT /api/v1/devices/push', () => {
 
   it('registers a push device for the authenticated user', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const res = await app.inject({
       method: 'PUT',
       url: '/api/v1/devices/push',
@@ -70,7 +70,7 @@ describe('PUT /api/v1/devices/push', () => {
 
   it('upserts on conflict — same instanceId updates endpoint without duplicate row', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
 
     await app.inject({
       method: 'PUT',
@@ -96,8 +96,8 @@ describe('PUT /api/v1/devices/push', () => {
   it('reassigns a device to a different user on the same instance', async () => {
     const userA = await createTestUser();
     const userB = await createTestUser();
-    const tokenA = await loginAndGetToken(app, userA.email, userA.password);
-    const tokenB = await loginAndGetToken(app, userB.email, userB.password);
+    const tokenA = await loginAndGetToken(app, userA.username, userA.password);
+    const tokenB = await loginAndGetToken(app, userB.username, userB.password);
 
     await app.inject({
       method: 'PUT',
@@ -132,7 +132,7 @@ describe('DELETE /api/v1/devices/push/:instanceId', () => {
   it('deletes only the caller-owned device', async () => {
     const userA = await createTestUser();
     const userB = await createTestUser();
-    const tokenA = await loginAndGetToken(app, userA.email, userA.password);
+    const tokenA = await loginAndGetToken(app, userA.username, userA.password);
 
     await pushRepo.upsertPushDevice({
       userId: userA.id,

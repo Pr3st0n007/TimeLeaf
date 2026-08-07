@@ -46,12 +46,12 @@ async function createEvent(token: string, calId: string): Promise<string> {
   return JSON.parse(res.body).data.id;
 }
 
-async function inviteAndAccept(ownerToken: string, calId: string, memberEmail: string, memberToken: string) {
+async function inviteAndAccept(ownerToken: string, calId: string, memberUsername: string, memberToken: string) {
   const inv = await app.inject({
     method: 'POST',
     url: `/api/v1/calendars/${calId}/invites`,
     headers: { authorization: `Bearer ${ownerToken}` },
-    payload: { email: memberEmail },
+    payload: { username: memberUsername },
   });
   const inviteId = JSON.parse(inv.body).data.id;
   await app.inject({
@@ -73,7 +73,7 @@ describe('Event reactions', () => {
 
   it('member can add a reaction; aggregate returns count and reactedByMe', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token);
     const eventId = await createEvent(token, calId);
 
@@ -102,7 +102,7 @@ describe('Event reactions', () => {
 
   it('is idempotent: posting the same emoji twice keeps count at 1', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token);
     const eventId = await createEvent(token, calId);
 
@@ -126,13 +126,13 @@ describe('Event reactions', () => {
 
   it('delete removes only the caller’s reaction and updates the count', async () => {
     const owner = await createTestUser();
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
     const calId = await createCalendar(ownerToken);
     const eventId = await createEvent(ownerToken, calId);
 
     const member = await createTestUser();
-    const memberToken = await loginAndGetToken(app, member.email, member.password);
-    await inviteAndAccept(ownerToken, calId, member.email, memberToken);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    await inviteAndAccept(ownerToken, calId, member.username, memberToken);
 
     // both add the same emoji
     await app.inject({
@@ -167,13 +167,13 @@ describe('Event reactions', () => {
 
   it('aggregates multiple emojis sorted by count descending', async () => {
     const owner = await createTestUser();
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
     const calId = await createCalendar(ownerToken);
     const eventId = await createEvent(ownerToken, calId);
 
     const member = await createTestUser();
-    const memberToken = await loginAndGetToken(app, member.email, member.password);
-    await inviteAndAccept(ownerToken, calId, member.email, memberToken);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    await inviteAndAccept(ownerToken, calId, member.username, memberToken);
 
     await app.inject({
       method: 'POST', url: `/api/v1/events/${eventId}/reactions`,
@@ -201,12 +201,12 @@ describe('Event reactions', () => {
 
   it('non-member cannot read or write reactions (403)', async () => {
     const owner = await createTestUser();
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
     const calId = await createCalendar(ownerToken);
     const eventId = await createEvent(ownerToken, calId);
 
     const stranger = await createTestUser();
-    const strangerToken = await loginAndGetToken(app, stranger.email, stranger.password);
+    const strangerToken = await loginAndGetToken(app, stranger.username, stranger.password);
 
     const get = await app.inject({
       method: 'GET',
@@ -226,7 +226,7 @@ describe('Event reactions', () => {
 
   it('rejects an invalid emoji payload with 400', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token);
     const eventId = await createEvent(token, calId);
 

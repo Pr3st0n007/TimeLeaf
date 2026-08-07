@@ -70,7 +70,7 @@ function multipartUpload(opts: {
 describe('Event Attachments', () => {
   it('uploads, lists, downloads and soft-deletes an attachment', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
     const eventId = await createEvent(token, calId);
 
@@ -137,7 +137,7 @@ describe('Event Attachments', () => {
 
   it('accepts arbitrary non-executable MIME types (zip, csv, octet-stream)', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
     const eventId = await createEvent(token, calId);
 
@@ -157,7 +157,7 @@ describe('Event Attachments', () => {
 
   it('rejects denylisted MIME types with 400', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
     const eventId = await createEvent(token, calId);
 
@@ -174,7 +174,7 @@ describe('Event Attachments', () => {
 
   it('rejects denylisted file extensions even when mime is octet-stream', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
     const eventId = await createEvent(token, calId);
 
@@ -193,7 +193,7 @@ describe('Event Attachments', () => {
 
   it('rejects files exceeding the size limit with 413', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
     const eventId = await createEvent(token, calId);
 
@@ -210,7 +210,7 @@ describe('Event Attachments', () => {
 
   it('forbids access to attachments for non-members', async () => {
     const owner = await createTestUser();
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
     const calId = await createCalendar(ownerToken, 'Private');
     const eventId = await createEvent(ownerToken, calId);
 
@@ -224,7 +224,7 @@ describe('Event Attachments', () => {
     const attachmentId = JSON.parse(upload.body).data.id;
 
     const intruder = await createTestUser();
-    const intruderToken = await loginAndGetToken(app, intruder.email, intruder.password);
+    const intruderToken = await loginAndGetToken(app, intruder.username, intruder.password);
 
     const list = await app.inject({
       method: 'GET',
@@ -250,7 +250,7 @@ describe('Event Attachments', () => {
 
   it('returns 404 for an unknown event', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const res = await multipartUpload({
       token,
       eventId: '00000000-0000-0000-0000-000000000000',
@@ -271,7 +271,7 @@ describe('Event Attachments', () => {
 
   it('rejects non-multipart upload requests', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
     const eventId = await createEvent(token, calId);
 
@@ -287,8 +287,8 @@ describe('Event Attachments', () => {
   it("forbids an accepted non-owner member from deleting another uploader attachment", async () => {
     const owner = await createTestUser();
     const member = await createTestUser();
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
-    const memberToken = await loginAndGetToken(app, member.email, member.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
     const calId = await createCalendar(ownerToken, "Shared");
     const eventId = await createEvent(ownerToken, calId);
 
@@ -296,7 +296,7 @@ describe('Event Attachments', () => {
       method: "POST",
       url: `/api/v1/calendars/${calId}/invites`,
       headers: { authorization: ["Bearer", ownerToken].join(" ") },
-      payload: { email: member.email },
+      payload: { username: member.username },
     });
     const inviteId = JSON.parse(invite.body).data.id;
     await app.inject({

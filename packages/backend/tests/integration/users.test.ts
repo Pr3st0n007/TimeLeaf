@@ -156,7 +156,7 @@ describe('GET /api/v1/users/search', () => {
     const searcher = await createTestUser({ display_name: "Search User" });
     const matching = await createTestUser({ display_name: "literal%_\\name" });
     await createTestUser({ display_name: "literalZZname" });
-    const token = await loginAndGetToken(app, searcher.email, searcher.password);
+    const token = await loginAndGetToken(app, searcher.username, searcher.password);
 
     const res = await app.inject({
       method: "GET",

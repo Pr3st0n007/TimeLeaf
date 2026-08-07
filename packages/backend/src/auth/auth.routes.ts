@@ -49,7 +49,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     try {
       const userAgent = request.headers['user-agent'] ?? null;
       const ipAddr = request.ip ?? null;
-      const { user, tokens } = await service.login(parsed.data.email, parsed.data.password, userAgent, ipAddr);
+      const { user, tokens } = await service.login(parsed.data.username, parsed.data.password, userAgent, ipAddr);
       reply.setCookie('refresh_token', tokens.refresh_token, refreshCookieOptions);
       return reply.send({ data: { user, access_token: tokens.access_token, expires_in: tokens.expires_in }, error: null });
     } catch (err) {

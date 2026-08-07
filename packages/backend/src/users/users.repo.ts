@@ -3,7 +3,8 @@ import type { DateFormat, TimeFormat, WeekStart } from '@timeleaf/shared';
 
 export interface DbUserPublic {
   id: string;
-  email: string;
+  username: string;
+  email: string | null;
   display_name: string;
   is_admin: boolean;
   avatar_url: string | null;
@@ -19,7 +20,7 @@ export interface DbUserPublic {
 export async function findUserById(id: string): Promise<DbUserPublic | null> {
   const sql = getDb();
   const rows = await sql<DbUserPublic[]>`
-    SELECT id, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
+    SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
            date_format, time_format, week_start, created_at, updated_at
     FROM users WHERE id = ${id} LIMIT 1
   `;
@@ -56,7 +57,7 @@ export async function updateUser(
                       ELSE week_start END,
       updated_at   = now()
     WHERE id = ${id}
-    RETURNING id, email, display_name, avatar_url, timezone, use_browser_timezone,
+    RETURNING id, username, email, display_name, avatar_url, timezone, use_browser_timezone,
               date_format, time_format, week_start, created_at, updated_at, is_admin
   `;
   return rows[0] ?? null;
@@ -66,14 +67,14 @@ export async function searchUsers(query: string, limit = 10): Promise<DbUserPubl
   const sql = getDb();
   const needle = query.toLowerCase();
   return sql<DbUserPublic[]>`
-    SELECT id, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
+    SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
            date_format, time_format, week_start, created_at, updated_at
     FROM users
     WHERE (
       strpos(lower(display_name), ${needle}) > 0
-      OR strpos(lower(email), ${needle}) > 0
+      OR strpos(lower(username), ${needle}) > 0
     )
-    ORDER BY display_name ASC
+    ORDER BY display_name ASC, username ASC
     LIMIT ${limit}
   `;
 }
@@ -81,7 +82,7 @@ export async function searchUsers(query: string, limit = 10): Promise<DbUserPubl
 export async function listUsersForAdmin(limit = 100): Promise<DbUserPublic[]> {
   const sql = getDb();
   return sql<DbUserPublic[]>`
-    SELECT id, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
+    SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
            date_format, time_format, week_start, created_at, updated_at
     FROM users
     ORDER BY created_at DESC

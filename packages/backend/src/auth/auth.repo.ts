@@ -2,7 +2,8 @@ import { getDb } from '../db/index.js';
 
 export interface DbUser {
   id: string;
-  email: string;
+  username: string;
+  email: string | null;
   password_hash: string;
   display_name: string;
   is_admin: boolean;
@@ -26,11 +27,11 @@ export interface DbRefreshToken {
   updated_at: Date;
 }
 
-export async function findUserByEmail(email: string): Promise<DbUser | null> {
+export async function findUserByUsername(username: string): Promise<DbUser | null> {
   const sql = getDb();
   const rows = await sql<DbUser[]>`
     SELECT * FROM users
-    WHERE lower(email) = lower(${email})
+    WHERE lower(username) = lower(${username})
     LIMIT 1
   `;
   return rows[0] ?? null;
@@ -43,7 +44,8 @@ export async function findUserById(id: string): Promise<DbUser | null> {
 }
 
 export async function createUser(params: {
-  email: string;
+  username: string;
+  email: string | null;
   password_hash: string;
   display_name: string;
   timezone: string;
@@ -51,8 +53,8 @@ export async function createUser(params: {
 }): Promise<DbUser> {
   const sql = getDb();
   const rows = await sql<DbUser[]>`
-    INSERT INTO users (email, password_hash, display_name, timezone, is_admin)
-    VALUES (${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone}, ${params.is_admin ?? false})
+    INSERT INTO users (username, email, password_hash, display_name, timezone, is_admin)
+    VALUES (${params.username}, ${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone}, ${params.is_admin ?? false})
     RETURNING *
   `;
   return rows[0];

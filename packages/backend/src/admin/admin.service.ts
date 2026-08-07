@@ -23,7 +23,8 @@ export async function updateRegistrationSettings(actorUserId: string, allowSelfR
 }
 
 export async function createUser(params: {
-  email: string;
+  username: string;
+  email?: string;
   password: string;
   display_name: string;
   timezone?: string;
@@ -36,6 +37,7 @@ export async function listUsers() {
   const users = await usersRepo.listUsersForAdmin(200);
   return users.map((user) => ({
     id: user.id,
+    username: user.username,
     email: user.email,
     display_name: user.display_name,
     is_admin: user.is_admin,

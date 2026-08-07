@@ -24,7 +24,7 @@ beforeEach(async () => {
 describe('Calendars', () => {
   it('creates and lists calendars', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
 
     const create = await app.inject({
       method: 'POST', url: '/api/v1/calendars',
@@ -44,7 +44,7 @@ describe('Calendars', () => {
 
   it('includes calendar creates and deletions in sync changes', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const since = new Date(Date.now() - 60_000).toISOString();
 
     const create = await app.inject({

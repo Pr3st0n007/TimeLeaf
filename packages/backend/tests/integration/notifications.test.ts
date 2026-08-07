@@ -37,7 +37,7 @@ async function seedNotification(userId: string) {
 describe('GET /api/v1/notifications', () => {
   it('lists notifications for the authenticated user', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     await seedNotification(user.id);
 
     const res = await app.inject({
@@ -59,7 +59,7 @@ describe('GET /api/v1/notifications', () => {
 describe('GET /api/v1/notifications/unread-count', () => {
   it('returns the unread notification count', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     await seedNotification(user.id);
     await seedNotification(user.id);
 
@@ -75,7 +75,7 @@ describe('GET /api/v1/notifications/unread-count', () => {
 describe('PATCH /api/v1/notifications/:id/read', () => {
   it('marks a notification as read', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const notifId = await seedNotification(user.id);
 
     const res = await app.inject({
@@ -89,7 +89,7 @@ describe('PATCH /api/v1/notifications/:id/read', () => {
   it('returns 404 for a notification owned by another user', async () => {
     const owner = await createTestUser();
     const other = await createTestUser();
-    const otherToken = await loginAndGetToken(app, other.email, other.password);
+    const otherToken = await loginAndGetToken(app, other.username, other.password);
     const notifId = await seedNotification(owner.id);
 
     const res = await app.inject({
@@ -103,7 +103,7 @@ describe('PATCH /api/v1/notifications/:id/read', () => {
 describe('POST /api/v1/notifications/read-all', () => {
   it('marks all notifications read for the user', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     await seedNotification(user.id);
     await seedNotification(user.id);
 
@@ -124,8 +124,8 @@ describe('POST /api/v1/notifications/read-all', () => {
   it('does not affect notifications of other users', async () => {
     const user1 = await createTestUser();
     const user2 = await createTestUser();
-    const token1 = await loginAndGetToken(app, user1.email, user1.password);
-    const token2 = await loginAndGetToken(app, user2.email, user2.password);
+    const token1 = await loginAndGetToken(app, user1.username, user1.password);
+    const token2 = await loginAndGetToken(app, user2.username, user2.password);
     await seedNotification(user2.id);
 
     // user1 marks all read — user2's notification must remain unread
@@ -146,7 +146,7 @@ describe('POST /api/v1/notifications/read-all', () => {
 describe("scheduled notification visibility", () => {
   it("excludes rows whose created_at is still in the future from inbox and unread count", async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const sql = getTestDb();
     await sql`
       INSERT INTO notifications (

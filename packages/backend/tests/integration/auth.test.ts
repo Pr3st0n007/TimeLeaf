@@ -25,7 +25,7 @@ describe('POST /api/v1/auth/register', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
-      payload: { email: 'test@example.com', password: 'Password123!', display_name: 'Test User' },
+      payload: { username: 'test_user', email: 'test@example.com', password: 'Password123!', display_name: 'Test User' },
     });
     expect(res.statusCode).toBe(403);
   });
@@ -35,6 +35,7 @@ describe('POST /api/v1/auth/register', () => {
       method: 'POST',
       url: '/api/v1/setup/bootstrap',
       payload: {
+        username: 'admin',
         email: 'admin@example.com',
         password: 'Password123!',
         display_name: 'Admin User',
@@ -49,7 +50,7 @@ describe('POST /api/v1/auth/register', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
-      payload: { email: 'test@example.com', password: 'Password123!', display_name: 'Test User' },
+      payload: { username: 'test_user', email: 'test@example.com', password: 'Password123!', display_name: 'Test User' },
     });
 
     expect(res.statusCode).toBe(201);
@@ -59,11 +60,12 @@ describe('POST /api/v1/auth/register', () => {
     expect(body.error).toBeNull();
   });
 
-  it('returns conflict for duplicate email', async () => {
+  it('returns conflict for duplicate username', async () => {
     await app.inject({
       method: 'POST',
       url: '/api/v1/setup/bootstrap',
       payload: {
+        username: 'admin',
         email: 'admin@example.com',
         password: 'Password123!',
         display_name: 'Admin User',
@@ -74,7 +76,7 @@ describe('POST /api/v1/auth/register', () => {
       },
     });
 
-    const payload = { email: 'dup@example.com', password: 'Password123!', display_name: 'Test' };
+    const payload = { username: 'dup_user', email: 'dup@example.com', password: 'Password123!', display_name: 'Test' };
     await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload });
     const res = await app.inject({ method: 'POST', url: '/api/v1/auth/register', payload });
     expect(res.statusCode).toBe(409);
@@ -87,6 +89,7 @@ describe('POST /api/v1/setup/bootstrap', () => {
       method: 'POST',
       url: '/api/v1/setup/bootstrap',
       payload: {
+        username: 'admin',
         email: 'admin@example.com',
         password: 'Password123!',
         display_name: 'Admin User',
@@ -99,6 +102,7 @@ describe('POST /api/v1/setup/bootstrap', () => {
 
     expect(res.statusCode).toBe(201);
     const body = JSON.parse(res.body);
+    expect(body.data.user.username).toBe('admin');
     expect(body.data.user.email).toBe('admin@example.com');
     expect(body.data.user.is_admin).toBe(true);
     expect(body.data.access_token).toBeTruthy();
@@ -110,6 +114,7 @@ describe('POST /api/v1/setup/bootstrap', () => {
       method: 'POST',
       url: '/api/v1/setup/bootstrap',
       payload: {
+        username: 'admin',
         email: 'admin@example.com',
         password: 'Password123!',
         display_name: 'Admin User',
@@ -124,6 +129,7 @@ describe('POST /api/v1/setup/bootstrap', () => {
       method: 'POST',
       url: '/api/v1/setup/bootstrap',
       payload: {
+        username: 'admin2',
         email: 'admin2@example.com',
         password: 'Password123!',
         display_name: 'Admin User 2',
@@ -144,6 +150,7 @@ describe('Admin registration controls', () => {
       method: 'POST',
       url: '/api/v1/setup/bootstrap',
       payload: {
+        username: 'admin',
         email: 'admin@example.com',
         password: 'Password123!',
         display_name: 'Admin User',
@@ -159,7 +166,7 @@ describe('Admin registration controls', () => {
     const blockedRegister = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
-      payload: { email: 'blocked@example.com', password: 'Password123!', display_name: 'Blocked User' },
+      payload: { username: 'blocked_user', email: 'blocked@example.com', password: 'Password123!', display_name: 'Blocked User' },
     });
     expect(blockedRegister.statusCode).toBe(403);
 
@@ -167,7 +174,7 @@ describe('Admin registration controls', () => {
       method: 'POST',
       url: '/api/v1/admin/users',
       headers: { authorization: `Bearer ${adminAccessToken}` },
-      payload: { email: 'created@example.com', password: 'Password123!', display_name: 'Created User', timezone: 'UTC' },
+      payload: { username: 'created_user', email: 'created@example.com', password: 'Password123!', display_name: 'Created User', timezone: 'UTC' },
     });
     expect(createUser.statusCode).toBe(201);
 
@@ -179,8 +186,8 @@ describe('Admin registration controls', () => {
       headers: { authorization: `Bearer ${adminAccessToken}` },
     });
     expect(listUsers.statusCode).toBe(200);
-    const listed = JSON.parse(listUsers.body).data.items as Array<{ email: string }>;
-    expect(listed.some((u) => u.email === 'created@example.com')).toBe(true);
+    const listed = JSON.parse(listUsers.body).data.items as Array<{ username: string; email: string | null }>;
+    expect(listed.some((u) => u.username === 'created_user')).toBe(true);
 
     const resetPassword = await app.inject({
       method: 'POST',
@@ -193,14 +200,14 @@ describe('Admin registration controls', () => {
     const loginWithOldPassword = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
-      payload: { email: 'created@example.com', password: 'Password123!' },
+      payload: { username: 'created_user', password: 'Password123!' },
     });
     expect(loginWithOldPassword.statusCode).toBe(401);
 
     const loginWithNewPassword = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
-      payload: { email: 'created@example.com', password: 'ResetPassword123!' },
+      payload: { username: 'created_user', password: 'ResetPassword123!' },
     });
     expect(loginWithNewPassword.statusCode).toBe(200);
 
@@ -215,7 +222,7 @@ describe('Admin registration controls', () => {
     const allowedRegister = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
-      payload: { email: 'new@example.com', password: 'Password123!', display_name: 'New User' },
+      payload: { username: 'new_user', email: 'new@example.com', password: 'Password123!', display_name: 'New User' },
     });
     expect(allowedRegister.statusCode).toBe(201);
   });
@@ -223,10 +230,10 @@ describe('Admin registration controls', () => {
 
 describe('POST /api/v1/auth/login', () => {
   it('logs in with valid credentials', async () => {
-    await createTestUser({ email: 'login@example.com', password: 'Password123!', display_name: 'Login User' });
+    await createTestUser({ username: 'login_user', email: 'login@example.com', password: 'Password123!', display_name: 'Login User' });
     const res = await app.inject({
       method: 'POST', url: '/api/v1/auth/login',
-      payload: { email: 'login@example.com', password: 'Password123!' },
+      payload: { username: 'login_user', password: 'Password123!' },
     });
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.body);
@@ -236,7 +243,7 @@ describe('POST /api/v1/auth/login', () => {
   it('returns 401 for invalid credentials', async () => {
     const res = await app.inject({
       method: 'POST', url: '/api/v1/auth/login',
-      payload: { email: 'nope@example.com', password: 'wrong' },
+      payload: { username: 'nope_user', password: 'wrong' },
     });
     expect(res.statusCode).toBe(401);
   });
@@ -245,12 +252,12 @@ describe('POST /api/v1/auth/login', () => {
 
 describe("POST /api/v1/auth/logout", () => {
   it("clears the refresh cookie on the same root path used to set it", async () => {
-    await createTestUser({ email: 'logout@example.com', password: 'Password123!', display_name: 'Logout User' });
+    await createTestUser({ username: 'logout_user', email: 'logout@example.com', password: 'Password123!', display_name: 'Logout User' });
 
     const login = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
-      payload: { email: 'logout@example.com', password: 'Password123!' },
+      payload: { username: 'logout_user', password: 'Password123!' },
     });
 
     const body = JSON.parse(login.body).data;

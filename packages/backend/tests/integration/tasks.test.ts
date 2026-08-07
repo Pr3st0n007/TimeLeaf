@@ -24,7 +24,7 @@ beforeEach(async () => {
 describe('Tasks', () => {
   it('creates and lists tasks', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
 
     const create = await app.inject({
       method: 'POST', url: '/api/v1/tasks',
@@ -44,7 +44,7 @@ describe('Tasks', () => {
 
   it("enforces versions for scoped recurring edits and reparents future overrides on split", async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const created = await app.inject({
       method: "POST",
       url: "/api/v1/tasks",

@@ -114,7 +114,7 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
     }
     try {
-      const member = await service.inviteUserWithNotification(request.params.id, parsed.data.email, request.user.sub);
+      const member = await service.inviteUserWithNotification(request.params.id, parsed.data.username, request.user.sub);
       // Notify invited user via SSE
       broadcastToUser(member.user_id, { type: 'notification_created', payload: { type: 'invite', calendar_id: request.params.id } });
       return reply.status(201).send({ data: member, error: null });

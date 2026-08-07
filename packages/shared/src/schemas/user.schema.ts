@@ -8,9 +8,16 @@ export type DateFormat = z.infer<typeof DateFormatSchema>;
 export type TimeFormat = z.infer<typeof TimeFormatSchema>;
 export type WeekStart = z.infer<typeof WeekStartSchema>;
 
+export const UsernameSchema = z
+  .string()
+  .min(3)
+  .max(40)
+  .regex(/^[a-zA-Z0-9._-]+$/);
+
 export const UserSchema = z.object({
   id: z.string().uuid(),
-  email: z.string().email().max(255),
+  username: UsernameSchema,
+  email: z.string().email().max(255).nullable(),
   display_name: z.string().min(1).max(120),
   is_admin: z.boolean().default(false),
   avatar_url: z.string().url().nullable(),
@@ -24,14 +31,15 @@ export const UserSchema = z.object({
 });
 
 export const CreateUserSchema = z.object({
-  email: z.string().email().max(255),
+  username: UsernameSchema,
+  email: z.string().email().max(255).optional(),
   password: z.string().min(8).max(128),
   display_name: z.string().min(1).max(120),
   timezone: z.string().max(64).optional().default('UTC'),
 });
 
 export const LoginSchema = z.object({
-  email: z.string().email(),
+  username: UsernameSchema,
   password: z.string().min(1),
 });
 

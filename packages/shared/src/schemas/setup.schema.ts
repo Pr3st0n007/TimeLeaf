@@ -25,7 +25,8 @@ export const AdminCreateUserSchema = CreateUserSchema.extend({
 
 export const AdminUserListItemSchema = z.object({
   id: z.string().uuid(),
-  email: z.string().email().max(255),
+  username: z.string().min(3).max(40),
+  email: z.string().email().max(255).nullable(),
   display_name: z.string().min(1).max(120),
   is_admin: z.boolean(),
   created_at: z.string().datetime(),

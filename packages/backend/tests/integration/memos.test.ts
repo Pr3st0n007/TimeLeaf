@@ -31,12 +31,12 @@ async function createCalendar(token: string, name = 'Family'): Promise<string> {
   return JSON.parse(res.body).data.id;
 }
 
-async function inviteAndAccept(ownerToken: string, calId: string, memberEmail: string, memberToken: string) {
+async function inviteAndAccept(ownerToken: string, calId: string, memberUsername: string, memberToken: string) {
   const inv = await app.inject({
     method: 'POST',
     url: `/api/v1/calendars/${calId}/invites`,
     headers: { authorization: `Bearer ${ownerToken}` },
-    payload: { email: memberEmail },
+    payload: { username: memberUsername },
   });
   const inviteId = JSON.parse(inv.body).data.id;
   await app.inject({
@@ -58,7 +58,7 @@ describe('Memos', () => {
 
   it('member can create, list, edit, and delete own memo', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token);
 
     const create = await app.inject({
@@ -132,7 +132,7 @@ describe('Memos', () => {
 
   it('rejects invalid memo bodies', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token);
 
     const empty = await app.inject({
@@ -155,8 +155,8 @@ describe('Memos', () => {
   it('denies access to non-members', async () => {
     const owner = await createTestUser();
     const stranger = await createTestUser();
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
-    const strangerToken = await loginAndGetToken(app, stranger.email, stranger.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const strangerToken = await loginAndGetToken(app, stranger.username, stranger.password);
     const calId = await createCalendar(ownerToken);
 
     const create = await app.inject({
@@ -201,10 +201,10 @@ describe('Memos', () => {
   it('member cannot edit another member\'s memo, but calendar owner can edit and delete it', async () => {
     const owner = await createTestUser();
     const member = await createTestUser();
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
-    const memberToken = await loginAndGetToken(app, member.email, member.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
     const calId = await createCalendar(ownerToken);
-    await inviteAndAccept(ownerToken, calId, member.email, memberToken);
+    await inviteAndAccept(ownerToken, calId, member.username, memberToken);
 
     // Member posts a memo.
     const create = await app.inject({
@@ -254,7 +254,7 @@ describe('Memos', () => {
 
   it('returns 404 for unknown calendar or memo', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
 
     const list = await app.inject({
       method: 'GET',
@@ -278,10 +278,10 @@ describe("memo co-owner moderation", () => {
   it("allows an accepted co-owner to moderate a memo without matching calendars.owner_id", async () => {
     const owner = await createTestUser();
     const coOwner = await createTestUser();
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
-    const coOwnerToken = await loginAndGetToken(app, coOwner.email, coOwner.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const coOwnerToken = await loginAndGetToken(app, coOwner.username, coOwner.password);
     const calId = await createCalendar(ownerToken, "Co-owned");
-    await inviteAndAccept(ownerToken, calId, coOwner.email, coOwnerToken);
+    await inviteAndAccept(ownerToken, calId, coOwner.username, coOwnerToken);
 
     const members = await app.inject({
       method: "GET",

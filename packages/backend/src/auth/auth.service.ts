@@ -19,8 +19,12 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-function generateAccessToken(userId: string, email: string): string {
-  return jwt.sign({ sub: userId, email }, config.JWT_PRIVATE_KEY, {
+export function normalizeUsername(username: string): string {
+  return username.trim().toLowerCase();
+}
+
+function generateAccessToken(userId: string, username: string): string {
+  return jwt.sign({ sub: userId, username }, config.JWT_PRIVATE_KEY, {
     algorithm: 'RS256',
     expiresIn: config.JWT_ACCESS_EXPIRY,
   });
@@ -37,38 +41,43 @@ export async function hashPassword(password: string): Promise<string> {
 }
 
 export async function register(params: {
-  email: string;
+  username: string;
+  email?: string;
   password: string;
   display_name: string;
   timezone?: string;
 }): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
   const user = await createUserAccount({
+    username: params.username,
     email: params.email,
     password: params.password,
     display_name: params.display_name,
     timezone: params.timezone,
     is_admin: false,
   });
-  const tokens = await issueTokens(user.id, user.email, null, null);
+  const tokens = await issueTokens(user.id, user.username, null, null);
   const { password_hash: _, ...safeUser } = user;
   return { user: safeUser, tokens };
 }
 
 export async function createUserAccount(params: {
-  email: string;
+  username: string;
+  email?: string;
   password: string;
   display_name: string;
   timezone?: string;
   is_admin?: boolean;
 }): Promise<repo.DbUser> {
-  const normalizedEmail = normalizeEmail(params.email);
-  const existing = await repo.findUserByEmail(normalizedEmail);
+  const normalizedUsername = normalizeUsername(params.username);
+  const existing = await repo.findUserByUsername(normalizedUsername);
   if (existing) {
-    throw new AppError(ErrorCodes.CONFLICT, 'Email already registered', 409);
+    throw new AppError(ErrorCodes.CONFLICT, 'Username already registered', 409);
   }
 
+  const normalizedEmail = params.email ? normalizeEmail(params.email) : null;
   const password_hash = await hashPassword(params.password);
   return repo.createUser({
+    username: normalizedUsername,
     email: normalizedEmail,
     password_hash,
     display_name: params.display_name,
@@ -78,7 +87,8 @@ export async function createUserAccount(params: {
 }
 
 export async function createUserByAdmin(params: {
-  email: string;
+  username: string;
+  email?: string;
   password: string;
   display_name: string;
   timezone?: string;
@@ -90,12 +100,12 @@ export async function createUserByAdmin(params: {
 }
 
 export async function login(
-  email: string,
+  username: string,
   password: string,
   userAgent: string | null,
   ipAddr: string | null,
 ): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
-  const user = await repo.findUserByEmail(normalizeEmail(email));
+  const user = await repo.findUserByUsername(normalizeUsername(username));
   if (!user) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid credentials', 401);
   }
@@ -103,7 +113,7 @@ export async function login(
   if (!valid) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid credentials', 401);
   }
-  const tokens = await issueTokens(user.id, user.email, userAgent, ipAddr);
+  const tokens = await issueTokens(user.id, user.username, userAgent, ipAddr);
   const { password_hash: _, ...safeUser } = user;
   return { user: safeUser, tokens };
 }
@@ -135,7 +145,7 @@ export async function refresh(
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'User not found', 401);
   }
 
-  const tokens = await issueTokens(user.id, user.email, userAgent, ipAddr);
+  const tokens = await issueTokens(user.id, user.username, userAgent, ipAddr);
   const newHash = hashToken(tokens.refresh_token);
   const newToken = await repo.findRefreshToken(newHash);
   await repo.revokeRefreshToken(stored.id, newToken?.id);
@@ -153,11 +163,11 @@ export async function logout(rawToken: string): Promise<void> {
 
 async function issueTokens(
   userId: string,
-  email: string,
+  username: string,
   userAgent: string | null,
   ipAddr: string | null,
 ): Promise<AuthTokens> {
-  const access_token = generateAccessToken(userId, email);
+  const access_token = generateAccessToken(userId, username);
   const rawRefresh = crypto.randomUUID() + crypto.randomUUID();
   const tokenHash = hashToken(rawRefresh);
   const expiresAt = new Date(Date.now() + config.JWT_REFRESH_EXPIRY * 1000);
@@ -177,9 +187,9 @@ async function issueTokens(
 
 export async function issueLoginTokensForUser(
   userId: string,
-  email: string,
+  username: string,
   userAgent: string | null,
   ipAddr: string | null,
 ): Promise<AuthTokens> {
-  return issueTokens(userId, email, userAgent, ipAddr);
+  return issueTokens(userId, username, userAgent, ipAddr);
 }

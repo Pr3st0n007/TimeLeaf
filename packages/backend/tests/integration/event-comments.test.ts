@@ -46,12 +46,12 @@ async function createEvent(token: string, calId: string): Promise<string> {
   return JSON.parse(res.body).data.id;
 }
 
-async function inviteAndAccept(ownerToken: string, calId: string, memberEmail: string, memberToken: string) {
+async function inviteAndAccept(ownerToken: string, calId: string, memberUsername: string, memberToken: string) {
   const inv = await app.inject({
     method: 'POST',
     url: `/api/v1/calendars/${calId}/invites`,
     headers: { authorization: `Bearer ${ownerToken}` },
-    payload: { email: memberEmail },
+    payload: { username: memberUsername },
   });
   const inviteId = JSON.parse(inv.body).data.id;
   await app.inject({
@@ -70,7 +70,7 @@ describe('Event comments', () => {
 
   it('member can create, list, edit, and delete own comment; broadcasts via SSE list', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token);
     const eventId = await createEvent(token, calId);
 
@@ -123,8 +123,8 @@ describe('Event comments', () => {
   it('rejects non-member with 403 on list and post', async () => {
     const owner = await createTestUser({ email: `owner+${Date.now()}@example.com` });
     const intruder = await createTestUser({ email: `intruder+${Date.now()}@example.com` });
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
-    const intruderToken = await loginAndGetToken(app, intruder.email, intruder.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const intruderToken = await loginAndGetToken(app, intruder.username, intruder.password);
     const calId = await createCalendar(ownerToken);
     const eventId = await createEvent(ownerToken, calId);
 
@@ -147,11 +147,11 @@ describe('Event comments', () => {
   it('PATCH by non-author is forbidden; DELETE by calendar owner is allowed', async () => {
     const owner = await createTestUser({ email: `owner+${Date.now()}@example.com` });
     const member = await createTestUser({ email: `member+${Date.now()}@example.com` });
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
-    const memberToken = await loginAndGetToken(app, member.email, member.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
     const calId = await createCalendar(ownerToken);
     const eventId = await createEvent(ownerToken, calId);
-    await inviteAndAccept(ownerToken, calId, member.email, memberToken);
+    await inviteAndAccept(ownerToken, calId, member.username, memberToken);
 
     const create = await app.inject({
       method: 'POST',
@@ -182,7 +182,7 @@ describe('Event comments', () => {
 
   it('cursor pagination returns older pages and terminates with null next_cursor', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token);
     const eventId = await createEvent(token, calId);
 
@@ -233,7 +233,7 @@ describe('Event comments', () => {
 
   it('validates body length', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(app, user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token);
     const eventId = await createEvent(token, calId);
 
@@ -260,11 +260,11 @@ describe("event comment co-owner moderation", () => {
   it("allows an accepted co-owner to delete another member comment", async () => {
     const owner = await createTestUser();
     const coOwner = await createTestUser();
-    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
-    const coOwnerToken = await loginAndGetToken(app, coOwner.email, coOwner.password);
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const coOwnerToken = await loginAndGetToken(app, coOwner.username, coOwner.password);
     const calId = await createCalendar(ownerToken, "Co-owned comments");
     const eventId = await createEvent(ownerToken, calId);
-    await inviteAndAccept(ownerToken, calId, coOwner.email, coOwnerToken);
+    await inviteAndAccept(ownerToken, calId, coOwner.username, coOwnerToken);
 
     const members = await app.inject({
       method: "GET",

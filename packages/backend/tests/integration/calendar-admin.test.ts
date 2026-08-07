@@ -75,7 +75,7 @@ describe('POST /api/v1/calendars/:id/invites and accept flow', () => {
       email: 'inviter@example.com',
       display_name: 'inviter',
     });
-    const { accessToken: memberToken } = await createAndLoginTestUser(app, {
+    const { user: member, accessToken: memberToken } = await createAndLoginTestUser(app, {
       email: 'invitee@example.com',
       display_name: 'invitee',
     });
@@ -86,7 +86,7 @@ describe('POST /api/v1/calendars/:id/invites and accept flow', () => {
       method: 'POST',
       url: `/api/v1/calendars/${cal.id}/invites`,
       headers: { authorization: `Bearer ${ownerToken}` },
-      payload: { email: 'invitee@example.com' },
+      payload: { username: member.username },
     });
     expect(inviteRes.statusCode).toBe(201);
     const inviteBody = JSON.parse(inviteRes.body);
@@ -132,7 +132,7 @@ describe('DELETE /api/v1/calendars/:id/members/:memberId', () => {
       email: 'owner3@example.com',
       display_name: 'owner3',
     });
-    const { accessToken: memberToken } = await createAndLoginTestUser(app, {
+    const { user: member, accessToken: memberToken } = await createAndLoginTestUser(app, {
       email: 'member3@example.com',
       display_name: 'member3',
     });
@@ -143,7 +143,7 @@ describe('DELETE /api/v1/calendars/:id/members/:memberId', () => {
       method: 'POST',
       url: `/api/v1/calendars/${cal.id}/invites`,
       headers: { authorization: `Bearer ${ownerToken}` },
-      payload: { email: 'member3@example.com' },
+      payload: { username: member.username },
     });
     const inviteId = JSON.parse(inviteRes.body).data.id;
     await app.inject({
