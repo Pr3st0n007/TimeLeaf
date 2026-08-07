@@ -6,6 +6,24 @@ import { config } from '../config.js';
 let _sql: ReturnType<typeof postgres> | null = null;
 let _schemaEnsured = false;
 
+function resolveInitSqlPath(startDir: string): string | undefined {
+  let currentDir = path.resolve(startDir);
+
+  while (true) {
+    const candidate = path.join(currentDir, 'infrastructure', 'postgres', 'init.sql');
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+
+    const parentDir = path.dirname(currentDir);
+    if (parentDir === currentDir) {
+      return undefined;
+    }
+
+    currentDir = parentDir;
+  }
+}
+
 function buildSqlClient() {
   return postgres(config.DATABASE_URL, {
     max: 10,
@@ -40,13 +58,15 @@ async function waitForDatabase(): Promise<void> {
 }
 
 async function applyInitSql(sql: ReturnType<typeof postgres>): Promise<void> {
-  const initSqlPath = path.resolve(process.cwd(), 'infrastructure', 'postgres', 'init.sql');
-  if (!fs.existsSync(initSqlPath)) {
+  const initSqlPath = resolveInitSqlPath(process.cwd());
+  if (!initSqlPath || !fs.existsSync(initSqlPath)) {
     return;
   }
 
   const fileContents = fs.readFileSync(initSqlPath, 'utf8');
-  const statements = fileContents
+  // Remove line comments so comment-prefixed statements are still executed.
+  const normalizedSql = fileContents.replace(/^\s*--.*$/gm, '');
+  const statements = normalizedSql
     .split(/;\s*\n/)
     .map((statement) => statement.trim())
     .filter(Boolean)
@@ -58,6 +78,16 @@ async function applyInitSql(sql: ReturnType<typeof postgres>): Promise<void> {
   }
 }
 
+async function assertBaseSchema(sql: ReturnType<typeof postgres>): Promise<void> {
+  const rows = await sql<{ regclass: string | null }[]>`
+    SELECT to_regclass('public.users') AS regclass
+  `;
+
+  if (!rows[0]?.regclass) {
+    throw new Error('Schema initialization did not create public.users. Check DATABASE_URL and infrastructure/postgres/init.sql.');
+  }
+}
+
 export async function ensureSchemaCompatibility(): Promise<void> {
   await waitForDatabase();
   if (_schemaEnsured) {
@@ -66,6 +96,7 @@ export async function ensureSchemaCompatibility(): Promise<void> {
 
   const sql = getDb();
   await applyInitSql(sql);
+  await assertBaseSchema(sql);
 
   _schemaEnsured = true;
 }
