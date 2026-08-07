@@ -51,6 +51,7 @@ export const InviteUserSchema = z.object({
     .min(3)
     .max(40)
     .regex(/^[a-zA-Z0-9._-]+$/),
+  role: z.enum(['owner', 'member']).optional().default('member'),
 });
 
 export const RespondToInviteSchema = z.object({

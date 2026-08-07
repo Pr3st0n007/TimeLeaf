@@ -3,6 +3,7 @@ import { getDb } from '../db/index.js';
 export interface DbCalendar {
   id: string;
   owner_id: string;
+  role?: 'owner' | 'member';
   name: string;
   color: string;
   description: string | null;
@@ -29,7 +30,7 @@ export interface DbCalendarMember {
 export async function listCalendarsForUser(userId: string): Promise<DbCalendar[]> {
   const sql = getDb();
   return sql<DbCalendar[]>`
-    SELECT c.* FROM calendars c
+    SELECT c.*, cm.role FROM calendars c
     JOIN calendar_members cm ON cm.calendar_id = c.id
     WHERE cm.user_id = ${userId} AND cm.accepted_at IS NOT NULL AND c.deleted_at IS NULL
     ORDER BY c.created_at ASC

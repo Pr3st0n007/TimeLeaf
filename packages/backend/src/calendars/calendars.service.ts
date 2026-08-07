@@ -58,7 +58,7 @@ export async function deleteCalendar(id: string) {
   await repo.softDeleteCalendar(id);
 }
 
-export async function inviteUser(calendarId: string, username: string) {
+export async function inviteUser(calendarId: string, username: string, role: 'owner' | 'member' = 'member') {
   const user = await findUserByUsername(normalizeUsername(username));
   if (!user) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'User not found', 404);
   const existing = await repo.findMemberByCalendarAndUser(calendarId, user.id);
@@ -66,7 +66,7 @@ export async function inviteUser(calendarId: string, username: string) {
   return repo.addCalendarMember({
     calendar_id: calendarId,
     user_id: user.id,
-    role: 'member',
+    role,
     accepted_at: null,
   });
 }
@@ -117,12 +117,30 @@ export async function removeMember(calendarId: string, memberId: string, request
   return target;
 }
 
+export async function leaveCalendar(calendarId: string, userId: string) {
+  const member = await repo.findMemberByCalendarAndUser(calendarId, userId);
+  if (!member || !member.accepted_at) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'Only accepted members can leave this calendar', 403);
+  }
+
+  if (member.role === 'owner') {
+    const members = await repo.listCalendarMembers(calendarId);
+    const ownerCount = members.filter((m) => m.role === 'owner' && m.accepted_at).length;
+    if (ownerCount <= 1) {
+      throw new AppError(ErrorCodes.CONFLICT, 'Cannot leave as the last owner', 409);
+    }
+  }
+
+  await repo.removeMember(member.id);
+  return member;
+}
+
 export async function listPendingInvites(userId: string) {
   return repo.listPendingInvitesForUser(userId);
 }
 
-export async function inviteUserWithNotification(calendarId: string, username: string, invitingUserId: string) {
-  const member = await inviteUser(calendarId, username);
+export async function inviteUserWithNotification(calendarId: string, username: string, invitingUserId: string, role: 'owner' | 'member' = 'member') {
+  const member = await inviteUser(calendarId, username, role);
   // Create invite notification for the invited user (best-effort; also triggers ntfy push)
   try {
     await createAndDispatch({

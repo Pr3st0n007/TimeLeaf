@@ -172,6 +172,68 @@ describe('DELETE /api/v1/calendars/:id/members/:memberId', () => {
   });
 });
 
+describe('DELETE /api/v1/calendars/:id/members/me', () => {
+  it('accepted member can leave a calendar', async () => {
+    const { accessToken: ownerToken } = await createAndLoginTestUser(app, {
+      email: 'owner-leave@example.com',
+      display_name: 'owner-leave',
+    });
+    const { user: member, accessToken: memberToken } = await createAndLoginTestUser(app, {
+      email: 'member-leave@example.com',
+      display_name: 'member-leave',
+    });
+    const cal = await createCalendar(app, ownerToken, 'Leave Calendar');
+
+    const inviteRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/calendars/${cal.id}/invites`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { username: member.username },
+    });
+    const inviteId = JSON.parse(inviteRes.body).data.id;
+
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/calendars/${cal.id}/invites/${inviteId}`,
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { action: 'accept' },
+    });
+
+    const leaveRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/calendars/${cal.id}/members/me`,
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    expect(leaveRes.statusCode).toBe(204);
+
+    const calListRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/calendars',
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    const calListBody = JSON.parse(calListRes.body);
+    expect(calListBody.data.some((c: { id: string }) => c.id === cal.id)).toBe(false);
+  });
+
+  it('last owner cannot leave calendar', async () => {
+    const { accessToken: ownerToken } = await createAndLoginTestUser(app, {
+      email: 'owner-last@example.com',
+      display_name: 'owner-last',
+    });
+    const cal = await createCalendar(app, ownerToken, 'Last Owner Calendar');
+
+    const leaveRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/calendars/${cal.id}/members/me`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+
+    expect(leaveRes.statusCode).toBe(409);
+    const body = JSON.parse(leaveRes.body);
+    expect(body.error?.message).toBe('Cannot leave as the last owner');
+  });
+});
+
 
 describe("accepted owner authorization", () => {
   it("does not authorize a pending owner membership", async () => {

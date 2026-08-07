@@ -114,7 +114,7 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
     }
     try {
-      const member = await service.inviteUserWithNotification(request.params.id, parsed.data.username, request.user.sub);
+      const member = await service.inviteUserWithNotification(request.params.id, parsed.data.username, request.user.sub, parsed.data.role ?? 'member');
       // Notify invited user via SSE
       broadcastToUser(member.user_id, { type: 'notification_created', payload: { type: 'invite', calendar_id: request.params.id } });
       return reply.status(201).send({ data: member, error: null });
@@ -187,6 +187,26 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
       for (const member of members) {
         if (member.accepted_at && member.user_id !== removedMember.user_id) {
           broadcastToUser(member.user_id, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'member_removed' } });
+        }
+      }
+      return reply.status(204).send();
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  // DELETE /api/v1/calendars/:id/members/me
+  fastify.delete<{ Params: { id: string } }>('/api/v1/calendars/:id/members/me', async (request, reply) => {
+    try {
+      const leavingMember = await service.leaveCalendar(request.params.id, request.user.sub);
+      // Notify leaving user to refresh their membership state.
+      broadcastToUser(leavingMember.user_id, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'left' } });
+      // Notify remaining accepted members.
+      const members = await listCalendarMembers(request.params.id);
+      for (const member of members) {
+        if (member.accepted_at) {
+          broadcastToUser(member.user_id, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'member_left' } });
         }
       }
       return reply.status(204).send();

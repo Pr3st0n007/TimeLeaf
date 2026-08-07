@@ -2,6 +2,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
+import { useAuthStore } from '@/store/auth.store';
 
 const USER_SEARCH_DEBOUNCE_MS = 250;
 
@@ -17,6 +18,7 @@ interface Calendar {
   name: string;
   color: string;
   owner_id: string;
+  role?: 'owner' | 'member';
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
 }
@@ -39,6 +41,7 @@ interface Props {
 
 export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Props) {
   const queryClient = useQueryClient();
+  const currentUserId = useAuthStore((state) => state.user?.id ?? null);
   const [name, setName] = useState(calendar.name);
   const [color, setColor] = useState(calendar.color);
   const [defaultDuration, setDefaultDuration] = useState(calendar.default_event_duration_minutes ?? 60);
@@ -46,6 +49,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   const [inviteQuery, setInviteQuery] = useState('');
   const [debouncedInviteQuery, setDebouncedInviteQuery] = useState('');
   const [selectedInviteUser, setSelectedInviteUser] = useState<UserSearchItem | null>(null);
+  const [inviteRole, setInviteRole] = useState<'owner' | 'member'>('member');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [highlightedInviteIndex, setHighlightedInviteIndex] = useState(-1);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +65,11 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   });
 
   const members = membersRes?.data?.members ?? [];
+  const currentMember = useMemo(
+    () => (currentUserId ? members.find((member) => member.user_id === currentUserId) : undefined),
+    [currentUserId, members],
+  );
+  const isOwner = currentMember?.role === 'owner' && !!currentMember.accepted_at;
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedInviteQuery(inviteQuery.trim()), USER_SEARCH_DEBOUNCE_MS);
@@ -123,13 +132,14 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   });
 
   const inviteMut = useMutation({
-    mutationFn: (username: string) =>
-      getApiClient().post(`/api/v1/calendars/${calendar.id}/invites`, { username }),
+    mutationFn: ({ username, role }: { username: string; role: 'owner' | 'member' }) =>
+      getApiClient().post(`/api/v1/calendars/${calendar.id}/invites`, { username, role }),
     onSuccess: (_data, username) => {
-      setSuccess(`Invited @${username}`);
+      setSuccess(`Invited @${username.username} as ${username.role}`);
       setInviteQuery('');
       setDebouncedInviteQuery('');
       setSelectedInviteUser(null);
+      setInviteRole('member');
       setInviteOpen(false);
       refetchMembers();
     },
@@ -148,6 +158,30 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
     onError: () => setError('Failed to remove member'),
   });
 
+  const roleMut = useMutation({
+    mutationFn: ({ memberId, role }: { memberId: string; role: 'owner' | 'member' }) =>
+      getApiClient().patch(`/api/v1/calendars/${calendar.id}/members/${memberId}`, { role }),
+    onSuccess: () => {
+      setSuccess('Member role updated');
+      refetchMembers();
+      queryClient.invalidateQueries({ queryKey: ['calendars'] });
+    },
+    onError: () => setError('Failed to update member role'),
+  });
+
+  const leaveMut = useMutation({
+    mutationFn: () => getApiClient().delete(`/api/v1/calendars/${calendar.id}/members/me`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['calendars'] });
+      queryClient.removeQueries({ queryKey: ['calendars', calendar.id, 'members'] });
+      onClose();
+    },
+    onError: (err: unknown) => {
+      const msg = (err as { message?: string })?.message ?? 'Failed to leave calendar';
+      setError(msg);
+    },
+  });
+
   const deleteMut = useMutation({
     mutationFn: () => getApiClient().delete(`/api/v1/calendars/${calendar.id}`),
     onSuccess: () => {
@@ -164,12 +198,12 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   const canInvite = inviteIdentifier.length > 0;
 
   const submitInvite = () => {
-    if (!canInvite) {
+    if (!canInvite || !isOwner) {
       return;
     }
     setError(null);
     setSuccess(null);
-    inviteMut.mutate(inviteIdentifier);
+    inviteMut.mutate({ username: inviteIdentifier, role: inviteRole });
   };
 
   const content = (
@@ -257,10 +291,31 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                     {m.email && <p className="text-xs text-gray-500 truncate">{m.email}</p>}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className={`text-xs px-1.5 py-0.5 rounded ${m.role === 'owner' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
-                      {m.accepted_at ? m.role : 'invited'}
-                    </span>
-                    {m.role !== 'owner' && (
+                    {m.accepted_at && isOwner ? (
+                      <select
+                        value={m.role}
+                        disabled={roleMut.isPending}
+                        onChange={(e) => {
+                          const nextRole = e.target.value as 'owner' | 'member';
+                          if (nextRole === m.role) {
+                            return;
+                          }
+                          setError(null);
+                          setSuccess(null);
+                          roleMut.mutate({ memberId: m.id, role: nextRole });
+                        }}
+                        className="text-xs rounded border border-gray-300 bg-white px-1.5 py-0.5 text-gray-700"
+                        aria-label={`Set role for @${m.username}`}
+                      >
+                        <option value="member">member</option>
+                        <option value="owner">owner</option>
+                      </select>
+                    ) : (
+                      <span className={`text-xs px-1.5 py-0.5 rounded ${m.role === 'owner' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
+                        {m.accepted_at ? m.role : 'invited'}
+                      </span>
+                    )}
+                    {isOwner && m.role !== 'owner' && (
                       <button
                         onClick={() => { setError(null); removeMut.mutate(m.id); }}
                         className="text-xs text-red-400 hover:text-red-600"
@@ -377,9 +432,19 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                   </div>
                 )}
               </div>
+              <select
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value as 'owner' | 'member')}
+                disabled={!isOwner || inviteMut.isPending}
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm bg-white"
+                aria-label="Role for invited user"
+              >
+                <option value="member">member</option>
+                <option value="owner">owner</option>
+              </select>
               <button
                 onClick={submitInvite}
-                disabled={!canInvite || inviteMut.isPending}
+                disabled={!canInvite || inviteMut.isPending || !isOwner}
                 className="bg-green-600 text-white px-3 py-1.5 rounded text-sm hover:bg-green-700 disabled:opacity-50"
               >
                 Invite
@@ -387,7 +452,25 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
             </div>
           </div>
 
+          {!isOwner && currentMember?.accepted_at && (
+            <div className="pt-4 border-t border-gray-200">
+              <button
+                onClick={() => {
+                  if (window.confirm('Leave this calendar?')) {
+                    setError(null);
+                    leaveMut.mutate();
+                  }
+                }}
+                disabled={leaveMut.isPending}
+                className="w-full border border-amber-300 text-amber-700 py-2 rounded text-sm hover:bg-amber-50 disabled:opacity-50"
+              >
+                {leaveMut.isPending ? 'Leaving…' : 'Leave calendar'}
+              </button>
+            </div>
+          )}
+
           {/* Danger zone */}
+          {isOwner && (
           <div className="pt-4 border-t border-gray-200">
             <button
               onClick={() => {
@@ -402,6 +485,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
               {deleteMut.isPending ? 'Deleting…' : 'Delete calendar'}
             </button>
           </div>
+          )}
         </div>
     </>
   );
