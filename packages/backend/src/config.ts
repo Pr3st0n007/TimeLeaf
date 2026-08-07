@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { config as loadEnv } from 'dotenv';
 import fs from 'fs';
 import path from 'path';
+import { createPrivateKey, createPublicKey } from 'crypto';
 
 function resolveEnvPath(startDir: string): string | undefined {
   let currentDir = path.resolve(startDir);
@@ -31,10 +32,16 @@ if (envPath) {
   loadEnv({ path: envPath });
 }
 
+function normalizePemKey(value: string): string {
+  const normalized = value.trim();
+  // Support single-line env vars that encode new lines as "\\n".
+  return normalized.includes('\\n') ? normalized.replace(/\\n/g, '\n') : normalized;
+}
+
 const ConfigSchema = z.object({
   DATABASE_URL: z.string().min(1),
-  JWT_PRIVATE_KEY: z.string().min(1),
-  JWT_PUBLIC_KEY: z.string().min(1),
+  JWT_PRIVATE_KEY: z.string().min(1).transform(normalizePemKey),
+  JWT_PUBLIC_KEY: z.string().min(1).transform(normalizePemKey),
   JWT_ACCESS_EXPIRY: z.coerce.number().default(900),
   JWT_REFRESH_EXPIRY: z.coerce.number().default(2592000),
   NTFY_BASE_URL: z.string().optional(),
@@ -98,12 +105,29 @@ const ConfigSchema = z.object({
 
 export type Config = z.infer<typeof ConfigSchema>;
 
+function validateJwtKeys(jwtPrivateKey: string, jwtPublicKey: string): void {
+  try {
+    createPrivateKey({ key: jwtPrivateKey, format: 'pem' });
+  } catch {
+    console.error('Invalid JWT_PRIVATE_KEY. Provide a valid PEM private key for RS256.');
+    process.exit(1);
+  }
+
+  try {
+    createPublicKey({ key: jwtPublicKey, format: 'pem' });
+  } catch {
+    console.error('Invalid JWT_PUBLIC_KEY. Provide a valid PEM public key for RS256.');
+    process.exit(1);
+  }
+}
+
 function loadConfig(): Config {
   const result = ConfigSchema.safeParse(process.env);
   if (!result.success) {
     console.error('Invalid configuration:', result.error.flatten());
     process.exit(1);
   }
+  validateJwtKeys(result.data.JWT_PRIVATE_KEY, result.data.JWT_PUBLIC_KEY);
   return result.data;
 }
 
