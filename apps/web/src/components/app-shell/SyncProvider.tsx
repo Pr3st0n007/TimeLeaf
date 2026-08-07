@@ -4,12 +4,13 @@ import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { SseClient } from "@/lib/sse-client";
 import { useAuthStore } from "@/store/auth.store";
+import { resolveInternalApiUrl } from "@/lib/internal-api-url";
 
 type SsePayload = Record<string, unknown>;
 
 function resolveApiBase(): string {
   if (typeof window !== "undefined") return "";
-  return process.env.INTERNAL_API_URL || process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
+  return resolveInternalApiUrl();
 }
 
 function payloadString(payload: SsePayload, ...keys: string[]): string | undefined {

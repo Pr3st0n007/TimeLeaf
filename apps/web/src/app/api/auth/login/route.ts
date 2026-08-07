@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { resolveInternalApiUrl } from '@/lib/internal-api-url';
 
 /**
  * Proxy for POST /api/v1/auth/login.
@@ -13,14 +14,7 @@ import { NextResponse } from 'next/server';
  */
 export async function POST(req: Request) {
   const body = await req.text();
-  // Server-side URL — must be reachable from the Next.js process. In Docker
-  // Compose this is typically `http://backend:3000`. NEXT_PUBLIC_API_URL is
-  // for the browser and may differ (e.g. `http://localhost:3000`).
-  const apiUrl =
-    process.env['INTERNAL_API_URL'] ??
-    process.env['BACKEND_URL'] ??
-    process.env['NEXT_PUBLIC_API_URL'] ??
-    'http://backend:3000';
+  const apiUrl = resolveInternalApiUrl();
 
   const upstream = await fetch(`${apiUrl}/api/v1/auth/login`, {
     method: 'POST',

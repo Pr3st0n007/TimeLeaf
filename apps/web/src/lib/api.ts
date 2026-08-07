@@ -1,5 +1,6 @@
 import { ApiClient } from '@timeleaf/shared';
 import { useAuthStore } from '@/store/auth.store';
+import { resolveInternalApiUrl } from '@/lib/internal-api-url';
 
 let _client: ApiClient | null = null;
 
@@ -10,8 +11,8 @@ export function resolveApiBaseUrl(): string {
     return '';
   }
 
-  // Server-side rendering — use direct backend URL
-  return process.env.INTERNAL_API_URL || process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+  // Server-side rendering — use direct backend URL.
+  return resolveInternalApiUrl();
 }
 
 export function getApiClient(): ApiClient {

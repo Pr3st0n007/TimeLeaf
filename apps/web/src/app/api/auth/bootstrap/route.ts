@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { resolveInternalApiUrl } from '@/lib/internal-api-url';
 
 /**
  * Proxy for POST /api/v1/setup/bootstrap.
@@ -8,11 +9,7 @@ import { NextResponse } from 'next/server';
  */
 export async function POST(req: Request) {
   const body = await req.text();
-  const apiUrl =
-    process.env['INTERNAL_API_URL'] ??
-    process.env['BACKEND_URL'] ??
-    process.env['NEXT_PUBLIC_API_URL'] ??
-    'http://backend:3000';
+  const apiUrl = resolveInternalApiUrl();
 
   const upstream = await fetch(`${apiUrl}/api/v1/setup/bootstrap`, {
     method: 'POST',

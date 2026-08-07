@@ -17,6 +17,17 @@ interface CountRow {
 
 async function ensureSettingsRow(sql: TransactionSql | ReturnType<typeof getDb>): Promise<void> {
   await sql`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+      allow_self_registration BOOLEAN NOT NULL DEFAULT FALSE,
+      setup_completed_at TIMESTAMPTZ,
+      setup_completed_by UUID REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `;
+
+  await sql`
     INSERT INTO app_settings (id)
     VALUES (1)
     ON CONFLICT (id) DO NOTHING
