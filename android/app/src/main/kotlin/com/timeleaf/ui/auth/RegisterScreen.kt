@@ -68,6 +68,7 @@ fun RegisterScreen(
     val state by viewModel.state.collectAsState()
 
     var email by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
 
@@ -129,12 +130,26 @@ fun RegisterScreen(
         )
         Spacer(Modifier.height(12.dp))
         AuthOutlinedTextField(
+            value = username,
+            onValueChange = {
+                username = it
+                viewModel.resetIfError()
+            },
+            label = stringResource(R.string.register_label_username),
+            error = fieldErrors?.username?.let { errorText(it) },
+            enabled = !isLoading,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+            ),
+        )
+        Spacer(Modifier.height(12.dp))
+        AuthOutlinedTextField(
             value = email,
             onValueChange = {
                 email = it
                 viewModel.resetIfError()
             },
-            label = stringResource(R.string.register_label_email),
+            label = stringResource(R.string.register_label_email_optional),
             error = fieldErrors?.email?.let { errorText(it) },
             enabled = !isLoading,
             keyboardOptions = KeyboardOptions(
@@ -167,7 +182,7 @@ fun RegisterScreen(
 
         Spacer(Modifier.height(24.dp))
         Button(
-            onClick = { viewModel.register(email, password, displayName) },
+            onClick = { viewModel.register(username, email, password, displayName) },
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp),
@@ -270,9 +285,10 @@ private fun AuthOutlinedTextField(
 
 @Composable
 private fun errorText(code: String): String = when (code) {
-    RegisterViewModel.ERROR_EMAIL_REQUIRED -> stringResource(R.string.register_error_email_required)
+    RegisterViewModel.ERROR_USERNAME_REQUIRED -> stringResource(R.string.register_error_username_required)
+    RegisterViewModel.ERROR_USERNAME_INVALID -> stringResource(R.string.register_error_username_invalid)
+    RegisterViewModel.ERROR_USERNAME_TAKEN -> stringResource(R.string.register_error_username_taken)
     RegisterViewModel.ERROR_EMAIL_INVALID -> stringResource(R.string.register_error_email_invalid)
-    RegisterViewModel.ERROR_EMAIL_TAKEN -> stringResource(R.string.register_error_email_taken)
     RegisterViewModel.ERROR_PASSWORD_REQUIRED -> stringResource(R.string.register_error_password_required)
     RegisterViewModel.ERROR_PASSWORD_TOO_SHORT -> stringResource(R.string.register_error_password_too_short)
     RegisterViewModel.ERROR_PASSWORD_INVALID -> stringResource(R.string.register_error_password_invalid)

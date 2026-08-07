@@ -37,7 +37,7 @@ fun LoginScreen(navController: NavController) {
     }
     val serverHost = remember(serverBaseUrl) { extractHost(serverBaseUrl) }
 
-    var email by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -113,9 +113,9 @@ fun LoginScreen(navController: NavController) {
 
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
-                value = email,
-                onValueChange = { email = it; error = null },
-                label = { Text("Email") },
+                value = username,
+                onValueChange = { username = it; error = null },
+                label = { Text("Username") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
@@ -139,8 +139,8 @@ fun LoginScreen(navController: NavController) {
 
             Button(
                 onClick = {
-                    if (email.isBlank() || password.isBlank()) {
-                        error = "Please enter email and password"
+                    if (username.isBlank() || password.isBlank()) {
+                        error = "Please enter username and password"
                         return@Button
                     }
 
@@ -148,7 +148,7 @@ fun LoginScreen(navController: NavController) {
                         loading = true
                         error = null
                         try {
-                            val response = api.login(LoginRequest(email.trim(), password))
+                            val response = api.login(LoginRequest(username.trim(), password))
                             Log.d("LoginScreen", "Login response: $response")
                             val auth = response.data
                             if (auth != null) {
@@ -156,7 +156,7 @@ fun LoginScreen(navController: NavController) {
                                     context = context,
                                     accessToken = auth.access_token,
                                     displayName = auth.user.display_name,
-                                    email = auth.user.email,
+                                    email = auth.user.email.orEmpty(),
                                 )
                                 val syncRepository = context.uiDeps().syncRepository()
                                 syncRepository.schedulePeriodicSync()

@@ -26,6 +26,7 @@ private val EMAIL_REGEX = Regex(
  * Field-specific validation errors surfaced from the client or backend (422).
  */
 data class RegisterFieldErrors(
+    val username: String? = null,
     val email: String? = null,
     val password: String? = null,
     val displayName: String? = null,
@@ -54,10 +55,11 @@ class RegisterViewModel @Inject constructor(
         }
     }
 
-    fun register(email: String, password: String, displayName: String) {
+    fun register(username: String, email: String, password: String, displayName: String) {
+        val trimmedUsername = username.trim().lowercase()
         val trimmedEmail = email.trim()
         val trimmedName = displayName.trim()
-        val clientErrors = validate(trimmedEmail, password, trimmedName)
+        val clientErrors = validate(trimmedUsername, trimmedEmail, password, trimmedName)
         if (clientErrors != null) {
             _state.value = RegisterUiState.FieldErrors(clientErrors)
             return
@@ -65,24 +67,26 @@ class RegisterViewModel @Inject constructor(
 
         _state.value = RegisterUiState.Loading
         viewModelScope.launch {
-            _state.value = performRegister(trimmedEmail, password, trimmedName)
+            _state.value = performRegister(trimmedUsername, trimmedEmail, password, trimmedName)
         }
     }
 
     internal suspend fun performRegister(
+        username: String,
         email: String,
         password: String,
         displayName: String,
     ): RegisterUiState {
         return try {
-            val response = api.register(RegisterRequest(email, password, displayName))
+            val normalizedEmail = email.ifBlank { null }
+            val response = api.register(RegisterRequest(username, normalizedEmail, password, displayName))
             val data = response.data
             if (data != null) {
                 SessionStore.saveSession(
                     context = context,
                     accessToken = data.access_token,
                     displayName = data.user.display_name,
-                    email = data.user.email,
+                    email = data.user.email.orEmpty(),
                     userId = data.user.id,
                 )
                 RegisterUiState.Success
@@ -100,9 +104,9 @@ class RegisterViewModel @Inject constructor(
 
     private fun mapHttpError(e: HttpException): RegisterUiState = when (e.code()) {
         409 -> RegisterUiState.FieldErrors(
-            RegisterFieldErrors(email = ERROR_EMAIL_TAKEN),
+            RegisterFieldErrors(username = ERROR_USERNAME_TAKEN),
         )
-        422 -> RegisterUiState.FieldErrors(parseFieldErrors(e))
+        400, 422 -> RegisterUiState.FieldErrors(parseFieldErrors(e))
         in 500..599 -> RegisterUiState.Error(ERROR_SERVER)
         else -> RegisterUiState.Error(ERROR_GENERIC)
     }
@@ -110,12 +114,13 @@ class RegisterViewModel @Inject constructor(
     private fun parseFieldErrors(e: HttpException): RegisterFieldErrors {
         val body = runCatching { e.response()?.errorBody()?.string() }.getOrNull().orEmpty()
         return RegisterFieldErrors(
+            username = if (body.contains("username", ignoreCase = true)) ERROR_USERNAME_INVALID else null,
             email = if (body.contains("email", ignoreCase = true)) ERROR_EMAIL_INVALID else null,
             password = if (body.contains("password", ignoreCase = true)) ERROR_PASSWORD_INVALID else null,
             displayName = if (body.contains("display", ignoreCase = true)) ERROR_DISPLAY_NAME_INVALID else null,
         ).let { errors ->
-            if (errors.email == null && errors.password == null && errors.displayName == null) {
-                RegisterFieldErrors(email = ERROR_VALIDATION_GENERIC)
+            if (errors.username == null && errors.email == null && errors.password == null && errors.displayName == null) {
+                RegisterFieldErrors(username = ERROR_VALIDATION_GENERIC)
             } else {
                 errors
             }
@@ -123,13 +128,20 @@ class RegisterViewModel @Inject constructor(
     }
 
     private fun validate(
+        username: String,
         email: String,
         password: String,
         displayName: String,
     ): RegisterFieldErrors? {
+        val usernameRegex = Regex("^[A-Za-z0-9._-]{3,40}$")
         val errors = RegisterFieldErrors(
+            username = when {
+                username.isEmpty() -> ERROR_USERNAME_REQUIRED
+                !usernameRegex.matches(username) -> ERROR_USERNAME_INVALID
+                else -> null
+            },
             email = when {
-                email.isEmpty() -> ERROR_EMAIL_REQUIRED
+                email.isEmpty() -> null
                 !EMAIL_REGEX.matches(email) -> ERROR_EMAIL_INVALID
                 else -> null
             },
@@ -143,7 +155,7 @@ class RegisterViewModel @Inject constructor(
                 else -> null
             },
         )
-        return if (errors.email == null && errors.password == null && errors.displayName == null) {
+        return if (errors.username == null && errors.email == null && errors.password == null && errors.displayName == null) {
             null
         } else {
             errors
@@ -153,9 +165,10 @@ class RegisterViewModel @Inject constructor(
     companion object {
         // Plain English fallbacks used by the ViewModel; the UI layer
         // is responsible for mapping these to localized strings.
-        internal const val ERROR_EMAIL_REQUIRED = "email_required"
+        internal const val ERROR_USERNAME_REQUIRED = "username_required"
+        internal const val ERROR_USERNAME_INVALID = "username_invalid"
+        internal const val ERROR_USERNAME_TAKEN = "username_taken"
         internal const val ERROR_EMAIL_INVALID = "email_invalid"
-        internal const val ERROR_EMAIL_TAKEN = "email_taken"
         internal const val ERROR_PASSWORD_REQUIRED = "password_required"
         internal const val ERROR_PASSWORD_TOO_SHORT = "password_too_short"
         internal const val ERROR_PASSWORD_INVALID = "password_invalid"

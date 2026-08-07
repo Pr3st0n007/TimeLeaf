@@ -52,16 +52,18 @@
     <string name="register_title">Create account</string>
     <string name="register_subtitle">Share your calendar with the people who matter.</string>
     <string name="register_label_display_name">Display name</string>
-    <string name="register_label_email">Email</string>
+    <string name="register_label_username">Username</string>
+    <string name="register_label_email_optional">Email (optional)</string>
     <string name="register_label_password">Password (min. 8 characters)</string>
     <string name="register_button">Create account</string>
     <string name="register_have_account">Already have an account? Sign in</string>
     <string name="register_link">Don\'t have an account? Create one</string>
 
     <!-- Validation / API errors -->
-    <string name="register_error_email_required">Please enter your email.</string>
+    <string name="register_error_username_required">Please choose a username.</string>
+    <string name="register_error_username_invalid">Username must be 3-40 chars and use only letters, numbers, dot, underscore or hyphen.</string>
+    <string name="register_error_username_taken">That username is already registered.</string>
     <string name="register_error_email_invalid">Please enter a valid email address.</string>
-    <string name="register_error_email_taken">That email is already registered.</string>
     <string name="register_error_password_required">Please choose a password.</string>
     <string name="register_error_password_too_short">Password must be at least 8 characters.</string>
     <string name="register_error_password_invalid">Password does not meet the requirements.</string>

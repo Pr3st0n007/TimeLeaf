@@ -19,18 +19,26 @@ data class ApiError(
     val details: Map<String, Any>?
 )
 
-data class LoginRequest(val email: String, val password: String)
-data class RegisterRequest(val email: String, val password: String, val display_name: String)
+data class LoginRequest(val username: String, val password: String)
+data class RegisterRequest(
+    val username: String,
+    val email: String? = null,
+    val password: String,
+    val display_name: String,
+)
 data class AuthResponse(val user: UserDto, val access_token: String, val expires_in: Int)
 data class TokenResponse(val access_token: String, val expires_in: Int)
 
 data class UserDto(
     val id: String,
-    val email: String,
+    val username: String,
+    val email: String?,
     val display_name: String,
+    val is_admin: Boolean = false,
     val avatar_url: String?,
     val timezone: String,
     val use_browser_timezone: Boolean = false,
+    val language: String = "en",
     val date_format: String = "auto",
     val time_format: String = "auto",
     val week_start: Int = 1,
