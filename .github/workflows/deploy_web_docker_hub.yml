@@ -1,6 +1,6 @@
 name: Deploy Web to Docker Hub
 
-'on':
+"on":
   push:
     tags:
       - "v*"

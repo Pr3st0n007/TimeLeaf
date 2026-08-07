@@ -1,6 +1,6 @@
 name: Release Docs
 
-'on':
+"on":
   workflow_dispatch:
 
 permissions:

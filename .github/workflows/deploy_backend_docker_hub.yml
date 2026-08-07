@@ -1,6 +1,6 @@
 name: Deploy Backend to Docker Hub
 
-'on':
+"on":
   push:
     tags:
       - "v*"
