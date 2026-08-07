@@ -205,6 +205,9 @@ class ProfileViewModelTest {
             return ApiResponse(data = u, error = null)
         }
 
+        override suspend fun updateMe(changes: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<UserDto> =
+            throw NotImplementedError("not used in ProfileViewModelTest")
+
         override suspend fun updateMe(changes: UpdateUserRequest): ApiResponse<UserDto> {
             calls += changes
             if (shouldThrow) throw RuntimeException("network down")
@@ -234,7 +237,11 @@ class ProfileViewModelTest {
         override suspend fun logout() = unsupported()
         override suspend fun getMe() = unsupported()
         override suspend fun getCalendars() = unsupported()
+        override suspend fun createCalendar(calendar: Map<String, @JvmSuppressWildcards Any?>) = unsupported()
+        override suspend fun updateCalendar(id: String, changes: Map<String, @JvmSuppressWildcards Any?>) = unsupported()
+        override suspend fun deleteCalendar(id: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
         override suspend fun getEvents(calendarId: String, start: String, end: String) = unsupported()
+        override suspend fun searchEvents(query: String, limit: Int) = unsupported()
         override suspend fun createEvent(event: Map<String, Any?>) = unsupported()
         override suspend fun updateEvent(id: String, scope: String, occurrenceStart: String?, changes: Map<String, Any?>) = unsupported()
         override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?) = unsupported()
@@ -242,9 +249,28 @@ class ProfileViewModelTest {
         override suspend fun getEventAttachments(eventId: String) = unsupported()
         override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = unsupported()
         override suspend fun createTask(task: Map<String, Any?>) = unsupported()
-        override suspend fun updateTask(id: String, changes: Map<String, Any?>) = unsupported()
+        override suspend fun updateTask(
+            id: String,
+            scope: String,
+            occurrenceDueDate: String?,
+            changes: Map<String, @JvmSuppressWildcards Any?>,
+        ) = unsupported()
         override suspend fun deleteTask(id: String) = unsupported()
+        override suspend fun getSubtasks(taskId: String) = unsupported()
+        override suspend fun createSubtask(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>) = unsupported()
+        override suspend fun updateSubtask(taskId: String, subId: String, body: Map<String, @JvmSuppressWildcards Any?>) = unsupported()
+        override suspend fun deleteSubtask(taskId: String, subId: String) = unsupported()
+        override suspend fun getTaskComments(taskId: String, limit: Int, offset: Int) = unsupported()
+        override suspend fun createTaskComment(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>) = unsupported()
+        override suspend fun updateTaskComment(taskId: String, commentId: String, body: Map<String, @JvmSuppressWildcards Any?>) = unsupported()
+        override suspend fun deleteTaskComment(taskId: String, commentId: String) = unsupported()
         override suspend fun getChanges(updatedAfter: String) = unsupported()
+        override suspend fun getCalendarMembers(id: String) = unsupported()
+        override suspend fun updateMemberRole(id: String, memberId: String, body: Map<String, String>) = unsupported()
+        override suspend fun removeMember(id: String, memberId: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+        override suspend fun inviteUser(id: String, body: Map<String, String>) = unsupported()
+        override suspend fun getPendingInvites() = unsupported()
+        override suspend fun respondToInvite(id: String, inviteId: String, body: Map<String, String>) = unsupported()
         override suspend fun getNotifications() = unsupported()
         override suspend fun markNotificationRead(id: String) = unsupported()
         override suspend fun markAllNotificationsRead() = unsupported()
@@ -258,6 +284,10 @@ class ProfileViewModelTest {
         override suspend fun getEventReactions(eventId: String) = unsupported()
         override suspend fun addEventReaction(eventId: String, request: com.timeleaf.data.network.AddReactionRequest) = unsupported()
         override suspend fun removeEventReaction(eventId: String, emoji: String) = unsupported()
+        override suspend fun getMemos(calendarId: String) = unsupported()
+        override suspend fun createMemo(calendarId: String, request: com.timeleaf.data.network.CreateMemoRequest) = unsupported()
+        override suspend fun updateMemo(id: String, request: com.timeleaf.data.network.UpdateMemoRequest) = unsupported()
+        override suspend fun deleteMemo(id: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
     }
 
     private class FakeAvatarStore : AvatarStore {

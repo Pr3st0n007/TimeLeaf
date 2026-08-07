@@ -316,10 +316,17 @@ private class FakeEventApi : TimeLeafApi {
     override suspend fun logout(): ApiResponse<Map<String, String>> = unsupported()
     override suspend fun getMe(): ApiResponse<UserDto> = unsupported()
     override suspend fun getUsersMe(): ApiResponse<UserDto> = unsupported()
+    override suspend fun updateMe(changes: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<UserDto> = unsupported()
     override suspend fun updateMe(changes: com.timeleaf.data.network.UpdateUserRequest): ApiResponse<UserDto> = unsupported()
     override suspend fun getCalendars(): ApiResponse<List<CalendarDto>> = unsupported()
+    override suspend fun createCalendar(calendar: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<CalendarDto> = unsupported()
+    override suspend fun updateCalendar(id: String, changes: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<CalendarDto> = unsupported()
+    override suspend fun deleteCalendar(id: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
 
     override suspend fun getEvents(calendarId: String, start: String, end: String): ApiResponse<List<EventDto>> =
+        ApiResponse(emptyList(), null)
+
+    override suspend fun searchEvents(query: String, limit: Int): ApiResponse<List<EventDto>> =
         ApiResponse(emptyList(), null)
 
     override suspend fun createEvent(event: Map<String, Any?>): ApiResponse<EventDto> {
@@ -356,9 +363,28 @@ private class FakeEventApi : TimeLeafApi {
 
     override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = ApiResponse(emptyList<TaskDto>(), null)
     override suspend fun createTask(task: Map<String, Any?>): ApiResponse<TaskDto> = unsupported()
-    override suspend fun updateTask(id: String, changes: Map<String, Any?>): ApiResponse<TaskDto> = unsupported()
+    override suspend fun updateTask(
+        id: String,
+        scope: String,
+        occurrenceDueDate: String?,
+        changes: Map<String, @JvmSuppressWildcards Any?>,
+    ): ApiResponse<TaskDto> = unsupported()
     override suspend fun deleteTask(id: String): ApiResponse<Map<String, String>> = unsupported()
+    override suspend fun getSubtasks(taskId: String): ApiResponse<com.timeleaf.data.network.SubtasksResponse> = unsupported()
+    override suspend fun createSubtask(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<com.timeleaf.data.network.SubtaskDto> = unsupported()
+    override suspend fun updateSubtask(taskId: String, subId: String, body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<com.timeleaf.data.network.SubtaskDto> = unsupported()
+    override suspend fun deleteSubtask(taskId: String, subId: String): ApiResponse<Map<String, String>> = unsupported()
+    override suspend fun getTaskComments(taskId: String, limit: Int, offset: Int): ApiResponse<com.timeleaf.data.network.TaskCommentsResponse> = unsupported()
+    override suspend fun createTaskComment(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<com.timeleaf.data.network.TaskCommentDto> = unsupported()
+    override suspend fun updateTaskComment(taskId: String, commentId: String, body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<com.timeleaf.data.network.TaskCommentDto> = unsupported()
+    override suspend fun deleteTaskComment(taskId: String, commentId: String): ApiResponse<Map<String, String>> = unsupported()
     override suspend fun getChanges(updatedAfter: String): ApiResponse<SyncChanges> = unsupported()
+    override suspend fun getCalendarMembers(id: String): ApiResponse<com.timeleaf.data.network.MembersResponse> = unsupported()
+    override suspend fun updateMemberRole(id: String, memberId: String, body: Map<String, String>): ApiResponse<com.timeleaf.data.network.CalendarMemberDto> = unsupported()
+    override suspend fun removeMember(id: String, memberId: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+    override suspend fun inviteUser(id: String, body: Map<String, String>): ApiResponse<com.timeleaf.data.network.CalendarMemberDto> = unsupported()
+    override suspend fun getPendingInvites(): ApiResponse<com.timeleaf.data.network.PendingInvitesResponse> = unsupported()
+    override suspend fun respondToInvite(id: String, inviteId: String, body: Map<String, String>): ApiResponse<com.timeleaf.data.network.CalendarMemberDto> = unsupported()
     override suspend fun getNotifications(): ApiResponse<List<NotificationDto>> = ApiResponse(emptyList(), null)
     override suspend fun markNotificationRead(id: String): ApiResponse<NotificationDto> = unsupported()
     override suspend fun markAllNotificationsRead(): ApiResponse<Map<String, Any?>> = unsupported()
@@ -372,6 +398,10 @@ private class FakeEventApi : TimeLeafApi {
     override suspend fun getEventReactions(eventId: String): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> = unsupported()
     override suspend fun addEventReaction(eventId: String, request: com.timeleaf.data.network.AddReactionRequest): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> = unsupported()
     override suspend fun removeEventReaction(eventId: String, emoji: String): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> = unsupported()
+    override suspend fun getMemos(calendarId: String): ApiResponse<List<com.timeleaf.data.network.MemoDto>> = unsupported()
+    override suspend fun createMemo(calendarId: String, request: com.timeleaf.data.network.CreateMemoRequest): ApiResponse<com.timeleaf.data.network.MemoDto> = unsupported()
+    override suspend fun updateMemo(id: String, request: com.timeleaf.data.network.UpdateMemoRequest): ApiResponse<com.timeleaf.data.network.MemoDto> = unsupported()
+    override suspend fun deleteMemo(id: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
 
     private fun <T> unsupported(): ApiResponse<T> = throw UnsupportedOperationException("not used in tests")
 }

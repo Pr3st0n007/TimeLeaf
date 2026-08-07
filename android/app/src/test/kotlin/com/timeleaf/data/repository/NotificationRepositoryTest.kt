@@ -166,9 +166,14 @@ private class FakeApi : TimeLeafApi {
     override suspend fun logout() = error("not used")
     override suspend fun getMe() = error("not used")
     override suspend fun getUsersMe() = error("not used")
+    override suspend fun updateMe(changes: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
     override suspend fun updateMe(changes: com.timeleaf.data.network.UpdateUserRequest) = error("not used")
     override suspend fun getCalendars() = error("not used")
+    override suspend fun createCalendar(calendar: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun updateCalendar(id: String, changes: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun deleteCalendar(id: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
     override suspend fun getEvents(calendarId: String, start: String, end: String) = error("not used")
+    override suspend fun searchEvents(query: String, limit: Int) = error("not used")
     override suspend fun createEvent(event: Map<String, Any?>) = error("not used")
     override suspend fun updateEvent(id: String, scope: String, occurrenceStart: String?, changes: Map<String, Any?>) = error("not used")
     override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?) = error("not used")
@@ -176,9 +181,28 @@ private class FakeApi : TimeLeafApi {
     override suspend fun getEventAttachments(eventId: String) = error("not used")
     override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = error("not used")
     override suspend fun createTask(task: Map<String, Any?>) = error("not used")
-    override suspend fun updateTask(id: String, changes: Map<String, Any?>) = error("not used")
+    override suspend fun updateTask(
+        id: String,
+        scope: String,
+        occurrenceDueDate: String?,
+        changes: Map<String, @JvmSuppressWildcards Any?>,
+    ) = error("not used")
     override suspend fun deleteTask(id: String) = error("not used")
+    override suspend fun getSubtasks(taskId: String) = error("not used")
+    override suspend fun createSubtask(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun updateSubtask(taskId: String, subId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun deleteSubtask(taskId: String, subId: String) = error("not used")
+    override suspend fun getTaskComments(taskId: String, limit: Int, offset: Int) = error("not used")
+    override suspend fun createTaskComment(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun updateTaskComment(taskId: String, commentId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun deleteTaskComment(taskId: String, commentId: String) = error("not used")
     override suspend fun getChanges(updatedAfter: String): ApiResponse<SyncChanges> = error("not used")
+    override suspend fun getCalendarMembers(id: String) = error("not used")
+    override suspend fun updateMemberRole(id: String, memberId: String, body: Map<String, String>) = error("not used")
+    override suspend fun removeMember(id: String, memberId: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+    override suspend fun inviteUser(id: String, body: Map<String, String>) = error("not used")
+    override suspend fun getPendingInvites() = error("not used")
+    override suspend fun respondToInvite(id: String, inviteId: String, body: Map<String, String>) = error("not used")
 
     override suspend fun getNotifications(): ApiResponse<List<NotificationDto>> = notificationsResponse
 
@@ -216,6 +240,10 @@ private class FakeApi : TimeLeafApi {
         throw UnsupportedOperationException("not used in tests")
     override suspend fun removeEventReaction(eventId: String, emoji: String): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> =
         throw UnsupportedOperationException("not used in tests")
+    override suspend fun getMemos(calendarId: String) = error("not used")
+    override suspend fun createMemo(calendarId: String, request: com.timeleaf.data.network.CreateMemoRequest) = error("not used")
+    override suspend fun updateMemo(id: String, request: com.timeleaf.data.network.UpdateMemoRequest) = error("not used")
+    override suspend fun deleteMemo(id: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
 }
 
 private class FakeNotificationDao : NotificationDao {

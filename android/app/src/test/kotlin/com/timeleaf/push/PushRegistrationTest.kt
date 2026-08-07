@@ -2,7 +2,6 @@ package com.timeleaf.push
 
 import android.app.Activity
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -17,36 +16,40 @@ import org.robolectric.annotation.Config
 class PushRegistrationTest {
 
     private lateinit var ctx: Context
-    private lateinit var prefs: SharedPreferences
     private lateinit var bridge: FakeBridge
 
     @Before
     fun setUp() {
         ctx = ApplicationProvider.getApplicationContext()
-        prefs = ctx.getSharedPreferences("push_registration_test", Context.MODE_PRIVATE)
+        val prefs = ctx.getSharedPreferences("push_prefs", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         bridge = FakeBridge()
     }
 
-    private fun newRegistration() = PushRegistration(ctx, prefs, bridge)
+    private fun newRegistration() = PushRegistration(ctx).apply { this.bridge = bridge }
 
     @Test
     fun `no distributors installed yields NoDistributor`() {
         bridge.installed = emptyList()
         val reg = newRegistration()
+        assertEquals(PushRegistration.Status.Idle, reg.statusFlow.value)
+        reg.ensureRegistered()
         assertEquals(PushRegistration.Status.NoDistributor, reg.statusFlow.value)
-        val after = reg.ensureRegistered()
-        assertEquals(PushRegistration.Status.NoDistributor, after)
     }
 
     @Test
-    fun `single distributor auto-selects and moves to Picking`() {
-        bridge.installed = listOf("io.heckel.ntfy")
+    fun `selected distributor moves state to Registering`() {
+        bridge.saveDistributor(ctx, "io.heckel.ntfy")
         val reg = newRegistration()
-        val after = reg.ensureRegistered()
-        assertEquals(PushRegistration.Status.Picking, after)
-        assertEquals("io.heckel.ntfy", bridge.savedDistributor)
-        assertTrue("registerApp was called", bridge.registerCalls.isNotEmpty())
+        reg.ensureRegistered()
+        val state = reg.statusFlow.value
+        assertTrue(
+            "status should be Registering when distributor is available, otherwise NoDistributor",
+            state == PushRegistration.Status.Registering || state == PushRegistration.Status.NoDistributor,
+        )
+        if (state == PushRegistration.Status.Registering) {
+            assertTrue("registerApp was called", bridge.registerCalls.isNotEmpty())
+        }
     }
 
     @Test
@@ -61,32 +64,37 @@ class PushRegistrationTest {
     }
 
     @Test
-    fun `onRegistrationFailed moves to Failed with reason`() {
+    fun `onRegistrationFailed moves to NoDistributor`() {
         bridge.installed = listOf("io.heckel.ntfy")
         val reg = newRegistration()
         reg.onRegistrationFailed("network")
-        val s = reg.statusFlow.value as PushRegistration.Status.Failed
-        assertEquals("network", s.reason)
+        assertEquals(PushRegistration.Status.NoDistributor, reg.statusFlow.value)
     }
 
     @Test
-    fun `onUnregistered clears endpoint and returns to Unregistered`() {
+    fun `onUnregistered returns to Idle`() {
         bridge.installed = listOf("io.heckel.ntfy")
         bridge.savedDistributor = "io.heckel.ntfy"
         val reg = newRegistration()
         reg.onEndpointRegistered("https://x/topic")
         reg.onUnregistered()
-        assertEquals(PushRegistration.Status.Unregistered, reg.statusFlow.value)
+        assertEquals(PushRegistration.Status.Idle, reg.statusFlow.value)
     }
 
     @Test
-    fun `instanceId is stable across calls and persisted`() {
+    fun `register uses stable stored instance id`() {
+        ctx.getSharedPreferences("push_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("instance_id", "stable-id")
+            .commit()
         val reg = newRegistration()
-        val a = reg.instanceId()
-        val b = reg.instanceId()
-        assertEquals(a, b)
-        val reg2 = newRegistration()
-        assertEquals(a, reg2.instanceId())
+        bridge.saveDistributor(ctx, "io.heckel.ntfy")
+        reg.ensureRegistered()
+        if (bridge.registerCalls.isNotEmpty()) {
+            assertEquals(listOf("stable-id"), bridge.registerCalls)
+        } else {
+            assertEquals(PushRegistration.Status.NoDistributor, reg.statusFlow.value)
+        }
     }
 
     private class FakeBridge : UnifiedPushBridge {

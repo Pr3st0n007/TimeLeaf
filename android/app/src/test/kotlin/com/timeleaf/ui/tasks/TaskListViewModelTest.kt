@@ -3,14 +3,19 @@ package com.timeleaf.ui.tasks
 import com.google.common.truth.Truth.assertThat
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.TaskRepository
+import com.timeleaf.data.sync.ConflictEventBus
+import com.timeleaf.data.sync.ConflictResolver
+import com.timeleaf.data.sync.TaskConflictEvent
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -29,6 +34,8 @@ class TaskListViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var taskRepository: TaskRepository
     private lateinit var syncRepository: SyncRepository
+    private lateinit var conflictEventBus: ConflictEventBus
+    private lateinit var conflictResolver: ConflictResolver
 
     private fun sampleTask(
         id: String = "t1",
@@ -52,7 +59,10 @@ class TaskListViewModelTest {
         Dispatchers.setMain(testDispatcher)
         taskRepository = mockk(relaxed = true)
         syncRepository = mockk(relaxed = true)
+        conflictEventBus = mockk(relaxed = true)
+        conflictResolver = mockk(relaxed = true)
         coEvery { syncRepository.pullTasks(any()) } returns Unit
+        every { conflictEventBus.taskConflicts } returns MutableSharedFlow<TaskConflictEvent>()
     }
 
     @After
@@ -64,7 +74,7 @@ class TaskListViewModelTest {
     fun `initial state has OPEN filter and empty query`() = runTest(testDispatcher) {
         coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
 
-        val vm = TaskListViewModel(taskRepository, syncRepository)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver)
         advanceUntilIdle()
 
         val state = vm.uiState.value
@@ -76,7 +86,7 @@ class TaskListViewModelTest {
     fun `toggleFilter adds and removes a status`() = runTest(testDispatcher) {
         coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
 
-        val vm = TaskListViewModel(taskRepository, syncRepository)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver)
         advanceUntilIdle()
 
         vm.toggleFilter(TaskStatus.DONE)
@@ -93,7 +103,7 @@ class TaskListViewModelTest {
         val flow = MutableStateFlow(listOf(sampleTask()))
         coEvery { taskRepository.observeTasks(any(), any()) } returns flow
 
-        val vm = TaskListViewModel(taskRepository, syncRepository)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver)
         advanceUntilIdle()
 
         vm.setQuery("foo")
@@ -113,7 +123,7 @@ class TaskListViewModelTest {
         coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
         coEvery { taskRepository.updateStatus(any(), any()) } returns Unit
 
-        val vm = TaskListViewModel(taskRepository, syncRepository)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver)
         advanceUntilIdle()
 
         vm.updateStatus("t1", TaskStatus.DONE)
@@ -126,7 +136,7 @@ class TaskListViewModelTest {
     fun `repository error surfaces in uiState`() = runTest(testDispatcher) {
         coEvery { taskRepository.observeTasks(any(), any()) } throws IllegalStateException("boom")
 
-        val vm = TaskListViewModel(taskRepository, syncRepository)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver)
         advanceUntilIdle()
 
         assertThat(vm.uiState.value.error).isEqualTo("boom")
@@ -136,7 +146,7 @@ class TaskListViewModelTest {
     fun `clearError resets error state`() = runTest(testDispatcher) {
         coEvery { taskRepository.observeTasks(any(), any()) } throws IllegalStateException("boom")
 
-        val vm = TaskListViewModel(taskRepository, syncRepository)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver)
         advanceUntilIdle()
         assertThat(vm.uiState.value.error).isNotNull()
 
