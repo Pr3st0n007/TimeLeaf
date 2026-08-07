@@ -98,6 +98,24 @@ export function AdminSettings() {
     },
   });
 
+  const deleteUserMut = useMutation({
+    mutationFn: (userId: string) => getApiClient().delete<{ message: string }>(`/api/v1/admin/users/${userId}`),
+    onSuccess: (res) => {
+      if (res.error) {
+        setErrorMessage(res.error.message);
+        setSavedMessage(null);
+        return;
+      }
+      setErrorMessage(null);
+      setSavedMessage(tr('admin.userDeleted'));
+      usersQuery.refetch();
+    },
+    onError: () => {
+      setErrorMessage(tr('admin.failedDeleteUser'));
+      setSavedMessage(null);
+    },
+  });
+
   const settings = settingsQuery.data?.data;
   const loading = settingsQuery.isLoading;
   const users = usersQuery.data?.data?.items ?? [];
@@ -231,6 +249,7 @@ export function AdminSettings() {
               ) : (
                 users.map((user) => {
                   const pending = resetPasswordMut.isPending && resetPasswordMut.variables?.userId === user.id;
+                  const deletePending = deleteUserMut.isPending && deleteUserMut.variables === user.id;
                   return (
                     <div key={user.id} className="rounded-md border border-gray-200 p-3">
                       <div className="flex flex-wrap items-center gap-2">
@@ -261,6 +280,21 @@ export function AdminSettings() {
                           className="bg-slate-800 text-white px-3 py-2 rounded text-sm hover:bg-slate-900 disabled:opacity-50"
                         >
                           {pending ? tr('admin.resettingPassword') : tr('admin.resetPassword')}
+                        </button>
+                        <button
+                          onClick={() => {
+                            const confirmed = window.confirm(tr('admin.confirmDeleteUser').replace('{username}', user.username));
+                            if (!confirmed) {
+                              return;
+                            }
+                            setSavedMessage(null);
+                            setErrorMessage(null);
+                            deleteUserMut.mutate(user.id);
+                          }}
+                          disabled={deletePending}
+                          className="bg-red-600 text-white px-3 py-2 rounded text-sm hover:bg-red-700 disabled:opacity-50"
+                        >
+                          {deletePending ? tr('admin.deletingUser') : tr('admin.deleteUser')}
                         </button>
                       </div>
                     </div>

@@ -1,6 +1,8 @@
 import { getDb } from '../db/index.js';
 import type { DateFormat, Language, TimeFormat, WeekStart } from '@timeleaf/shared';
 
+export type DeleteUserStatus = 'deleted' | 'not_found' | 'last_admin';
+
 export interface DbUserPublic {
   id: string;
   username: string;
@@ -91,4 +93,141 @@ export async function listUsersForAdmin(limit = 100): Promise<DbUserPublic[]> {
     ORDER BY created_at DESC
     LIMIT ${limit}
   `;
+}
+
+export async function deleteUserWithOwnedData(userId: string): Promise<DeleteUserStatus> {
+  const sql = getDb();
+
+  return sql.begin(async (tx) => {
+    const userRows = await tx<{ id: string; is_admin: boolean }[]>`
+      SELECT id, is_admin
+      FROM users
+      WHERE id = ${userId}
+      LIMIT 1
+      FOR UPDATE
+    `;
+    const user = userRows[0];
+    if (!user) {
+      return 'not_found' as const;
+    }
+
+    if (user.is_admin) {
+      const adminRows = await tx<{ count: number }[]>`
+        SELECT COUNT(*)::int AS count
+        FROM users
+        WHERE is_admin = TRUE AND id <> ${userId}
+      `;
+      if ((adminRows[0]?.count ?? 0) === 0) {
+        return 'last_admin' as const;
+      }
+    }
+
+    const ownedCalendars = await tx<{ calendar_id: string; fallback_owner_id: string | null }[]>`
+      SELECT
+        c.id AS calendar_id,
+        (
+          SELECT cm.user_id
+          FROM calendar_members cm
+          WHERE cm.calendar_id = c.id
+            AND cm.role = 'owner'
+            AND cm.accepted_at IS NOT NULL
+            AND cm.user_id <> ${userId}
+          ORDER BY cm.created_at ASC, cm.invited_at ASC, cm.user_id ASC
+          LIMIT 1
+        ) AS fallback_owner_id
+      FROM calendars c
+      WHERE c.owner_id = ${userId} AND c.deleted_at IS NULL
+      ORDER BY c.created_at ASC
+    `;
+
+    for (const calendar of ownedCalendars) {
+      if (calendar.fallback_owner_id) {
+        await tx`
+          UPDATE calendars
+          SET owner_id = ${calendar.fallback_owner_id}, updated_at = now()
+          WHERE id = ${calendar.calendar_id}
+        `;
+
+        await tx`
+          UPDATE events
+          SET created_by = ${calendar.fallback_owner_id}, updated_at = now()
+          WHERE calendar_id = ${calendar.calendar_id} AND created_by = ${userId}
+        `;
+      } else {
+        await tx`
+          UPDATE tasks
+          SET linked_event_id = NULL, updated_at = now()
+          WHERE linked_event_id IN (
+            SELECT id FROM events WHERE calendar_id = ${calendar.calendar_id}
+          )
+        `;
+
+        await tx`
+          DELETE FROM event_attendees
+          WHERE event_id IN (SELECT id FROM events WHERE calendar_id = ${calendar.calendar_id})
+        `;
+
+        await tx`DELETE FROM tasks WHERE calendar_id = ${calendar.calendar_id}`;
+        await tx`DELETE FROM memos WHERE calendar_id = ${calendar.calendar_id}`;
+        await tx`DELETE FROM events WHERE calendar_id = ${calendar.calendar_id}`;
+        await tx`DELETE FROM calendar_members WHERE calendar_id = ${calendar.calendar_id}`;
+        await tx`DELETE FROM calendars WHERE id = ${calendar.calendar_id}`;
+      }
+    }
+
+    const remainingCreatedEvents = await tx<{ id: string; fallback_owner_id: string | null }[]>`
+      SELECT
+        e.id,
+        (
+          SELECT cm.user_id
+          FROM calendar_members cm
+          WHERE cm.calendar_id = e.calendar_id
+            AND cm.role = 'owner'
+            AND cm.accepted_at IS NOT NULL
+            AND cm.user_id <> ${userId}
+          ORDER BY cm.created_at ASC, cm.invited_at ASC, cm.user_id ASC
+          LIMIT 1
+        ) AS fallback_owner_id
+      FROM events e
+      JOIN calendars c ON c.id = e.calendar_id
+      WHERE e.created_by = ${userId}
+        AND c.deleted_at IS NULL
+    `;
+
+    for (const event of remainingCreatedEvents) {
+      if (event.fallback_owner_id) {
+        await tx`
+          UPDATE events
+          SET created_by = ${event.fallback_owner_id}, updated_at = now()
+          WHERE id = ${event.id}
+        `;
+      } else {
+        await tx`
+          UPDATE tasks
+          SET linked_event_id = NULL, updated_at = now()
+          WHERE linked_event_id = ${event.id}
+        `;
+        await tx`DELETE FROM event_attendees WHERE event_id = ${event.id}`;
+        await tx`DELETE FROM events WHERE id = ${event.id}`;
+      }
+    }
+
+    await tx`DELETE FROM task_subtasks WHERE created_by = ${userId}`;
+    await tx`DELETE FROM task_comments WHERE created_by = ${userId}`;
+    await tx`DELETE FROM tasks WHERE created_by = ${userId}`;
+    await tx`UPDATE tasks SET assigned_to = NULL, updated_at = now() WHERE assigned_to = ${userId}`;
+    await tx`DELETE FROM memos WHERE author_id = ${userId}`;
+    await tx`DELETE FROM event_attachments WHERE uploaded_by = ${userId}`;
+    await tx`DELETE FROM event_attendees WHERE user_id = ${userId}`;
+    await tx`DELETE FROM notifications WHERE user_id = ${userId}`;
+    await tx`DELETE FROM refresh_tokens WHERE user_id = ${userId}`;
+    await tx`DELETE FROM calendar_members WHERE user_id = ${userId}`;
+
+    const deleted = await tx<{ id: string }[]>`
+      DELETE FROM users
+      WHERE id = ${userId}
+      RETURNING id
+    `;
+    return deleted.length > 0 ? ('deleted' as const) : ('not_found' as const);
+  });
 }

@@ -110,4 +110,24 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       throw err;
     }
   });
+
+  fastify.delete('/api/v1/admin/users/:id', async (request, reply) => {
+    const parsedParams = UserIdParamsSchema.safeParse(request.params);
+    if (!parsedParams.success) {
+      return reply.status(422).send({
+        data: null,
+        error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsedParams.error.flatten() },
+      });
+    }
+
+    try {
+      const result = await service.deleteUser(parsedParams.data.id);
+      return reply.send({ data: result, error: null });
+    } catch (err) {
+      if (err instanceof AppError) {
+        return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      }
+      throw err;
+    }
+  });
 };

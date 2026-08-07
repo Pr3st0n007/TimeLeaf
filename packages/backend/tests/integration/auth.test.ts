@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
-import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
 import type { FastifyInstance } from 'fastify';
 
@@ -225,6 +225,131 @@ describe('Admin registration controls', () => {
       payload: { username: 'new_user', email: 'new@example.com', password: 'Password123!', display_name: 'New User' },
     });
     expect(allowedRegister.statusCode).toBe(201);
+  });
+
+  it('deletes an existing user, removes owned objects, and transfers shared-calendar events to the oldest owner', async () => {
+    const sql = getTestDb();
+    const setup = await app.inject({
+      method: 'POST',
+      url: '/api/v1/setup/bootstrap',
+      payload: {
+        username: 'admin',
+        email: 'admin@example.com',
+        password: 'Password123!',
+        display_name: 'Admin User',
+        timezone: 'UTC',
+        calendar_name: 'Family',
+        calendar_color: '#2E6F40',
+        allow_self_registration: false,
+      },
+    });
+    const adminAccessToken = JSON.parse(setup.body).data.access_token as string;
+
+    const oldestOwner = await createTestUser({ username: 'oldest_owner', display_name: 'Oldest Owner' });
+    const secondOwner = await createTestUser({ username: 'second_owner', display_name: 'Second Owner' });
+    const target = await createTestUser({ username: 'delete_target', display_name: 'Delete Target' });
+
+    const [sharedCalendar] = await sql<{ id: string }[]>`
+      INSERT INTO calendars (owner_id, name, color, is_default, default_event_duration_minutes, default_event_start_hour)
+      VALUES (${oldestOwner.id}, 'Shared Calendar', '#2E6F40', FALSE, 60, 12)
+      RETURNING id
+    `;
+    const [privateCalendar] = await sql<{ id: string }[]>`
+      INSERT INTO calendars (owner_id, name, color, is_default, default_event_duration_minutes, default_event_start_hour)
+      VALUES (${target.id}, 'Private Calendar', '#2E6F40', FALSE, 60, 12)
+      RETURNING id
+    `;
+
+    const oldestOwnerAcceptedAt = new Date('2026-01-01T08:00:00.000Z');
+    const secondOwnerAcceptedAt = new Date('2026-01-02T08:00:00.000Z');
+    const targetAcceptedAt = new Date('2026-01-03T08:00:00.000Z');
+
+    await sql`
+      INSERT INTO calendar_members (calendar_id, user_id, role, invited_at, accepted_at, created_at, updated_at)
+      VALUES
+        (${sharedCalendar.id}, ${oldestOwner.id}, 'owner', ${oldestOwnerAcceptedAt}, ${oldestOwnerAcceptedAt}, ${oldestOwnerAcceptedAt}, ${oldestOwnerAcceptedAt}),
+        (${sharedCalendar.id}, ${secondOwner.id}, 'owner', ${secondOwnerAcceptedAt}, ${secondOwnerAcceptedAt}, ${secondOwnerAcceptedAt}, ${secondOwnerAcceptedAt}),
+        (${sharedCalendar.id}, ${target.id}, 'member', ${targetAcceptedAt}, ${targetAcceptedAt}, ${targetAcceptedAt}, ${targetAcceptedAt}),
+        (${privateCalendar.id}, ${target.id}, 'owner', ${targetAcceptedAt}, ${targetAcceptedAt}, ${targetAcceptedAt}, ${targetAcceptedAt})
+    `;
+
+    const [sharedEvent] = await sql<{ id: string }[]>`
+      INSERT INTO events (calendar_id, created_by, title, start_at, end_at)
+      VALUES (
+        ${sharedCalendar.id},
+        ${target.id},
+        'Shared Event By Target',
+        ${new Date('2026-06-01T09:00:00.000Z')},
+        ${new Date('2026-06-01T10:00:00.000Z')}
+      )
+      RETURNING id
+    `;
+    await sql`
+      INSERT INTO events (calendar_id, created_by, title, start_at, end_at)
+      VALUES (
+        ${privateCalendar.id},
+        ${target.id},
+        'Private Event By Target',
+        ${new Date('2026-06-02T09:00:00.000Z')},
+        ${new Date('2026-06-02T10:00:00.000Z')}
+      )
+    `;
+
+    const removeUser = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/admin/users/${target.id}`,
+      headers: { authorization: `Bearer ${adminAccessToken}` },
+    });
+
+    expect(removeUser.statusCode).toBe(200);
+
+    const targetRows = await sql<{ id: string }[]>`SELECT id FROM users WHERE id = ${target.id}`;
+    expect(targetRows).toHaveLength(0);
+
+    const sharedEventRows = await sql<{ created_by: string }[]>`
+      SELECT created_by FROM events WHERE id = ${sharedEvent.id}
+    `;
+    expect(sharedEventRows).toHaveLength(1);
+    expect(sharedEventRows[0].created_by).toBe(oldestOwner.id);
+
+    const privateCalendarRows = await sql<{ id: string }[]>`
+      SELECT id FROM calendars WHERE id = ${privateCalendar.id}
+    `;
+    expect(privateCalendarRows).toHaveLength(0);
+
+    const remainingTargetMemberships = await sql<{ id: string }[]>`
+      SELECT id FROM calendar_members WHERE user_id = ${target.id}
+    `;
+    expect(remainingTargetMemberships).toHaveLength(0);
+  });
+
+  it('prevents deleting the last admin user', async () => {
+    const setup = await app.inject({
+      method: 'POST',
+      url: '/api/v1/setup/bootstrap',
+      payload: {
+        username: 'admin',
+        email: 'admin@example.com',
+        password: 'Password123!',
+        display_name: 'Admin User',
+        timezone: 'UTC',
+        calendar_name: 'Family',
+        calendar_color: '#2E6F40',
+        allow_self_registration: false,
+      },
+    });
+    const adminAccessToken = JSON.parse(setup.body).data.access_token as string;
+    const adminId = JSON.parse(setup.body).data.user.id as string;
+
+    const removeAdmin = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/admin/users/${adminId}`,
+      headers: { authorization: `Bearer ${adminAccessToken}` },
+    });
+
+    expect(removeAdmin.statusCode).toBe(409);
+    const body = JSON.parse(removeAdmin.body);
+    expect(body.error?.message).toBe('Cannot delete the last admin user');
   });
 });
 

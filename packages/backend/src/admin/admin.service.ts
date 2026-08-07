@@ -63,3 +63,14 @@ export async function resetUserPassword(userId: string, password: string) {
 
   return { message: 'Password reset successfully' };
 }
+
+export async function deleteUser(userId: string) {
+  const status = await usersRepo.deleteUserWithOwnedData(userId);
+  if (status === 'not_found') {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'User not found', 404);
+  }
+  if (status === 'last_admin') {
+    throw new AppError(ErrorCodes.CONFLICT, 'Cannot delete the last admin user', 409);
+  }
+  return { message: 'User deleted successfully' };
+}
