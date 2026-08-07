@@ -1,4 +1,5 @@
 'use client';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { LoginSchema } from '@timeleaf/shared';
@@ -6,6 +7,7 @@ import type { Login } from '@timeleaf/shared';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth.store';
 import type { User, ApiResponse } from '@timeleaf/shared';
+import { fetchSetupStatus } from '@/lib/setup-status';
 
 type LoginResponse = { user: User; access_token: string; expires_in: number };
 
@@ -13,9 +15,27 @@ export default function LoginPage() {
   const router = useRouter();
   const setUser = useAuthStore((s) => s.setUser);
   const setToken = useAuthStore((s) => s.setAccessToken);
+  const [allowSelfRegistration, setAllowSelfRegistration] = useState<boolean>(false);
   const { register, handleSubmit, formState: { errors, isSubmitting }, setError } = useForm<Login>({
     resolver: zodResolver(LoginSchema),
   });
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const status = await fetchSetupStatus();
+      if (cancelled || !status) return;
+      if (status.needs_setup) {
+        router.replace('/setup');
+        return;
+      }
+      setAllowSelfRegistration(status.allow_self_registration);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   const onSubmit = async (data: Login) => {
     const normalized = {
@@ -68,9 +88,15 @@ export default function LoginPage() {
           <button type="submit" disabled={isSubmitting} className="w-full bg-green-600 text-white py-2 rounded-md hover:bg-green-700 disabled:opacity-50">
             {isSubmitting ? 'Signing in...' : 'Sign In'}
           </button>
-          <p className="text-center text-sm text-gray-600">
-            No account? <a href="/register" className="text-green-600 hover:underline">Register</a>
-          </p>
+          {allowSelfRegistration ? (
+            <p className="text-center text-sm text-gray-600">
+              No account? <a href="/register" className="text-green-600 hover:underline">Register</a>
+            </p>
+          ) : (
+            <p className="text-center text-sm text-gray-600">
+              Need access? Ask an admin to add your account.
+            </p>
+          )}
         </form>
       </div>
     </div>

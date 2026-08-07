@@ -60,7 +60,21 @@ pnpm --filter @timeleaf/backend dev
 
 # Start web in dev mode
 pnpm --filter @timeleaf/web dev
+
+# Open http://localhost:3001/setup for first-run bootstrap
+# (create first admin + initial calendar)
 ```
+
+### First-Run Setup and Registration Policy
+
+- On a fresh installation, user registration is blocked until initial setup is completed.
+- Initial setup is completed at `/setup` and creates:
+    - the first global admin user
+    - the initial calendar
+    - the initial registration policy
+- After setup, admins can control registration in Settings > Admin:
+    - `allow self-registration` enabled: users can register via `/register`
+    - disabled: all users must be created by an admin in the UI
 
 ### Generate JWT Key Pair
 
