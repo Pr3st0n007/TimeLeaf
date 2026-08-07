@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getApiClient } from "@/lib/api";
 import { useState } from "react";
+import { useI18n } from '@/lib/useI18n';
 
 interface PendingInvite {
   id: string;
@@ -18,6 +19,7 @@ interface Props {
 
 export function InviteInbox({ invites, onClose }: Props) {
   const queryClient = useQueryClient();
+  const { tr } = useI18n();
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const respondMut = useMutation({
@@ -38,7 +40,7 @@ export function InviteInbox({ invites, onClose }: Props) {
       queryClient.invalidateQueries({ queryKey: ["calendars", "invites", "pending"] });
     },
     onError: (error: unknown, variables) => {
-      const message = error instanceof Error ? error.message : "Failed to respond. Please try again.";
+      const message = error instanceof Error ? error.message : tr('invites.failedRespond');
       setErrors((previous) => ({ ...previous, [variables.inviteId]: message }));
     },
   });
@@ -50,15 +52,15 @@ export function InviteInbox({ invites, onClose }: Props) {
           className="my-4 w-full max-w-sm rounded-xl bg-white p-6 shadow-xl"
           onClick={(event) => event.stopPropagation()}
           role="dialog"
-          aria-label="Pending invites"
+          aria-label={tr('invites.pendingAria')}
         >
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-gray-800">Pending Invites</h2>
-            <button onClick={onClose} className="text-xl text-gray-400 hover:text-gray-600" aria-label="Close pending invites">×</button>
+            <h2 className="text-lg font-semibold text-gray-800">{tr('invites.pendingTitle')}</h2>
+            <button onClick={onClose} className="text-xl text-gray-400 hover:text-gray-600" aria-label={tr('invites.closeAria')}>×</button>
           </div>
 
           {invites.length === 0 && (
-            <p className="py-4 text-center text-sm text-gray-500">No pending invites</p>
+            <p className="py-4 text-center text-sm text-gray-500">{tr('invites.none')}</p>
           )}
 
           <ul className="space-y-3">
@@ -75,14 +77,14 @@ export function InviteInbox({ invites, onClose }: Props) {
                     disabled={respondMut.isPending}
                     className="flex-1 rounded bg-green-600 py-1.5 text-sm text-white hover:bg-green-700 disabled:opacity-50"
                   >
-                    Accept
+                    {tr('invites.accept')}
                   </button>
                   <button
                     onClick={() => respondMut.mutate({ calendarId: invite.calendar_id, inviteId: invite.id, action: "decline" })}
                     disabled={respondMut.isPending}
                     className="flex-1 rounded border border-gray-300 py-1.5 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50"
                   >
-                    Decline
+                    {tr('invites.decline')}
                   </button>
                 </div>
               </li>
@@ -90,7 +92,7 @@ export function InviteInbox({ invites, onClose }: Props) {
           </ul>
 
           <button onClick={onClose} className="mt-4 w-full rounded border border-gray-200 py-2 text-sm text-gray-600 hover:bg-gray-50">
-            Close
+            {tr('invites.close')}
           </button>
         </div>
       </div>

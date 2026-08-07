@@ -27,6 +27,7 @@ import { TaskFilters, type TaskFiltersState } from './tasks/TaskFilters';
 import { TaskListView } from './tasks/TaskListView';
 import { formatDate, formatTime } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
+import { useI18n } from '@/lib/useI18n';
 
 const STATUS_COLUMNS = ['open', 'in_progress', 'done', 'cancelled'] as const;
 
@@ -84,17 +85,18 @@ function DroppableColumn({ status, children }: { status: string; children: React
 }
 
 function TaskCardContent({ task, prefs }: { task: Task; prefs: ReturnType<typeof usePreferences> }) {
+  const { tr } = useI18n();
   return (
     <>
       <p className="text-sm font-medium text-gray-800">{task.title}</p>
       {task.due_date && (
         <p className="text-xs text-gray-500 mt-1">
-          Due: {formatDate(task.due_date, prefs)}
+          {tr('task.due')} {formatDate(task.due_date, prefs)}
           {task.due_time ? ` ${formatTime(`${task.due_date}T${task.due_time}`, prefs)}` : ''}
         </p>
       )}
       <span className={`text-xs px-2 py-0.5 rounded-full mt-1 inline-block ${PRIORITY_CLASSES[task.priority] ?? 'bg-gray-100 text-gray-600'}`}>
-        {task.priority}
+        {tr(`taskFilter.${task.priority}`)}
       </span>
     </>
   );
@@ -105,6 +107,7 @@ function TaskCardContent({ task, prefs }: { task: Task; prefs: ReturnType<typeof
 export function TaskBoard() {
   const queryClient = useQueryClient();
   const prefs = usePreferences();
+  const { tr } = useI18n();
   const [editingTask, setEditingTask] = useState<Task | null | 'new'>(null);
   const [conflictData, setConflictData] = useState<{
     your_changes: Record<string, unknown>;
@@ -288,23 +291,23 @@ export function TaskBoard() {
           <button
             onClick={() => switchView('kanban')}
             className={`px-3 py-1.5 rounded text-sm font-medium transition-colors ${viewMode === 'kanban' ? 'bg-white shadow text-gray-800' : 'text-gray-500 hover:text-gray-700'}`}
-            title="Kanban view"
+            title={tr('task.kanbanView')}
           >
-            ⊞ Board
+            ⊞ {tr('task.board')}
           </button>
           <button
             onClick={() => switchView('list')}
             className={`px-3 py-1.5 rounded text-sm font-medium transition-colors ${viewMode === 'list' ? 'bg-white shadow text-gray-800' : 'text-gray-500 hover:text-gray-700'}`}
-            title="List view"
+            title={tr('task.listView')}
           >
-            ☰ List
+            ☰ {tr('task.list')}
           </button>
         </div>
         <button
           onClick={() => setEditingTask('new')}
           className="px-3 py-1.5 bg-green-600 text-white text-sm rounded hover:bg-green-700"
         >
-          + New task
+          {tr('task.newTask')}
         </button>
       </div>
 
@@ -323,7 +326,7 @@ export function TaskBoard() {
               return (
                 <DroppableColumn key={status} status={status}>
                   <h3 className="mb-3 flex items-center justify-between font-semibold capitalize text-gray-700">
-                    {status.replace("_", " ")}
+                    {tr(`status.${status}`)}
                     <span className="text-xs font-normal text-gray-400">{colTasks.length}</span>
                   </h3>
                   <SortableContext items={colTasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
+import { useI18n } from '@/lib/useI18n';
 
 interface Calendar {
   id: string;
@@ -23,20 +24,21 @@ interface Props {
 }
 
 const STATUS_OPTIONS = [
-  { label: 'All', value: '' },
-  { label: 'Open', value: 'open' },
-  { label: 'In Progress', value: 'in_progress' },
-  { label: 'Done', value: 'done' },
-  { label: 'Cancelled', value: 'cancelled' },
+  { labelKey: 'taskFilter.all', value: '' },
+  { labelKey: 'taskFilter.open', value: 'open' },
+  { labelKey: 'taskFilter.inProgress', value: 'in_progress' },
+  { labelKey: 'taskFilter.done', value: 'done' },
+  { labelKey: 'taskFilter.cancelled', value: 'cancelled' },
 ];
 
-const DUE_OPTIONS: { label: string; value: TaskFiltersState['due'] }[] = [
-  { label: 'Today', value: 'today' },
-  { label: 'This Week', value: 'week' },
-  { label: 'Overdue', value: 'overdue' },
+const DUE_OPTIONS: { labelKey: string; value: TaskFiltersState['due'] }[] = [
+  { labelKey: 'taskFilter.today', value: 'today' },
+  { labelKey: 'taskFilter.thisWeek', value: 'week' },
+  { labelKey: 'taskFilter.overdue', value: 'overdue' },
 ];
 
 export function TaskFilters({ filters, onChange }: Props) {
+  const { tr } = useI18n();
   const [searchDraft, setSearchDraft] = useState(filters.search ?? '');
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestFiltersRef = useRef(filters);
@@ -86,7 +88,7 @@ export function TaskFilters({ filters, onChange }: Props) {
           type="search"
           value={searchDraft}
           onChange={(e) => setSearchDraft(e.target.value)}
-          placeholder="Search tasks…"
+          placeholder={tr('taskFilter.searchPlaceholder')}
           className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
         />
       </div>
@@ -104,7 +106,7 @@ export function TaskFilters({ filters, onChange }: Props) {
                   : 'bg-white text-gray-600 border-gray-300 hover:border-green-400'
               }`}
             >
-              {opt.label}
+              {tr(opt.labelKey)}
             </button>
           ))}
         </div>
@@ -115,11 +117,11 @@ export function TaskFilters({ filters, onChange }: Props) {
           onChange={(e) => onChange({ ...filters, priority: e.target.value || undefined })}
           className="border border-gray-300 rounded px-2 py-1 text-sm"
         >
-          <option value="">All priorities</option>
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-          <option value="urgent">Urgent</option>
+          <option value="">{tr('taskFilter.allPriorities')}</option>
+          <option value="low">{tr('taskFilter.low')}</option>
+          <option value="medium">{tr('taskFilter.medium')}</option>
+          <option value="high">{tr('taskFilter.high')}</option>
+          <option value="urgent">{tr('taskFilter.urgent')}</option>
         </select>
 
         {/* Calendar */}
@@ -128,7 +130,7 @@ export function TaskFilters({ filters, onChange }: Props) {
           onChange={(e) => onChange({ ...filters, calendar_id: e.target.value || undefined })}
           className="border border-gray-300 rounded px-2 py-1 text-sm"
         >
-          <option value="">All calendars</option>
+          <option value="">{tr('taskFilter.allCalendars')}</option>
           {calendars.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
@@ -146,7 +148,7 @@ export function TaskFilters({ filters, onChange }: Props) {
                   : 'bg-white text-gray-600 border-gray-300 hover:border-blue-400'
               }`}
             >
-              {opt.label}
+              {tr(opt.labelKey)}
             </button>
           ))}
         </div>

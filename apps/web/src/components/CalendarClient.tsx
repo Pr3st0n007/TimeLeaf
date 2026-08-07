@@ -27,6 +27,7 @@ import {
 import { getFullCalendarFormats } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
 import { useCalendarVisibilityStore } from "@/store/calendar-visibility.store";
+import { useI18n } from '@/lib/useI18n';
 
 interface CalendarFC {
   id: string;
@@ -89,6 +90,7 @@ export function CalendarClient() {
   const visibility = useCalendarVisibilityStore((state) => state.visibility);
   const user = useAuthStore((s) => s.user);
   const prefs = usePreferences();
+  const { tr } = useI18n();
   const fcFormats = getFullCalendarFormats(prefs.timeFormat, prefs.dateFormat);
   const [viewTzOverride, setViewTzOverrideState] = useState<string | null>(null);
   // Hydrate from LocalStorage on the client only, to avoid SSR/CSR mismatches.
@@ -297,9 +299,9 @@ export function CalendarClient() {
       });
       return true;
     }
-    setCalendarError("The event changed on another device. Refresh and try again.");
+    setCalendarError(tr('calendarClient.conflictRefresh'));
     return false;
-  }, []);
+  }, [tr]);
 
   const handleEventPlacement = useCallback(async (arg: EventDropArg | EventResizeDoneArg) => {
     const raw = arg.event.extendedProps.raw as Event | undefined;
@@ -325,9 +327,9 @@ export function CalendarClient() {
       invalidateEventRanges();
     } catch {
       arg.revert();
-      setCalendarError("Unable to save the event movement. Please try again.");
+      setCalendarError(tr('calendarClient.unableSaveMovement'));
     }
-  }, [buildPlacementChanges, invalidateEventRanges, showEventConflict]);
+  }, [buildPlacementChanges, invalidateEventRanges, showEventConflict, tr]);
 
   const handleKeepEventPlacement = useCallback(async () => {
     const pending = pendingEventMutation.current;
@@ -358,9 +360,9 @@ export function CalendarClient() {
     } catch {
       pendingEventMutation.current = null;
       setConflictData(null);
-      setCalendarError("Unable to keep your event changes. Please try again.");
+      setCalendarError(tr('calendarClient.unableKeepChanges'));
     }
-  }, [conflictData, invalidateEventRanges, showEventConflict]);
+  }, [conflictData, invalidateEventRanges, showEventConflict, tr]);
 
   return (
     <div className="timetree-calendar bg-white rounded-lg shadow p-4">
@@ -369,15 +371,15 @@ export function CalendarClient() {
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <label className="flex items-center gap-2 text-xs text-gray-600">
-          <span>Timezone:</span>
+          <span>{tr('calendarClient.timezone')}</span>
           <select
             value={viewTzOverride ?? '__auto__'}
             onChange={(e) => updateViewTz(e.target.value === '__auto__' ? null : e.target.value)}
             className="border border-gray-300 rounded px-2 py-1 text-xs"
-            aria-label="Display timezone"
+            aria-label={tr('calendarClient.displayTimezone')}
           >
             <option value="__auto__">
-              Auto ({user?.use_browser_timezone ? getBrowserTimezone() : (user?.timezone ?? getBrowserTimezone())})
+              {tr('calendarClient.auto')} ({user?.use_browser_timezone ? getBrowserTimezone() : (user?.timezone ?? getBrowserTimezone())})
             </option>
             {TIMEZONES.includes(displayTz) || viewTzOverride ? null : (
               <option value={displayTz}>{displayTz}</option>
@@ -409,7 +411,7 @@ export function CalendarClient() {
             }}
             className="bg-green-600 text-white px-4 py-1.5 rounded text-sm hover:bg-green-700"
           >
-            + New Event
+            {tr('calendarClient.newEvent')}
           </button>
         </div>
       </div>
@@ -429,11 +431,17 @@ export function CalendarClient() {
           center: 'title',
           right: 'dayGridMonth,timeGridWeek,timeGridThreeDay,timeGridDay',
         }}
+        buttonText={{
+          today: tr('calendarClient.today'),
+          month: tr('calendarClient.month'),
+          week: tr('calendarClient.week'),
+          day: tr('calendarClient.day'),
+        }}
         views={{
           timeGridThreeDay: {
             type: 'timeGrid',
             duration: { days: 3 },
-            buttonText: '3 Days',
+            buttonText: tr('calendarClient.threeDays'),
           },
         }}
         events={[...events, ...taskChips]}

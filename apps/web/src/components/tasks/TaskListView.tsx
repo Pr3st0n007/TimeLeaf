@@ -11,6 +11,7 @@ import { useState } from 'react';
 import type { Task } from '@timeleaf/shared';
 import { formatDate } from "@/lib/formatting";
 import { usePreferences } from "@/lib/usePreferences";
+import { useI18n } from '@/lib/useI18n';
 
 const PRIORITY_CLASSES: Record<string, string> = {
   urgent: 'bg-red-100 text-red-700',
@@ -35,11 +36,12 @@ const col = createColumnHelper<Task>();
 
 export function TaskListView({ tasks, onEdit }: Props) {
   const prefs = usePreferences();
+  const { tr } = useI18n();
   const [sorting, setSorting] = useState<SortingState>([]);
 
   const columns = [
     col.accessor('title', {
-      header: 'Title',
+      header: tr('taskTable.title'),
       cell: (info) => (
         <button
           className="text-left text-sm font-medium text-gray-800 hover:text-green-700 hover:underline"
@@ -50,26 +52,26 @@ export function TaskListView({ tasks, onEdit }: Props) {
       ),
     }),
     col.accessor('priority', {
-      header: 'Priority',
+      header: tr('taskTable.priority'),
       cell: (info) => (
         <span className={`text-xs px-2 py-0.5 rounded-full ${PRIORITY_CLASSES[info.getValue()] ?? 'bg-gray-100 text-gray-600'}`}>
-          {info.getValue()}
+          {tr(`taskFilter.${info.getValue()}`)}
         </span>
       ),
     }),
     col.accessor('status', {
-      header: 'Status',
+      header: tr('taskTable.status'),
       cell: (info) => {
         const val = info.getValue();
         return (
           <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_CLASSES[val] ?? 'bg-gray-100 text-gray-500'}`}>
-            {val.replace('_', ' ')}
+            {tr(`status.${val}`)}
           </span>
         );
       },
     }),
     col.accessor('due_date', {
-      header: 'Due Date',
+      header: tr('taskTable.dueDate'),
       cell: (info) => {
         const val = info.getValue();
         if (!val) return <span className="text-xs text-gray-400">—</span>;
@@ -90,7 +92,7 @@ export function TaskListView({ tasks, onEdit }: Props) {
           onClick={() => onEdit(info.row.original)}
           className="text-xs text-gray-400 hover:text-gray-600 px-2 py-0.5 rounded hover:bg-gray-100"
         >
-          Edit
+          {tr('task.edit')}
         </button>
       ),
     }),
@@ -108,7 +110,7 @@ export function TaskListView({ tasks, onEdit }: Props) {
   if (tasks.length === 0) {
     return (
       <div className="text-center py-12 text-gray-400 text-sm bg-white rounded-lg shadow">
-        No tasks match the current filters.
+        {tr('task.noTasksForFilters')}
       </div>
     );
   }

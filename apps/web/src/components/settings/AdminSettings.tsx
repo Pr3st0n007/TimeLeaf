@@ -10,6 +10,7 @@ import {
 } from '@timeleaf/shared';
 import { getApiClient } from '@/lib/api';
 import { TimezonePicker } from '@/components/timezone/TimezonePicker';
+import { useI18n } from '@/lib/useI18n';
 
 const DEFAULT_NEW_USER: AdminCreateUser = {
   username: '',
@@ -22,6 +23,7 @@ const DEFAULT_NEW_USER: AdminCreateUser = {
 };
 
 export function AdminSettings() {
+  const { tr } = useI18n();
   const [newUser, setNewUser] = useState<AdminCreateUser>(DEFAULT_NEW_USER);
   const [resetPasswords, setResetPasswords] = useState<Record<string, string>>({});
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
@@ -49,11 +51,11 @@ export function AdminSettings() {
         return;
       }
       setErrorMessage(null);
-      setSavedMessage('Registration policy updated.');
+      setSavedMessage(tr('admin.registrationPolicyUpdated'));
       settingsQuery.refetch();
     },
     onError: () => {
-      setErrorMessage('Failed to update registration policy.');
+      setErrorMessage(tr('admin.failedUpdateRegistrationPolicy'));
       setSavedMessage(null);
     },
   });
@@ -67,12 +69,12 @@ export function AdminSettings() {
         return;
       }
       setErrorMessage(null);
-      setSavedMessage(`User ${newUser.username} created.`);
+      setSavedMessage(tr('admin.userCreated').replace('{username}', newUser.username));
       setNewUser(DEFAULT_NEW_USER);
       usersQuery.refetch();
     },
     onError: () => {
-      setErrorMessage('Failed to create user.');
+      setErrorMessage(tr('admin.failedCreateUser'));
       setSavedMessage(null);
     },
   });
@@ -87,11 +89,11 @@ export function AdminSettings() {
         return;
       }
       setErrorMessage(null);
-      setSavedMessage('Password reset successfully. Existing sessions were revoked.');
+      setSavedMessage(tr('admin.passwordResetSuccess'));
       setResetPasswords((prev) => ({ ...prev, [variables.userId]: '' }));
     },
     onError: () => {
-      setErrorMessage('Failed to reset password.');
+      setErrorMessage(tr('admin.failedResetPassword'));
       setSavedMessage(null);
     },
   });
@@ -102,19 +104,19 @@ export function AdminSettings() {
 
   return (
     <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-      <h2 className="text-lg font-semibold text-gray-800 mb-4">Admin</h2>
+      <h2 className="text-lg font-semibold text-gray-800 mb-4">{tr('admin.title')}</h2>
 
       {savedMessage && <p className="text-green-600 text-sm bg-green-50 p-2 rounded mb-3">{savedMessage}</p>}
       {errorMessage && <p className="text-red-500 text-sm bg-red-50 p-2 rounded mb-3">{errorMessage}</p>}
 
       <div className="space-y-4">
         <div className="rounded-lg border border-gray-200 p-4">
-          <h3 className="text-sm font-semibold text-gray-800">User registration policy</h3>
+          <h3 className="text-sm font-semibold text-gray-800">{tr('admin.registrationPolicyTitle')}</h3>
           <p className="text-xs text-gray-600 mt-1 mb-3">
-            Control whether users can self-register or must be created by an admin.
+            {tr('admin.registrationPolicyDescription')}
           </p>
 
-          {loading && <p className="text-sm text-gray-500">Loading policy...</p>}
+          {loading && <p className="text-sm text-gray-500">{tr('admin.loadingPolicy')}</p>}
           {!loading && settings && (
             <label className="flex items-start gap-2 text-sm text-gray-700">
               <input
@@ -128,20 +130,20 @@ export function AdminSettings() {
                 disabled={updateSettingsMut.isPending}
                 className="mt-0.5 h-4 w-4"
               />
-              <span>Allow new users to register themselves</span>
+              <span>{tr('admin.allowSelfRegistration')}</span>
             </label>
           )}
         </div>
 
         <div className="rounded-lg border border-gray-200 p-4">
-          <h3 className="text-sm font-semibold text-gray-800">Create user</h3>
+          <h3 className="text-sm font-semibold text-gray-800">{tr('admin.createUserTitle')}</h3>
           <p className="text-xs text-gray-600 mt-1 mb-3">
-            Use this when self-registration is disabled.
+            {tr('admin.createUserDescription')}
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="text-xs text-gray-600">
-              Username
+              {tr('admin.username')}
               <input
                 value={newUser.username}
                 onChange={(e) => setNewUser((prev) => ({ ...prev, username: e.target.value }))}
@@ -150,7 +152,7 @@ export function AdminSettings() {
             </label>
 
             <label className="text-xs text-gray-600">
-              Display name
+              {tr('admin.displayName')}
               <input
                 value={newUser.display_name}
                 onChange={(e) => setNewUser((prev) => ({ ...prev, display_name: e.target.value }))}
@@ -159,7 +161,7 @@ export function AdminSettings() {
             </label>
 
             <label className="text-xs text-gray-600">
-              Email (optional)
+              {tr('admin.emailOptional')}
               <input
                 type="email"
                 value={newUser.email ?? ''}
@@ -169,7 +171,7 @@ export function AdminSettings() {
             </label>
 
             <label className="text-xs text-gray-600">
-              Password
+              {tr('admin.password')}
               <input
                 type="password"
                 value={newUser.password}
@@ -179,7 +181,7 @@ export function AdminSettings() {
             </label>
 
             <label className="text-xs text-gray-600">
-              Timezone
+              {tr('admin.timezone')}
               <div className="mt-1">
                 <TimezonePicker
                   value={newUser.timezone ?? 'UTC'}
@@ -196,7 +198,7 @@ export function AdminSettings() {
               onChange={(e) => setNewUser((prev) => ({ ...prev, is_admin: e.target.checked }))}
               className="mt-0.5 h-4 w-4"
             />
-            <span>Grant global admin access</span>
+            <span>{tr('admin.grantAdmin')}</span>
           </label>
 
           <div className="mt-3 flex justify-end">
@@ -209,23 +211,23 @@ export function AdminSettings() {
               disabled={createUserMut.isPending || !newUser.display_name || !newUser.username || !newUser.password}
               className="bg-green-600 text-white px-4 py-2 rounded text-sm hover:bg-green-700 disabled:opacity-50"
             >
-              {createUserMut.isPending ? 'Creating...' : 'Create user'}
+              {createUserMut.isPending ? tr('admin.creatingUser') : tr('admin.createUser')}
             </button>
           </div>
         </div>
 
         <div className="rounded-lg border border-gray-200 p-4">
-          <h3 className="text-sm font-semibold text-gray-800">Users</h3>
+          <h3 className="text-sm font-semibold text-gray-800">{tr('admin.usersTitle')}</h3>
           <p className="text-xs text-gray-600 mt-1 mb-3">
-            Admin-only lifecycle actions for existing users.
+            {tr('admin.usersDescription')}
           </p>
 
-          {usersQuery.isLoading && <p className="text-sm text-gray-500">Loading users...</p>}
+          {usersQuery.isLoading && <p className="text-sm text-gray-500">{tr('admin.loadingUsers')}</p>}
 
           {!usersQuery.isLoading && (
             <div className="space-y-3">
               {users.length === 0 ? (
-                <p className="text-sm text-gray-500">No users found.</p>
+                <p className="text-sm text-gray-500">{tr('admin.noUsersFound')}</p>
               ) : (
                 users.map((user) => {
                   const pending = resetPasswordMut.isPending && resetPasswordMut.variables?.userId === user.id;
@@ -236,7 +238,7 @@ export function AdminSettings() {
                         <span className="text-xs text-gray-500">@{user.username}</span>
                         {user.email && <span className="text-xs text-gray-500">{user.email}</span>}
                         {user.is_admin && (
-                          <span className="text-[11px] rounded bg-slate-100 text-slate-700 px-2 py-0.5">admin</span>
+                          <span className="text-[11px] rounded bg-slate-100 text-slate-700 px-2 py-0.5">{tr('admin.badgeAdmin')}</span>
                         )}
                       </div>
 
@@ -245,7 +247,7 @@ export function AdminSettings() {
                           type="password"
                           value={resetPasswords[user.id] ?? ''}
                           onChange={(e) => setResetPasswords((prev) => ({ ...prev, [user.id]: e.target.value }))}
-                          placeholder="New password (min 8 chars)"
+                          placeholder={tr('admin.newPasswordPlaceholder')}
                           className="w-full md:max-w-xs border rounded-md px-3 py-2 text-sm"
                         />
                         <button
@@ -258,7 +260,7 @@ export function AdminSettings() {
                           disabled={pending || (resetPasswords[user.id] ?? '').length < 8}
                           className="bg-slate-800 text-white px-3 py-2 rounded text-sm hover:bg-slate-900 disabled:opacity-50"
                         >
-                          {pending ? 'Resetting...' : 'Reset password'}
+                          {pending ? tr('admin.resettingPassword') : tr('admin.resetPassword')}
                         </button>
                       </div>
                     </div>

@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
+import { useI18n } from '@/lib/useI18n';
 
 const USER_SEARCH_DEBOUNCE_MS = 250;
 
@@ -40,6 +41,7 @@ interface Props {
 }
 
 export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Props) {
+  const { tr } = useI18n();
   const queryClient = useQueryClient();
   const currentUserId = useAuthStore((state) => state.user?.id ?? null);
   const [name, setName] = useState(calendar.name);
@@ -125,10 +127,10 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
     mutationFn: (data: { name: string; color: string; default_event_duration_minutes: number; default_event_start_hour: number }) =>
       getApiClient().patch(`/api/v1/calendars/${calendar.id}`, data),
     onSuccess: () => {
-      setSuccess('Calendar updated');
+      setSuccess(tr('calendarAdmin.saveChanges'));
       queryClient.invalidateQueries({ queryKey: ['calendars'] });
     },
-    onError: () => setError('Failed to update calendar'),
+    onError: () => setError(tr('calendarAdmin.failedUpdateCalendar')),
   });
 
   const inviteMut = useMutation({
@@ -144,7 +146,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
       refetchMembers();
     },
     onError: (err: unknown) => {
-      const msg = (err as { message?: string })?.message ?? 'Failed to invite user';
+      const msg = (err as { message?: string })?.message ?? tr('calendarAdmin.failedInviteUser');
       setError(msg);
     },
   });
@@ -155,7 +157,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
     onSuccess: () => {
       refetchMembers();
     },
-    onError: () => setError('Failed to remove member'),
+    onError: () => setError(tr('calendarAdmin.failedRemoveMember')),
   });
 
   const roleMut = useMutation({
@@ -166,7 +168,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
       refetchMembers();
       queryClient.invalidateQueries({ queryKey: ['calendars'] });
     },
-    onError: () => setError('Failed to update member role'),
+    onError: () => setError(tr('calendarAdmin.failedUpdateMemberRole')),
   });
 
   const leaveMut = useMutation({
@@ -177,7 +179,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
       onClose();
     },
     onError: (err: unknown) => {
-      const msg = (err as { message?: string })?.message ?? 'Failed to leave calendar';
+      const msg = (err as { message?: string })?.message ?? tr('calendarAdmin.failedLeaveCalendar');
       setError(msg);
     },
   });
@@ -188,7 +190,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
       queryClient.invalidateQueries({ queryKey: ['calendars'] });
       onClose();
     },
-    onError: () => setError('Failed to delete calendar'),
+    onError: () => setError(tr('calendarAdmin.failedDeleteCalendar')),
   });
 
   const inviteIdentifier = selectedInviteUser
@@ -209,9 +211,9 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   const content = (
     <>
         <div className="p-4 border-b border-gray-200 flex items-center justify-between">
-          <h2 className="font-semibold text-gray-800">Calendar Settings</h2>
+          <h2 className="font-semibold text-gray-800">{tr('calendarAdmin.title')}</h2>
           <button onClick={onClose} className={`${embedded ? 'text-xs px-2 py-1 rounded border border-gray-300 text-gray-600 hover:bg-gray-50' : 'text-gray-400 hover:text-gray-600 text-xl'}`}>
-            {embedded ? 'Close' : '×'}
+            {embedded ? tr('calendarAdmin.close') : '×'}
           </button>
         </div>
 
@@ -221,7 +223,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
 
           {/* Name & color */}
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Calendar name</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">{tr('calendarAdmin.calendarName')}</label>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -229,7 +231,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Color</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">{tr('calendarAdmin.color')}</label>
             <input
               type="color"
               value={color}
@@ -251,12 +253,12 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
             disabled={updateMut.isPending}
             className="w-full bg-green-600 text-white py-2 rounded text-sm hover:bg-green-700 disabled:opacity-50"
           >
-            {updateMut.isPending ? 'Saving…' : 'Save changes'}
+            {updateMut.isPending ? tr('calendarAdmin.saving') : tr('calendarAdmin.saveChanges')}
           </button>
 
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1 text-xs text-gray-600">
-              Default duration (min)
+              {tr('calendarAdmin.defaultDuration')}
               <input
                 type="number"
                 min={1}
@@ -267,7 +269,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-gray-600">
-              Default start hour (0-23)
+              {tr('calendarAdmin.defaultStartHour')}
               <input
                 type="number"
                 min={0}
@@ -281,7 +283,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
 
           {/* Members */}
           <div className="pt-2">
-            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Members</h3>
+            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{tr('calendarAdmin.members')}</h3>
             <ul className="space-y-2">
               {members.map((m) => (
                 <li key={m.id} className="flex items-center justify-between gap-2">
@@ -307,19 +309,19 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                         className="text-xs rounded border border-gray-300 bg-white px-1.5 py-0.5 text-gray-700"
                         aria-label={`Set role for @${m.username}`}
                       >
-                        <option value="member">member</option>
-                        <option value="owner">owner</option>
+                        <option value="member">{tr('calendarAdmin.member')}</option>
+                        <option value="owner">{tr('calendarAdmin.owner')}</option>
                       </select>
                     ) : (
                       <span className={`text-xs px-1.5 py-0.5 rounded ${m.role === 'owner' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
-                        {m.accepted_at ? m.role : 'invited'}
+                        {m.accepted_at ? m.role : tr('calendarAdmin.invited')}
                       </span>
                     )}
                     {isOwner && m.role !== 'owner' && (
                       <button
                         onClick={() => { setError(null); removeMut.mutate(m.id); }}
                         className="text-xs text-red-400 hover:text-red-600"
-                        title="Remove member"
+                        title={tr('calendarAdmin.removeMember')}
                       >
                         ✕
                       </button>
@@ -332,11 +334,11 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
 
           {/* Invite */}
           <div className="pt-2">
-            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Invite someone</h3>
+            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{tr('calendarAdmin.inviteSomeone')}</h3>
             <div className="flex gap-2" ref={inviteWrapperRef}>
               <div className="relative flex-1">
                 <input
-                  placeholder="Search user"
+                  placeholder={tr('calendarAdmin.searchUser')}
                   value={inviteQuery}
                   onFocus={() => setInviteOpen(true)}
                   onChange={(e) => {
@@ -390,7 +392,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                       submitInvite();
                     }
                   }}
-                  aria-label="Search user to invite"
+                  aria-label={tr('calendarAdmin.searchUserAria')}
                   role="combobox"
                   aria-haspopup="listbox"
                   aria-expanded={inviteOpen}
@@ -398,15 +400,15 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                   aria-activedescendant={highlightedInviteIndex >= 0 ? `${inviteListboxId}-option-${highlightedInviteIndex}` : undefined}
                 />
                 {inviteOpen && (
-                  <div id={inviteListboxId} className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-md border border-gray-200 bg-white shadow-lg" role="listbox" aria-label="User search results">
+                  <div id={inviteListboxId} className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-md border border-gray-200 bg-white shadow-lg" role="listbox" aria-label={tr('calendarAdmin.userSearchResults')}>
                     {normalizedInviteSearchQuery.length < 2 ? (
-                      <p className="px-3 py-2 text-xs text-gray-500">Type at least 2 characters</p>
+                      <p className="px-3 py-2 text-xs text-gray-500">{tr('calendarAdmin.typeMinChars')}</p>
                     ) : isSearchingUsers ? (
-                      <p className="px-3 py-2 text-xs text-gray-500">Searching users…</p>
+                      <p className="px-3 py-2 text-xs text-gray-500">{tr('calendarAdmin.searchingUsers')}</p>
                     ) : hasOnlyExistingMembers ? (
-                      <p className="px-3 py-2 text-xs text-gray-500">Matching users are already members</p>
+                      <p className="px-3 py-2 text-xs text-gray-500">{tr('calendarAdmin.alreadyMembers')}</p>
                     ) : inviteCandidates.length === 0 ? (
-                      <p className="px-3 py-2 text-xs text-gray-500">No users found</p>
+                      <p className="px-3 py-2 text-xs text-gray-500">{tr('calendarAdmin.noUsersFound')}</p>
                     ) : (
                       inviteCandidates.map((user, index) => (
                         <button
@@ -437,17 +439,17 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                 onChange={(e) => setInviteRole(e.target.value as 'owner' | 'member')}
                 disabled={!isOwner || inviteMut.isPending}
                 className="border border-gray-300 rounded px-2 py-1.5 text-sm bg-white"
-                aria-label="Role for invited user"
+                aria-label={tr('calendarAdmin.inviteRoleAria')}
               >
-                <option value="member">member</option>
-                <option value="owner">owner</option>
+                <option value="member">{tr('calendarAdmin.member')}</option>
+                <option value="owner">{tr('calendarAdmin.owner')}</option>
               </select>
               <button
                 onClick={submitInvite}
                 disabled={!canInvite || inviteMut.isPending || !isOwner}
                 className="bg-green-600 text-white px-3 py-1.5 rounded text-sm hover:bg-green-700 disabled:opacity-50"
               >
-                Invite
+                {tr('calendarAdmin.invite')}
               </button>
             </div>
           </div>
@@ -456,7 +458,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
             <div className="pt-4 border-t border-gray-200">
               <button
                 onClick={() => {
-                  if (window.confirm('Leave this calendar?')) {
+                  if (window.confirm(tr('calendarAdmin.confirmLeave'))) {
                     setError(null);
                     leaveMut.mutate();
                   }
@@ -464,7 +466,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                 disabled={leaveMut.isPending}
                 className="w-full border border-amber-300 text-amber-700 py-2 rounded text-sm hover:bg-amber-50 disabled:opacity-50"
               >
-                {leaveMut.isPending ? 'Leaving…' : 'Leave calendar'}
+                {leaveMut.isPending ? tr('calendarAdmin.leaving') : tr('calendarAdmin.leaveCalendar')}
               </button>
             </div>
           )}
@@ -474,7 +476,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
           <div className="pt-4 border-t border-gray-200">
             <button
               onClick={() => {
-                if (window.confirm('Delete this calendar? This cannot be undone.')) {
+                if (window.confirm(tr('calendarAdmin.confirmDelete'))) {
                   setError(null);
                   deleteMut.mutate();
                 }
@@ -482,7 +484,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
               disabled={deleteMut.isPending}
               className="w-full border border-red-300 text-red-600 py-2 rounded text-sm hover:bg-red-50 disabled:opacity-50"
             >
-              {deleteMut.isPending ? 'Deleting…' : 'Delete calendar'}
+              {deleteMut.isPending ? tr('calendarAdmin.deleting') : tr('calendarAdmin.deleteCalendar')}
             </button>
           </div>
           )}
