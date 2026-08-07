@@ -47,7 +47,7 @@ fun ProfileScreen(navController: NavController) {
             val resp = withContext(Dispatchers.IO) { context.uiDeps().api().getMe() }
             resp.data?.let {
                 displayName = it.display_name
-                email = it.email
+                email = it.email.orEmpty()
                 timezone = it.timezone
                 useBrowserTimezone = it.use_browser_timezone
             }
@@ -122,7 +122,7 @@ fun ProfileScreen(navController: NavController) {
                     enabled = !useBrowserTimezone,
                     label = { Text("Default timezone") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = tzMenuOpen) },
-                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, !useBrowserTimezone).fillMaxWidth(),
+                    modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, !useBrowserTimezone).fillMaxWidth(),
                 )
                 ExposedDropdownMenu(
                     expanded = tzMenuOpen,
@@ -158,7 +158,7 @@ fun ProfileScreen(navController: NavController) {
                                 )
                             }
                             if (resp.data != null) {
-                                SessionStore.updateProfile(context, resp.data.display_name, resp.data.email)
+                                SessionStore.updateProfile(context, resp.data.display_name, resp.data.email.orEmpty())
                                 success = true
                             } else {
                                 error = resp.error?.message ?: "Unknown error"
