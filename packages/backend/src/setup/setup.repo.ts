@@ -113,6 +113,7 @@ export async function bootstrapInitialSetup(params: {
   password_hash: string;
   display_name: string;
   timezone: string;
+  language: 'en' | 'de' | 'es';
   calendar_name: string;
   calendar_color: string;
   allow_self_registration: boolean;
@@ -133,8 +134,8 @@ export async function bootstrapInitialSetup(params: {
     }
 
     const insertedUsers = await tx<DbUser[]>`
-      INSERT INTO users (username, email, password_hash, display_name, timezone, is_admin)
-      VALUES (${params.username}, ${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone}, TRUE)
+      INSERT INTO users (username, email, password_hash, display_name, timezone, language, is_admin)
+      VALUES (${params.username}, ${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone}, ${params.language}, TRUE)
       RETURNING *
     `;
     const user = insertedUsers[0];

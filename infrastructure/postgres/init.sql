@@ -10,12 +10,14 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_url TEXT,
   timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
   use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE,
+  language VARCHAR(8) NOT NULL DEFAULT 'en',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS language VARCHAR(8) NOT NULL DEFAULT 'en';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(40);
 ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
 
@@ -33,6 +35,8 @@ WHERE u.id = c.id;
 
 ALTER TABLE users ALTER COLUMN username SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_unique ON users (lower(username));
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_language_check;
+ALTER TABLE users ADD CONSTRAINT users_language_check CHECK (language IN ('en', 'de', 'es'));
 
 CREATE TABLE IF NOT EXISTS app_settings (
   id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),

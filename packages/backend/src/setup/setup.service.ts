@@ -1,5 +1,6 @@
 import argon2 from 'argon2';
 import { AppError, ErrorCodes } from '@timeleaf/shared';
+import type { Language } from '@timeleaf/shared';
 import type { AuthTokens } from '../auth/auth.service.js';
 import * as setupRepo from './setup.repo.js';
 import * as authRepo from '../auth/auth.repo.js';
@@ -35,6 +36,7 @@ export async function bootstrap(params: {
   password: string;
   display_name: string;
   timezone: string;
+  language: Language;
   calendar_name: string;
   calendar_color: string;
   allow_self_registration: boolean;
@@ -59,6 +61,7 @@ export async function bootstrap(params: {
       password_hash,
       display_name: params.display_name,
       timezone: params.timezone,
+      language: params.language,
       calendar_name: params.calendar_name,
       calendar_color: params.calendar_color,
       allow_self_registration: params.allow_self_registration,

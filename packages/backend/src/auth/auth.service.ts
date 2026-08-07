@@ -3,6 +3,7 @@ import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { AppError, ErrorCodes } from '@timeleaf/shared';
+import type { Language } from '@timeleaf/shared';
 import * as repo from './auth.repo.js';
 
 const ARGON2_OPTIONS = {
@@ -46,6 +47,7 @@ export async function register(params: {
   password: string;
   display_name: string;
   timezone?: string;
+  language?: Language;
 }): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
   const user = await createUserAccount({
     username: params.username,
@@ -53,6 +55,7 @@ export async function register(params: {
     password: params.password,
     display_name: params.display_name,
     timezone: params.timezone,
+    language: params.language,
     is_admin: false,
   });
   const tokens = await issueTokens(user.id, user.username, null, null);
@@ -66,6 +69,7 @@ export async function createUserAccount(params: {
   password: string;
   display_name: string;
   timezone?: string;
+  language?: Language;
   is_admin?: boolean;
 }): Promise<repo.DbUser> {
   const normalizedUsername = normalizeUsername(params.username);
@@ -82,6 +86,7 @@ export async function createUserAccount(params: {
     password_hash,
     display_name: params.display_name,
     timezone: params.timezone ?? 'UTC',
+    language: params.language ?? 'en',
     is_admin: params.is_admin ?? false,
   });
 }
@@ -92,6 +97,7 @@ export async function createUserByAdmin(params: {
   password: string;
   display_name: string;
   timezone?: string;
+  language?: Language;
   is_admin?: boolean;
 }): Promise<Omit<repo.DbUser, 'password_hash'>> {
   const user = await createUserAccount(params);

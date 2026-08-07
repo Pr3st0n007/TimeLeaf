@@ -9,6 +9,7 @@ export interface DbUser {
   is_admin: boolean;
   avatar_url: string | null;
   timezone: string;
+  language: 'en' | 'de' | 'es';
   created_at: Date;
   updated_at: Date;
 }
@@ -49,12 +50,13 @@ export async function createUser(params: {
   password_hash: string;
   display_name: string;
   timezone: string;
+  language: 'en' | 'de' | 'es';
   is_admin?: boolean;
 }): Promise<DbUser> {
   const sql = getDb();
   const rows = await sql<DbUser[]>`
-    INSERT INTO users (username, email, password_hash, display_name, timezone, is_admin)
-    VALUES (${params.username}, ${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone}, ${params.is_admin ?? false})
+    INSERT INTO users (username, email, password_hash, display_name, timezone, language, is_admin)
+    VALUES (${params.username}, ${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone}, ${params.language}, ${params.is_admin ?? false})
     RETURNING *
   `;
   return rows[0];
