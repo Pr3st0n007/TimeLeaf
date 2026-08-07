@@ -9,6 +9,7 @@ export * from './schemas/task.schema.js';
 export * from './schemas/notification.schema.js';
 export * from './schemas/push.schema.js';
 export * from './schemas/refresh-token.schema.js';
+export * from './schemas/setup.schema.js';
 export * from './types/index.js';
 export * from './errors.js';
 export { ApiClient } from './api-client.js';

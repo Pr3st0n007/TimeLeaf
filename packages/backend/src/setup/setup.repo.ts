@@ -1,0 +1,139 @@
+import type { TransactionSql } from 'postgres';
+import { getDb } from '../db/index.js';
+import type { DbUser } from '../auth/auth.repo.js';
+
+interface AppSettingsRow {
+  id: number;
+  allow_self_registration: boolean;
+  setup_completed_at: Date | null;
+  setup_completed_by: string | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+interface CountRow {
+  count: number;
+}
+
+async function ensureSettingsRow(sql: TransactionSql | ReturnType<typeof getDb>): Promise<void> {
+  await sql`
+    INSERT INTO app_settings (id)
+    VALUES (1)
+    ON CONFLICT (id) DO NOTHING
+  `;
+}
+
+export async function getSystemState(): Promise<{
+  users_count: number;
+  setup_completed: boolean;
+  allow_self_registration: boolean;
+}> {
+  const sql = getDb();
+  await ensureSettingsRow(sql);
+
+  const [settings] = await sql<AppSettingsRow[]>`SELECT * FROM app_settings WHERE id = 1 LIMIT 1`;
+  const [countRow] = await sql<CountRow[]>`SELECT COUNT(*)::int AS count FROM users`;
+  const usersCount = countRow?.count ?? 0;
+
+  // Backward compatibility for existing installations: if users already exist
+  // and setup_completed_at is not present yet, treat setup as complete and keep
+  // self-registration enabled until an admin explicitly changes it.
+  const setupCompleted = Boolean(settings?.setup_completed_at) || usersCount > 0;
+  const allowSelfRegistration = settings?.setup_completed_at
+    ? settings.allow_self_registration
+    : setupCompleted;
+
+  return {
+    users_count: usersCount,
+    setup_completed: setupCompleted,
+    allow_self_registration: allowSelfRegistration,
+  };
+}
+
+export async function isUserAdmin(userId: string): Promise<boolean> {
+  const sql = getDb();
+  const rows = await sql<{ is_admin: boolean }[]>`
+    SELECT is_admin
+    FROM users
+    WHERE id = ${userId}
+    LIMIT 1
+  `;
+  return rows[0]?.is_admin ?? false;
+}
+
+export async function bootstrapInitialSetup(params: {
+  email: string;
+  password_hash: string;
+  display_name: string;
+  timezone: string;
+  calendar_name: string;
+  calendar_color: string;
+  allow_self_registration: boolean;
+}): Promise<{ user: DbUser }> {
+  const sql = getDb();
+
+  return sql.begin(async (tx) => {
+    await ensureSettingsRow(tx);
+
+    const [settings] = await tx<AppSettingsRow[]>`
+      SELECT * FROM app_settings WHERE id = 1 FOR UPDATE
+    `;
+    const [countRow] = await tx<CountRow[]>`SELECT COUNT(*)::int AS count FROM users`;
+    const usersCount = countRow?.count ?? 0;
+
+    if (settings?.setup_completed_at || usersCount > 0) {
+      throw new Error('SETUP_ALREADY_COMPLETED');
+    }
+
+    const insertedUsers = await tx<DbUser[]>`
+      INSERT INTO users (email, password_hash, display_name, timezone, is_admin)
+      VALUES (${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone}, TRUE)
+      RETURNING *
+    `;
+    const user = insertedUsers[0];
+
+    const insertedCalendars = await tx<{ id: string }[]>`
+      INSERT INTO calendars (
+        owner_id,
+        name,
+        color,
+        is_default,
+        default_event_duration_minutes,
+        default_event_start_hour
+      )
+      VALUES (${user.id}, ${params.calendar_name}, ${params.calendar_color}, TRUE, 60, 12)
+      RETURNING id
+    `;
+
+    await tx`
+      INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+      VALUES (${insertedCalendars[0].id}, ${user.id}, 'owner', now())
+    `;
+
+    await tx`
+      UPDATE app_settings
+      SET
+        allow_self_registration = ${params.allow_self_registration},
+        setup_completed_at = now(),
+        setup_completed_by = ${user.id},
+        updated_at = now()
+      WHERE id = 1
+    `;
+
+    return { user };
+  });
+}
+
+export async function updateAllowSelfRegistration(userId: string, allow: boolean): Promise<void> {
+  const sql = getDb();
+  await ensureSettingsRow(sql);
+  await sql`
+    UPDATE app_settings
+    SET
+      allow_self_registration = ${allow},
+      setup_completed_at = COALESCE(setup_completed_at, now()),
+      setup_completed_by = COALESCE(setup_completed_by, ${userId}),
+      updated_at = now()
+    WHERE id = 1
+  `;
+}

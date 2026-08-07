@@ -5,6 +5,7 @@ export interface DbUser {
   email: string;
   password_hash: string;
   display_name: string;
+  is_admin: boolean;
   avatar_url: string | null;
   timezone: string;
   created_at: Date;
@@ -46,11 +47,12 @@ export async function createUser(params: {
   password_hash: string;
   display_name: string;
   timezone: string;
+  is_admin?: boolean;
 }): Promise<DbUser> {
   const sql = getDb();
   const rows = await sql<DbUser[]>`
-    INSERT INTO users (email, password_hash, display_name, timezone)
-    VALUES (${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone})
+    INSERT INTO users (email, password_hash, display_name, timezone, is_admin)
+    VALUES (${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone}, ${params.is_admin ?? false})
     RETURNING *
   `;
   return rows[0];

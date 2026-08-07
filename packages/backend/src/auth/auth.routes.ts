@@ -5,6 +5,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import * as service from './auth.service.js';
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import { config } from '../config.js';
+import { assertSelfRegistrationAllowed } from '../setup/setup.service.js';
 
 export const authRoutes: FastifyPluginAsync = async (fastify) => {
   const refreshCookieOptions = {
@@ -28,6 +29,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
     }
     try {
+      await assertSelfRegistrationAllowed();
       const { user, tokens } = await service.register(parsed.data);
       reply.setCookie('refresh_token', tokens.refresh_token, refreshCookieOptions);
       return reply.status(201).send({ data: { user, access_token: tokens.access_token, expires_in: tokens.expires_in }, error: null });

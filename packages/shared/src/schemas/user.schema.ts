@@ -12,6 +12,7 @@ export const UserSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email().max(255),
   display_name: z.string().min(1).max(120),
+  is_admin: z.boolean().default(false),
   avatar_url: z.string().url().nullable(),
   timezone: z.string().max(64).default('UTC'),
   use_browser_timezone: z.boolean().default(false),

@@ -17,6 +17,12 @@ import {
 } from '../schemas/task.schema.js';
 import { NotificationSchema } from '../schemas/notification.schema.js';
 import { RefreshTokenSchema } from '../schemas/refresh-token.schema.js';
+import {
+  SetupStatusSchema,
+  BootstrapSetupSchema,
+  AdminRegistrationSettingsSchema,
+  AdminCreateUserSchema,
+} from '../schemas/setup.schema.js';
 
 export type User = z.infer<typeof UserSchema>;
 export type CreateUser = z.infer<typeof CreateUserSchema>;
@@ -47,3 +53,8 @@ export type TaskStatus = z.infer<typeof TaskStatusSchema>;
 
 export type Notification = z.infer<typeof NotificationSchema>;
 export type RefreshToken = z.infer<typeof RefreshTokenSchema>;
+
+export type SetupStatus = z.infer<typeof SetupStatusSchema>;
+export type BootstrapSetup = z.infer<typeof BootstrapSetupSchema>;
+export type AdminRegistrationSettings = z.infer<typeof AdminRegistrationSettingsSchema>;
+export type AdminCreateUser = z.infer<typeof AdminCreateUserSchema>;

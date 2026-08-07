@@ -5,6 +5,7 @@ export interface DbUserPublic {
   id: string;
   email: string;
   display_name: string;
+  is_admin: boolean;
   avatar_url: string | null;
   timezone: string;
   use_browser_timezone: boolean;
@@ -18,7 +19,7 @@ export interface DbUserPublic {
 export async function findUserById(id: string): Promise<DbUserPublic | null> {
   const sql = getDb();
   const rows = await sql<DbUserPublic[]>`
-    SELECT id, email, display_name, avatar_url, timezone, use_browser_timezone,
+    SELECT id, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
            date_format, time_format, week_start, created_at, updated_at
     FROM users WHERE id = ${id} LIMIT 1
   `;
@@ -56,7 +57,7 @@ export async function updateUser(
       updated_at   = now()
     WHERE id = ${id}
     RETURNING id, email, display_name, avatar_url, timezone, use_browser_timezone,
-              date_format, time_format, week_start, created_at, updated_at
+              date_format, time_format, week_start, created_at, updated_at, is_admin
   `;
   return rows[0] ?? null;
 }
@@ -70,7 +71,7 @@ export async function searchUsers(query: string, limit = 10): Promise<DbUserPubl
   const sql = getDb();
   const pattern = `%${escapeLikePattern(query)}%`;
   return sql<DbUserPublic[]>`
-    SELECT id, email, display_name, avatar_url, timezone, use_browser_timezone,
+    SELECT id, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
            date_format, time_format, week_start, created_at, updated_at
     FROM users
     WHERE (display_name ILIKE ${pattern} ESCAPE '\' OR email ILIKE ${pattern} ESCAPE '\')

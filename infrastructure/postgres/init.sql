@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(255) NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   display_name VARCHAR(120) NOT NULL,
+  is_admin BOOLEAN NOT NULL DEFAULT FALSE,
   avatar_url TEXT,
   timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
   use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE,
@@ -12,7 +13,21 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  allow_self_registration BOOLEAN NOT NULL DEFAULT FALSE,
+  setup_completed_at TIMESTAMPTZ,
+  setup_completed_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO app_settings (id)
+VALUES (1)
+ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS calendars (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

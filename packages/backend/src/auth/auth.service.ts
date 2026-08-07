@@ -15,7 +15,7 @@ function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-function normalizeEmail(email: string): string {
+export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
@@ -38,21 +38,51 @@ export async function register(params: {
   display_name: string;
   timezone?: string;
 }): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
+  const user = await createUserAccount({
+    email: params.email,
+    password: params.password,
+    display_name: params.display_name,
+    timezone: params.timezone,
+    is_admin: false,
+  });
+  const tokens = await issueTokens(user.id, user.email, null, null);
+  const { password_hash: _, ...safeUser } = user;
+  return { user: safeUser, tokens };
+}
+
+export async function createUserAccount(params: {
+  email: string;
+  password: string;
+  display_name: string;
+  timezone?: string;
+  is_admin?: boolean;
+}): Promise<repo.DbUser> {
   const normalizedEmail = normalizeEmail(params.email);
   const existing = await repo.findUserByEmail(normalizedEmail);
   if (existing) {
     throw new AppError(ErrorCodes.CONFLICT, 'Email already registered', 409);
   }
+
   const password_hash = await argon2.hash(params.password, ARGON2_OPTIONS);
-  const user = await repo.createUser({
+  return repo.createUser({
     email: normalizedEmail,
     password_hash,
     display_name: params.display_name,
     timezone: params.timezone ?? 'UTC',
+    is_admin: params.is_admin ?? false,
   });
-  const tokens = await issueTokens(user.id, user.email, null, null);
+}
+
+export async function createUserByAdmin(params: {
+  email: string;
+  password: string;
+  display_name: string;
+  timezone?: string;
+  is_admin?: boolean;
+}): Promise<Omit<repo.DbUser, 'password_hash'>> {
+  const user = await createUserAccount(params);
   const { password_hash: _, ...safeUser } = user;
-  return { user: safeUser, tokens };
+  return safeUser;
 }
 
 export async function login(
@@ -139,4 +169,13 @@ async function issueTokens(
     refresh_token: rawRefresh,
     expires_in: config.JWT_ACCESS_EXPIRY,
   };
+}
+
+export async function issueLoginTokensForUser(
+  userId: string,
+  email: string,
+  userAgent: string | null,
+  ipAddr: string | null,
+): Promise<AuthTokens> {
+  return issueTokens(userId, email, userAgent, ipAddr);
 }

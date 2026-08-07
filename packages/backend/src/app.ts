@@ -16,6 +16,8 @@ import { notificationsRoutes } from './notifications/notifications.routes.js';
 import { pushDevicesRoutes } from './notifications/push-devices.routes.js';
 import { syncRoutes } from './sync/sync.routes.js';
 import { usersRoutes } from './users/users.routes.js';
+import { setupRoutes } from './setup/setup.routes.js';
+import { adminRoutes } from './admin/admin.routes.js';
 import { config } from './config.js';
 
 export async function buildApp() {
@@ -41,7 +43,9 @@ export async function buildApp() {
     keyGenerator: (req) => req.ip,
   });
   await fastify.register(healthPlugin);
+  await fastify.register(setupRoutes);
   await fastify.register(authRoutes);
+  await fastify.register(adminRoutes);
   await fastify.register(calendarsRoutes);
   await fastify.register(eventsRoutes);
   await fastify.register(eventCommentsRoutes);
