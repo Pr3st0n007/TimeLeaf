@@ -21,7 +21,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.MessagingReceiver
+import org.unifiedpush.android.connector.data.PushEndpoint
+import org.unifiedpush.android.connector.data.PushMessage
 import javax.inject.Inject
 
 /**
@@ -43,9 +46,9 @@ class PushReceiver : MessagingReceiver() {
     @Inject lateinit var api: TimeLeafApi
     @Inject lateinit var pushRegistration: PushRegistration
 
-    override fun onMessage(context: Context, message: ByteArray, instance: String) {
+    override fun onMessage(context: Context, message: PushMessage, instance: String) {
         val pending = goAsync()
-        val parsed = PushPayload.parse(message)
+        val parsed = PushPayload.parse(message.content)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
             try {
@@ -59,14 +62,14 @@ class PushReceiver : MessagingReceiver() {
         }
     }
 
-    override fun onNewEndpoint(context: Context, endpoint: String, instance: String) {
-        pushRegistration.onEndpointRegistered(endpoint)
+    override fun onNewEndpoint(context: Context, endpoint: PushEndpoint, instance: String) {
+        pushRegistration.onEndpointRegistered(endpoint.url)
         val pending = goAsync()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
             try {
                 val response = api.putPushDevice(
-                    PushDeviceUpsertRequest(endpoint = endpoint, instanceId = instance),
+                    PushDeviceUpsertRequest(endpoint = endpoint.url, instanceId = instance),
                 )
                 if (response.error != null) {
                     logError("device upsert API error: ${response.error.code}")
@@ -79,9 +82,9 @@ class PushReceiver : MessagingReceiver() {
         }
     }
 
-    override fun onRegistrationFailed(context: Context, instance: String) {
-        pushRegistration.onRegistrationFailed("registration_failed")
-        logError("onRegistrationFailed for instance=$instance")
+    override fun onRegistrationFailed(context: Context, reason: FailedReason, instance: String) {
+        pushRegistration.onRegistrationFailed(reason.name)
+        logError("onRegistrationFailed for instance=$instance reason=${reason.name}")
     }
 
     override fun onUnregistered(context: Context, instance: String) {

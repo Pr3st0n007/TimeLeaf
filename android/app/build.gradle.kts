@@ -14,12 +14,12 @@ val apiBaseUrl = ((project.findProperty("TIMELEAF_ANDROID_API_BASE_URL") as Stri
 
 android {
     namespace = "com.timeleaf"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.timeleaf"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 37
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -121,7 +121,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.datastore.preferences)
     implementation(libs.androidx.security.crypto)
-    implementation(libs.unifiedpush.connector)
+    implementation(libs.unifiedpush.connector) {
+        exclude(group = "com.google.crypto.tink", module = "tink")
+    }
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.lifecycle.process)
     debugImplementation(libs.androidx.compose.ui.tooling)

@@ -135,6 +135,7 @@ internal object DefaultUnifiedPushBridge : UnifiedPushBridge {
 
     override fun openDialog(activity: Activity, instance: String) {
         @Suppress("DEPRECATION")
-        UnifiedPush.registerAppWithDialog(activity, instance = instance)
+        UnifiedPush.tryPickDistributor(activity) {
+        }
     }
 }
