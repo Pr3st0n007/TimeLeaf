@@ -34,7 +34,7 @@ function isMissingRelationError(error: unknown, relationName?: string): error is
     return true;
   }
 
-  return pgError.message?.includes(`relation \"${relationName}\" does not exist`) ?? false;
+  return pgError.message?.includes(`relation "${relationName}" does not exist`) ?? false;
 }
 
 async function ensureSettingsRow(sql: TransactionSql | ReturnType<typeof getDb>): Promise<void> {
