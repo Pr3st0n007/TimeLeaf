@@ -8,8 +8,12 @@
     <!-- Needed for user-visible calendar reminders that must fire at precise wall-clock times. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- SseService is a user-visible real-time sync foreground service. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- SseService is a user-visible real-time sync foreground service.
+         Android Studio may still flag this permission with a Play policy reminder;
+         actual FGS type declaration is on the service plus type-specific permission below. -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE"
+        tools:ignore="ForegroundServiceType" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Device-calendar overlay (T-C5). Read-only; events are NEVER synced to backend. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
