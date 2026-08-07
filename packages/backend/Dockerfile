@@ -21,5 +21,6 @@ COPY --from=builder /app/packages/backend/dist ./packages/backend/dist
 COPY --from=builder /app/packages/backend/package.json ./packages/backend/
 COPY --from=builder /app/packages/backend/node_modules ./packages/backend/node_modules
 COPY --from=builder /app/node_modules ./node_modules
+COPY infrastructure/postgres/init.sql ./infrastructure/postgres/init.sql
 EXPOSE 3000
 CMD ["node", "packages/backend/dist/server.js"]

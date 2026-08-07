@@ -15,6 +15,28 @@ interface CountRow {
   count: number;
 }
 
+interface PostgresErrorLike {
+  code?: string;
+  message?: string;
+}
+
+function isMissingRelationError(error: unknown, relationName?: string): error is PostgresErrorLike {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+
+  const pgError = error as PostgresErrorLike;
+  if (pgError.code !== '42P01') {
+    return false;
+  }
+
+  if (!relationName) {
+    return true;
+  }
+
+  return pgError.message?.includes(`relation \"${relationName}\" does not exist`) ?? false;
+}
+
 async function ensureSettingsRow(sql: TransactionSql | ReturnType<typeof getDb>): Promise<void> {
   await sql`
     CREATE TABLE IF NOT EXISTS app_settings (
@@ -40,25 +62,38 @@ export async function getSystemState(): Promise<{
   allow_self_registration: boolean;
 }> {
   const sql = getDb();
-  await ensureSettingsRow(sql);
+  try {
+    await ensureSettingsRow(sql);
 
-  const [settings] = await sql<AppSettingsRow[]>`SELECT * FROM app_settings WHERE id = 1 LIMIT 1`;
-  const [countRow] = await sql<CountRow[]>`SELECT COUNT(*)::int AS count FROM users`;
-  const usersCount = countRow?.count ?? 0;
+    const [settings] = await sql<AppSettingsRow[]>`SELECT * FROM app_settings WHERE id = 1 LIMIT 1`;
+    const [countRow] = await sql<CountRow[]>`SELECT COUNT(*)::int AS count FROM users`;
+    const usersCount = countRow?.count ?? 0;
 
-  // Backward compatibility for existing installations: if users already exist
-  // and setup_completed_at is not present yet, treat setup as complete and keep
-  // self-registration enabled until an admin explicitly changes it.
-  const setupCompleted = Boolean(settings?.setup_completed_at) || usersCount > 0;
-  const allowSelfRegistration = settings?.setup_completed_at
-    ? settings.allow_self_registration
-    : setupCompleted;
+    // Backward compatibility for existing installations: if users already exist
+    // and setup_completed_at is not present yet, treat setup as complete and keep
+    // self-registration enabled until an admin explicitly changes it.
+    const setupCompleted = Boolean(settings?.setup_completed_at) || usersCount > 0;
+    const allowSelfRegistration = settings?.setup_completed_at
+      ? settings.allow_self_registration
+      : setupCompleted;
 
-  return {
-    users_count: usersCount,
-    setup_completed: setupCompleted,
-    allow_self_registration: allowSelfRegistration,
-  };
+    return {
+      users_count: usersCount,
+      setup_completed: setupCompleted,
+      allow_self_registration: allowSelfRegistration,
+    };
+  } catch (error) {
+    // On a completely fresh DB where base tables do not exist yet, status should
+    // indicate that setup is required instead of failing with 500.
+    if (isMissingRelationError(error, 'users')) {
+      return {
+        users_count: 0,
+        setup_completed: false,
+        allow_self_registration: false,
+      };
+    }
+    throw error;
+  }
 }
 
 export async function isUserAdmin(userId: string): Promise<boolean> {
