@@ -105,3 +105,14 @@ export async function revokeAllTokensForUser(userId: string): Promise<void> {
     WHERE user_id = ${userId} AND revoked_at IS NULL
   `;
 }
+
+export async function updateUserPasswordHash(userId: string, passwordHash: string): Promise<boolean> {
+  const sql = getDb();
+  const rows = await sql<{ id: string }[]>`
+    UPDATE users
+    SET password_hash = ${passwordHash}, updated_at = now()
+    WHERE id = ${userId}
+    RETURNING id
+  `;
+  return rows.length > 0;
+}

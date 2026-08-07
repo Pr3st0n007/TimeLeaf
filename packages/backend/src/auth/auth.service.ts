@@ -32,6 +32,10 @@ export interface AuthTokens {
   expires_in: number;
 }
 
+export async function hashPassword(password: string): Promise<string> {
+  return argon2.hash(password, ARGON2_OPTIONS);
+}
+
 export async function register(params: {
   email: string;
   password: string;
@@ -63,7 +67,7 @@ export async function createUserAccount(params: {
     throw new AppError(ErrorCodes.CONFLICT, 'Email already registered', 409);
   }
 
-  const password_hash = await argon2.hash(params.password, ARGON2_OPTIONS);
+  const password_hash = await hashPassword(params.password);
   return repo.createUser({
     email: normalizedEmail,
     password_hash,

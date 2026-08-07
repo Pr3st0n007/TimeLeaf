@@ -22,3 +22,16 @@ export const AdminRegistrationSettingsSchema = z.object({
 export const AdminCreateUserSchema = CreateUserSchema.extend({
   is_admin: z.boolean().optional().default(false),
 });
+
+export const AdminUserListItemSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email().max(255),
+  display_name: z.string().min(1).max(120),
+  is_admin: z.boolean(),
+  created_at: z.string().datetime(),
+  updated_at: z.string().datetime(),
+});
+
+export const AdminResetPasswordSchema = z.object({
+  password: z.string().min(8).max(128),
+});

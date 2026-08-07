@@ -1,13 +1,19 @@
 import type { FastifyPluginAsync } from 'fastify';
 import {
   AdminCreateUserSchema,
+  AdminResetPasswordSchema,
   AdminRegistrationSettingsSchema,
   AppError,
   ErrorCodes,
 } from '@timeleaf/shared';
+import { z } from 'zod';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireAdmin } from '../middleware/require-admin.js';
 import * as service from './admin.service.js';
+
+const UserIdParamsSchema = z.object({
+  id: z.string().uuid(),
+});
 
 export const adminRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', authenticate);
@@ -57,6 +63,46 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
     try {
       const user = await service.createUser(parsed.data);
       return reply.status(201).send({ data: user, error: null });
+    } catch (err) {
+      if (err instanceof AppError) {
+        return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      }
+      throw err;
+    }
+  });
+
+  fastify.get('/api/v1/admin/users', async (_request, reply) => {
+    try {
+      const users = await service.listUsers();
+      return reply.send({ data: { items: users }, error: null });
+    } catch (err) {
+      if (err instanceof AppError) {
+        return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      }
+      throw err;
+    }
+  });
+
+  fastify.post('/api/v1/admin/users/:id/reset-password', async (request, reply) => {
+    const parsedParams = UserIdParamsSchema.safeParse(request.params);
+    if (!parsedParams.success) {
+      return reply.status(422).send({
+        data: null,
+        error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsedParams.error.flatten() },
+      });
+    }
+
+    const parsedBody = AdminResetPasswordSchema.safeParse(request.body);
+    if (!parsedBody.success) {
+      return reply.status(422).send({
+        data: null,
+        error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsedBody.error.flatten() },
+      });
+    }
+
+    try {
+      const result = await service.resetUserPassword(parsedParams.data.id, parsedBody.data.password);
+      return reply.send({ data: result, error: null });
     } catch (err) {
       if (err instanceof AppError) {
         return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });

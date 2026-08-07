@@ -22,6 +22,8 @@ import {
   BootstrapSetupSchema,
   AdminRegistrationSettingsSchema,
   AdminCreateUserSchema,
+  AdminUserListItemSchema,
+  AdminResetPasswordSchema,
 } from '../schemas/setup.schema.js';
 
 export type User = z.infer<typeof UserSchema>;
@@ -58,3 +60,5 @@ export type SetupStatus = z.infer<typeof SetupStatusSchema>;
 export type BootstrapSetup = z.infer<typeof BootstrapSetupSchema>;
 export type AdminRegistrationSettings = z.infer<typeof AdminRegistrationSettingsSchema>;
 export type AdminCreateUser = z.infer<typeof AdminCreateUserSchema>;
+export type AdminUserListItem = z.infer<typeof AdminUserListItemSchema>;
+export type AdminResetPassword = z.infer<typeof AdminResetPasswordSchema>;

@@ -1,6 +1,8 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import * as setupRepo from '../setup/setup.repo.js';
 import * as authService from '../auth/auth.service.js';
+import * as authRepo from '../auth/auth.repo.js';
+import * as usersRepo from '../users/users.repo.js';
 
 export async function getRegistrationSettings() {
   const state = await setupRepo.getSystemState();
@@ -28,4 +30,34 @@ export async function createUser(params: {
   is_admin?: boolean;
 }) {
   return authService.createUserByAdmin(params);
+}
+
+export async function listUsers() {
+  const users = await usersRepo.listUsersForAdmin(200);
+  return users.map((user) => ({
+    id: user.id,
+    email: user.email,
+    display_name: user.display_name,
+    is_admin: user.is_admin,
+    created_at: user.created_at,
+    updated_at: user.updated_at,
+  }));
+}
+
+export async function resetUserPassword(userId: string, password: string) {
+  const user = await authRepo.findUserById(userId);
+  if (!user) {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'User not found', 404);
+  }
+
+  const passwordHash = await authService.hashPassword(password);
+  const updated = await authRepo.updateUserPasswordHash(userId, passwordHash);
+  if (!updated) {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'User not found', 404);
+  }
+
+  // Force re-authentication on all existing sessions after password reset.
+  await authRepo.revokeAllTokensForUser(userId);
+
+  return { message: 'Password reset successfully' };
 }

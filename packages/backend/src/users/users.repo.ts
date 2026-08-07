@@ -79,3 +79,14 @@ export async function searchUsers(query: string, limit = 10): Promise<DbUserPubl
     LIMIT ${limit}
   `;
 }
+
+export async function listUsersForAdmin(limit = 100): Promise<DbUserPublic[]> {
+  const sql = getDb();
+  return sql<DbUserPublic[]>`
+    SELECT id, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
+           date_format, time_format, week_start, created_at, updated_at
+    FROM users
+    ORDER BY created_at DESC
+    LIMIT ${limit}
+  `;
+}

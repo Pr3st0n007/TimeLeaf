@@ -139,7 +139,7 @@ describe('POST /api/v1/setup/bootstrap', () => {
 });
 
 describe('Admin registration controls', () => {
-  it('allows admin to enable self-registration and create users', async () => {
+  it('allows admin to enable self-registration, list users, create users, and reset passwords', async () => {
     const setup = await app.inject({
       method: 'POST',
       url: '/api/v1/setup/bootstrap',
@@ -170,6 +170,39 @@ describe('Admin registration controls', () => {
       payload: { email: 'created@example.com', password: 'Password123!', display_name: 'Created User', timezone: 'UTC' },
     });
     expect(createUser.statusCode).toBe(201);
+
+    const createdUser = JSON.parse(createUser.body).data;
+
+    const listUsers = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/users',
+      headers: { authorization: `Bearer ${adminAccessToken}` },
+    });
+    expect(listUsers.statusCode).toBe(200);
+    const listed = JSON.parse(listUsers.body).data.items as Array<{ email: string }>;
+    expect(listed.some((u) => u.email === 'created@example.com')).toBe(true);
+
+    const resetPassword = await app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/users/${createdUser.id}/reset-password`,
+      headers: { authorization: `Bearer ${adminAccessToken}` },
+      payload: { password: 'ResetPassword123!' },
+    });
+    expect(resetPassword.statusCode).toBe(200);
+
+    const loginWithOldPassword = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: 'created@example.com', password: 'Password123!' },
+    });
+    expect(loginWithOldPassword.statusCode).toBe(401);
+
+    const loginWithNewPassword = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: 'created@example.com', password: 'ResetPassword123!' },
+    });
+    expect(loginWithNewPassword.statusCode).toBe(200);
 
     const toggle = await app.inject({
       method: 'PATCH',
