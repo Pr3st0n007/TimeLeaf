@@ -1,0 +1,105 @@
+name: Deploy to Play Store
+
+'on':
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: Fastlane lane to use (internal OR beta OR promote_to_production OR production)
+        required: true
+        default: beta
+      release_version:
+        description: Optional app version override, for example 0.7.9 or 0.7.9-beta
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-play-store-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fastlane-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Resolve Android app version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          release_version='${{ github.event.inputs.release_version || '' }}'
+
+          if [[ -z "$release_version" && "$GITHUB_REF_TYPE" == "tag" ]]; then
+            if [[ "$GITHUB_REF_NAME" == beta-v* ]]; then
+              release_version="${GITHUB_REF_NAME#beta-v}-beta"
+            elif [[ "$GITHUB_REF_NAME" == v* ]]; then
+              release_version="${GITHUB_REF_NAME#v}"
+            else
+              echo "Unsupported tag format: $GITHUB_REF_NAME" >&2
+              exit 1
+            fi
+          fi
+
+          if [[ -z "$release_version" ]]; then
+            release_version="$(node -p "require('./package.json').version")"
+          fi
+
+          build_number="$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))"
+
+          echo "RELEASE_VERSION=$release_version" >> "$GITHUB_ENV"
+          echo "RELEASE_BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
+
+      - name: Ensure Fastlane is configured
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ ! -f android/Gemfile ]]; then
+            echo "android/Gemfile not found. Add Fastlane configuration before running this workflow." >&2
+            exit 1
+          fi
+
+          if [[ ! -f android/fastlane/Fastfile ]]; then
+            echo "android/fastlane/Fastfile not found. Add Fastlane lanes before running this workflow." >&2
+            exit 1
+          fi
+
+      - name: Setup Fastlane
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.2"
+          bundler-cache: true
+          working-directory: android
+
+      - name: Configure keystore
+        run: |
+          echo "$PLAY_STORE_UPLOAD_KEY" | base64 --decode > app/upload-keystore.jks
+          echo "storeFile=upload-keystore.jks" >> key.properties
+          echo "keyAlias=$KEYSTORE_KEY_ALIAS" >> key.properties
+          echo "storePassword=$KEYSTORE_STORE_PASSWORD" >> key.properties
+          echo "keyPassword=$KEYSTORE_KEY_PASSWORD" >> key.properties
+        env:
+          PLAY_STORE_UPLOAD_KEY: ${{ secrets.PLAY_STORE_UPLOAD_KEY }}
+          KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
+          KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
+          KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+        working-directory: android
+
+      - name: Build and deploy with Fastlane
+        run: bundle exec fastlane ${{ github.event.inputs.lane || 'internal' }}
+        env:
+          PLAY_STORE_CONFIG_JSON: ${{ secrets.PLAY_STORE_CONFIG_JSON }}
+          RELEASE_VERSION: ${{ env.RELEASE_VERSION }}
+          RELEASE_BUILD_NUMBER: ${{ env.RELEASE_BUILD_NUMBER }}
+        working-directory: android
