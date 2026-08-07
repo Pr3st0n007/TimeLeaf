@@ -9,7 +9,7 @@ export default function SettingsPage() {
   const { tr } = useI18n();
 
   return (
-    <div className="max-w-2xl mx-auto space-y-8">
+    <div className="max-w-5xl mx-auto space-y-8">
       <h1 className="text-2xl font-bold text-gray-800">{tr('page.settings')}</h1>
       <ProfileSettings />
       <CalendarSettings />

@@ -499,7 +499,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   return (
     <div className="fixed inset-0 z-50 flex justify-end" onClick={onClose}>
       <div
-        className="w-80 bg-white shadow-xl h-full overflow-y-auto border-l border-gray-200"
+        className="w-[28rem] max-w-[96vw] bg-white shadow-xl h-full overflow-y-auto border-l border-gray-200"
         onClick={(e) => e.stopPropagation()}
       >
         {content}
