@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 
@@ -17,6 +17,8 @@ interface Calendar {
   name: string;
   color: string;
   owner_id: string;
+  default_event_duration_minutes?: number;
+  default_event_start_hour?: number;
 }
 
 interface Member {
@@ -32,19 +34,24 @@ interface Member {
 interface Props {
   calendar: Calendar;
   onClose: () => void;
+  embedded?: boolean;
 }
 
-export function CalendarAdminSheet({ calendar, onClose }: Props) {
+export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Props) {
   const queryClient = useQueryClient();
   const [name, setName] = useState(calendar.name);
   const [color, setColor] = useState(calendar.color);
+  const [defaultDuration, setDefaultDuration] = useState(calendar.default_event_duration_minutes ?? 60);
+  const [defaultStartHour, setDefaultStartHour] = useState(calendar.default_event_start_hour ?? 12);
   const [inviteQuery, setInviteQuery] = useState('');
   const [debouncedInviteQuery, setDebouncedInviteQuery] = useState('');
   const [selectedInviteUser, setSelectedInviteUser] = useState<UserSearchItem | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [highlightedInviteIndex, setHighlightedInviteIndex] = useState(-1);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const inviteWrapperRef = useRef<HTMLDivElement>(null);
+  const inviteListboxId = useId();
 
   const { data: membersRes, refetch: refetchMembers } = useQuery({
     queryKey: ['calendars', calendar.id, 'members'],
@@ -88,8 +95,21 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
     return users.filter((user) => !memberUserIds.has(user.id));
   }, [memberUserIds, usersSearchRes]);
 
+  useEffect(() => {
+    if (!inviteOpen || inviteCandidates.length === 0) {
+      setHighlightedInviteIndex(-1);
+      return;
+    }
+    setHighlightedInviteIndex((current) => {
+      if (current < 0 || current >= inviteCandidates.length) {
+        return 0;
+      }
+      return current;
+    });
+  }, [inviteOpen, inviteCandidates]);
+
   const updateMut = useMutation({
-    mutationFn: (data: { name: string; color: string }) =>
+    mutationFn: (data: { name: string; color: string; default_event_duration_minutes: number; default_event_start_hour: number }) =>
       getApiClient().patch(`/api/v1/calendars/${calendar.id}`, data),
     onSuccess: () => {
       setSuccess('Calendar updated');
@@ -148,15 +168,13 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
     inviteMut.mutate(inviteIdentifier);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end" onClick={onClose}>
-      <div
-        className="w-80 bg-white shadow-xl h-full overflow-y-auto border-l border-gray-200"
-        onClick={(e) => e.stopPropagation()}
-      >
+  const content = (
+    <>
         <div className="p-4 border-b border-gray-200 flex items-center justify-between">
           <h2 className="font-semibold text-gray-800">Calendar Settings</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
+          <button onClick={onClose} className={`${embedded ? 'text-xs px-2 py-1 rounded border border-gray-300 text-gray-600 hover:bg-gray-50' : 'text-gray-400 hover:text-gray-600 text-xl'}`}>
+            {embedded ? 'Close' : '×'}
+          </button>
         </div>
 
         <div className="p-4 space-y-4">
@@ -182,12 +200,46 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
             />
           </div>
           <button
-            onClick={() => { setError(null); setSuccess(null); updateMut.mutate({ name, color }); }}
+            onClick={() => {
+              setError(null);
+              setSuccess(null);
+              updateMut.mutate({
+                name,
+                color,
+                default_event_duration_minutes: defaultDuration,
+                default_event_start_hour: defaultStartHour,
+              });
+            }}
             disabled={updateMut.isPending}
             className="w-full bg-green-600 text-white py-2 rounded text-sm hover:bg-green-700 disabled:opacity-50"
           >
             {updateMut.isPending ? 'Saving…' : 'Save changes'}
           </button>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              Default duration (min)
+              <input
+                type="number"
+                min={1}
+                max={1440}
+                value={defaultDuration}
+                onChange={(e) => setDefaultDuration(Math.max(1, Math.min(1440, parseInt(e.target.value, 10) || 60)))}
+                className="border border-gray-300 rounded px-3 py-1.5 text-sm"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              Default start hour (0-23)
+              <input
+                type="number"
+                min={0}
+                max={23}
+                value={defaultStartHour}
+                onChange={(e) => setDefaultStartHour(Math.max(0, Math.min(23, parseInt(e.target.value, 10) || 0)))}
+                className="border border-gray-300 rounded px-3 py-1.5 text-sm"
+              />
+            </label>
+          </div>
 
           {/* Members */}
           <div className="pt-2">
@@ -231,11 +283,46 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
                   onChange={(e) => {
                     setInviteQuery(e.target.value);
                     setSelectedInviteUser(null);
+                    setHighlightedInviteIndex(-1);
                     setInviteOpen(true);
                   }}
                   className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') {
+                      setInviteOpen(false);
+                      return;
+                    }
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setInviteOpen(true);
+                      if (inviteCandidates.length > 0) {
+                        setHighlightedInviteIndex((current) => {
+                          if (current < 0) {
+                            return 0;
+                          }
+                          return (current + 1) % inviteCandidates.length;
+                        });
+                      }
+                      return;
+                    }
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setInviteOpen(true);
+                      if (inviteCandidates.length > 0) {
+                        setHighlightedInviteIndex((current) => {
+                          if (current < 0) {
+                            return inviteCandidates.length - 1;
+                          }
+                          return (current - 1 + inviteCandidates.length) % inviteCandidates.length;
+                        });
+                      }
+                      return;
+                    }
+                    if (e.key === 'Enter' && inviteOpen && highlightedInviteIndex >= 0 && inviteCandidates[highlightedInviteIndex]) {
+                      e.preventDefault();
+                      const pickedUser = inviteCandidates[highlightedInviteIndex];
+                      setSelectedInviteUser(pickedUser);
+                      setInviteQuery(pickedUser.username);
                       setInviteOpen(false);
                       return;
                     }
@@ -245,11 +332,14 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
                     }
                   }}
                   aria-label="Search user to invite"
+                  role="combobox"
                   aria-haspopup="listbox"
                   aria-expanded={inviteOpen}
+                  aria-controls={inviteListboxId}
+                  aria-activedescendant={highlightedInviteIndex >= 0 ? `${inviteListboxId}-option-${highlightedInviteIndex}` : undefined}
                 />
                 {inviteOpen && (
-                  <div className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-md border border-gray-200 bg-white shadow-lg" role="listbox" aria-label="User search results">
+                  <div id={inviteListboxId} className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-md border border-gray-200 bg-white shadow-lg" role="listbox" aria-label="User search results">
                     {inviteQuery.trim().length < 2 ? (
                       <p className="px-3 py-2 text-xs text-gray-500">Type at least 2 characters</p>
                     ) : isSearchingUsers ? (
@@ -257,17 +347,21 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
                     ) : inviteCandidates.length === 0 ? (
                       <p className="px-3 py-2 text-xs text-gray-500">No users found</p>
                     ) : (
-                      inviteCandidates.map((user) => (
+                      inviteCandidates.map((user, index) => (
                         <button
                           key={user.id}
+                          id={`${inviteListboxId}-option-${index}`}
                           type="button"
                           role="option"
+                          aria-selected={index === highlightedInviteIndex}
                           onClick={() => {
                             setSelectedInviteUser(user);
                             setInviteQuery(user.username);
+                            setHighlightedInviteIndex(index);
                             setInviteOpen(false);
                           }}
-                          className="w-full border-b border-gray-100 px-3 py-2 text-left hover:bg-gray-50 last:border-b-0"
+                          onMouseEnter={() => setHighlightedInviteIndex(index)}
+                          className={`w-full border-b border-gray-100 px-3 py-2 text-left last:border-b-0 ${index === highlightedInviteIndex ? 'bg-gray-50' : 'hover:bg-gray-50'}`}
                         >
                           <p className="text-sm text-gray-900 truncate">{user.display_name}</p>
                           <p className="text-xs text-gray-500 truncate">@{user.username}{user.email ? ` · ${user.email}` : ''}</p>
@@ -303,6 +397,20 @@ export function CalendarAdminSheet({ calendar, onClose }: Props) {
             </button>
           </div>
         </div>
+    </>
+  );
+
+  if (embedded) {
+    return <div className="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">{content}</div>;
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end" onClick={onClose}>
+      <div
+        className="w-80 bg-white shadow-xl h-full overflow-y-auto border-l border-gray-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {content}
       </div>
     </div>
   );
