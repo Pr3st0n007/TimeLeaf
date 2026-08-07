@@ -9,6 +9,7 @@ import {
   type User,
 } from '@timeleaf/shared';
 import { getApiClient } from '@/lib/api';
+import { TimezonePicker } from '@/components/timezone/TimezonePicker';
 
 const DEFAULT_NEW_USER: AdminCreateUser = {
   email: '',
@@ -168,11 +169,12 @@ export function AdminSettings() {
 
             <label className="text-xs text-gray-600">
               Timezone
-              <input
-                value={newUser.timezone ?? 'UTC'}
-                onChange={(e) => setNewUser((prev) => ({ ...prev, timezone: e.target.value }))}
-                className="mt-1 block w-full border rounded-md px-3 py-2 text-sm"
-              />
+              <div className="mt-1">
+                <TimezonePicker
+                  value={newUser.timezone ?? 'UTC'}
+                  onChange={(timezone) => setNewUser((prev) => ({ ...prev, timezone }))}
+                />
+              </div>
             </label>
           </div>
 
