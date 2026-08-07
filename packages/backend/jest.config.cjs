@@ -21,5 +21,6 @@ module.exports = {
   },
   testMatch: ['**/tests/**/*.test.ts'],
   setupFiles: ['<rootDir>/tests/setup-env.cjs'],
+  setupFilesAfterEnv: ['<rootDir>/tests/setup-after-env.ts'],
   testTimeout: 30000,
 };
