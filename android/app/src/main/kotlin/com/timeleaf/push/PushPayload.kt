@@ -6,16 +6,16 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Pure parser for ntfy push payloads delivered through UnifiedPush. Kept
+ * Pure parser for Ntfy push payloads delivered through UnifiedPush. Kept
  * stateless so it can be unit-tested without an Android context.
  *
- * ntfy publishes a JSON envelope similar to:
+ * Ntfy publishes a JSON envelope similar to:
  *   {"id":"abc", "time":..., "event":"message", "topic":"...",
  *    "title":"...", "message":"...", "priority":3,
  *    "tags":["calendar:cal-1","event:evt-1","type:reminder"]}
  *
  * The TimeLeaf backend (`packages/backend/src/notifications/ntfy.ts`) sends
- * the title via the `Title` header and the message as request body; ntfy may
+ * the title via the `Title` header and the message as request body; Ntfy may
  * additionally surface those as JSON fields. We tolerate both shapes plus a
  * plain-text fallback (some distributors deliver the raw body when no JSON
  * envelope is present).
