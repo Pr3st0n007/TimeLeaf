@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/glo
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
+import { loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
@@ -19,15 +20,6 @@ afterAll(async () => {
 beforeEach(async () => {
   await cleanupTestDb();
 });
-
-async function login(email: string, password: string): Promise<string> {
-  const res = await app.inject({
-    method: 'POST',
-    url: '/api/v1/auth/login',
-    payload: { email, password },
-  });
-  return JSON.parse(res.body).data.access_token;
-}
 
 async function createCalendar(token: string, name = 'Family'): Promise<string> {
   const res = await app.inject({
@@ -81,7 +73,7 @@ describe('Event reactions', () => {
 
   it('member can add a reaction; aggregate returns count and reactedByMe', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const calId = await createCalendar(token);
     const eventId = await createEvent(token, calId);
 
@@ -110,7 +102,7 @@ describe('Event reactions', () => {
 
   it('is idempotent: posting the same emoji twice keeps count at 1', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const calId = await createCalendar(token);
     const eventId = await createEvent(token, calId);
 
@@ -134,12 +126,12 @@ describe('Event reactions', () => {
 
   it('delete removes only the caller’s reaction and updates the count', async () => {
     const owner = await createTestUser();
-    const ownerToken = await login(owner.email, owner.password);
+    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
     const calId = await createCalendar(ownerToken);
     const eventId = await createEvent(ownerToken, calId);
 
     const member = await createTestUser();
-    const memberToken = await login(member.email, member.password);
+    const memberToken = await loginAndGetToken(app, member.email, member.password);
     await inviteAndAccept(ownerToken, calId, member.email, memberToken);
 
     // both add the same emoji
@@ -175,12 +167,12 @@ describe('Event reactions', () => {
 
   it('aggregates multiple emojis sorted by count descending', async () => {
     const owner = await createTestUser();
-    const ownerToken = await login(owner.email, owner.password);
+    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
     const calId = await createCalendar(ownerToken);
     const eventId = await createEvent(ownerToken, calId);
 
     const member = await createTestUser();
-    const memberToken = await login(member.email, member.password);
+    const memberToken = await loginAndGetToken(app, member.email, member.password);
     await inviteAndAccept(ownerToken, calId, member.email, memberToken);
 
     await app.inject({
@@ -209,12 +201,12 @@ describe('Event reactions', () => {
 
   it('non-member cannot read or write reactions (403)', async () => {
     const owner = await createTestUser();
-    const ownerToken = await login(owner.email, owner.password);
+    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
     const calId = await createCalendar(ownerToken);
     const eventId = await createEvent(ownerToken, calId);
 
     const stranger = await createTestUser();
-    const strangerToken = await login(stranger.email, stranger.password);
+    const strangerToken = await loginAndGetToken(app, stranger.email, stranger.password);
 
     const get = await app.inject({
       method: 'GET',
@@ -234,7 +226,7 @@ describe('Event reactions', () => {
 
   it('rejects an invalid emoji payload with 400', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const calId = await createCalendar(token);
     const eventId = await createEvent(token, calId);
 

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/glo
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
+import { loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
@@ -20,18 +21,10 @@ beforeEach(async () => {
   await cleanupTestDb();
 });
 
-async function loginAndGetToken(email: string, password: string): Promise<string> {
-  const res = await app.inject({
-    method: 'POST', url: '/api/v1/auth/login',
-    payload: { email, password },
-  });
-  return JSON.parse(res.body).data.access_token;
-}
-
 describe('Tasks', () => {
   it('creates and lists tasks', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
 
     const create = await app.inject({
       method: 'POST', url: '/api/v1/tasks',
@@ -51,7 +44,7 @@ describe('Tasks', () => {
 
   it("enforces versions for scoped recurring edits and reparents future overrides on split", async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const created = await app.inject({
       method: "POST",
       url: "/api/v1/tasks",

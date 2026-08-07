@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/glo
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
+import { loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
@@ -19,15 +20,6 @@ afterAll(async () => {
 beforeEach(async () => {
   await cleanupTestDb();
 });
-
-async function login(email: string, password: string): Promise<string> {
-  const res = await app.inject({
-    method: 'POST',
-    url: '/api/v1/auth/login',
-    payload: { email, password },
-  });
-  return JSON.parse(res.body).data.access_token;
-}
 
 async function createCalendar(token: string, name = 'Family'): Promise<string> {
   const res = await app.inject({
@@ -66,7 +58,7 @@ describe('Memos', () => {
 
   it('member can create, list, edit, and delete own memo', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const calId = await createCalendar(token);
 
     const create = await app.inject({
@@ -140,7 +132,7 @@ describe('Memos', () => {
 
   it('rejects invalid memo bodies', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const calId = await createCalendar(token);
 
     const empty = await app.inject({
@@ -163,8 +155,8 @@ describe('Memos', () => {
   it('denies access to non-members', async () => {
     const owner = await createTestUser();
     const stranger = await createTestUser();
-    const ownerToken = await login(owner.email, owner.password);
-    const strangerToken = await login(stranger.email, stranger.password);
+    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
+    const strangerToken = await loginAndGetToken(app, stranger.email, stranger.password);
     const calId = await createCalendar(ownerToken);
 
     const create = await app.inject({
@@ -209,8 +201,8 @@ describe('Memos', () => {
   it('member cannot edit another member\'s memo, but calendar owner can edit and delete it', async () => {
     const owner = await createTestUser();
     const member = await createTestUser();
-    const ownerToken = await login(owner.email, owner.password);
-    const memberToken = await login(member.email, member.password);
+    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
+    const memberToken = await loginAndGetToken(app, member.email, member.password);
     const calId = await createCalendar(ownerToken);
     await inviteAndAccept(ownerToken, calId, member.email, memberToken);
 
@@ -262,7 +254,7 @@ describe('Memos', () => {
 
   it('returns 404 for unknown calendar or memo', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
 
     const list = await app.inject({
       method: 'GET',
@@ -286,8 +278,8 @@ describe("memo co-owner moderation", () => {
   it("allows an accepted co-owner to moderate a memo without matching calendars.owner_id", async () => {
     const owner = await createTestUser();
     const coOwner = await createTestUser();
-    const ownerToken = await login(owner.email, owner.password);
-    const coOwnerToken = await login(coOwner.email, coOwner.password);
+    const ownerToken = await loginAndGetToken(app, owner.email, owner.password);
+    const coOwnerToken = await loginAndGetToken(app, coOwner.email, coOwner.password);
     const calId = await createCalendar(ownerToken, "Co-owned");
     await inviteAndAccept(ownerToken, calId, coOwner.email, coOwnerToken);
 

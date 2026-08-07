@@ -62,19 +62,17 @@ export async function updateUser(
   return rows[0] ?? null;
 }
 
-/** Escape PostgreSQL LIKE wildcards so user-search input is always literal. */
-function escapeLikePattern(input: string): string {
-  return input.replace(/[\\%_]/g, (character) => `\\${character}`);
-}
-
 export async function searchUsers(query: string, limit = 10): Promise<DbUserPublic[]> {
   const sql = getDb();
-  const pattern = `%${escapeLikePattern(query)}%`;
+  const needle = query.toLowerCase();
   return sql<DbUserPublic[]>`
     SELECT id, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
            date_format, time_format, week_start, created_at, updated_at
     FROM users
-    WHERE (display_name ILIKE ${pattern} ESCAPE '\' OR email ILIKE ${pattern} ESCAPE '\')
+    WHERE (
+      strpos(lower(display_name), ${needle}) > 0
+      OR strpos(lower(email), ${needle}) > 0
+    )
     ORDER BY display_name ASC
     LIMIT ${limit}
   `;

@@ -59,11 +59,6 @@ export async function findEventById(id: string): Promise<DbEvent | null> {
   return rows[0] ?? null;
 }
 
-/** Escape LIKE/ILIKE wildcards in user input (default escape char is `\`). */
-function escapeLikePattern(input: string): string {
-  return input.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-}
-
 /**
  * Case-insensitive substring search over title, description, and location
  * across the given calendars, excluding soft-deleted events.
@@ -74,12 +69,16 @@ export async function searchEvents(params: {
   limit: number;
 }): Promise<DbEvent[]> {
   const sql = getDb();
-  const pattern = `%${escapeLikePattern(params.query)}%`;
+  const needle = params.query.toLowerCase();
   return sql<DbEvent[]>`
     SELECT * FROM events
     WHERE calendar_id = ANY(${params.calendarIds}::uuid[])
       AND deleted_at IS NULL
-       AND (title ILIKE ${pattern} ESCAPE '\' OR description ILIKE ${pattern} ESCAPE '\' OR location ILIKE ${pattern} ESCAPE '\')
+      AND (
+        strpos(lower(title), ${needle}) > 0
+        OR strpos(lower(COALESCE(description, '')), ${needle}) > 0
+        OR strpos(lower(COALESCE(location, '')), ${needle}) > 0
+      )
     ORDER BY start_at DESC
     LIMIT ${params.limit}
   `;

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/glo
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
+import { loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
@@ -19,15 +20,6 @@ afterAll(async () => {
 beforeEach(async () => {
   await cleanupTestDb();
 });
-
-async function login(email: string, password: string): Promise<string> {
-  const res = await app.inject({
-    method: 'POST',
-    url: '/api/v1/auth/login',
-    payload: { email, password },
-  });
-  return JSON.parse(res.body).data.access_token;
-}
 
 async function createCalendar(token: string, name = 'Family'): Promise<string> {
   const res = await app.inject({
@@ -68,7 +60,7 @@ describe('Event search', () => {
 
   it('rejects empty or whitespace-only queries', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
 
     const missing = await app.inject({
       method: 'GET',
@@ -87,7 +79,7 @@ describe('Event search', () => {
 
   it('matches title, description, and location case-insensitively across member calendars', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const calId = await createCalendar(token);
 
     await createEvent(token, calId, { title: 'Dentist Appointment' });
@@ -110,8 +102,8 @@ describe('Event search', () => {
   it('excludes soft-deleted events and calendars the user is not a member of', async () => {
     const user = await createTestUser();
     const other = await createTestUser();
-    const token = await login(user.email, user.password);
-    const otherToken = await login(other.email, other.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
+    const otherToken = await loginAndGetToken(app, other.email, other.password);
     const calId = await createCalendar(token);
     const otherCalId = await createCalendar(otherToken, 'Foreign');
 
@@ -138,7 +130,7 @@ describe('Event search', () => {
 
   it('treats LIKE wildcards in the query as literals', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const calId = await createCalendar(token);
 
     await createEvent(token, calId, { title: '100% done party' });
@@ -157,7 +149,7 @@ describe('Event search', () => {
 
   it("treats underscore and the escape character in queries as literals", async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const calId = await createCalendar(token);
 
     await createEvent(token, calId, { title: "slot_1" });
@@ -182,7 +174,7 @@ describe('Event search', () => {
 
   it('caps the limit at 50 and orders results by start_at DESC', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const calId = await createCalendar(token);
 
     await createEvent(token, calId, {
@@ -219,7 +211,7 @@ describe('Event search', () => {
 describe('Pinned events', () => {
   it('defaults to pinned=false and round-trips pinned on create', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const calId = await createCalendar(token);
 
     const unpinned = await createEvent(token, calId, { title: 'Normal event' });
@@ -239,7 +231,7 @@ describe('Pinned events', () => {
 
   it('round-trips pinned on PATCH and preserves it when untouched', async () => {
     const user = await createTestUser();
-    const token = await login(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const calId = await createCalendar(token);
     const event = await createEvent(token, calId, { title: 'Pin me' });
 

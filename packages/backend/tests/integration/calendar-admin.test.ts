@@ -1,23 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
+import { createAndLoginTestUser } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
-
-async function registerAndLogin(app: FastifyInstance, email: string) {
-  await app.inject({
-    method: 'POST',
-    url: '/api/v1/auth/register',
-    payload: { email, password: 'Password123!', display_name: email.split('@')[0] },
-  });
-  const res = await app.inject({
-    method: 'POST',
-    url: '/api/v1/auth/login',
-    payload: { email, password: 'Password123!' },
-  });
-  return JSON.parse(res.body).data.access_token as string;
-}
 
 async function createCalendar(app: FastifyInstance, token: string, name = 'Test Calendar') {
   const res = await app.inject({
@@ -45,7 +32,10 @@ beforeEach(async () => {
 
 describe('GET /api/v1/calendars/:id/members', () => {
   it('returns calendar members for a member', async () => {
-    const ownerToken = await registerAndLogin(app, 'owner@example.com');
+    const { accessToken: ownerToken } = await createAndLoginTestUser(app, {
+      email: 'owner@example.com',
+      display_name: 'owner',
+    });
     const cal = await createCalendar(app, ownerToken);
 
     const res = await app.inject({
@@ -60,8 +50,14 @@ describe('GET /api/v1/calendars/:id/members', () => {
   });
 
   it('returns 403 for non-members', async () => {
-    const ownerToken = await registerAndLogin(app, 'owner2@example.com');
-    const outsiderToken = await registerAndLogin(app, 'outsider@example.com');
+    const { accessToken: ownerToken } = await createAndLoginTestUser(app, {
+      email: 'owner2@example.com',
+      display_name: 'owner2',
+    });
+    const { accessToken: outsiderToken } = await createAndLoginTestUser(app, {
+      email: 'outsider@example.com',
+      display_name: 'outsider',
+    });
     const cal = await createCalendar(app, ownerToken);
 
     const res = await app.inject({
@@ -75,8 +71,14 @@ describe('GET /api/v1/calendars/:id/members', () => {
 
 describe('POST /api/v1/calendars/:id/invites and accept flow', () => {
   it('owner can invite a user, user can accept', async () => {
-    const ownerToken = await registerAndLogin(app, 'inviter@example.com');
-    const memberToken = await registerAndLogin(app, 'invitee@example.com');
+    const { accessToken: ownerToken } = await createAndLoginTestUser(app, {
+      email: 'inviter@example.com',
+      display_name: 'inviter',
+    });
+    const { accessToken: memberToken } = await createAndLoginTestUser(app, {
+      email: 'invitee@example.com',
+      display_name: 'invitee',
+    });
     const cal = await createCalendar(app, ownerToken);
 
     // Invite
@@ -126,8 +128,14 @@ describe('POST /api/v1/calendars/:id/invites and accept flow', () => {
 
 describe('DELETE /api/v1/calendars/:id/members/:memberId', () => {
   it('owner can remove a member', async () => {
-    const ownerToken = await registerAndLogin(app, 'owner3@example.com');
-    const memberToken = await registerAndLogin(app, 'member3@example.com');
+    const { accessToken: ownerToken } = await createAndLoginTestUser(app, {
+      email: 'owner3@example.com',
+      display_name: 'owner3',
+    });
+    const { accessToken: memberToken } = await createAndLoginTestUser(app, {
+      email: 'member3@example.com',
+      display_name: 'member3',
+    });
     const cal = await createCalendar(app, ownerToken);
 
     // Invite and accept
@@ -167,7 +175,10 @@ describe('DELETE /api/v1/calendars/:id/members/:memberId', () => {
 
 describe("accepted owner authorization", () => {
   it("does not authorize a pending owner membership", async () => {
-    const ownerToken = await registerAndLogin(app, "pending-owner@example.com");
+    const { accessToken: ownerToken } = await createAndLoginTestUser(app, {
+      email: 'pending-owner@example.com',
+      display_name: 'pending-owner',
+    });
     const cal = await createCalendar(app, ownerToken, "Pending owner");
     const sql = getTestDb();
     await sql`

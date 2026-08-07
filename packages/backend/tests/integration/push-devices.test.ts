@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, jest } from '@je
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
+import { loginAndGetToken } from '../helpers/auth.js';
 import { dispatchPushToUser } from '../../src/notifications/ntfy.js';
 import * as pushRepo from '../../src/notifications/push-devices.repo.js';
 import type { FastifyInstance } from 'fastify';
@@ -22,15 +23,6 @@ beforeEach(async () => {
   await cleanupTestDb();
 });
 
-async function loginAndGetToken(email: string, password: string): Promise<string> {
-  const res = await app.inject({
-    method: 'POST',
-    url: '/api/v1/auth/login',
-    payload: { email, password },
-  });
-  return JSON.parse(res.body).data.access_token;
-}
-
 describe('PUT /api/v1/devices/push', () => {
   it('returns 401 without a token', async () => {
     const res = await app.inject({
@@ -43,7 +35,7 @@ describe('PUT /api/v1/devices/push', () => {
 
   it('returns 400 on invalid payload', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const res = await app.inject({
       method: 'PUT',
       url: '/api/v1/devices/push',
@@ -57,7 +49,7 @@ describe('PUT /api/v1/devices/push', () => {
 
   it('registers a push device for the authenticated user', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
     const res = await app.inject({
       method: 'PUT',
       url: '/api/v1/devices/push',
@@ -78,7 +70,7 @@ describe('PUT /api/v1/devices/push', () => {
 
   it('upserts on conflict — same instanceId updates endpoint without duplicate row', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(user.email, user.password);
+    const token = await loginAndGetToken(app, user.email, user.password);
 
     await app.inject({
       method: 'PUT',
@@ -104,8 +96,8 @@ describe('PUT /api/v1/devices/push', () => {
   it('reassigns a device to a different user on the same instance', async () => {
     const userA = await createTestUser();
     const userB = await createTestUser();
-    const tokenA = await loginAndGetToken(userA.email, userA.password);
-    const tokenB = await loginAndGetToken(userB.email, userB.password);
+    const tokenA = await loginAndGetToken(app, userA.email, userA.password);
+    const tokenB = await loginAndGetToken(app, userB.email, userB.password);
 
     await app.inject({
       method: 'PUT',
@@ -140,7 +132,7 @@ describe('DELETE /api/v1/devices/push/:instanceId', () => {
   it('deletes only the caller-owned device', async () => {
     const userA = await createTestUser();
     const userB = await createTestUser();
-    const tokenA = await loginAndGetToken(userA.email, userA.password);
+    const tokenA = await loginAndGetToken(app, userA.email, userA.password);
 
     await pushRepo.upsertPushDevice({
       userId: userA.id,
