@@ -1,8 +1,35 @@
 import { z } from 'zod';
 import { config as loadEnv } from 'dotenv';
+import fs from 'fs';
 import path from 'path';
 
-loadEnv({ path: path.resolve(process.cwd(), '.env') });
+function resolveEnvPath(startDir: string): string | undefined {
+  let currentDir = path.resolve(startDir);
+
+  while (true) {
+    const localEnvPath = path.join(currentDir, '.env');
+    if (fs.existsSync(localEnvPath)) {
+      return localEnvPath;
+    }
+
+    const infraEnvPath = path.join(currentDir, 'infrastructure', '.env');
+    if (fs.existsSync(infraEnvPath)) {
+      return infraEnvPath;
+    }
+
+    const parentDir = path.dirname(currentDir);
+    if (parentDir === currentDir) {
+      return undefined;
+    }
+
+    currentDir = parentDir;
+  }
+}
+
+const envPath = resolveEnvPath(process.cwd());
+if (envPath) {
+  loadEnv({ path: envPath });
+}
 
 const ConfigSchema = z.object({
   DATABASE_URL: z.string().min(1),

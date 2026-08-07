@@ -3,6 +3,7 @@
   "version": "0.0.1",
   "main": "./dist/server.js",
   "scripts": {
+    "predev": "pnpm --filter @timeleaf/shared build",
     "build": "tsc",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
