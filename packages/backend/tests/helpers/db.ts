@@ -55,7 +55,7 @@ export function getTestDb(): ReturnType<typeof postgres> {
 export async function cleanupTestDb(): Promise<void> {
   const sql = getTestDb();
   await bootstrapTestDbSchema();
-  await sql`TRUNCATE TABLE refresh_tokens, push_devices, notifications, tasks, memos, event_attachments, event_reactions, event_comments, event_attendees, event_reminders, event_reminder_deliveries, events, task_subtasks, task_comments, calendar_members, calendars, users CASCADE`;
+  await sql`TRUNCATE TABLE refresh_tokens, push_devices, notifications, tasks, memos, event_attachments, event_reactions, event_comments, event_attendees, event_reminders, event_reminder_deliveries, events, calendar_members, calendars, users CASCADE`;
   await sql`
     INSERT INTO app_settings (id, allow_self_registration, setup_completed_at, setup_completed_by)
     VALUES (1, FALSE, NULL, NULL)
