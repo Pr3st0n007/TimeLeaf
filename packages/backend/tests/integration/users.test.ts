@@ -1,24 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import { createTestUser } from '../helpers/fixtures.js';
+import { createAndLoginTestUser, loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
-
-async function registerAndLogin(app: FastifyInstance, email: string, password = 'Password123!') {
-  await app.inject({
-    method: 'POST',
-    url: '/api/v1/auth/register',
-    payload: { email, password, display_name: email.split('@')[0] },
-  });
-  const res = await app.inject({
-    method: 'POST',
-    url: '/api/v1/auth/login',
-    payload: { email, password },
-  });
-  const body = JSON.parse(res.body);
-  return body.data.access_token as string;
-}
 
 beforeAll(async () => {
   app = await buildApp();
@@ -36,7 +23,10 @@ beforeEach(async () => {
 
 describe('GET /api/v1/users/me', () => {
   it('returns current user profile', async () => {
-    const token = await registerAndLogin(app, 'me@example.com');
+    const { accessToken: token } = await createAndLoginTestUser(app, {
+      email: 'me@example.com',
+      display_name: 'me',
+    });
     const res = await app.inject({
       method: 'GET',
       url: '/api/v1/users/me',
@@ -56,7 +46,10 @@ describe('GET /api/v1/users/me', () => {
 
 describe('PATCH /api/v1/users/me', () => {
   it('updates display name and timezone', async () => {
-    const token = await registerAndLogin(app, 'patch@example.com');
+    const { accessToken: token } = await createAndLoginTestUser(app, {
+      email: 'patch@example.com',
+      display_name: 'patch',
+    });
     const res = await app.inject({
       method: 'PATCH',
       url: '/api/v1/users/me',
@@ -70,7 +63,10 @@ describe('PATCH /api/v1/users/me', () => {
   });
 
   it('round-trips date_format, time_format and week_start', async () => {
-    const token = await registerAndLogin(app, 'fmt@example.com');
+    const { accessToken: token } = await createAndLoginTestUser(app, {
+      email: 'fmt@example.com',
+      display_name: 'fmt',
+    });
     // Defaults
     const me = await app.inject({
       method: 'GET',
@@ -95,8 +91,27 @@ describe('PATCH /api/v1/users/me', () => {
     expect(body.data.week_start).toBe(0);
   });
 
+  it('accepts Saturday (6) as week_start', async () => {
+    const { accessToken: token } = await createAndLoginTestUser(app, {
+      email: 'sat@example.com',
+      display_name: 'sat',
+    });
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { week_start: 6 },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.data.week_start).toBe(6);
+  });
+
   it('rejects invalid date_format', async () => {
-    const token = await registerAndLogin(app, 'badfmt@example.com');
+    const { accessToken: token } = await createAndLoginTestUser(app, {
+      email: 'badfmt@example.com',
+      display_name: 'badfmt',
+    });
     const res = await app.inject({
       method: 'PATCH',
       url: '/api/v1/users/me',
@@ -109,7 +124,10 @@ describe('PATCH /api/v1/users/me', () => {
 
 describe('GET /api/v1/users/search', () => {
   it('searches users by display name', async () => {
-    const token = await registerAndLogin(app, 'search@example.com');
+    const { accessToken: token } = await createAndLoginTestUser(app, {
+      email: 'search@example.com',
+      display_name: 'search',
+    });
     const res = await app.inject({
       method: 'GET',
       url: '/api/v1/users/search?query=search',
@@ -122,7 +140,10 @@ describe('GET /api/v1/users/search', () => {
   });
 
   it('returns 422 for too short query', async () => {
-    const token = await registerAndLogin(app, 'short@example.com');
+    const { accessToken: token } = await createAndLoginTestUser(app, {
+      email: 'short@example.com',
+      display_name: 'short',
+    });
     const res = await app.inject({
       method: 'GET',
       url: '/api/v1/users/search?query=a',
@@ -130,4 +151,22 @@ describe('GET /api/v1/users/search', () => {
     });
     expect(res.statusCode).toBe(422);
   });
+
+  it("treats percent, underscore, and the escape character as literal search input", async () => {
+    const searcher = await createTestUser({ display_name: "Search User" });
+    const matching = await createTestUser({ display_name: "literal%_\\name" });
+    await createTestUser({ display_name: "literalZZname" });
+    const token = await loginAndGetToken(app, searcher.username, searcher.password);
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/v1/users/search?query=${encodeURIComponent("literal%_\\")}`,
+      headers: { authorization: ["Bearer", token].join(" ") },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const items = JSON.parse(res.body).data.items as { id: string }[];
+    expect(items.map((item) => item.id)).toEqual([matching.id]);
+  });
+
 });

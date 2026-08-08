@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import type { DateFormat, TimeFormat, WeekStart } from '@timeleaf/shared';
 import { useAuthStore } from '@/store/auth.store';
+import { toLocaleFromLanguage } from '@/lib/i18n';
 import {
   getEffectiveDisplayTz,
   getViewTimezoneOverride,
@@ -31,6 +32,8 @@ export function usePreferences(): UserDisplayPreferences {
     dateFormat: (user?.date_format ?? 'auto') as DateFormat,
     timeFormat: (user?.time_format ?? 'auto') as TimeFormat,
     weekStart: ((user?.week_start ?? 1) as WeekStart),
-    locale: typeof navigator !== 'undefined' ? navigator.language : undefined,
+    locale: user?.language
+      ? toLocaleFromLanguage(user.language)
+      : (typeof navigator !== 'undefined' ? navigator.language : undefined),
   };
 }

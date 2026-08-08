@@ -15,14 +15,17 @@ data class CreateEventParams(
     val endAt: Instant,
     val allDay: Boolean = false,
     val location: String? = null,
+    val url: String? = null,
+    val labelColor: String? = null,
     val recurrenceRule: String? = null,
+    val pinned: Boolean = false,
 )
 
 class CreateEventUseCase @Inject constructor(
     private val api: TimeLeafApi,
     private val eventDao: EventDao,
 ) {
-    suspend operator fun invoke(params: CreateEventParams) {
+    suspend operator fun invoke(params: CreateEventParams): String {
         val tempId = UUID.randomUUID().toString()
         val now = Instant.now()
         val entity = EventEntity(
@@ -35,7 +38,11 @@ class CreateEventUseCase @Inject constructor(
             endAt = params.endAt,
             allDay = params.allDay,
             location = params.location,
+            url = params.url,
+            labelColor = params.labelColor,
             recurrenceRule = params.recurrenceRule,
+            parentEventId = null,
+            pinned = params.pinned,
             status = "confirmed",
             version = 1,
             syncedAt = null,
@@ -45,8 +52,8 @@ class CreateEventUseCase @Inject constructor(
         )
         eventDao.upsert(entity)
 
-        try {
-            val response = api.createEvent(
+        val response = try {
+            api.createEvent(
                 mapOf(
                     "calendar_id" to params.calendarId,
                     "title" to params.title,
@@ -55,21 +62,31 @@ class CreateEventUseCase @Inject constructor(
                     "end_at" to params.endAt.toString(),
                     "all_day" to params.allDay,
                     "location" to params.location,
+                    "url" to params.url,
+                    "label_color" to params.labelColor,
                     "recurrence_rule" to params.recurrenceRule,
+                    "pinned" to params.pinned,
                 )
             )
-            if (response.data != null) {
-                eventDao.delete(tempId)
-                eventDao.upsert(entity.copy(
-                    id = response.data.id,
-                    createdBy = response.data.created_by,
-                    version = response.data.version,
-                    isDirty = false,
-                    syncedAt = now,
-                ))
-            }
-        } catch (_: Exception) {
-            // Keep local with isDirty=true for retry
+        } catch (e: Exception) {
+            // Keep local with isDirty=true for retry by SyncWorker, but surface the error
+            // to the caller so the UI can show feedback instead of silently appearing to succeed.
+            throw e
         }
+
+        if (response.data != null) {
+            eventDao.delete(tempId)
+            eventDao.upsert(entity.copy(
+                id = response.data.id,
+                createdBy = response.data.created_by,
+                version = response.data.version,
+                isDirty = false,
+                syncedAt = now,
+            ))
+            return response.data.id
+        } else if (response.error != null) {
+            throw IllegalStateException("API error: ${response.error.code} ${response.error.message}")
+        }
+        throw IllegalStateException("API returned no data")
     }
 }

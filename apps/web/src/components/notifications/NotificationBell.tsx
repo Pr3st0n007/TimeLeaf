@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { formatDateTime } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
+import { useI18n } from '@/lib/useI18n';
 
 interface Notification {
   id: string;
@@ -18,6 +19,7 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const prefs = usePreferences();
+  const { tr } = useI18n();
 
   const { data: countRes } = useQuery({
     queryKey: ['notifications', 'unread-count'],
@@ -51,9 +53,9 @@ export function NotificationBell() {
   const notifications = notifRes?.data ?? [];
 
   function getLabel(n: Notification) {
-    if (n.type === 'invite') return 'Calendar invite';
-    if (n.type === 'reminder') return 'Reminder';
-    return 'Update';
+    if (n.type === 'invite') return tr('notifications.invite');
+    if (n.type === 'reminder') return tr('notifications.reminder');
+    return tr('notifications.update');
   }
 
   return (
@@ -61,7 +63,7 @@ export function NotificationBell() {
       <button
         onClick={() => setOpen((o) => !o)}
         className="relative p-2 text-gray-500 hover:text-gray-700 focus:outline-none"
-        aria-label="Notifications"
+        aria-label={tr('notifications.label')}
       >
         🔔
         {unread > 0 && (
@@ -74,20 +76,20 @@ export function NotificationBell() {
       {open && (
         <div className="absolute right-0 mt-2 w-80 bg-white border border-gray-200 rounded-xl shadow-xl z-50 overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
-            <span className="font-semibold text-gray-800 text-sm">Notifications</span>
+            <span className="font-semibold text-gray-800 text-sm">{tr('notifications.label')}</span>
             {unread > 0 && (
               <button
                 onClick={() => markAllMut.mutate()}
                 className="text-xs text-green-600 hover:text-green-700"
               >
-                Mark all read
+                {tr('notifications.markAllRead')}
               </button>
             )}
           </div>
 
           <div className="max-h-72 overflow-y-auto">
             {notifications.length === 0 && (
-              <p className="text-gray-400 text-sm text-center py-8">No notifications</p>
+              <p className="text-gray-400 text-sm text-center py-8">{tr('notifications.none')}</p>
             )}
             {notifications.slice(0, 20).map((n) => (
               <div
@@ -116,7 +118,7 @@ export function NotificationBell() {
               onClick={() => setOpen(false)}
               className="text-xs text-gray-500 hover:text-gray-700 w-full text-center"
             >
-              Close
+              {tr('notifications.close')}
             </button>
           </div>
         </div>

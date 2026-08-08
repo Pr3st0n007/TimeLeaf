@@ -1,0 +1,29 @@
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      args:
+        BACKEND_URL: ${BACKEND_URL:-http://10.0.0.27:3000}
+        NEXT_PUBLIC_API_URL: http://10.0.0.27:3000
+    image: timeleaf-web:local
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      HOSTNAME: 0.0.0.0
+      BACKEND_URL: ${BACKEND_URL:-http://10.0.0.27:3000}
+      INTERNAL_API_URL: ${INTERNAL_API_URL:-http://10.0.0.27:3000}
+      NEXT_PUBLIC_API_URL: http://10.0.0.27:3000
+    ports:
+      - "3001:3001"
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s

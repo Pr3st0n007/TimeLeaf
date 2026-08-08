@@ -5,13 +5,14 @@ import { authenticate } from '../middleware/authenticate.js';
 import * as service from './auth.service.js';
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import { config } from '../config.js';
+import { assertSelfRegistrationAllowed } from '../setup/setup.service.js';
 
 export const authRoutes: FastifyPluginAsync = async (fastify) => {
   const refreshCookieOptions = {
     httpOnly: true,
     secure: config.NODE_ENV === 'production',
-    sameSite: 'strict' as const,
-    path: '/api/v1/auth',
+    sameSite: config.NODE_ENV === 'production' ? ('strict' as const) : ('lax' as const),
+    path: '/',  // Set to '/' so the middleware can read it everywhere
     maxAge: config.JWT_REFRESH_EXPIRY,
   };
 
@@ -28,6 +29,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
     }
     try {
+      await assertSelfRegistrationAllowed();
       const { user, tokens } = await service.register(parsed.data);
       reply.setCookie('refresh_token', tokens.refresh_token, refreshCookieOptions);
       return reply.status(201).send({ data: { user, access_token: tokens.access_token, expires_in: tokens.expires_in }, error: null });
@@ -47,7 +49,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     try {
       const userAgent = request.headers['user-agent'] ?? null;
       const ipAddr = request.ip ?? null;
-      const { user, tokens } = await service.login(parsed.data.email, parsed.data.password, userAgent, ipAddr);
+      const { user, tokens } = await service.login(parsed.data.username, parsed.data.password, userAgent, ipAddr);
       reply.setCookie('refresh_token', tokens.refresh_token, refreshCookieOptions);
       return reply.send({ data: { user, access_token: tokens.access_token, expires_in: tokens.expires_in }, error: null });
     } catch (err) {
@@ -86,7 +88,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     if (rawToken) {
       await service.logout(rawToken);
     }
-    reply.clearCookie('refresh_token', { path: '/api/v1/auth' });
+    reply.clearCookie('refresh_token', { path: '/' });
     return reply.send({ data: { message: 'Logged out' }, error: null });
   });
 

@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
-import type { EventAttachment, EventScope } from '@timeleaf/shared';
+import type { ApiResponse, ConflictDetails, EventAttachment, EventScope } from "@timeleaf/shared";
+import { ConflictDialog } from "@/components/ConflictDialog";
 import { RecurrenceScopeDialog } from './RecurrenceScopeDialog';
 import { SeriesEditorDialog } from './SeriesEditorDialog';
 import {
@@ -83,6 +84,8 @@ interface EventData {
   recurrence_until?: string | null;
   parent_event_id?: string | null;
   status?: string;
+  pinned?: boolean;
+  reminder_offsets?: number[];
   version?: number;
 }
 
@@ -143,6 +146,27 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+class ApiEnvelopeError extends Error {
+  constructor(
+    message: string,
+    public readonly code?: string,
+    public readonly details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "ApiEnvelopeError";
+  }
+}
+
+function requireApiData<T>(response: ApiResponse<T>): T {
+  if (response.error) {
+    throw new ApiEnvelopeError(response.error.message, response.error.code, response.error.details);
+  }
+  if (response.data === null) {
+    throw new ApiEnvelopeError("The server returned no data.");
+  }
+  return response.data;
+}
+
 export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCalendarId, calendars, displayTz, onClose }: Props) {
   const queryClient = useQueryClient();
   const prefs = usePreferences();
@@ -171,10 +195,14 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [allDay, setAllDay] = useState(event?.all_day ?? false);
   const [location, setLocation] = useState(event?.location ?? '');
   const [url, setUrl] = useState(event?.url ?? '');
+  const [pinned, setPinned] = useState(event?.pinned ?? false);
   const [useLabelColor, setUseLabelColor] = useState(Boolean(event?.label_color));
   const [labelColor, setLabelColor] = useState(event?.label_color ?? '#2E6F40');
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(event?.recurrence_rule ?? null);
-  const [reminderOffset, setReminderOffset] = useState('');
+  const [reminderOffset, setReminderOffset] = useState(() => {
+    const offset = event?.reminder_offsets?.[0];
+    return offset === undefined ? "" : String(offset);
+  });
   const [reminderChanged, setReminderChanged] = useState(false);
   // When editing a recurring event we ask the user to choose the scope
   // (this / this_and_future / all). `scopePrompt` controls which dialog is
@@ -206,6 +234,14 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   >(null);
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
   const [downloadLoadingId, setDownloadLoadingId] = useState<string | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<File[]>([]);
+  const [createdEventId, setCreatedEventId] = useState<string | null>(null);
+  const [retryingAttachments, setRetryingAttachments] = useState(false);
+  const [conflictData, setConflictData] = useState<{
+    yourChanges: Record<string, unknown>;
+    serverState: Record<string, unknown>;
+  } | null>(null);
+  const [pendingSave, setPendingSave] = useState<{ scope?: EventScope; versionOverride?: number } | null>(null);
 
   // Revoke any object URL when the preview closes / dialog unmounts to avoid
   // leaking blob references in memory.
@@ -229,36 +265,32 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   });
 
   const saveMut = useMutation({
-    mutationFn: (scope?: EventScope) => {
-      // Convert the wall-clock inputs to UTC using the calendar's display
-      // timezone. For all-day events, anchor at 00:00 / 23:59 in that tz.
+    mutationFn: async ({ scope, versionOverride }: { scope?: EventScope; versionOverride?: number }) => {
       const startIso = allDay
         ? wallDateToUtc(startAt.slice(0, 10), 0, 0, tz)
         : wallClockToUtc(startAt, tz);
       const endIso = allDay
         ? wallDateToUtc(endAt.slice(0, 10), 23, 59, tz)
         : wallClockToUtc(endAt, tz);
+      if (!allDay && new Date(endIso).getTime() <= new Date(startIso).getTime()) {
+        throw new ApiEnvelopeError("End time must be after the start time.");
+      }
+
       if (isEdit && event?.id) {
         const params = new URLSearchParams();
-        if (scope) params.set('scope', scope);
-        // For recurring rows on a non-'all' scope, send the ORIGINAL occurrence
-        // date so the backend can EXDATE it. Without this, changing the time of
-        // a single occurrence renders both the un-modified expansion at the old
-        // time AND the override at the new time.
+        if (scope) params.set("scope", scope);
         const isRecurringRow = Boolean(event.recurrence_rule || event.parent_event_id);
-        if (scope && scope !== 'all' && isRecurringRow) {
-          const startVal = typeof event.start_at === 'string' ? event.start_at : new Date(event.start_at).toISOString();
-          params.set('occurrence_start', startVal);
+        if (scope && scope !== "all" && isRecurringRow) {
+          const startValue = typeof event.start_at === "string"
+            ? event.start_at
+            : new Date(event.start_at).toISOString();
+          params.set("occurrence_start", startValue);
         }
-        const qs = params.toString();
-        const endpoint = qs ? `/api/v1/events/${event.id}?${qs}` : `/api/v1/events/${event.id}`;
-        // Only forward calendar_id when the user actually moved the event to
-        // a different calendar. The backend rejects mid-series moves on
-        // partial scopes, so we also drop it when scope !== 'all' for
-        // recurring rows to avoid an unnecessary 400.
+        const query = params.toString();
+        const endpoint = query ? `/api/v1/events/${event.id}?${query}` : `/api/v1/events/${event.id}`;
         const calendarChanged = calendarId !== event.calendar_id;
-        const allowCalendarMove = !isRecurringRow || !scope || scope === 'all';
-        return getApiClient().patch(endpoint, {
+        const allowCalendarMove = !isRecurringRow || !scope || scope === "all";
+        const response = await getApiClient().patch<EventData>(endpoint, {
           ...(calendarChanged && allowCalendarMove ? { calendar_id: calendarId } : {}),
           title,
           description: description || null,
@@ -269,13 +301,14 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           url: url || null,
           label_color: useLabelColor ? labelColor : null,
           recurrence_rule: recurrenceRule || null,
-          // Only include reminder_offsets when the user explicitly changed the reminder
-          // to avoid inadvertently clearing existing reminders on the backend.
+          pinned,
           ...(reminderChanged && { reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [] }),
-          version: event.version,
+          version: versionOverride ?? event.version,
         });
+        return requireApiData(response);
       }
-      return getApiClient().post('/api/v1/events', {
+
+      const response = await getApiClient().post<EventData>("/api/v1/events", {
         calendar_id: calendarId,
         title,
         description: description || null,
@@ -286,39 +319,132 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         url: url || null,
         label_color: useLabelColor ? labelColor : null,
         recurrence_rule: recurrenceRule || null,
+        pinned,
         reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
       });
+      const savedEvent = requireApiData(response);
+      if (!savedEvent.id) {
+        throw new ApiEnvelopeError("The created event did not include an identifier.");
+      }
+      return savedEvent;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['events'] });
+    onSuccess: async (savedEvent) => {
+      if (!isEdit && pendingAttachments.length > 0) {
+        if (!savedEvent.id) {
+          setError("Event was created, but its identifier was missing. Close this dialog and reopen the event before adding attachments.");
+          return;
+        }
+        const failedUploads: File[] = [];
+        for (const file of pendingAttachments) {
+          const formData = new FormData();
+          formData.append("file", file);
+          try {
+            const uploadResponse = await getApiClient().postForm<EventAttachment>(
+              `/api/v1/events/${savedEvent.id}/attachments`,
+              formData,
+            );
+            requireApiData(uploadResponse);
+          } catch {
+            failedUploads.push(file);
+          }
+        }
+        queryClient.invalidateQueries({ queryKey: ["events"] });
+        if (failedUploads.length > 0) {
+          setCreatedEventId(savedEvent.id);
+          setPendingAttachments(failedUploads);
+          setError("The event was created, but one or more attachments failed to upload. Retry the upload or close safely without creating another event.");
+          return;
+        }
+        setPendingAttachments([]);
+      }
+      queryClient.invalidateQueries({ queryKey: ["events"] });
       onClose();
     },
-    onError: (err: unknown) => {
-      setError((err as { message?: string })?.message ?? 'Failed to save event');
+    onError: (err: unknown, variables) => {
+      if (err instanceof ApiEnvelopeError && err.code === "CONFLICT") {
+        const conflict = err.details as Partial<ConflictDetails> | undefined;
+        if (conflict?.your_changes && conflict.current_server_state) {
+          setPendingSave(variables);
+          setConflictData({
+            yourChanges: conflict.your_changes,
+            serverState: conflict.current_server_state,
+          });
+          return;
+        }
+      }
+      setError(err instanceof Error ? err.message : "Failed to save event");
     },
   });
 
-  const deleteMut = useMutation({
-    mutationFn: (scope?: EventScope) => {
-      if (!event) throw new Error('No event to delete');
-      const params = new URLSearchParams();
-      if (scope) params.set('scope', scope);
-      // For recurring series we need the concrete occurrence date so the backend
-      // can either EXDATE it (scope=this) or truncate the series (scope=this_and_future).
-      const isRecurringRow = Boolean(event.recurrence_rule || event.parent_event_id);
-      if (scope && scope !== 'all' && isRecurringRow) {
-        const startVal = typeof event.start_at === 'string' ? event.start_at : new Date(event.start_at).toISOString();
-        params.set('occurrence_start', startVal);
+  async function retryPendingAttachmentUploads() {
+    if (!createdEventId || retryingAttachments) return;
+    setRetryingAttachments(true);
+    const failedUploads: File[] = [];
+    try {
+      for (const file of pendingAttachments) {
+        const formData = new FormData();
+        formData.append("file", file);
+        try {
+          const uploadResponse = await getApiClient().postForm<EventAttachment>(
+            `/api/v1/events/${createdEventId}/attachments`,
+            formData,
+          );
+          requireApiData(uploadResponse);
+        } catch {
+          failedUploads.push(file);
+        }
       }
-      const qs = params.toString();
-      const endpoint = qs ? `/api/v1/events/${event.id}?${qs}` : `/api/v1/events/${event.id}`;
-      return getApiClient().delete(endpoint);
+      if (failedUploads.length > 0) {
+        setPendingAttachments(failedUploads);
+        setError("Some attachments still failed to upload. Please try again.");
+        return;
+      }
+      setPendingAttachments([]);
+      setCreatedEventId(null);
+      queryClient.invalidateQueries({ queryKey: ["events"] });
+      onClose();
+    } finally {
+      setRetryingAttachments(false);
+    }
+  }
+
+
+  function handleKeepYourSave() {
+    const version = conflictData?.serverState.version;
+    if (!pendingSave || typeof version !== "number") {
+      setConflictData(null);
+      setPendingSave(null);
+      return;
+    }
+    setConflictData(null);
+    setPendingSave(null);
+    saveMut.mutate({ ...pendingSave, versionOverride: version });
+  }
+
+  const deleteMut = useMutation({
+    mutationFn: async (scope?: EventScope) => {
+      if (!event?.id) throw new Error("No event to delete");
+      const params = new URLSearchParams();
+      if (scope) params.set("scope", scope);
+      const isRecurringRow = Boolean(event.recurrence_rule || event.parent_event_id);
+      if (scope && scope !== "all" && isRecurringRow) {
+        const startValue = typeof event.start_at === "string"
+          ? event.start_at
+          : new Date(event.start_at).toISOString();
+        params.set("occurrence_start", startValue);
+      }
+      const query = params.toString();
+      const endpoint = query ? `/api/v1/events/${event.id}?${query}` : `/api/v1/events/${event.id}`;
+      const response = await getApiClient().delete<{ message: string }>(endpoint);
+      return requireApiData(response);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['events'] });
+      queryClient.invalidateQueries({ queryKey: ["events"] });
       onClose();
     },
-    onError: () => setError('Failed to delete event'),
+    onError: (err: unknown) => {
+      setError(err instanceof Error ? err.message : "Failed to delete event");
+    },
   });
 
   const duplicateMut = useMutation({
@@ -420,6 +546,10 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (createdEventId) {
+      void retryPendingAttachmentUploads();
+      return;
+    }
     if (!title.trim()) {
       setError('Title is required');
       return;
@@ -435,7 +565,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         setError('End date must be on or after the start date');
         return;
       }
-    } else if (new Date(endAt) < new Date(startAt)) {
+    } else if (new Date(endAt) <= new Date(startAt)) {
       setError('End time must be after the start time');
       return;
     }
@@ -444,7 +574,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
       setScopePrompt('save');
       return;
     }
-    saveMut.mutate(undefined);
+    saveMut.mutate({});
   }
 
   return (
@@ -542,6 +672,20 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               className="rounded"
             />
             <label htmlFor="allDay" className="text-sm text-gray-700">All day</label>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              id="pinEvent"
+              type="checkbox"
+              checked={pinned}
+              onChange={(e) => setPinned(e.target.checked)}
+              className="rounded"
+            />
+            <label htmlFor="pinEvent" className="text-sm text-gray-700">
+              📌 Pin event
+              <span className="ml-1 text-xs text-gray-400">(shown first in its day)</span>
+            </label>
           </div>
 
           <div className="space-y-2">
@@ -650,146 +794,175 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             />
           </div>
 
-          {isEdit && event?.id && (
-            <div className="space-y-2 rounded border border-gray-200 bg-gray-50 p-3">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-gray-600">Attachments</label>
-                <label className="cursor-pointer text-xs text-green-700 hover:text-green-800">
-                  + Add file
-                  <input
-                    type="file"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        uploadAttachmentMut.mutate(file);
-                      }
+          <div className="space-y-2 rounded border border-gray-200 bg-gray-50 p-3">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-medium text-gray-600">Attachments</label>
+              <label className="cursor-pointer text-xs text-green-700 hover:text-green-800">
+                + Add file
+                <input
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) {
                       e.currentTarget.value = '';
-                    }}
-                    disabled={uploadAttachmentMut.isPending}
-                  />
-                </label>
-              </div>
+                      return;
+                    }
+                    if (isEdit && event?.id) {
+                      uploadAttachmentMut.mutate(file);
+                    } else {
+                      setPendingAttachments((prev) => [...prev, file]);
+                    }
+                    e.currentTarget.value = '';
+                  }}
+                  disabled={uploadAttachmentMut.isPending || saveMut.isPending}
+                />
+              </label>
+            </div>
 
-              {attachmentsQuery.isLoading && <p className="text-xs text-gray-500">Loading attachments…</p>}
+            {!isEdit && pendingAttachments.length === 0 && (
+              <p className="text-xs text-gray-500">No attachments selected yet.</p>
+            )}
 
-              {attachmentsQuery.isError && (
-                <p className="text-xs text-red-600">
-                  Failed to load attachments
-                  {attachmentsQuery.error instanceof Error && attachmentsQuery.error.message
-                    ? `: ${attachmentsQuery.error.message}`
-                    : '.'}
-                </p>
-              )}
+            {!isEdit && pendingAttachments.length > 0 && (
+              <ul className="space-y-1">
+                {pendingAttachments.map((file, index) => (
+                  <li key={`${file.name}-${file.size}-${index}`} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-gray-700">{file.name}</p>
+                      <p className="text-gray-500">{formatBytes(file.size)} • {file.type || 'application/octet-stream'}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPendingAttachments((prev) => prev.filter((_, i) => i !== index))}
+                      className="rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
 
-              {!attachmentsQuery.isLoading &&
-                !attachmentsQuery.isError &&
-                (attachmentsQuery.data?.length ?? 0) === 0 && (
-                  <p className="text-xs text-gray-500">No attachments yet.</p>
+            {isEdit && event?.id && (
+              <>
+                {attachmentsQuery.isLoading && <p className="text-xs text-gray-500">Loading attachments…</p>}
+
+                {attachmentsQuery.isError && (
+                  <p className="text-xs text-red-600">
+                    Failed to load attachments
+                    {attachmentsQuery.error instanceof Error && attachmentsQuery.error.message
+                      ? `: ${attachmentsQuery.error.message}`
+                      : '.'}
+                  </p>
                 )}
 
-              {!attachmentsQuery.isError && (
-                <ul className="space-y-1">
-                  {(attachmentsQuery.data ?? []).map((a) => {
-                    const previewKind = getPreviewKind(a.mime_type, a.original_name);
-                    const isLoadingPreview = previewLoadingId === a.id;
-                    const isLoadingDownload = downloadLoadingId === a.id;
-                    return (
-                      <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-gray-700">{a.original_name}</p>
-                          <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {previewKind && (
+                {!attachmentsQuery.isLoading &&
+                  !attachmentsQuery.isError &&
+                  (attachmentsQuery.data?.length ?? 0) === 0 && (
+                    <p className="text-xs text-gray-500">No attachments yet.</p>
+                  )}
+
+                {!attachmentsQuery.isError && (
+                  <ul className="space-y-1">
+                    {(attachmentsQuery.data ?? []).map((a) => {
+                      const previewKind = getPreviewKind(a.mime_type, a.original_name);
+                      const isLoadingPreview = previewLoadingId === a.id;
+                      const isLoadingDownload = downloadLoadingId === a.id;
+                      return (
+                        <li key={a.id} className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 text-xs">
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-gray-700">{a.original_name}</p>
+                            <p className="text-gray-500">{formatBytes(a.size_bytes)} • {a.mime_type}</p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {previewKind && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (!event?.id) return;
+                                  setPreviewLoadingId(a.id);
+                                  setError(null);
+                                  try {
+                                    const blob = await fetchAttachmentBlob(event.id, a.id);
+                                    const url = URL.createObjectURL(blob);
+                                    let text: string | undefined;
+                                    let truncated = false;
+                                    if (previewKind === 'text') {
+                                      if (blob.size > TEXT_PREVIEW_MAX_BYTES) {
+                                        text = await blob.slice(0, TEXT_PREVIEW_MAX_BYTES).text();
+                                        truncated = true;
+                                      } else {
+                                        text = await blob.text();
+                                      }
+                                    }
+                                    setPreview({
+                                      name: a.original_name,
+                                      url,
+                                      mime: a.mime_type,
+                                      kind: previewKind,
+                                      text,
+                                      truncated,
+                                    });
+                                  } catch (err) {
+                                    setError((err as Error).message);
+                                  } finally {
+                                    setPreviewLoadingId(null);
+                                  }
+                                }}
+                                disabled={isLoadingPreview}
+                                className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                              >
+                                {isLoadingPreview ? '…' : 'Preview'}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={async () => {
                                 if (!event?.id) return;
-                                setPreviewLoadingId(a.id);
+                                setDownloadLoadingId(a.id);
                                 setError(null);
+                                let objectUrl: string | null = null;
                                 try {
                                   const blob = await fetchAttachmentBlob(event.id, a.id);
-                                  const url = URL.createObjectURL(blob);
-                                  let text: string | undefined;
-                                  let truncated = false;
-                                  if (previewKind === 'text') {
-                                    if (blob.size > TEXT_PREVIEW_MAX_BYTES) {
-                                      text = await blob.slice(0, TEXT_PREVIEW_MAX_BYTES).text();
-                                      truncated = true;
-                                    } else {
-                                      text = await blob.text();
-                                    }
-                                  }
-                                  setPreview({
-                                    name: a.original_name,
-                                    url,
-                                    mime: a.mime_type,
-                                    kind: previewKind,
-                                    text,
-                                    truncated,
-                                  });
+                                  objectUrl = URL.createObjectURL(blob);
+                                  const link = document.createElement('a');
+                                  link.href = objectUrl;
+                                  link.download = a.original_name;
+                                  document.body.appendChild(link);
+                                  link.click();
+                                  link.remove();
                                 } catch (err) {
                                   setError((err as Error).message);
                                 } finally {
-                                  setPreviewLoadingId(null);
+                                  if (objectUrl) {
+                                    setTimeout(() => URL.revokeObjectURL(objectUrl as string), 60_000);
+                                  }
+                                  setDownloadLoadingId(null);
                                 }
                               }}
-                              disabled={isLoadingPreview}
+                              disabled={isLoadingDownload}
                               className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                             >
-                              {isLoadingPreview ? '…' : 'Preview'}
+                              {isLoadingDownload ? '…' : 'Download'}
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              if (!event?.id) return;
-                              setDownloadLoadingId(a.id);
-                              setError(null);
-                              let objectUrl: string | null = null;
-                              try {
-                                const blob = await fetchAttachmentBlob(event.id, a.id);
-                                objectUrl = URL.createObjectURL(blob);
-                                const link = document.createElement('a');
-                                link.href = objectUrl;
-                                link.download = a.original_name;
-                                document.body.appendChild(link);
-                                link.click();
-                                link.remove();
-                              } catch (err) {
-                                setError((err as Error).message);
-                              } finally {
-                                if (objectUrl) {
-                                  // Revoke shortly after the download starts so
-                                  // the browser has time to begin the transfer
-                                  // before the URL is invalidated.
-                                  setTimeout(() => URL.revokeObjectURL(objectUrl as string), 60_000);
-                                }
-                                setDownloadLoadingId(null);
-                              }
-                            }}
-                            disabled={isLoadingDownload}
-                            className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                          >
-                            {isLoadingDownload ? '…' : 'Download'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteAttachmentMut.mutate(a.id)}
-                            disabled={deleteAttachmentMut.isPending}
-                            className="rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
+                            <button
+                              type="button"
+                              onClick={() => deleteAttachmentMut.mutate(a.id)}
+                              disabled={deleteAttachmentMut.isPending}
+                              className="rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </>
+            )}
+          </div>
 
           {/*
             For unsaved/new events the recurrence rule is set inline so the
@@ -798,7 +971,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             occurrence restore tools) live in the dedicated SeriesEditorDialog
             opened via "Serie bearbeiten" above.
           */}
-          {!isEdit && (
+          {!isRecurring && (
             <RecurrenceEditor
               value={recurrenceRule}
               onChange={setRecurrenceRule}
@@ -827,10 +1000,18 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           <div className="flex gap-2 pt-2">
             <button
               type="submit"
-              disabled={saveMut.isPending}
+              disabled={saveMut.isPending || retryingAttachments}
               className="flex-1 bg-green-600 text-white py-2 rounded text-sm hover:bg-green-700 disabled:opacity-50"
             >
-              {saveMut.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create'}
+              {retryingAttachments
+                ? "Retrying attachments…"
+                : saveMut.isPending
+                  ? "Saving…"
+                  : createdEventId
+                    ? "Retry attachment upload"
+                    : isEdit
+                      ? "Save changes"
+                      : "Create"}
             </button>
             {isEdit && event?.id && (
               <button
@@ -870,6 +1051,23 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         </form>
         </div>
       </div>
+      {conflictData && (
+        <ConflictDialog
+          yourChanges={conflictData.yourChanges}
+          serverState={conflictData.serverState}
+          onKeepYours={handleKeepYourSave}
+          onAcceptServer={() => {
+            setConflictData(null);
+            setPendingSave(null);
+            queryClient.invalidateQueries({ queryKey: ["events"] });
+            onClose();
+          }}
+          onClose={() => {
+            setConflictData(null);
+            setPendingSave(null);
+          }}
+        />
+      )}
       {scopePrompt && (
         <RecurrenceScopeDialog
           mode={scopePrompt}
@@ -880,7 +1078,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             const action = scopePrompt;
             setScopePrompt(null);
             if (action === 'save') {
-              saveMut.mutate(scope);
+              saveMut.mutate({ scope });
             } else {
               deleteMut.mutate(scope);
             }
@@ -931,7 +1129,6 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             </div>
             {preview.kind === 'image' ? (
               <div className="flex flex-1 items-center justify-center overflow-auto bg-gray-100 p-4">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={preview.url}
                   alt={preview.name}

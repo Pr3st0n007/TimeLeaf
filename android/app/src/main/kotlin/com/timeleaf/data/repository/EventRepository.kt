@@ -2,21 +2,432 @@ package com.timeleaf.data.repository
 
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.entity.EventEntity
+import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.EventEditScope
 import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.notifications.ReminderScheduler
+import com.timeleaf.util.RecurrenceRule
+import retrofit2.HttpException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/**
+ * Captures all editable fields of an event. Used by both create and
+ * update flows so the editor screen has a single payload type.
+ */
+data class EventDraft(
+    val calendarId: String,
+    val title: String,
+    val description: String?,
+    val startAt: Instant,
+    val endAt: Instant,
+    val allDay: Boolean,
+    val location: String?,
+    val url: String?,
+    val labelColor: String?,
+    val recurrenceRule: String?,
+    val recurrenceUntil: Instant?,
+    val reminderOffsets: List<Int>,
+    val status: EventStatus,
+    val pinned: Boolean = false,
+)
 
 @Singleton
 class EventRepository @Inject constructor(
     private val eventDao: EventDao,
+    private val api: TimeLeafApi,
+    private val reminderScheduler: ReminderScheduler,
 ) {
     fun getEventsInRange(from: Instant, to: Instant): Flow<List<Event>> {
         return eventDao.getEventsInRange(from, to).map { entities ->
-            entities.map { it.toDomain() }
+            entities.flatMap { entity ->
+                val master = entity.toDomain()
+                val rule = RecurrenceRule.parseOrNull(entity.recurrenceRule)
+                if (rule == null) {
+                    listOf(master)
+                } else {
+                    val duration = java.time.Duration.between(entity.startAt, entity.endAt)
+                    rule.expand(entity.startAt, from, to).map { occurrenceStart ->
+                        master.copy(
+                            startAt = occurrenceStart,
+                            endAt = occurrenceStart.plus(duration),
+                            occurrenceStartAt = occurrenceStart
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Refreshes events for the given calendars in [from, to] by fetching from the API
+     * and reconciling the local DB against the authoritative server response.
+     *
+     * The server's list endpoint only returns non-deleted events, so any local
+     * single (non-recurring) event in the window that the server no longer
+     * returns has been deleted remotely and is removed. This prevents events
+     * that were resurrected by an in-flight refresh (whose upsert landed after a
+     * delete) from lingering forever in the UI. Local dirty events and
+     * recurring masters are never touched; events synced after this refresh
+     * started (e.g. via SSE) are excluded from deletion to avoid a create/refresh
+     * race removing a freshly created event.
+     */
+    suspend fun refresh(calendarIds: List<String>, from: Instant, to: Instant) {
+        if (calendarIds.isEmpty()) return
+        val now = Instant.now()
+        val fromStr = from.toString()
+        val toStr = to.toString()
+        for (calendarId in calendarIds) {
+            val response = try {
+                api.getEvents(calendarId, fromStr, toStr)
+            } catch (e: Exception) {
+                android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId", e)
+                continue
+            }
+            if (response.error != null) {
+                android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId: ${response.error.message}")
+                continue
+            }
+            val dtos = collapseExpandedRecurringRows(response.data.orEmpty(), now)
+            val entities = dtos.map { dto ->
+                EventEntity(
+                    id = dto.id,
+                    calendarId = dto.calendar_id,
+                    createdBy = dto.created_by,
+                    title = dto.title,
+                    description = dto.description,
+                    startAt = parseInstant(dto.start_at, now),
+                    endAt = parseInstant(dto.end_at, now.plusSeconds(3600)),
+                    allDay = dto.all_day,
+                    location = dto.location,
+                    url = dto.url,
+                    labelColor = dto.label_color,
+                    recurrenceRule = dto.recurrence_rule,
+                    recurrenceUntil = dto.recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it) }
+                        ?: RecurrenceRule.parseOrNull(dto.recurrence_rule)?.until,
+                    parentEventId = dto.parent_event_id,
+                    reminderOffsets = dto.reminder_offsets ?: emptyList(),
+                    pinned = dto.pinned,
+                    status = dto.status,
+                    version = dto.version,
+                    syncedAt = now,
+                    isDirty = false,
+                    isDeleted = false,
+                    createdAt = parseInstant(dto.created_at, now),
+                    updatedAt = parseInstant(dto.updated_at, now),
+                )
+            }
+            if (entities.isNotEmpty()) {
+                eventDao.upsertAll(entities)
+            }
+
+            // Reconcile remote deletions: drop local non-recurring, non-dirty
+            // events in this window that the server no longer returns.
+            val serverIds = dtos.mapTo(HashSet()) { it.id }
+            val staleIds = eventDao.getReconcilableIdsInRange(calendarId, from, to, now)
+                .filter { it !in serverIds }
+            if (staleIds.isNotEmpty()) {
+                eventDao.deleteByIds(staleIds)
+            }
+        }
+    }
+
+    /**
+     * The backend list endpoint expands recurring series into occurrences but
+     * keeps the same `id` for all expanded rows of a series. If we upsert those
+     * rows directly, the last occurrence overwrites the others and the event
+     * appears to jump/flicker between months.
+     *
+     * We collapse expanded rows to one canonical row per recurring event id
+     * (earliest start in the fetched window), then expand locally for display.
+     */
+    private fun collapseExpandedRecurringRows(dtos: List<EventDto>, now: Instant): List<EventDto> {
+        if (dtos.isEmpty()) return emptyList()
+
+        val nonRecurring = mutableListOf<EventDto>()
+        val recurringById = LinkedHashMap<String, EventDto>()
+
+        for (dto in dtos) {
+            if (dto.recurrence_rule.isNullOrBlank()) {
+                nonRecurring += dto
+                continue
+            }
+
+            val current = recurringById[dto.id]
+            if (current == null) {
+                recurringById[dto.id] = dto
+                continue
+            }
+
+            val currentStart = parseInstant(current.start_at, now)
+            val nextStart = parseInstant(dto.start_at, now)
+            if (nextStart.isBefore(currentStart)) {
+                recurringById[dto.id] = dto
+            }
+        }
+
+        return nonRecurring + recurringById.values
+    }
+
+    suspend fun saveEvent(
+        existing: Event,
+        calendarId: String,
+        title: String,
+        description: String?,
+        startAt: Instant,
+        endAt: Instant,
+        allDay: Boolean,
+        location: String?,
+        url: String?,
+        recurrenceRule: String?,
+    ) {
+        if (existing.syncedAt == null && existing.isDirty) {
+            val response = api.createEvent(
+                mapOf(
+                    "calendar_id" to calendarId,
+                    "title" to title,
+                    "description" to description,
+                    "start_at" to startAt.toString(),
+                    "end_at" to endAt.toString(),
+                    "all_day" to allDay,
+                    "location" to location,
+                    "url" to url,
+                    "label_color" to existing.labelColor,
+                    "recurrence_rule" to recurrenceRule,
+                    "pinned" to existing.pinned,
+                )
+            )
+            val dto = response.data
+                ?: throw IllegalStateException(response.error?.message ?: "Failed to create event")
+            eventDao.delete(existing.id)
+            eventDao.upsert(dto.toEntity(syncedAt = Instant.now(), isDirty = false))
+            return
+        }
+
+        try {
+            val response = api.updateEvent(
+                existing.id,
+                occurrenceStart = null,
+                changes = mapOf(
+                    "calendar_id" to calendarId,
+                    "title" to title,
+                    "description" to description,
+                    "start_at" to startAt.toString(),
+                    "end_at" to endAt.toString(),
+                    "all_day" to allDay,
+                    "location" to location,
+                    "url" to url,
+                    "label_color" to existing.labelColor,
+                    "recurrence_rule" to recurrenceRule,
+                    "pinned" to existing.pinned,
+                    "version" to existing.version,
+                )
+            )
+            val dto = response.data
+                ?: throw IllegalStateException(response.error?.message ?: "Failed to update event")
+            eventDao.upsert(dto.toEntity(syncedAt = Instant.now(), isDirty = false))
+        } catch (e: HttpException) {
+            if (e.code() == 404) {
+                eventDao.delete(existing.id)
+            }
+            throw e
+        }
+    }
+
+    suspend fun deleteEvent(existing: Event) {
+        if (existing.syncedAt == null && existing.isDirty) {
+            eventDao.delete(existing.id)
+            return
+        }
+
+        try {
+            api.deleteEvent(existing.id, scope = "all", occurrenceStart = null)
+        } finally {
+            eventDao.delete(existing.id)
+        }
+    }
+
+    private fun com.timeleaf.data.network.EventDto.toEntity(syncedAt: Instant, isDirty: Boolean) = EventEntity(
+        id = id,
+        calendarId = calendar_id,
+        createdBy = created_by,
+        title = title,
+        description = description,
+        startAt = Instant.parse(start_at),
+        endAt = Instant.parse(end_at),
+        allDay = all_day,
+        location = location,
+        url = url,
+        labelColor = label_color,
+        recurrenceRule = recurrence_rule,
+        recurrenceUntil = recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it) }
+            ?: RecurrenceRule.parseOrNull(recurrence_rule)?.until,
+        parentEventId = parent_event_id,
+        reminderOffsets = reminder_offsets ?: emptyList(),
+        pinned = pinned,
+        status = status,
+        version = version,
+        syncedAt = syncedAt,
+        isDirty = isDirty,
+        isDeleted = false,
+        createdAt = Instant.parse(created_at),
+        updatedAt = Instant.parse(updated_at),
+    )
+
+    suspend fun getEvent(id: String): Event? = eventDao.getEventById(id)?.toDomain()
+
+    /**
+     * Offline-first create. Writes the event with `isDirty=true` locally,
+     * then attempts the API call. On success the local row is replaced
+     * with the server id/version and cleared of the dirty flag.
+     */
+    suspend fun createEvent(draft: EventDraft, createdBy: String = ""): String {
+        val tempId = UUID.randomUUID().toString()
+        val now = Instant.now()
+        val entity = EventEntity(
+            id = tempId,
+            calendarId = draft.calendarId,
+            createdBy = createdBy,
+            title = draft.title,
+            description = draft.description,
+            startAt = draft.startAt,
+            endAt = draft.endAt,
+            allDay = draft.allDay,
+            location = draft.location,
+            url = draft.url,
+            labelColor = draft.labelColor,
+            recurrenceRule = draft.recurrenceRule,
+            recurrenceUntil = draft.recurrenceUntil
+                ?: RecurrenceRule.parseOrNull(draft.recurrenceRule)?.until,
+            parentEventId = null,
+            reminderOffsets = draft.reminderOffsets,
+            pinned = draft.pinned,
+            status = draft.status.apiValue(),
+            version = 1,
+            syncedAt = null,
+            isDirty = true,
+            createdAt = now,
+            updatedAt = now,
+        )
+        eventDao.upsert(entity)
+        reminderScheduler.schedule(entity, now)
+
+        try {
+            val response = api.createEvent(draft.toApiPayload())
+            response.data?.let { dto ->
+                eventDao.delete(tempId)
+                val synced = entity.copy(
+                    id = dto.id,
+                    createdBy = dto.created_by,
+                    version = dto.version,
+                    isDirty = false,
+                    syncedAt = now,
+                )
+                eventDao.upsert(synced)
+                // Re-arm alarms under the canonical server id; the temp-id
+                // alarms are cancelled first to avoid duplicate notifications.
+                reminderScheduler.cancel(tempId, draft.reminderOffsets)
+                reminderScheduler.schedule(synced, now)
+                return dto.id
+            }
+        } catch (_: Exception) {
+            // Keep the dirty row for the next sync.
+        }
+        return tempId
+    }
+
+    /**
+     * Offline-first update. Stages the change locally (with the edit scope
+     * the user picked) and triggers the API call. On a successful response
+     * the row is updated to the server version and cleared.
+     */
+    suspend fun updateEvent(
+        eventId: String,
+        draft: EventDraft,
+        scope: EventEditScope = EventEditScope.THIS,
+        occurrenceStart: Instant? = null,
+    ) {
+        val existing = eventDao.getEventById(eventId) ?: return
+        val now = Instant.now()
+        val staged = existing.copy(
+            calendarId = draft.calendarId,
+            title = draft.title,
+            description = draft.description,
+            startAt = draft.startAt,
+            endAt = draft.endAt,
+            allDay = draft.allDay,
+            location = draft.location,
+            url = draft.url,
+            labelColor = draft.labelColor,
+            recurrenceRule = draft.recurrenceRule,
+            recurrenceUntil = draft.recurrenceUntil
+                ?: RecurrenceRule.parseOrNull(draft.recurrenceRule)?.until,
+            reminderOffsets = draft.reminderOffsets,
+            pinned = draft.pinned,
+            status = draft.status.apiValue(),
+            isDirty = true,
+            pendingScope = scope.apiValue,
+            pendingOccurrenceStart = occurrenceStart,
+            updatedAt = now,
+        )
+        eventDao.upsert(staged)
+        reminderScheduler.schedule(staged, now)
+
+        try {
+            val response = api.updateEvent(
+                id = eventId,
+                scope = scope.apiValue,
+                occurrenceStart = occurrenceStart?.toString(),
+                changes = draft.toApiPayload(version = existing.version),
+            )
+            response.data?.let { dto ->
+                eventDao.upsert(staged.copy(
+                    version = dto.version,
+                    isDirty = false,
+                    pendingScope = "this",
+                    pendingOccurrenceStart = null,
+                    syncedAt = now,
+                ))
+            }
+        } catch (_: Exception) {
+            // Stay dirty for retry by MutationQueue.
+        }
+    }
+
+    /**
+     * Offline-first delete. Locally marks the row deleted (and, for a
+     * recurring instance, records the user's scope choice). The API call
+     * is best-effort; the MutationQueue retries on failure.
+     */
+    suspend fun deleteEvent(
+        eventId: String,
+        scope: EventEditScope = EventEditScope.THIS,
+        occurrenceStart: Instant? = null,
+    ) {
+        val existing = eventDao.getEventById(eventId) ?: return
+        eventDao.upsert(existing.copy(
+            isDeleted = true,
+            isDirty = true,
+            pendingScope = scope.apiValue,
+            pendingOccurrenceStart = occurrenceStart,
+            updatedAt = Instant.now(),
+        ))
+        reminderScheduler.cancel(eventId, existing.reminderOffsets)
+        try {
+            api.deleteEvent(
+                id = eventId,
+                scope = scope.apiValue,
+                occurrenceStart = occurrenceStart?.toString(),
+            )
+            eventDao.delete(eventId)
+        } catch (_: Exception) {
+            // MutationQueue will retry.
         }
     }
 
@@ -30,12 +441,70 @@ class EventRepository @Inject constructor(
         endAt = endAt,
         allDay = allDay,
         location = location,
+        url = url,
+        labelColor = labelColor,
         recurrenceRule = recurrenceRule,
+        recurrenceUntil = recurrenceUntil,
+        parentEventId = parentEventId,
+        reminderOffsets = reminderOffsets,
+        pinned = pinned,
         status = when (status) {
             "tentative" -> EventStatus.TENTATIVE
             "cancelled" -> EventStatus.CANCELLED
             else -> EventStatus.CONFIRMED
         },
         version = version,
+        syncedAt = syncedAt,
+        isDirty = isDirty,
+        occurrenceStartAt = null,
     )
+
+    private fun parseInstant(value: String?, fallback: Instant = Instant.now()): Instant {
+        if (value.isNullOrBlank()) return fallback
+        return runCatching { Instant.parse(value) }
+            .getOrElse {
+                runCatching {
+                    // Try parsing without Z (assume UTC)
+                    java.time.LocalDateTime.parse(value.replace(" ", "T"))
+                        .toInstant(java.time.ZoneOffset.UTC)
+                }.getOrDefault(fallback)
+            }
+    }
+
+    private fun EventStatus.apiValue(): String = when (this) {
+        EventStatus.CONFIRMED -> "confirmed"
+        EventStatus.TENTATIVE -> "tentative"
+        EventStatus.CANCELLED -> "cancelled"
+    }
+}
+
+/**
+ * Builds the JSON payload sent to `POST /events` and `PATCH /events/:id`.
+ * The exact field names mirror the Zod schema in `packages/shared`.
+ */
+internal fun EventDraft.toApiPayload(
+    version: Int? = null,
+): Map<String, Any?> {
+    val payload = linkedMapOf<String, Any?>(
+        "calendar_id" to calendarId,
+        "title" to title,
+        "description" to description,
+        "start_at" to startAt.toString(),
+        "end_at" to endAt.toString(),
+        "all_day" to allDay,
+        "location" to location,
+        "url" to url,
+        "label_color" to labelColor,
+        "recurrence_rule" to recurrenceRule,
+        "recurrence_until" to recurrenceUntil?.toString(),
+        "reminder_offsets" to reminderOffsets,
+        "pinned" to pinned,
+        "status" to when (status) {
+            EventStatus.CONFIRMED -> "confirmed"
+            EventStatus.TENTATIVE -> "tentative"
+            EventStatus.CANCELLED -> "cancelled"
+        },
+    )
+    if (version != null) payload["version"] = version
+    return payload
 }

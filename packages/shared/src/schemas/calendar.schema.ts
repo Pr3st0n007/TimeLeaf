@@ -46,7 +46,12 @@ export const CalendarMemberSchema = z.object({
 });
 
 export const InviteUserSchema = z.object({
-  email: z.string().email(),
+  username: z
+    .string()
+    .min(3)
+    .max(40)
+    .regex(/^[a-zA-Z0-9._-]+$/),
+  role: z.enum(['owner', 'member']).optional().default('member'),
 });
 
 export const RespondToInviteSchema = z.object({

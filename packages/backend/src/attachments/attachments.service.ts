@@ -280,10 +280,15 @@ export async function deleteAttachment(
   attachmentId: string,
   userId: string,
 ): Promise<void> {
-  await assertCalendarMember(eventId, userId);
+  const event = await assertCalendarMember(eventId, userId);
   const attachment = await repo.findAttachmentById(attachmentId);
   if (!attachment || attachment.event_id !== eventId) {
     throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Attachment not found', 404);
+  }
+  const member = await findMemberByCalendarAndUser(event.calendar_id, userId);
+  const isAcceptedOwner = member?.accepted_at !== null && member?.accepted_at !== undefined && member.role === 'owner';
+  if (attachment.uploaded_by !== userId && !isAcceptedOwner) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'Only the uploader or a calendar owner can delete this attachment', 403);
   }
   await repo.softDeleteAttachment(attachmentId);
   // Physical file is intentionally left in place; an out-of-band cleanup job

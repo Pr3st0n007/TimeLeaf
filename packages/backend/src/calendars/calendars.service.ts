@@ -1,6 +1,7 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import * as repo from './calendars.repo.js';
-import { findUserByEmail } from '../auth/auth.repo.js';
+import { findUserByUsername } from '../auth/auth.repo.js';
+import { normalizeUsername } from '../auth/auth.service.js';
 import { createAndDispatch } from '../notifications/notifications.service.js';
 
 export async function listCalendars(userId: string) {
@@ -57,15 +58,15 @@ export async function deleteCalendar(id: string) {
   await repo.softDeleteCalendar(id);
 }
 
-export async function inviteUser(calendarId: string, email: string) {
-  const user = await findUserByEmail(email);
+export async function inviteUser(calendarId: string, username: string, role: 'owner' | 'member' = 'member') {
+  const user = await findUserByUsername(normalizeUsername(username));
   if (!user) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'User not found', 404);
   const existing = await repo.findMemberByCalendarAndUser(calendarId, user.id);
   if (existing) throw new AppError(ErrorCodes.CONFLICT, 'User already invited or member', 409);
   return repo.addCalendarMember({
     calendar_id: calendarId,
     user_id: user.id,
-    role: 'member',
+    role,
     accepted_at: null,
   });
 }
@@ -89,13 +90,13 @@ export async function listMembers(calendarId: string, requestingUserId: string) 
 
 export async function updateMemberRole(calendarId: string, memberId: string, role: 'owner' | 'member', requestingUserId: string) {
   const requester = await repo.findMemberByCalendarAndUser(calendarId, requestingUserId);
-  if (!requester || requester.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Only owners can update member roles', 403);
+  if (!requester || !requester.accepted_at || requester.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Only owners can update member roles', 403);
   const target = await repo.findMemberById(memberId);
   if (!target || target.calendar_id !== calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Member not found', 404);
   // Prevent removing the last owner
   if (target.role === 'owner' && role === 'member') {
     const members = await repo.listCalendarMembers(calendarId);
-    const ownerCount = members.filter((m) => m.role === 'owner').length;
+    const ownerCount = members.filter((m) => m.role === 'owner' && m.accepted_at).length;
     if (ownerCount <= 1) throw new AppError(ErrorCodes.CONFLICT, 'Cannot demote the last owner', 409);
   }
   return repo.updateMemberRole(memberId, role);
@@ -103,24 +104,43 @@ export async function updateMemberRole(calendarId: string, memberId: string, rol
 
 export async function removeMember(calendarId: string, memberId: string, requestingUserId: string) {
   const requester = await repo.findMemberByCalendarAndUser(calendarId, requestingUserId);
-  if (!requester || requester.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Only owners can remove members', 403);
+  if (!requester || !requester.accepted_at || requester.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Only owners can remove members', 403);
   const target = await repo.findMemberById(memberId);
   if (!target || target.calendar_id !== calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Member not found', 404);
   // Prevent owner from removing themselves if last owner
   if (target.role === 'owner') {
     const members = await repo.listCalendarMembers(calendarId);
-    const ownerCount = members.filter((m) => m.role === 'owner').length;
+    const ownerCount = members.filter((m) => m.role === 'owner' && m.accepted_at).length;
     if (ownerCount <= 1) throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last owner', 409);
   }
   await repo.removeMember(memberId);
+  return target;
+}
+
+export async function leaveCalendar(calendarId: string, userId: string) {
+  const member = await repo.findMemberByCalendarAndUser(calendarId, userId);
+  if (!member || !member.accepted_at) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'Only accepted members can leave this calendar', 403);
+  }
+
+  if (member.role === 'owner') {
+    const members = await repo.listCalendarMembers(calendarId);
+    const ownerCount = members.filter((m) => m.role === 'owner' && m.accepted_at).length;
+    if (ownerCount <= 1) {
+      throw new AppError(ErrorCodes.CONFLICT, 'Cannot leave as the last owner', 409);
+    }
+  }
+
+  await repo.removeMember(member.id);
+  return member;
 }
 
 export async function listPendingInvites(userId: string) {
   return repo.listPendingInvitesForUser(userId);
 }
 
-export async function inviteUserWithNotification(calendarId: string, email: string, invitingUserId: string) {
-  const member = await inviteUser(calendarId, email);
+export async function inviteUserWithNotification(calendarId: string, username: string, invitingUserId: string, role: 'owner' | 'member' = 'member') {
+  const member = await inviteUser(calendarId, username, role);
   // Create invite notification for the invited user (best-effort; also triggers ntfy push)
   try {
     await createAndDispatch({

@@ -1,7 +1,22 @@
-import { z } from 'zod';
+import { z } from "zod";
 
-export const EventStatusSchema = z.enum(['confirmed', 'tentative', 'cancelled']);
-const HexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Must be a valid hex color');
+export const EventStatusSchema = z.enum(["confirmed", "tentative", "cancelled"]);
+const HexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Must be a valid hex color");
+const ReminderOffsetsSchema = z.array(z.number().int().min(0)).max(3);
+
+function addEndAfterStartIssue(
+  value: { start_at?: string; end_at?: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (!value.start_at || !value.end_at) return;
+  if (new Date(value.end_at).getTime() <= new Date(value.start_at).getTime()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["end_at"],
+      message: "end_at must be after start_at",
+    });
+  }
+}
 
 export const EventSchema = z.object({
   id: z.string().uuid(),
@@ -18,7 +33,9 @@ export const EventSchema = z.object({
   recurrence_rule: z.string().nullable(),
   recurrence_until: z.string().datetime().nullable(),
   parent_event_id: z.string().uuid().nullable(),
-  status: EventStatusSchema.default('confirmed'),
+  status: EventStatusSchema.default("confirmed"),
+  pinned: z.boolean().default(false),
+  reminder_offsets: ReminderOffsetsSchema.default([]),
   version: z.number().int().positive(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
@@ -37,9 +54,10 @@ export const CreateEventSchema = z.object({
   url: z.string().url().optional().nullable(),
   recurrence_rule: z.string().optional().nullable(),
   recurrence_until: z.string().datetime().optional().nullable(),
-  status: EventStatusSchema.optional().default('confirmed'),
-  reminder_offsets: z.array(z.number().int().min(0)).max(3).optional().default([]),
-});
+  status: EventStatusSchema.optional().default("confirmed"),
+  pinned: z.boolean().optional(),
+  reminder_offsets: ReminderOffsetsSchema.optional().default([]),
+}).superRefine(addEndAfterStartIssue);
 
 export const UpdateEventSchema = z.object({
   /** When provided and different from the current value, moves the event
@@ -57,25 +75,28 @@ export const UpdateEventSchema = z.object({
   recurrence_rule: z.string().nullable().optional(),
   recurrence_until: z.string().datetime().nullable().optional(),
   status: EventStatusSchema.optional(),
-  reminder_offsets: z.array(z.number().int().min(0)).max(3).optional(),
+  pinned: z.boolean().optional(),
+  reminder_offsets: ReminderOffsetsSchema.optional(),
   version: z.number().int().positive(),
-});
+}).superRefine(addEndAfterStartIssue);
 
-export const EventScopeSchema = z.enum(['this', 'this_and_future', 'all']);
+export const EventScopeSchema = z.enum(["this", "this_and_future", "all"]);
 
 export const EventAttendeeSchema = z.object({
   id: z.string().uuid(),
   event_id: z.string().uuid(),
   user_id: z.string().uuid(),
-  response_status: z.enum(['accepted', 'declined', 'tentative', 'pending']).default('pending'),
+  response_status: z.enum(["accepted", "declined", "tentative", "pending"]).default("pending"),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
+
+export const EventAttendeeListSchema = z.array(EventAttendeeSchema);
 
 export const AddAttendeeSchema = z.object({
   user_id: z.string().uuid(),
 });
 
 export const UpdateAttendeeResponseSchema = z.object({
-  response_status: z.enum(['accepted', 'declined', 'tentative']),
+  response_status: z.enum(["accepted", "declined", "tentative"]),
 });

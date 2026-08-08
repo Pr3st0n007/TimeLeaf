@@ -3,15 +3,18 @@ import { useRef, useState, useCallback, useEffect } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
-import interactionPlugin from '@fullcalendar/interaction';
+import interactionPlugin, { type EventResizeDoneArg } from "@fullcalendar/interaction";
 import luxon3Plugin from '@fullcalendar/luxon3';
-import type { DateSelectArg, EventClickArg } from '@fullcalendar/core';
+import type { DateSelectArg, EventClickArg, EventDropArg } from "@fullcalendar/core";
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import type { Event } from '@timeleaf/shared';
+import type { ConflictDetails, Event, Task } from "@timeleaf/shared";
 import { useAuthStore } from '@/store/auth.store';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
+import { EventDetailDialog } from './calendar/EventDetailDialog';
+import { EventSearch } from './calendar/EventSearch';
 import { ConflictDialog } from './ConflictDialog';
+import { TaskEditorDialog } from './tasks/TaskEditorDialog';
 import {
   TIMEZONES,
   wallDateToUtc,
@@ -23,6 +26,8 @@ import {
 } from '@/lib/timezones';
 import { getFullCalendarFormats } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
+import { useCalendarVisibilityStore } from "@/store/calendar-visibility.store";
+import { useI18n } from '@/lib/useI18n';
 
 interface CalendarFC {
   id: string;
@@ -41,10 +46,13 @@ interface CalendarEvent {
   allDay: boolean;
   backgroundColor: string;
   borderColor: string;
+  textColor: string;
   extendedProps: {
     raw: Event;
     calendarColor: string;
   };
+  startEditable?: boolean;
+  durationEditable?: boolean;
 }
 
 interface PendingCreate {
@@ -53,11 +61,36 @@ interface PendingCreate {
   calendarId: string;
 }
 
+interface PendingEventMutation {
+  id: string;
+  changes: Record<string, unknown>;
+}
+
+function getReadableTextColor(color: string): string {
+  const hex = color.trim().replace('#', '');
+  if (!/^[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(hex)) {
+    return '#ffffff';
+  }
+
+  const normalized = hex.length === 3
+    ? hex.split('').map((ch) => `${ch}${ch}`).join('')
+    : hex;
+
+  const r = parseInt(normalized.slice(0, 2), 16);
+  const g = parseInt(normalized.slice(2, 4), 16);
+  const b = parseInt(normalized.slice(4, 6), 16);
+  const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+
+  return luminance > 160 ? '#111827' : '#ffffff';
+}
+
 export function CalendarClient() {
   const calendarRef = useRef<FullCalendar>(null);
   const queryClient = useQueryClient();
+  const visibility = useCalendarVisibilityStore((state) => state.visibility);
   const user = useAuthStore((s) => s.user);
   const prefs = usePreferences();
+  const { tr } = useI18n();
   const fcFormats = getFullCalendarFormats(prefs.timeFormat, prefs.dateFormat);
   const [viewTzOverride, setViewTzOverrideState] = useState<string | null>(null);
   // Hydrate from LocalStorage on the client only, to avoid SSR/CSR mismatches.
@@ -70,8 +103,12 @@ export function CalendarClient() {
     setViewTzOverrideState(tz);
   }, []);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(null);
+  const [detailEvent, setDetailEvent] = useState<Event | null>(null);
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
   const [conflictData, setConflictData] = useState<{ yourChanges: Record<string, unknown>; serverState: Record<string, unknown> } | null>(null);
+  const pendingEventMutation = useRef<PendingEventMutation | null>(null);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [dateRange, setDateRange] = useState(() => {
     const now = new Date();
     return {
@@ -87,6 +124,8 @@ export function CalendarClient() {
 
   const calendars = calendarsRes?.data ?? [];
   const calendarColorMap = Object.fromEntries(calendars.map((c) => [c.id, c.color]));
+  const isCalendarVisible = useCallback((calendarId: string) => visibility[calendarId] !== false, [visibility]);
+  const preferredCalendar = calendars.find((calendar) => isCalendarVisible(calendar.id)) ?? calendars[0];
 
   const buildEventsPath = useCallback((calendarId: string, start: string, end: string) => {
     const params = new URLSearchParams({
@@ -114,7 +153,37 @@ export function CalendarClient() {
     enabled: calendars.length > 0,
   });
 
-  const events: CalendarEvent[] = (eventsRes ?? []).map((e) => {
+  // Fetch tasks with due dates in the visible range (task chips in calendar)
+  const { data: tasksRes } = useQuery({
+    queryKey: ['tasks', { due: 'week', from: dateRange.start, to: dateRange.end }],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        due_from: dateRange.start.slice(0, 10),
+        due_to: dateRange.end.slice(0, 10),
+      });
+      return getApiClient().get<Task[]>(`/api/v1/tasks?${params.toString()}`);
+    },
+  });
+  const taskChips = (tasksRes?.data ?? [])
+    .filter((t) => t.due_date && t.status !== 'done' && t.status !== 'cancelled')
+    .filter((t) => !t.calendar_id || isCalendarVisible(t.calendar_id))
+    .map((t) => ({
+      id: `task_${t.id}`,
+      title: `☑ ${t.title}`,
+      start: t.due_date!,
+      allDay: true,
+      backgroundColor: '#6b7280',
+      borderColor: '#6b7280',
+      textColor: '#ffffff',
+      classNames: ['task-chip'],
+      extendedProps: { isTask: true, rawTask: t },
+      startEditable: false,
+      durationEditable: false,
+    }));
+
+  const events: CalendarEvent[] = (eventsRes ?? [])
+    .filter((event) => isCalendarVisible(event.calendar_id))
+    .map((e) => {
     const color = calendarColorMap[(e as Event & { _calendarId: string })._calendarId ?? e.calendar_id] ?? '#2E6F40';
     const eventColor = e.label_color ?? color;
     const startStr = typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString();
@@ -127,19 +196,24 @@ export function CalendarClient() {
     const occurrenceKey = `${e.id}_${new Date(startStr).getTime()}`;
     return {
       id: occurrenceKey,
-      title: e.title,
+      title: e.pinned ? `📌 ${e.title}` : e.title,
       start: startStr,
       end: endStr,
       allDay: e.all_day,
       backgroundColor: eventColor,
       borderColor: eventColor,
-      extendedProps: { raw: e, calendarColor: color },
+      textColor: getReadableTextColor(eventColor),
+      // pinnedSort feeds FullCalendar's eventOrder so pinned events sort
+      // first within their day (0 = pinned, 1 = not pinned).
+      extendedProps: { raw: e, calendarColor: color, pinnedSort: e.pinned ? 0 : 1 },
+      startEditable: !e.recurrence_rule && !e.parent_event_id,
+      durationEditable: !e.recurrence_rule && !e.parent_event_id,
     };
   });
 
   const handleSelect = useCallback(
     (arg: DateSelectArg) => {
-      const cal = calendars[0];
+      const cal = preferredCalendar;
       if (!cal) return;
       const tz = displayTz;
       const startHour = cal.default_event_start_hour ?? 12;
@@ -159,31 +233,153 @@ export function CalendarClient() {
         calendarId: cal.id,
       });
     },
-    [calendars, displayTz],
+    [displayTz, preferredCalendar],
   );
 
   const handleEventClick = useCallback((arg: EventClickArg) => {
+    if (arg.event.extendedProps.isTask) {
+      setEditingTask(arg.event.extendedProps.rawTask as Task);
+      return;
+    }
     const raw = arg.event.extendedProps.raw as Event;
-    setEditingEvent(raw);
+    setDetailEvent(raw);
+  }, []);
+
+  const handleSearchSelect = useCallback((event: Event) => {
+    const api = calendarRef.current?.getApi();
+    if (api) {
+      api.gotoDate(event.start_at);
+    }
+    setDetailEvent(event);
   }, []);
 
   const handleDatesSet = useCallback((arg: { startStr: string; endStr: string }) => {
     setDateRange({ start: arg.startStr, end: arg.endStr });
   }, []);
 
+  const invalidateEventRanges = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ["events"] });
+  }, [queryClient]);
+
+  const buildPlacementChanges = useCallback((arg: EventDropArg | EventResizeDoneArg) => {
+    const raw = arg.event.extendedProps.raw as Event | undefined;
+    if (!raw || arg.event.extendedProps.isTask || raw.recurrence_rule || raw.parent_event_id) {
+      return null;
+    }
+    const start = arg.event.start;
+    if (!start) return null;
+
+    if (arg.event.allDay) {
+      const endExclusive = arg.event.end ?? new Date(start.getTime() + 24 * 60 * 60 * 1000);
+      const inclusiveEnd = new Date(endExclusive.getTime() - 1);
+      return {
+        start_at: wallDateToUtc(utcToWallDate(start.toISOString(), displayTz), 0, 0, displayTz),
+        end_at: wallDateToUtc(utcToWallDate(inclusiveEnd.toISOString(), displayTz), 23, 59, displayTz),
+        all_day: true,
+        version: raw.version,
+      };
+    }
+
+    const originalDuration = new Date(raw.end_at).getTime() - new Date(raw.start_at).getTime();
+    const end = arg.event.end ?? new Date(start.getTime() + originalDuration);
+    return {
+      start_at: start.toISOString(),
+      end_at: end.toISOString(),
+      all_day: false,
+      version: raw.version,
+    };
+  }, [displayTz]);
+
+  const showEventConflict = useCallback((details: Record<string, unknown> | undefined) => {
+    const conflict = details as Partial<ConflictDetails> | undefined;
+    if (conflict?.your_changes && conflict.current_server_state) {
+      setConflictData({
+        yourChanges: conflict.your_changes,
+        serverState: conflict.current_server_state,
+      });
+      return true;
+    }
+    setCalendarError(tr('calendarClient.conflictRefresh'));
+    return false;
+  }, [tr]);
+
+  const handleEventPlacement = useCallback(async (arg: EventDropArg | EventResizeDoneArg) => {
+    const raw = arg.event.extendedProps.raw as Event | undefined;
+    const changes = buildPlacementChanges(arg);
+    if (!raw || !changes) {
+      arg.revert();
+      return;
+    }
+
+    setCalendarError(null);
+    try {
+      const response = await getApiClient().patch<Event>(`/api/v1/events/${raw.id}`, changes);
+      if (response.error) {
+        arg.revert();
+        if (response.error.code === "CONFLICT") {
+          pendingEventMutation.current = { id: raw.id, changes };
+          showEventConflict(response.error.details);
+          return;
+        }
+        setCalendarError(response.error.message);
+        return;
+      }
+      invalidateEventRanges();
+    } catch {
+      arg.revert();
+      setCalendarError(tr('calendarClient.unableSaveMovement'));
+    }
+  }, [buildPlacementChanges, invalidateEventRanges, showEventConflict, tr]);
+
+  const handleKeepEventPlacement = useCallback(async () => {
+    const pending = pendingEventMutation.current;
+    const serverVersion = conflictData?.serverState.version;
+    if (!pending || typeof serverVersion !== "number") {
+      setConflictData(null);
+      return;
+    }
+
+    setCalendarError(null);
+    try {
+      const response = await getApiClient().patch<Event>(`/api/v1/events/${pending.id}`, {
+        ...pending.changes,
+        version: serverVersion,
+      });
+      if (response.error) {
+        if (response.error.code === "CONFLICT" && showEventConflict(response.error.details)) {
+          return;
+        }
+        pendingEventMutation.current = null;
+        setConflictData(null);
+        setCalendarError(response.error.message);
+        return;
+      }
+      pendingEventMutation.current = null;
+      setConflictData(null);
+      invalidateEventRanges();
+    } catch {
+      pendingEventMutation.current = null;
+      setConflictData(null);
+      setCalendarError(tr('calendarClient.unableKeepChanges'));
+    }
+  }, [conflictData, invalidateEventRanges, showEventConflict, tr]);
+
   return (
-    <div className="bg-white rounded-lg shadow p-4">
+    <div className="timetree-calendar bg-white rounded-lg shadow p-4">
+      {calendarError && (
+        <p role="alert" className="mb-2 rounded bg-red-50 p-2 text-sm text-red-700">{calendarError}</p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <label className="flex items-center gap-2 text-xs text-gray-600">
-          <span>Timezone:</span>
+          <span>{tr('calendarClient.timezone')}</span>
           <select
             value={viewTzOverride ?? '__auto__'}
             onChange={(e) => updateViewTz(e.target.value === '__auto__' ? null : e.target.value)}
             className="border border-gray-300 rounded px-2 py-1 text-xs"
-            aria-label="Display timezone"
+            aria-label={tr('calendarClient.displayTimezone')}
           >
             <option value="__auto__">
-              Auto ({user?.use_browser_timezone ? getBrowserTimezone() : (user?.timezone ?? getBrowserTimezone())})
+              {tr('calendarClient.auto')} ({user?.use_browser_timezone ? getBrowserTimezone() : (user?.timezone ?? getBrowserTimezone())})
             </option>
             {TIMEZONES.includes(displayTz) || viewTzOverride ? null : (
               <option value={displayTz}>{displayTz}</option>
@@ -193,24 +389,31 @@ export function CalendarClient() {
             ))}
           </select>
         </label>
-        <button
-          onClick={() => {
-            const cal = calendars[0];
-            if (!cal) return;
-            const tz = displayTz;
-            const startHour = cal.default_event_start_hour ?? 12;
-            const durationMin = cal.default_event_duration_minutes ?? 60;
-            const today = utcToWallDate(new Date().toISOString(), tz);
-            const startIso = wallDateToUtc(today, startHour, 0, tz);
-            const endIso = new Date(
-              new Date(startIso).getTime() + durationMin * 60_000,
-            ).toISOString();
-            setPendingCreate({ start: startIso, end: endIso, calendarId: cal.id });
-          }}
-          className="bg-green-600 text-white px-4 py-1.5 rounded text-sm hover:bg-green-700"
-        >
-          + New Event
-        </button>
+        <div className="flex items-center gap-2">
+          <EventSearch
+            calendars={calendars}
+            displayTz={displayTz}
+            onSelect={handleSearchSelect}
+          />
+          <button
+            onClick={() => {
+              const cal = preferredCalendar;
+              if (!cal) return;
+              const tz = displayTz;
+              const startHour = cal.default_event_start_hour ?? 12;
+              const durationMin = cal.default_event_duration_minutes ?? 60;
+              const today = utcToWallDate(new Date().toISOString(), tz);
+              const startIso = wallDateToUtc(today, startHour, 0, tz);
+              const endIso = new Date(
+                new Date(startIso).getTime() + durationMin * 60_000,
+              ).toISOString();
+              setPendingCreate({ start: startIso, end: endIso, calendarId: cal.id });
+            }}
+            className="bg-green-600 text-white px-4 py-1.5 rounded text-sm hover:bg-green-700"
+          >
+            {tr('calendarClient.newEvent')}
+          </button>
+        </div>
       </div>
       <FullCalendar
         ref={calendarRef}
@@ -226,13 +429,32 @@ export function CalendarClient() {
         headerToolbar={{
           left: 'prev,next today',
           center: 'title',
-          right: 'dayGridMonth,timeGridWeek,timeGridDay',
+          right: 'dayGridMonth,timeGridWeek,timeGridThreeDay,timeGridDay',
         }}
-        events={events}
-        editable={false}
-        selectable={true}
+        buttonText={{
+          today: tr('calendarClient.today'),
+          month: tr('calendarClient.month'),
+          week: tr('calendarClient.week'),
+          day: tr('calendarClient.day'),
+        }}
+        views={{
+          timeGridThreeDay: {
+            type: 'timeGrid',
+            duration: { days: 3 },
+            buttonText: tr('calendarClient.threeDays'),
+          },
+        }}
+        events={[...events, ...taskChips]}
+        eventOrder="pinnedSort,start,-duration,allDay,title"
+        eventDisplay="block"
+        dayMaxEventRows={4}
+        fixedWeekCount={false}
+        editable
+        selectable
         select={handleSelect}
         eventClick={handleEventClick}
+        eventDrop={handleEventPlacement}
+        eventResize={handleEventPlacement}
         datesSet={handleDatesSet}
         height="auto"
       />
@@ -248,6 +470,19 @@ export function CalendarClient() {
         />
       )}
 
+      {detailEvent && !editingEvent && (
+        <EventDetailDialog
+          event={detailEvent}
+          calendars={calendars}
+          displayTz={displayTz}
+          onEdit={() => {
+            setEditingEvent(detailEvent);
+            setDetailEvent(null);
+          }}
+          onClose={() => setDetailEvent(null)}
+        />
+      )}
+
       {editingEvent && (
         <EventEditorDialog
           event={editingEvent as unknown as Parameters<typeof EventEditorDialog>[0]['event']}
@@ -257,16 +492,27 @@ export function CalendarClient() {
         />
       )}
 
+      {editingTask && (
+        <TaskEditorDialog
+          task={editingTask}
+          onClose={() => setEditingTask(null)}
+        />
+      )}
+
       {conflictData && (
         <ConflictDialog
           yourChanges={conflictData.yourChanges}
           serverState={conflictData.serverState}
           onAcceptServer={() => {
+            pendingEventMutation.current = null;
             setConflictData(null);
-            queryClient.invalidateQueries({ queryKey: ['events'] });
+            invalidateEventRanges();
           }}
-          onKeepYours={() => setConflictData(null)}
-          onClose={() => setConflictData(null)}
+          onKeepYours={() => { void handleKeepEventPlacement(); }}
+          onClose={() => {
+            pendingEventMutation.current = null;
+            setConflictData(null);
+          }}
         />
       )}
     </div>

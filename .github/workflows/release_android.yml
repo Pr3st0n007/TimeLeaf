@@ -1,0 +1,110 @@
+name: Release Android APK
+
+"on":
+  push:
+    tags:
+      - "v*"
+      - "beta-v*"
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: Optional app version override, for example 0.7.9 or 0.7.9-beta
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-release-android:
+    name: Build and publish Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
+
+      - name: Resolve Android app version
+        id: android_version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          release_version='${{ github.event.inputs.release_version || '' }}'
+
+          if [[ -z "$release_version" && "$GITHUB_REF_TYPE" == "tag" ]]; then
+            if [[ "$GITHUB_REF_NAME" == beta-v* ]]; then
+              release_version="${GITHUB_REF_NAME#beta-v}-beta"
+            elif [[ "$GITHUB_REF_NAME" == v* ]]; then
+              release_version="${GITHUB_REF_NAME#v}"
+            else
+              echo "Unsupported tag format: $GITHUB_REF_NAME" >&2
+              exit 1
+            fi
+          fi
+
+          if [[ -z "$release_version" ]]; then
+            release_version="$(node -p "require('./package.json').version")"
+          fi
+
+          build_number="$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))"
+
+          echo "build_name=$release_version" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
+
+      - name: Set Android app version for this build
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          sed -i -E 's/versionCode = [0-9]+/versionCode = ${{ steps.android_version.outputs.build_number }}/' android/app/build.gradle.kts
+          sed -i -E 's/versionName = ".*"/versionName = "${{ steps.android_version.outputs.build_name }}"/' android/app/build.gradle.kts
+
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew :app:assembleRelease
+
+      - name: Prepare release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          apk_path=""
+          if [[ -f android/app/build/outputs/apk/release/app-release.apk ]]; then
+            apk_path="android/app/build/outputs/apk/release/app-release.apk"
+          elif [[ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]]; then
+            apk_path="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          else
+            echo "Release APK not found" >&2
+            exit 1
+          fi
+
+          out_name="timeleaf-android-${GITHUB_REF_NAME:-manual}.apk"
+          cp "$apk_path" "$out_name"
+          echo "asset_name=$out_name" >> "$GITHUB_OUTPUT"
+        id: asset
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: ${{ steps.asset.outputs.asset_name }}
+
+      - name: Publish GitHub release and upload APK
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: TimeLeaf ${{ github.ref_name }}
+          draft: false
+          prerelease: ${{ startsWith(github.ref_name, 'beta-v') }}
+          files: ${{ steps.asset.outputs.asset_name }}

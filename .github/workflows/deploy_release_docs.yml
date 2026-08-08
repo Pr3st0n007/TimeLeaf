@@ -1,0 +1,56 @@
+name: Release Docs
+
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Deploy release docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect docs toolchain
+        id: docs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f docs/requirements.txt ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "docs/requirements.txt not found; skipping docs release deployment."
+          fi
+
+      - name: Setup Python
+        if: steps.docs.outputs.enabled == 'true'
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        if: steps.docs.outputs.enabled == 'true'
+        run: pip install -r docs/requirements.txt
+
+      - name: Setup docs deploy identity
+        if: steps.docs.outputs.enabled == 'true'
+        run: |
+          git config --global user.name "Docs Deploy"
+          git config --global user.email "support@timeleaf.app"
+
+      - name: Build docs website
+        if: steps.docs.outputs.enabled == 'true'
+        run: mike deploy --push --update-aliases ${{ github.ref_name }} latest
+        working-directory: docs

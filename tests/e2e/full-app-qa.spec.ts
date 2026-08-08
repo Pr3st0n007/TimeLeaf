@@ -4,6 +4,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 const TS = Date.now();
 const API_BASE_URL = process.env['PLAYWRIGHT_API_URL'] ?? 'http://localhost:3000';
 const USER = {
+  username: `qa_${TS}`,
   name: `QA Tester ${TS}`,
   email: `qa_${TS}@timeleaf.test`,
   password: 'TestPass123!',
@@ -21,6 +22,7 @@ async function waitForPath(page: Page, path: string) {
 async function ensureUserExists(request: APIRequestContext, user: TestUser) {
   const response = await request.post(`${API_BASE_URL}/api/v1/auth/register`, {
     data: {
+      username: user.username,
       display_name: user.name,
       email: user.email,
       password: user.password,
@@ -37,9 +39,9 @@ async function ensureUserExists(request: APIRequestContext, user: TestUser) {
 // ──────────────────────────────────────────────────────────────────────────────
 // Helper: fill login form (labels have no htmlFor – use name attr selectors)
 // ──────────────────────────────────────────────────────────────────────────────
-async function loginAs(page: Page, email: string, password: string) {
+async function loginAs(page: Page, username: string, password: string) {
   await page.goto('/login');
-  await page.locator('input[name="email"]').fill(email);
+  await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: /Sign In/i }).click();
   await waitForPath(page, '/calendar');
@@ -62,7 +64,7 @@ test.describe('Authentication Flow', () => {
     await page.goto('/');
     await waitForPath(page, '/login');
     await expect(page.getByRole('heading', { name: /Sign in to TimeLeaf/i })).toBeVisible();
-    await expect(page.locator('input[name="email"]')).toBeVisible();
+    await expect(page.locator('input[name="username"]')).toBeVisible();
     await expect(page.locator('input[name="password"]')).toBeVisible();
     await expect(page.getByRole('button', { name: /Sign In/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Register/i })).toBeVisible();
@@ -72,6 +74,7 @@ test.describe('Authentication Flow', () => {
   test('2 – Registration page loads correctly', async ({ page }) => {
     await page.goto('/register');
     await expect(page.getByRole('heading', { name: /Create your account/i })).toBeVisible();
+    await expect(page.locator('input[name="username"]')).toBeVisible();
     await expect(page.locator('input[name="display_name"]')).toBeVisible();
     await expect(page.locator('input[name="email"]')).toBeVisible();
     await expect(page.locator('input[name="password"]')).toBeVisible();
@@ -81,6 +84,7 @@ test.describe('Authentication Flow', () => {
 
   test('3 – Can register new user', async ({ page }) => {
     await page.goto('/register');
+    await page.locator('input[name="username"]').fill(USER.username);
     await page.locator('input[name="display_name"]').fill(USER.name);
     await page.locator('input[name="email"]').fill(USER.email);
     await page.locator('input[name="password"]').fill(USER.password);
@@ -95,7 +99,7 @@ test.describe('Authentication Flow', () => {
 
   test('4 – Can login with credentials', async ({ page }) => {
     await ensureUserExists(page.request, USER);
-    await loginAs(page, USER.email, USER.password);
+    await loginAs(page, USER.username, USER.password);
     await page.screenshot({ path: 'test-results/screenshots/04-after-login.png' });
     await expect(page.getByRole('link', { name: /TimeLeaf/i })).toBeVisible();
   });
@@ -103,7 +107,7 @@ test.describe('Authentication Flow', () => {
   test('5 – Login fails with wrong password', async ({ page }) => {
     await ensureUserExists(page.request, USER);
     await page.goto('/login');
-    await page.locator('input[name="email"]').fill(USER.email);
+    await page.locator('input[name="username"]').fill(USER.username);
     await page.locator('input[name="password"]').fill('WrongPassword!');
     await page.getByRole('button', { name: /Sign In/i }).click();
     // Should stay on login page
@@ -119,7 +123,7 @@ test.describe('Authentication Flow', () => {
 test.describe('Authenticated User Features', () => {
   test.beforeEach(async ({ page, request }) => {
     await ensureUserExists(request, USER);
-    await loginAs(page, USER.email, USER.password);
+    await loginAs(page, USER.username, USER.password);
   });
 
   // ────────────────────────────────────────────────────────────────────────────
@@ -229,8 +233,8 @@ test.describe('Authenticated User Features', () => {
   test('Can update profile display name in settings', async ({ page }) => {
     await page.goto('/settings');
     const newName = `QA User ${TS}`;
-    // Display name input is the second input (first is email, read-only)
-    const nameInput = page.locator('input').nth(1);
+    // Display name input is the third input (username and email are read-only)
+    const nameInput = page.locator('input').nth(2);
     await nameInput.clear();
     await nameInput.fill(newName);
     await page.getByRole('button', { name: /Save profile/i }).click();
@@ -287,10 +291,16 @@ test.describe('Authenticated User Features', () => {
   // ────────────────────────────────────────────────────────────────────────────
   test('Register and login same user (full round trip)', async ({ page }) => {
     const ts2 = Date.now();
-    const roundUser = { name: `Round ${ts2}`, email: `round_${ts2}@timeleaf.test`, password: 'RoundPass99!' };
+    const roundUser = {
+      username: `round_${ts2}`,
+      name: `Round ${ts2}`,
+      email: `round_${ts2}@timeleaf.test`,
+      password: 'RoundPass99!',
+    };
 
     // Register
     await page.goto('/register');
+    await page.locator('input[name="username"]').fill(roundUser.username);
     await page.locator('input[name="display_name"]').fill(roundUser.name);
     await page.locator('input[name="email"]').fill(roundUser.email);
     await page.locator('input[name="password"]').fill(roundUser.password);
@@ -304,7 +314,7 @@ test.describe('Authenticated User Features', () => {
     await waitForPath(page, '/login');
 
     // Login again
-    await page.locator('input[name="email"]').fill(roundUser.email);
+    await page.locator('input[name="username"]').fill(roundUser.username);
     await page.locator('input[name="password"]').fill(roundUser.password);
     await page.getByRole('button', { name: /Sign In/i }).click();
     await waitForPath(page, '/calendar');

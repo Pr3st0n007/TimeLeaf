@@ -15,12 +15,32 @@ data class EventEntity(
     val endAt: Instant,
     val allDay: Boolean,
     val location: String?,
+    val url: String? = null,
+    val labelColor: String? = null,
+    /** RFC 5545 RRULE string. */
     val recurrenceRule: String?,
+    /** Optional series end derived from UNTIL; cached for range queries. */
+    val recurrenceUntil: Instant? = null,
+    /** Set for single-occurrence overrides spawned from a recurring series. */
+    val parentEventId: String? = null,
+    /** Minute offsets at which a reminder should fire before [startAt]. */
+    val reminderOffsets: List<Int> = emptyList(),
+    /** Pinned events sort first in day cells and the day sheet (T-E1). */
+    val pinned: Boolean = false,
     val status: String,
     val version: Int,
     val syncedAt: Instant?,
     val isDirty: Boolean = false,
     val isDeleted: Boolean = false,
+    /**
+     * When the event is dirty and represents a recurring instance, this
+     * captures the edit scope the user picked so the
+     * [com.timeleaf.data.sync.MutationQueue] can forward it to the backend.
+     * One of `this`, `this_and_future`, `all`.
+     */
+    val pendingScope: String = "this",
+    /** Original occurrence date used for recurring partial-scope edits/deletes. */
+    val pendingOccurrenceStart: Instant? = null,
     val createdAt: Instant,
     val updatedAt: Instant,
 )

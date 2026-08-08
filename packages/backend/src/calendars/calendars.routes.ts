@@ -4,8 +4,39 @@ import { CreateCalendarSchema, UpdateCalendarSchema, InviteUserSchema, RespondTo
 import { authenticate } from '../middleware/authenticate.js';
 import { authorizeCalendarOwner } from '../middleware/authorize.js';
 import * as service from './calendars.service.js';
+import { listCalendarMembers } from './calendars.repo.js';
 import { AppError } from '@timeleaf/shared';
 import { broadcastToUser } from '../sync/sse.js';
+
+async function broadcastCalendarUpdated(calendarId: string, calendar: unknown): Promise<void> {
+  try {
+    const members = await listCalendarMembers(calendarId);
+    for (const member of members) {
+      if (member.accepted_at) {
+        broadcastToUser(member.user_id, { type: 'calendar_updated', payload: { calendar } });
+      }
+    }
+  } catch {
+    // broadcast failure must not crash the request
+  }
+}
+
+async function broadcastMembershipChanged(calendarId: string, extraUserIds: string[] = []): Promise<void> {
+  try {
+    const userIds = new Set(extraUserIds);
+    const members = await listCalendarMembers(calendarId);
+    for (const member of members) {
+      if (member.accepted_at) {
+        userIds.add(member.user_id);
+      }
+    }
+    for (const userId of userIds) {
+      broadcastToUser(userId, { type: 'membership_changed', payload: { calendar_id: calendarId } });
+    }
+  } catch {
+    // broadcast failure must not crash the request
+  }
+}
 
 export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', authenticate);
@@ -22,6 +53,7 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
     }
     try {
       const calendar = await service.createCalendar(request.user.sub, parsed.data);
+      await broadcastCalendarUpdated(calendar.id, calendar);
       return reply.status(201).send({ data: calendar, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
@@ -48,6 +80,7 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
     }
     try {
       const updated = await service.updateCalendar(request.params.id, parsed.data);
+      await broadcastCalendarUpdated(updated.id, updated);
       return reply.send({ data: updated, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
@@ -58,6 +91,17 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.delete<{ Params: { id: string } }>('/api/v1/calendars/:id', {
     preHandler: [authorizeCalendarOwner],
   }, async (request, reply) => {
+    try {
+      // Notify all members of the calendar deletion before deleting.
+      const members = await listCalendarMembers(request.params.id);
+      for (const member of members) {
+        if (member.accepted_at) {
+          broadcastToUser(member.user_id, { type: 'calendar_deleted', payload: { calendar_id: request.params.id } });
+        }
+      }
+    } catch {
+      // broadcast failure must not crash the request
+    }
     await service.deleteCalendar(request.params.id);
     return reply.send({ data: { message: 'Calendar deleted' }, error: null });
   });
@@ -70,7 +114,7 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
     }
     try {
-      const member = await service.inviteUserWithNotification(request.params.id, parsed.data.email, request.user.sub);
+      const member = await service.inviteUserWithNotification(request.params.id, parsed.data.username, request.user.sub, parsed.data.role ?? 'member');
       // Notify invited user via SSE
       broadcastToUser(member.user_id, { type: 'notification_created', payload: { type: 'invite', calendar_id: request.params.id } });
       return reply.status(201).send({ data: member, error: null });
@@ -87,6 +131,7 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
     }
     try {
       const result = await service.respondToInvite(request.params.id, request.params.inviteId, request.user.sub, parsed.data.action);
+      await broadcastMembershipChanged(request.params.id, [request.user.sub]);
       return reply.send({ data: result, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
@@ -134,7 +179,36 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
     preHandler: [authorizeCalendarOwner],
   }, async (request, reply) => {
     try {
-      await service.removeMember(request.params.id, request.params.memberId, request.user.sub);
+      const removedMember = await service.removeMember(request.params.id, request.params.memberId, request.user.sub);
+      // A route parameter is a calendar_members row id; SSE subscribers are keyed by user id.
+      broadcastToUser(removedMember.user_id, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'removed' } });
+      // Notify remaining members
+      const members = await listCalendarMembers(request.params.id);
+      for (const member of members) {
+        if (member.accepted_at && member.user_id !== removedMember.user_id) {
+          broadcastToUser(member.user_id, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'member_removed' } });
+        }
+      }
+      return reply.status(204).send();
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  // DELETE /api/v1/calendars/:id/members/me
+  fastify.delete<{ Params: { id: string } }>('/api/v1/calendars/:id/members/me', async (request, reply) => {
+    try {
+      const leavingMember = await service.leaveCalendar(request.params.id, request.user.sub);
+      // Notify leaving user to refresh their membership state.
+      broadcastToUser(leavingMember.user_id, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'left' } });
+      // Notify remaining accepted members.
+      const members = await listCalendarMembers(request.params.id);
+      for (const member of members) {
+        if (member.accepted_at) {
+          broadcastToUser(member.user_id, { type: 'membership_changed', payload: { calendar_id: request.params.id, action: 'member_left' } });
+        }
+      }
       return reply.status(204).send();
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });

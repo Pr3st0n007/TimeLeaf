@@ -9,4 +9,13 @@ class Converters {
 
     @TypeConverter
     fun toInstant(value: Long?): Instant? = value?.let { Instant.ofEpochMilli(it) }
+
+    @TypeConverter
+    fun fromIntList(value: List<Int>?): String =
+        value?.joinToString(",") ?: ""
+
+    @TypeConverter
+    fun toIntList(value: String?): List<Int> =
+        if (value.isNullOrBlank()) emptyList()
+        else value.split(",").mapNotNull { it.trim().toIntOrNull() }
 }

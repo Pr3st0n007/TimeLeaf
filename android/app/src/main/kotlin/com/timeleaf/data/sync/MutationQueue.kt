@@ -1,7 +1,9 @@
 package com.timeleaf.data.sync
 
 import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.dao.TaskDao
+import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.TimeLeafApi
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -11,11 +13,126 @@ class MutationQueue @Inject constructor(
     private val api: TimeLeafApi,
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
+    private val notificationDao: NotificationDao,
+    private val calendarDao: com.timeleaf.data.db.dao.CalendarDao,
     private val conflictResolver: ConflictResolver,
+    private val conflictEventBus: ConflictEventBus,
 ) {
     suspend fun flush() {
+        flushCalendars()
         flushEvents()
         flushTasks()
+        flushNotifications()
+    }
+
+    /**
+     * Mark a local task entity as dirty so it will be picked up on the next
+     * sync flush. The entity is expected to already be persisted in the DB.
+     */
+    suspend fun enqueueTaskUpdate(task: TaskEntity) {
+        if (!task.isDirty) {
+            taskDao.upsert(task.copy(isDirty = true))
+        }
+        flushTasks()
+    }
+
+    suspend fun enqueueTaskDelete(id: String) {
+        taskDao.softDelete(id)
+        flushTasks()
+    }
+
+    /** Offline-first calendar creation. Stores locally first, then syncs. */
+    suspend fun enqueueCalendarCreate(
+        id: String,
+        name: String,
+        color: String,
+        description: String?,
+    ) {
+        val entity = com.timeleaf.data.db.entity.CalendarEntity(
+            id = id,
+            ownerId = "", // Will be updated on sync
+            name = name,
+            color = color,
+            description = description,
+            isDefault = false,
+            syncedAt = null, // Marks as locally-created
+            isDirty = true,
+            isDeleted = false,
+            createdAt = java.time.Instant.now(),
+            updatedAt = java.time.Instant.now(),
+        )
+        calendarDao.upsert(entity)
+        flushCalendars()
+    }
+
+    suspend fun enqueueCalendarUpdate(calendar: com.timeleaf.data.db.entity.CalendarEntity) {
+        if (!calendar.isDirty) {
+            calendarDao.upsert(calendar.copy(isDirty = true))
+        }
+        flushCalendars()
+    }
+
+    suspend fun enqueueCalendarDelete(id: String) {
+        calendarDao.softDelete(id)
+        flushCalendars()
+    }
+
+    private suspend fun flushCalendars() {
+        val dirty = calendarDao.getDirtyCalendars()
+        for (calendar in dirty) {
+            try {
+                if (calendar.isDeleted) {
+                    if (calendar.syncedAt != null) {
+                        api.deleteCalendar(calendar.id)
+                    }
+                    calendarDao.delete(calendar.id)
+                } else if (calendar.syncedAt == null) {
+                    // Locally-created calendar — push as create.
+                    val response = api.createCalendar(
+                        mapOf(
+                            "name" to calendar.name,
+                            "color" to calendar.color,
+                            "description" to calendar.description,
+                        )
+                    )
+                    val created = response.data
+                    if (created != null) {
+                        calendarDao.delete(calendar.id)
+                        calendarDao.upsert(
+                            calendar.copy(
+                                id = created.id,
+                                ownerId = created.owner_id,
+                                color = created.color,
+                                syncedAt = java.time.Instant.now(),
+                                isDirty = false,
+                                createdAt = java.time.Instant.parse(created.created_at),
+                                updatedAt = java.time.Instant.parse(created.updated_at),
+                            )
+                        )
+                    }
+                } else {
+                    // Update existing calendar.
+                    val response = api.updateCalendar(
+                        calendar.id,
+                        mapOf(
+                            "name" to calendar.name,
+                            "color" to calendar.color,
+                            "description" to calendar.description,
+                        )
+                    )
+                    if (response.data != null) {
+                        calendarDao.upsert(
+                            calendar.copy(
+                                isDirty = false,
+                                updatedAt = java.time.Instant.parse(response.data.updated_at),
+                            )
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                // Keep in queue for next sync
+            }
+        }
     }
 
     private suspend fun flushEvents() {
@@ -23,23 +140,76 @@ class MutationQueue @Inject constructor(
         for (event in dirty) {
             try {
                 if (event.isDeleted) {
-                    api.deleteEvent(event.id)
+                    if (event.syncedAt != null) {
+                        api.deleteEvent(
+                            id = event.id,
+                            scope = event.pendingScope,
+                            occurrenceStart = event.pendingOccurrenceStart?.toString(),
+                        )
+                    }
                     eventDao.delete(event.id)
+                } else if (event.syncedAt == null) {
+                    val response = api.createEvent(
+                        mapOf(
+                            "calendar_id" to event.calendarId,
+                            "title" to event.title,
+                            "description" to event.description,
+                            "start_at" to event.startAt.toString(),
+                            "end_at" to event.endAt.toString(),
+                            "all_day" to event.allDay,
+                            "location" to event.location,
+                            "url" to event.url,
+                            "label_color" to event.labelColor,
+                            "recurrence_rule" to event.recurrenceRule,
+                            "pinned" to event.pinned,
+                        )
+                    )
+                    val created = response.data
+                    if (created != null) {
+                        eventDao.delete(event.id)
+                        eventDao.upsert(
+                            event.copy(
+                                id = created.id,
+                                createdBy = created.created_by,
+                                version = created.version,
+                                syncedAt = java.time.Instant.now(),
+                                isDirty = false,
+                                createdAt = java.time.Instant.parse(created.created_at),
+                                updatedAt = java.time.Instant.parse(created.updated_at),
+                            )
+                        )
+                    }
                 } else {
                     val response = api.updateEvent(
                         event.id,
+                        scope = event.pendingScope,
+                        occurrenceStart = event.pendingOccurrenceStart?.toString(),
                         changes = mapOf(
                             "title" to event.title,
                             "description" to event.description,
                             "start_at" to event.startAt.toString(),
                             "end_at" to event.endAt.toString(),
+                            "all_day" to event.allDay,
+                            "location" to event.location,
+                            "url" to event.url,
+                            "label_color" to event.labelColor,
+                            "recurrence_rule" to event.recurrenceRule,
+                            "recurrence_until" to event.recurrenceUntil?.toString(),
+                            "reminder_offsets" to event.reminderOffsets,
+                            "pinned" to event.pinned,
+                            "status" to event.status,
                             "version" to event.version,
                         )
                     )
                     if (response.error?.code == "CONFLICT") {
                         conflictResolver.resolveEventConflict(event, response.error.details)
                     } else if (response.data != null) {
-                        eventDao.upsert(event.copy(isDirty = false))
+                        eventDao.upsert(event.copy(
+                            isDirty = false,
+                            pendingScope = "this",
+                            pendingOccurrenceStart = null,
+                            version = response.data.version,
+                        ))
                     }
                 }
             } catch (_: Exception) {
@@ -52,25 +222,111 @@ class MutationQueue @Inject constructor(
         val dirty = taskDao.getDirtyTasks()
         for (task in dirty) {
             try {
-                if (task.isDeleted) {
-                    api.deleteTask(task.id)
-                } else {
-                    val response = api.updateTask(
-                        task.id,
-                        changes = mapOf(
-                            "title" to task.title,
-                            "description" to task.description,
-                            "priority" to task.priority,
-                            "status" to task.status,
-                            "version" to task.version,
+                when {
+                    task.isDeleted -> {
+                        if (task.syncedAt != null) {
+                            api.deleteTask(task.id)
+                        }
+                        taskDao.delete(task.id)
+                    }
+                    task.syncedAt == null -> {
+                        // Locally-created task — push as create.
+                        val response = api.createTask(
+                            mapOf(
+                                "calendar_id" to task.calendarId,
+                                "title" to task.title,
+                                "description" to task.description,
+                                "priority" to task.priority,
+                                "status" to task.status,
+                                "due_date" to task.dueDate,
+                                "assigned_to" to task.assignedTo,
+                                "recurrence_rule" to task.recurrenceRule,
+                                "recurrence_until" to task.recurrenceUntil?.toString(),
+                                "reminder_offsets" to task.reminderOffsets.takeIf { it.isNotEmpty() },
+                            )
                         )
-                    )
-                    if (response.error?.code == "CONFLICT") {
-                        conflictResolver.resolveTaskConflict(task, response.error.details)
-                    } else if (response.data != null) {
-                        taskDao.upsert(task.copy(isDirty = false))
+                        val created = response.data
+                        if (created != null) {
+                            taskDao.delete(task.id)
+                            taskDao.upsert(
+                                task.copy(
+                                    id = created.id,
+                                    createdBy = created.created_by,
+                                    version = created.version,
+                                    syncedAt = java.time.Instant.now(),
+                                    isDirty = false,
+                                    createdAt = java.time.Instant.parse(created.created_at),
+                                    updatedAt = java.time.Instant.parse(created.updated_at),
+                                    recurrenceRule = created.recurrence_rule,
+                                    recurrenceUntil = created.recurrence_until?.let { java.time.Instant.parse(it) },
+                                    reminderOffsets = created.reminder_offsets ?: emptyList(),
+                                )
+                            )
+                        }
+                    }
+                    else -> {
+                        val response = api.updateTask(
+                            task.id,
+                            scope = task.pendingScope,
+                            occurrenceDueDate = task.pendingOccurrenceDueDate,
+                            changes = mapOf(
+                                "title" to task.title,
+                                "description" to task.description,
+                                "priority" to task.priority,
+                                "status" to task.status,
+                                "due_date" to task.dueDate,
+                                "assigned_to" to task.assignedTo,
+                                "recurrence_rule" to task.recurrenceRule,
+                                "recurrence_until" to task.recurrenceUntil?.toString(),
+                                "parent_task_id" to task.parentTaskId,
+                                "reminder_offsets" to task.reminderOffsets.takeIf { it.isNotEmpty() },
+                                "version" to task.version,
+                            )
+                        )
+                        if (response.error?.code == "CONFLICT") {
+                            val serverDetails = response.error.details
+                            conflictEventBus.emitTaskConflict(
+                                TaskConflictEvent(
+                                    localChanges = mapOf(
+                                        "title" to task.title,
+                                        "status" to task.status,
+                                        "priority" to task.priority,
+                                        "due_date" to task.dueDate,
+                                        "assigned_to" to task.assignedTo,
+                                        "description" to task.description,
+                                    ),
+                                    serverState = serverDetails ?: emptyMap(),
+                                    taskId = task.id,
+                                    serverVersion = (serverDetails?.get("version") as? Double)?.toInt()
+                                        ?: (serverDetails?.get("version") as? Int)
+                                        ?: task.version,
+                                )
+                            )
+                            // Keep task dirty — user resolves via ConflictDialog
+                        } else if (response.data != null) {
+                            taskDao.upsert(task.copy(
+                                isDirty = false,
+                                pendingScope = "this",
+                                pendingOccurrenceDueDate = null,
+                                version = response.data.version,
+                            ))
+                        }
                     }
                 }
+            } catch (_: Exception) {
+                // Keep in queue for next sync
+            }
+        }
+    }
+
+    private suspend fun flushNotifications() {
+        val dirty = notificationDao.getDirty()
+        for (n in dirty) {
+            try {
+                if (n.readAt != null) {
+                    api.markNotificationRead(n.id)
+                }
+                notificationDao.clearDirty(n.id)
             } catch (_: Exception) {
                 // Keep in queue for next sync
             }

@@ -1,8 +1,12 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import type { Task } from '@timeleaf/shared';
+import type { Task, Subtask, TaskComment } from '@timeleaf/shared';
+import { useAuthStore } from '@/store/auth.store';
+import { ConflictDialog } from '../ConflictDialog';
+import { RecurrenceEditor } from '../calendar/RecurrenceEditor';
+import { usePreferences } from '@/lib/usePreferences';
 
 interface Calendar {
   id: string;
@@ -10,13 +14,325 @@ interface Calendar {
   color: string;
 }
 
+interface CalendarMember {
+  user_id: string;
+  display_name: string;
+  username: string;
+  email: string | null;
+  role: string;
+}
+
+interface CalendarMembersResponse {
+  calendar: Calendar;
+  members: CalendarMember[];
+}
+
 interface Props {
   task?: Task | null;
   onClose: () => void;
 }
 
+type RecurringScope = 'this' | 'this_and_future' | 'all';
+
+// ── Recurring scope mini-dialog ──────────────────────────────────────────────
+
+function RecurringScopePrompt({
+  onSelect,
+  onCancel,
+}: {
+  onSelect: (scope: RecurringScope) => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-[70] overflow-y-auto bg-black/50">
+      <div className="flex min-h-full items-center justify-center p-4">
+        <div
+          className="bg-white rounded-xl shadow-xl w-full max-w-sm p-6"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <h2 className="font-semibold text-gray-800 text-lg mb-4">Edit recurring task</h2>
+          <p className="text-sm text-gray-600 mb-4">How far should the changes apply?</p>
+          <div className="space-y-2">
+            {(
+              [
+                { scope: 'this' as RecurringScope, label: 'Just this task', desc: 'All other occurrences remain unchanged' },
+                { scope: 'this_and_future' as RecurringScope, label: 'This and future tasks', desc: 'Splits the series from this occurrence onwards' },
+                { scope: 'all' as RecurringScope, label: 'All tasks in the series', desc: 'Every past and future occurrence' },
+              ] as const
+            ).map(({ scope, label, desc }) => (
+              <button
+                key={scope}
+                onClick={() => onSelect(scope)}
+                className="w-full text-left border border-gray-200 rounded-lg p-3 hover:bg-gray-50 hover:border-green-400 transition-colors"
+              >
+                <p className="text-sm font-medium text-gray-800">{label}</p>
+                <p className="text-xs text-gray-500 mt-0.5">{desc}</p>
+              </button>
+            ))}
+          </div>
+          <button onClick={onCancel} className="mt-4 text-sm text-gray-500 hover:text-gray-700">
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Subtasks section (Step 13) ───────────────────────────────────────────────
+
+function SubtasksSection({ taskId }: { taskId: string }) {
+  const queryClient = useQueryClient();
+  const [newTitle, setNewTitle] = useState('');
+
+  const { data: subtasksRes } = useQuery({
+    queryKey: ['task-subtasks', taskId],
+    queryFn: () => getApiClient().get<Subtask[]>(`/api/v1/tasks/${taskId}/subtasks`),
+  });
+  const subtasks = subtasksRes?.data ?? [];
+
+  const toggleMut = useMutation({
+    mutationFn: ({ subId, isDone }: { subId: string; isDone: boolean }) =>
+      getApiClient().patch(`/api/v1/tasks/${taskId}/subtasks/${subId}`, { is_done: isDone }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['task-subtasks', taskId] }),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: (subId: string) =>
+      getApiClient().delete(`/api/v1/tasks/${taskId}/subtasks/${subId}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['task-subtasks', taskId] }),
+  });
+
+  const addMut = useMutation({
+    mutationFn: (title: string) =>
+      getApiClient().post(`/api/v1/tasks/${taskId}/subtasks`, {
+        title,
+        position: subtasks.length,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['task-subtasks', taskId] });
+      setNewTitle('');
+    },
+  });
+
+  const done = subtasks.filter((s) => s.is_done).length;
+  const total = subtasks.length;
+
+  return (
+    <div className="border-t border-gray-100 pt-4 mt-4">
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="text-sm font-medium text-gray-700">Subtasks</h3>
+        {total > 0 && <span className="text-xs text-gray-500">{done}/{total} done</span>}
+      </div>
+
+      {total > 0 && (
+        <div className="w-full bg-gray-200 rounded-full h-1 mb-3">
+          <div
+            className="bg-green-500 h-1 rounded-full transition-all"
+            style={{ width: `${Math.round((done / total) * 100)}%` }}
+          />
+        </div>
+      )}
+
+      <div className="space-y-1">
+        {subtasks.map((sub) => (
+          <div key={sub.id} className="flex items-center gap-2 group">
+            <input
+              type="checkbox"
+              checked={sub.is_done}
+              onChange={() => toggleMut.mutate({ subId: sub.id, isDone: !sub.is_done })}
+              className="w-4 h-4 rounded accent-green-600 cursor-pointer"
+            />
+            <span className={`text-sm flex-1 ${sub.is_done ? 'line-through text-gray-400' : 'text-gray-700'}`}>
+              {sub.title}
+            </span>
+            <button
+              onClick={() => deleteMut.mutate(sub.id)}
+              className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 text-xs px-1"
+              title="Remove subtask"
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex gap-2 mt-2">
+        <input
+          type="text"
+          value={newTitle}
+          onChange={(e) => setNewTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && newTitle.trim()) {
+              e.preventDefault();
+              addMut.mutate(newTitle.trim());
+            }
+          }}
+          placeholder="+ Add subtask…"
+          className="flex-1 border border-gray-200 rounded px-2 py-1 text-sm focus:outline-none focus:border-green-400"
+        />
+        <button
+          onClick={() => newTitle.trim() && addMut.mutate(newTitle.trim())}
+          disabled={!newTitle.trim() || addMut.isPending}
+          className="px-3 py-1 text-xs bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
+        >
+          Add
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Comments section (Step 14) ───────────────────────────────────────────────
+
+function relativeTime(isoStr: string): string {
+  const diff = (Date.now() - new Date(isoStr).getTime()) / 1000;
+  if (diff < 60) return 'just now';
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
+function initials(name: string): string {
+  return name
+    .split(' ')
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? '')
+    .join('');
+}
+
+function CommentsSection({ taskId }: { taskId: string }) {
+  const queryClient = useQueryClient();
+  const currentUserId = useAuthStore((s) => s.user?.id);
+  const [body, setBody] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editBody, setEditBody] = useState('');
+
+  const { data: commentsRes } = useQuery({
+    queryKey: ['task-comments', taskId],
+    queryFn: () =>
+      getApiClient().get<TaskComment[]>(`/api/v1/tasks/${taskId}/comments?limit=50&offset=0`),
+  });
+  const comments = commentsRes?.data ?? [];
+
+  const postMut = useMutation({
+    mutationFn: (text: string) =>
+      getApiClient().post(`/api/v1/tasks/${taskId}/comments`, { body: text }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['task-comments', taskId] });
+      setBody('');
+    },
+  });
+
+  const editMut = useMutation({
+    mutationFn: ({ id, text }: { id: string; text: string }) =>
+      getApiClient().patch(`/api/v1/tasks/${taskId}/comments/${id}`, { body: text }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['task-comments', taskId] });
+      setEditingId(null);
+    },
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => getApiClient().delete(`/api/v1/tasks/${taskId}/comments/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['task-comments', taskId] }),
+  });
+
+  return (
+    <div className="border-t border-gray-100 pt-4 mt-4">
+      <h3 className="text-sm font-medium text-gray-700 mb-3">Comments</h3>
+
+      {comments.length === 0 && (
+        <p className="text-xs text-gray-400 mb-3">No comments yet.</p>
+      )}
+
+      <div className="space-y-3 mb-3 max-h-64 overflow-y-auto">
+        {comments.map((c) => (
+          <div key={c.id} className="flex gap-2">
+            <div className="w-7 h-7 rounded-full bg-green-200 text-green-800 text-xs flex items-center justify-center font-medium shrink-0">
+              {initials(c.author_display_name ?? 'U')}
+            </div>
+            <div className="flex-1">
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <span className="text-xs font-medium text-gray-800">{c.author_display_name ?? 'User'}</span>
+                <span className="text-xs text-gray-400">{relativeTime(c.created_at)}</span>
+                {c.created_by === currentUserId && (
+                  <span className="ml-auto flex gap-1">
+                    <button
+                      onClick={() => { setEditingId(c.id); setEditBody(c.body); }}
+                      className="text-xs text-gray-400 hover:text-blue-600"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => deleteMut.mutate(c.id)}
+                      className="text-xs text-gray-400 hover:text-red-600"
+                    >
+                      Delete
+                    </button>
+                  </span>
+                )}
+              </div>
+              {editingId === c.id ? (
+                <div className="mt-1">
+                  <textarea
+                    value={editBody}
+                    onChange={(e) => setEditBody(e.target.value)}
+                    rows={2}
+                    className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+                  />
+                  <div className="flex gap-2 mt-1">
+                    <button
+                      onClick={() => editMut.mutate({ id: c.id, text: editBody })}
+                      disabled={!editBody.trim() || editMut.isPending}
+                      className="text-xs px-2 py-0.5 bg-blue-600 text-white rounded disabled:opacity-50"
+                    >
+                      Save
+                    </button>
+                    <button onClick={() => setEditingId(null)} className="text-xs text-gray-500 hover:text-gray-700">
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-gray-700 mt-0.5 whitespace-pre-wrap">{c.body}</p>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex gap-2">
+        <textarea
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          rows={2}
+          placeholder="Write a comment… (Ctrl+Enter to post)"
+          className="flex-1 border border-gray-300 rounded px-2 py-1 text-sm resize-none"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && body.trim()) {
+              e.preventDefault();
+              postMut.mutate(body.trim());
+            }
+          }}
+        />
+        <button
+          onClick={() => body.trim() && postMut.mutate(body.trim())}
+          disabled={!body.trim() || postMut.isPending}
+          className="px-3 py-1 text-xs bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50 self-end"
+        >
+          Post
+        </button>
+      </div>
+    </div>
+  );
+}
+
+
+
 export function TaskEditorDialog({ task, onClose }: Props) {
   const queryClient = useQueryClient();
+  const prefs = usePreferences();
   const isEdit = !!task;
 
   const [title, setTitle] = useState(task?.title ?? '');
@@ -26,32 +342,73 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   const [dueDate, setDueDate] = useState(task?.due_date ?? '');
   const [dueTime, setDueTime] = useState(task?.due_time ?? '');
   const [calendarId, setCalendarId] = useState(task?.calendar_id ?? '');
+  const [assignedTo, setAssignedTo] = useState(task?.assigned_to ?? '');
+  const [recurrenceRule, setRecurrenceRule] = useState<string | null>(task?.recurrence_rule ?? null);
+  const [showRecurrence, setShowRecurrence] = useState(!!task?.recurrence_rule);
   const [error, setError] = useState<string | null>(null);
+  const [conflictData, setConflictData] = useState<{
+    your_changes: Record<string, unknown>;
+    current_server_state: Record<string, unknown>;
+  } | null>(null);
+  const [showScopePrompt, setShowScopePrompt] = useState(false);
+  const pendingScopePayload = useRef<Record<string, unknown>>({});
 
+  // Fetch calendars (always needed)
   const { data: calRes } = useQuery({
     queryKey: ['calendars'],
     queryFn: () => getApiClient().get<Calendar[]>('/api/v1/calendars'),
-    enabled: !isEdit,
   });
   const calendars = calRes?.data ?? [];
 
+  // Fetch calendar members when a calendar is selected (Step 12)
+  const { data: membersRes } = useQuery({
+    queryKey: ['calendar-members', calendarId],
+    queryFn: () =>
+      getApiClient().get<CalendarMembersResponse>(`/api/v1/calendars/${calendarId}/members`),
+    enabled: !!calendarId,
+  });
+  const members = membersRes?.data?.members ?? [];
+
+  // RecurrenceEditor needs a wall-clock start datetime
+  const recurrenceStartAt = dueDate
+    ? `${dueDate}T${dueTime || '00:00'}`
+    : new Date().toISOString().slice(0, 16);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  // ── Save mutation ────────────────────────────────────────────────────────
+
   const saveMut = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (extraFields: Record<string, unknown> = {}) => {
+      const payload: Record<string, unknown> = {
+        title,
+        description: description || null,
+        priority,
+        due_date: dueDate || null,
+        due_time: dueTime || null,
+        assigned_to: assignedTo || null,
+        recurrence_rule: showRecurrence ? recurrenceRule : null,
+      };
+
       if (isEdit) {
-        const res = await getApiClient().patch<Task>(`/api/v1/tasks/${task.id}`, {
-          title, description: description || null, priority, status,
-          due_date: dueDate || null, due_time: dueTime || null,
-          version: task.version,
-        });
-        if (res.error?.code === 'CONFLICT') throw new Error('Conflict: please reload and try again');
+        Object.assign(payload, { status, version: task!.version, ...extraFields });
+        const res = await getApiClient().patch<Task>(`/api/v1/tasks/${task!.id}`, payload);
+        if (res.error?.code === 'CONFLICT') {
+          setConflictData(res.error.details as {
+            your_changes: Record<string, unknown>;
+            current_server_state: Record<string, unknown>;
+          });
+          throw new Error('Conflict');
+        }
         if (res.error) throw new Error(res.error.message);
         return res;
       } else {
-        const res = await getApiClient().post<Task>('/api/v1/tasks', {
-          title, description: description || null, priority,
-          due_date: dueDate || null, due_time: dueTime || null,
-          calendar_id: calendarId || null,
-        });
+        Object.assign(payload, { calendar_id: calendarId || null });
+        const res = await getApiClient().post<Task>('/api/v1/tasks', payload);
         if (res.error) throw new Error(res.error.message);
         return res;
       }
@@ -60,8 +417,38 @@ export function TaskEditorDialog({ task, onClose }: Props) {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       onClose();
     },
-    onError: (e: Error) => setError(e.message),
+    onError: (e: Error) => {
+      if (e.message !== 'Conflict') setError(e.message);
+    },
   });
+
+  function handleSave() {
+    setError(null);
+    if (isEdit && task?.recurrence_rule) {
+      pendingScopePayload.current = {};
+      setShowScopePrompt(true);
+    } else {
+      saveMut.mutate({});
+    }
+  }
+
+  function handleScopeSelect(scope: RecurringScope) {
+    setShowScopePrompt(false);
+    saveMut.mutate({ scope, occurrence_due_date: task?.due_date ?? undefined });
+  }
+
+  function handleConflictKeepYours() {
+    if (!conflictData) { setConflictData(null); return; }
+    const serverVersion = (conflictData.current_server_state as { version?: number }).version;
+    setConflictData(null);
+    saveMut.mutate({ version: serverVersion });
+  }
+
+  function handleConflictAcceptServer() {
+    setConflictData(null);
+    queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    onClose();
+  }
 
   const deleteMut = useMutation({
     mutationFn: () => getApiClient().delete(`/api/v1/tasks/${task?.id}`),
@@ -72,140 +459,209 @@ export function TaskEditorDialog({ task, onClose }: Props) {
     onError: () => setError('Failed to delete task'),
   });
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/40" onClick={onClose}>
-      <div className="flex min-h-full items-center justify-center p-4">
-        <div
-          className="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 my-4"
-          onClick={(e) => e.stopPropagation()}
-        >
-        <h2 className="text-lg font-semibold text-gray-800 mb-4">{isEdit ? 'Edit task' : 'New task'}</h2>
+    <>
+      {conflictData && (
+        <ConflictDialog
+          yourChanges={conflictData.your_changes}
+          serverState={conflictData.current_server_state}
+          onAcceptServer={handleConflictAcceptServer}
+          onKeepYours={handleConflictKeepYours}
+          onClose={() => setConflictData(null)}
+        />
+      )}
+      {showScopePrompt && (
+        <RecurringScopePrompt
+          onSelect={handleScopeSelect}
+          onCancel={() => setShowScopePrompt(false)}
+        />
+      )}
 
-        {error && <p className="text-red-500 text-sm bg-red-50 p-2 rounded mb-3">{error}</p>}
+      <div className="fixed inset-0 z-50 overflow-y-auto bg-black/40" onClick={onClose}>
+        <div className="flex min-h-full items-start justify-center p-4">
+          <div
+            className="bg-white rounded-xl shadow-2xl w-full max-w-xl p-6 my-8"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-lg font-semibold text-gray-800 mb-4">{isEdit ? 'Edit task' : 'New task'}</h2>
 
-        <div className="space-y-3">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Title *</label>
-            <input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-              placeholder="Task title"
-            />
-          </div>
+            {error && <p className="text-red-500 text-sm bg-red-50 p-2 rounded mb-3">{error}</p>}
 
-          {!isEdit && calendars.length > 0 && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Calendar</label>
-              <select
-                value={calendarId}
-                onChange={(e) => setCalendarId(e.target.value)}
-                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-              >
-                <option value="">No calendar</option>
-                {calendars.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Priority</label>
-              <select
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as typeof priority)}
-                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </select>
-            </div>
-
-            {isEdit && (
+            <div className="space-y-3">
+              {/* Title */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as typeof status)}
+                <label className="block text-sm font-medium text-gray-700 mb-1">Title *</label>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
                   className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                  placeholder="Task title"
+                />
+              </div>
+
+              {/* Calendar */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Calendar</label>
+                <select
+                  value={calendarId}
+                  onChange={(e) => {
+                    setCalendarId(e.target.value);
+                    setAssignedTo(''); // reset assignee when calendar changes
+                  }}
+                  disabled={isEdit}
+                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm disabled:bg-gray-50"
                 >
-                  <option value="open">Open</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="done">Done</option>
-                  <option value="cancelled">Cancelled</option>
+                  <option value="">No calendar</option>
+                  {calendars.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
                 </select>
               </div>
-            )}
-          </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Due date</label>
-              <input
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-              />
+              {/* Assignee — Step 12 */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Assign to</label>
+                <select
+                  value={assignedTo}
+                  onChange={(e) => setAssignedTo(e.target.value)}
+                  disabled={!calendarId}
+                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm disabled:bg-gray-50"
+                >
+                  <option value="">{calendarId ? 'Unassigned' : '— select a calendar first —'}</option>
+                  {members.map((m) => (
+                    <option key={m.user_id} value={m.user_id}>
+                      {m.display_name} (@{m.username})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Priority + Status */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Priority</label>
+                  <select
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value as typeof priority)}
+                    className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                  </select>
+                </div>
+                {isEdit && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                    <select
+                      value={status}
+                      onChange={(e) => setStatus(e.target.value as typeof status)}
+                      className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                    >
+                      <option value="open">Open</option>
+                      <option value="in_progress">In Progress</option>
+                      <option value="done">Done</option>
+                      <option value="cancelled">Cancelled</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Due date + time */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Due date</label>
+                  <input
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Due time</label>
+                  <input
+                    type="time"
+                    value={dueTime}
+                    onChange={(e) => setDueTime(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              {/* Description */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                <textarea
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  rows={3}
+                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                  placeholder="Optional description"
+                />
+              </div>
+
+              {/* Recurrence — Step 15 */}
+              <div className="border border-gray-200 rounded-lg p-3">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showRecurrence}
+                    onChange={(e) => {
+                      setShowRecurrence(e.target.checked);
+                      if (!e.target.checked) setRecurrenceRule(null);
+                    }}
+                    className="w-4 h-4 accent-green-600"
+                  />
+                  <span className="text-sm font-medium text-gray-700">Repeat</span>
+                </label>
+                {showRecurrence && (
+                  <div className="mt-3">
+                    <RecurrenceEditor
+                      value={recurrenceRule}
+                      onChange={setRecurrenceRule}
+                      startAt={recurrenceStartAt}
+                      prefs={prefs}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Due time</label>
-              <input
-                type="time"
-                value={dueTime}
-                onChange={(e) => setDueTime(e.target.value)}
-                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-              />
+
+            {/* Subtasks — edit mode only (Step 13) */}
+            {isEdit && task?.id && <SubtasksSection taskId={task.id} />}
+
+            {/* Comments — edit mode only (Step 14) */}
+            {isEdit && task?.id && <CommentsSection taskId={task.id} />}
+
+            {/* Footer */}
+            <div className="flex justify-between mt-6">
+              {isEdit ? (
+                <button
+                  onClick={() => deleteMut.mutate()}
+                  disabled={deleteMut.isPending}
+                  className="text-red-500 hover:text-red-700 text-sm disabled:opacity-50"
+                >
+                  Delete
+                </button>
+              ) : <div />}
+              <div className="flex gap-2">
+                <button onClick={onClose} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSave}
+                  disabled={!title || saveMut.isPending}
+                  className="px-4 py-2 bg-green-600 text-white rounded text-sm hover:bg-green-700 disabled:opacity-50"
+                >
+                  {saveMut.isPending ? 'Saving…' : isEdit ? 'Save' : 'Create'}
+                </button>
+              </div>
             </div>
           </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={3}
-              className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-              placeholder="Optional description"
-            />
-          </div>
-        </div>
-
-        <div className="flex justify-between mt-6">
-          {isEdit ? (
-            <button
-              onClick={() => deleteMut.mutate()}
-              disabled={deleteMut.isPending}
-              className="text-red-500 hover:text-red-700 text-sm disabled:opacity-50"
-            >
-              Delete
-            </button>
-          ) : <div />}
-          <div className="flex gap-2">
-            <button onClick={onClose} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">
-              Cancel
-            </button>
-            <button
-              onClick={() => { setError(null); saveMut.mutate(); }}
-              disabled={!title || saveMut.isPending}
-              className="px-4 py-2 bg-green-600 text-white rounded text-sm hover:bg-green-700 disabled:opacity-50"
-            >
-              {saveMut.isPending ? 'Saving…' : isEdit ? 'Save' : 'Create'}
-            </button>
-          </div>
-        </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }

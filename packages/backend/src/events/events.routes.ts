@@ -51,6 +51,23 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
+  // NOTE: registered before /api/v1/events/:id so 'search' is never captured as an id.
+  fastify.get<{ Querystring: { query?: string; limit?: string } }>('/api/v1/events/search', async (request, reply) => {
+    const query = request.query.query ?? '';
+    if (query.trim().length === 0) {
+      return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'query must not be empty' } });
+    }
+    const parsedLimit = request.query.limit ? Number.parseInt(request.query.limit, 10) : service.SEARCH_DEFAULT_LIMIT;
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : service.SEARCH_DEFAULT_LIMIT;
+    try {
+      const events = await service.searchEvents(request.user.sub, query, limit);
+      return reply.send({ data: events, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
   fastify.get<{ Params: { id: string } }>('/api/v1/events/:id', async (request, reply) => {
     try {
       const event = await service.getEvent(request.params.id, request.user.sub);
@@ -134,15 +151,23 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
-  fastify.post<{ Params: { id: string } }>('/api/v1/events/:id/attendees', async (request, reply) => {
+  fastify.get<{ Params: { id: string } }>("/api/v1/events/:id/attendees", async (request, reply) => {
+    try {
+      const attendees = await service.listEventAttendees(request.params.id, request.user.sub);
+      return reply.send({ data: attendees, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  fastify.post<{ Params: { id: string } }>("/api/v1/events/:id/attendees", async (request, reply) => {
     const parsed = AddAttendeeSchema.safeParse(request.body);
     if (!parsed.success) {
-      return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
+      return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: "Validation failed", details: parsed.error.flatten() } });
     }
     try {
-      const event = await service.getEvent(request.params.id, request.user.sub);
-      const { addAttendee } = await import('./events.repo.js');
-      const attendee = await addAttendee({ event_id: event.id, user_id: parsed.data.user_id });
+      const attendee = await service.addEventAttendee(request.params.id, request.user.sub, parsed.data.user_id);
       return reply.status(201).send({ data: attendee, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
@@ -150,15 +175,13 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
-  fastify.patch<{ Params: { id: string } }>('/api/v1/events/:id/attendees/me', async (request, reply) => {
+  fastify.patch<{ Params: { id: string } }>("/api/v1/events/:id/attendees/me", async (request, reply) => {
     const parsed = UpdateAttendeeResponseSchema.safeParse(request.body);
     if (!parsed.success) {
-      return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
+      return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: "Validation failed", details: parsed.error.flatten() } });
     }
     try {
-      const { updateAttendeeResponse } = await import('./events.repo.js');
-      const attendee = await updateAttendeeResponse(request.params.id, request.user.sub, parsed.data.response_status);
-      if (!attendee) return reply.status(404).send({ data: null, error: { code: ErrorCodes.RESOURCE_NOT_FOUND, message: 'Attendee not found' } });
+      const attendee = await service.updateOwnEventAttendance(request.params.id, request.user.sub, parsed.data.response_status);
       return reply.send({ data: attendee, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });

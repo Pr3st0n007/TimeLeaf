@@ -1,0 +1,874 @@
+package com.timeleaf.ui.tasks
+
+import android.app.DatePickerDialog
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.timeleaf.R
+import com.timeleaf.data.db.entity.SubtaskEntity
+import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.network.CalendarMemberDto
+import com.timeleaf.data.repository.SubtaskRepository
+import com.timeleaf.domain.model.Task
+import com.timeleaf.domain.model.TaskPriority
+import com.timeleaf.domain.model.TaskStatus
+import com.timeleaf.ui.uiDeps
+import com.timeleaf.util.RecurrenceRule
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TaskEditorDialog(
+    onDismiss: () -> Unit,
+    onSave: (
+        title: String,
+        description: String?,
+        priority: TaskPriority,
+        status: TaskStatus,
+        dueDate: LocalDate?,
+        assignedTo: String?,
+        calendarId: String?,
+    ) -> Unit,
+    onDelete: (() -> Unit)? = null,
+    existingTask: Task? = null,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isEdit = existingTask != null
+    val noCalendarsWarning = stringResource(R.string.tasks_no_calendars_warning)
+    
+    val commentsViewModel: TaskCommentsViewModel = hiltViewModel()
+    val subtaskRepository = context.uiDeps().subtaskRepository()
+
+    var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
+    var selectedCalendar by remember { mutableStateOf<CalendarDto?>(null) }
+    var calendarMenuOpen by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    
+    // STEP 20: Calendar members for assignee dropdown
+    var members by remember { mutableStateOf<List<CalendarMemberDto>>(emptyList()) }
+    var assigneeMenuOpen by remember { mutableStateOf(false) }
+
+    var title by remember { mutableStateOf(existingTask?.title ?: "") }
+    var description by remember { mutableStateOf(existingTask?.description ?: "") }
+    var priority by remember { mutableStateOf(existingTask?.priority ?: TaskPriority.MEDIUM) }
+    var status by remember { mutableStateOf(existingTask?.status ?: TaskStatus.OPEN) }
+    var dueDate by remember { mutableStateOf(existingTask?.dueDate) }
+    var assignedToUserId by remember { mutableStateOf(existingTask?.assignedTo) }
+    var priorityMenuOpen by remember { mutableStateOf(false) }
+    var statusMenuOpen by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    
+    // STEP 21: Subtasks state
+    var subtasks by remember { mutableStateOf<List<SubtaskEntity>>(emptyList()) }
+    var newSubtaskTitle by remember { mutableStateOf("") }
+    
+    // STEP 22: Comments state
+    val commentsState = commentsViewModel.state.collectAsState()
+    var newCommentBody by remember { mutableStateOf("") }
+    var editingCommentId by remember { mutableStateOf<String?>(null) }
+    var editingCommentBody by remember { mutableStateOf("") }
+    
+    // STEP 23: Recurring tasks state
+    var repeatEnabled by remember { mutableStateOf(existingTask?.recurrenceRule != null) }
+    var recurrenceRule by remember { mutableStateOf<RecurrenceRule?>(null) }
+    var showRecurrenceDialog by remember { mutableStateOf(false) }
+    var showScopeDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars() }
+                val list = response.data.orEmpty()
+                calendars = list
+                selectedCalendar = if (existingTask?.calendarId != null) {
+                    list.firstOrNull { it.id == existingTask.calendarId }
+                        ?: list.firstOrNull { it.is_default }
+                        ?: list.firstOrNull()
+                } else {
+                    list.firstOrNull { it.is_default } ?: list.firstOrNull()
+                }
+                if (list.isEmpty()) {
+                    loadError = noCalendarsWarning
+                }
+            } catch (e: Exception) {
+                loadError = "Failed to load calendars: ${e.message ?: "unknown error"}"
+            }
+        }
+    }
+    
+    // STEP 20: Load calendar members when calendar is selected
+    LaunchedEffect(selectedCalendar?.id) {
+        selectedCalendar?.id?.let { calendarId ->
+            scope.launch {
+                runCatching {
+                    val response = withContext(Dispatchers.IO) { 
+                        context.uiDeps().api().getCalendarMembers(calendarId) 
+                    }
+                    members = response.data?.members.orEmpty()
+                }.onFailure { e ->
+                    members = emptyList()
+                }
+            }
+        }
+    }
+    
+    // STEP 21 & 22: Load subtasks and comments in edit mode
+    LaunchedEffect(isEdit, existingTask?.id) {
+        if (isEdit && existingTask?.id != null) {
+            scope.launch {
+                // Load subtasks
+                subtaskRepository.fetchAndSync(existingTask.id)
+                subtaskRepository.getSubtasks(existingTask.id).collect { updated ->
+                    subtasks = updated
+                }
+            }
+            // Load comments
+            commentsViewModel.loadComments(existingTask.id)
+        }
+    }
+
+    val dateFmt = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
+
+    fun showDate(current: LocalDate, onPick: (LocalDate) -> Unit) {
+        DatePickerDialog(
+            context,
+            { _, y, m, d -> onPick(LocalDate.of(y, m + 1, d)) },
+            current.year, current.monthValue - 1, current.dayOfMonth,
+        ).show()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .padding(16.dp)
+            .fillMaxHeight(0.95f),
+        title = { Text(stringResource(if (isEdit) R.string.tasks_edit else R.string.tasks_new)) },
+        text = {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item { loadError?.let { Text(it, color = MaterialTheme.colorScheme.error) } }
+
+                item {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text(stringResource(R.string.tasks_field_title)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                item {
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text(stringResource(R.string.tasks_field_description)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                    )
+                }
+
+                item {
+                    ExposedDropdownMenuBox(
+                        expanded = calendarMenuOpen,
+                        onExpandedChange = { calendarMenuOpen = !calendarMenuOpen },
+                    ) {
+                        OutlinedTextField(
+                            value = selectedCalendar?.name ?: stringResource(R.string.tasks_no_calendar),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(stringResource(R.string.tasks_field_calendar)) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = calendarMenuOpen) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                        )
+                        ExposedDropdownMenu(
+                            expanded = calendarMenuOpen,
+                            onDismissRequest = { calendarMenuOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.tasks_no_calendar)) },
+                                onClick = {
+                                    selectedCalendar = null
+                                    calendarMenuOpen = false
+                                },
+                            )
+                            calendars.forEach { cal ->
+                                DropdownMenuItem(
+                                    text = { Text(cal.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    onClick = {
+                                        selectedCalendar = cal
+                                        calendarMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    ExposedDropdownMenuBox(
+                        expanded = priorityMenuOpen,
+                        onExpandedChange = { priorityMenuOpen = !priorityMenuOpen },
+                    ) {
+                        OutlinedTextField(
+                            value = priority.label(context),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(stringResource(R.string.tasks_field_priority)) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = priorityMenuOpen) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                        )
+                        ExposedDropdownMenu(
+                            expanded = priorityMenuOpen,
+                            onDismissRequest = { priorityMenuOpen = false },
+                        ) {
+                            TaskPriority.entries.forEach { p ->
+                                DropdownMenuItem(
+                                    text = { Text(p.label(context)) },
+                                    onClick = {
+                                        priority = p
+                                        priorityMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    ExposedDropdownMenuBox(
+                        expanded = statusMenuOpen,
+                        onExpandedChange = { statusMenuOpen = !statusMenuOpen },
+                    ) {
+                        OutlinedTextField(
+                            value = status.label(context),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(stringResource(R.string.tasks_field_status)) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = statusMenuOpen) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                        )
+                        ExposedDropdownMenu(
+                            expanded = statusMenuOpen,
+                            onDismissRequest = { statusMenuOpen = false },
+                        ) {
+                            TaskStatus.entries.forEach { s ->
+                                DropdownMenuItem(
+                                    text = { Text(s.label(context)) },
+                                    onClick = {
+                                        status = s
+                                        statusMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Text(stringResource(R.string.tasks_field_due_date), style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            onClick = { showDate(dueDate ?: LocalDate.now()) { dueDate = it } },
+                        ) {
+                            Text(dueDate?.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")) ?: "—")
+                        }
+                        if (dueDate != null) {
+                            TextButton(onClick = { dueDate = null }) {
+                                Text(stringResource(R.string.tasks_field_due_date_clear))
+                            }
+                        }
+                    }
+                }
+
+                // STEP 20: Task assignment with user picker
+                item {
+                    if (selectedCalendar != null) {
+                        ExposedDropdownMenuBox(
+                            expanded = assigneeMenuOpen,
+                            onExpandedChange = { assigneeMenuOpen = !assigneeMenuOpen },
+                        ) {
+                            val selectedMemberName = if (assignedToUserId != null) {
+                                members.firstOrNull { it.user_id == assignedToUserId }?.display_name 
+                                    ?: "(Unknown)"
+                            } else {
+                                stringResource(R.string.tasks_field_unassigned)
+                            }
+                            
+                            OutlinedTextField(
+                                value = selectedMemberName,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(stringResource(R.string.tasks_field_assignee)) },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = assigneeMenuOpen) },
+                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                            )
+                            ExposedDropdownMenu(
+                                expanded = assigneeMenuOpen,
+                                onDismissRequest = { assigneeMenuOpen = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.tasks_field_unassigned)) },
+                                    onClick = {
+                                        assignedToUserId = null
+                                        assigneeMenuOpen = false
+                                    },
+                                )
+                                members.forEach { member ->
+                                    DropdownMenuItem(
+                                        text = { 
+                                            Text("${member.display_name} (${member.email})", 
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis) 
+                                        },
+                                        onClick = {
+                                            assignedToUserId = member.user_id
+                                            assigneeMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            stringResource(R.string.tasks_field_select_calendar_first),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                
+                // STEP 23: Recurring tasks UI
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(stringResource(R.string.tasks_field_repeat), style = MaterialTheme.typography.labelMedium)
+                            Checkbox(
+                                checked = repeatEnabled,
+                                onCheckedChange = { repeatEnabled = it }
+                            )
+                        }
+                        if (repeatEnabled) {
+                            OutlinedButton(
+                                onClick = { showRecurrenceDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(recurrenceRule?.toRRuleString() ?: stringResource(R.string.tasks_field_configure_recurrence))
+                            }
+                        }
+                    }
+                }
+
+                // STEP 21: Subtasks UI (edit mode only)
+                if (isEdit && existingTask?.id != null) {
+                    item {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val doneCnt = subtasks.count { it.isDone }
+                                Text(
+                                    text = "${stringResource(R.string.tasks_field_subtasks)} ($doneCnt/${subtasks.size})",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+
+                                subtasks.forEach { subtask ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = subtask.isDone,
+                                            onCheckedChange = {
+                                                scope.launch {
+                                                    subtaskRepository.toggleDone(subtask)
+                                                }
+                                            }
+                                        )
+                                        Text(
+                                            subtask.title,
+                                            modifier = Modifier.weight(1f),
+                                            style = if (subtask.isDone) MaterialTheme.typography.bodyMedium.copy(
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            ) else MaterialTheme.typography.bodyMedium
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    subtaskRepository.deleteSubtask(subtask)
+                                                }
+                                            },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = newSubtaskTitle,
+                                        onValueChange = { newSubtaskTitle = it },
+                                        label = { Text(stringResource(R.string.tasks_field_add_subtask)) },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true,
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (newSubtaskTitle.isNotBlank() && existingTask.id != null) {
+                                                scope.launch {
+                                                    subtaskRepository.createSubtask(
+                                                        existingTask.id,
+                                                        newSubtaskTitle,
+                                                        subtasks.size
+                                                    )
+                                                    newSubtaskTitle = ""
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Text("+")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // STEP 22: Task comments UI (edit mode only)
+                if (isEdit && existingTask?.id != null) {
+                    item {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    stringResource(R.string.tasks_field_comments),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+
+                                commentsState.value.comments.forEach { comment ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                MaterialTheme.colorScheme.surfaceVariant,
+                                                shape = MaterialTheme.shapes.small
+                                            )
+                                            .padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    comment.author_display_name ?: stringResource(R.string.tasks_field_unknown),
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                                Text(
+                                                    formatRelativeTime(comment.created_at),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (comment.created_by == commentsState.value.currentUserId) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            editingCommentId = comment.id
+                                                            editingCommentBody = comment.body
+                                                        },
+                                                        modifier = Modifier.size(24.dp)
+                                                    ) {
+                                                        Text("✏️", modifier = Modifier.size(18.dp))
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            commentsViewModel.deleteComment(existingTask.id, comment.id)
+                                                        },
+                                                        modifier = Modifier.size(24.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (editingCommentId == comment.id) {
+                                            OutlinedTextField(
+                                                value = editingCommentBody,
+                                                onValueChange = { editingCommentBody = it },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                minLines = 2,
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(onClick = {
+                                                    commentsViewModel.editComment(existingTask.id, comment.id, editingCommentBody)
+                                                    editingCommentId = null
+                                                    editingCommentBody = ""
+                                                }, modifier = Modifier.weight(1f)) {
+                                                    Text(stringResource(R.string.tasks_field_save))
+                                                }
+                                                TextButton(onClick = {
+                                                    editingCommentId = null
+                                                    editingCommentBody = ""
+                                                }, modifier = Modifier.weight(1f)) {
+                                                    Text(stringResource(R.string.tasks_field_cancel))
+                                                }
+                                            }
+                                        } else {
+                                            Text(comment.body, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = newCommentBody,
+                                    onValueChange = { newCommentBody = it },
+                                    label = { Text(stringResource(R.string.tasks_field_new_comment)) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    minLines = 2,
+                                )
+                                Button(
+                                    onClick = {
+                                        commentsViewModel.postComment(existingTask.id, newCommentBody) {
+                                            newCommentBody = ""
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(stringResource(R.string.tasks_field_post))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    if (isEdit && onDelete != null) {
+                        TextButton(
+                            onClick = { confirmDelete = true },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
+                        ) { Text(stringResource(R.string.tasks_delete_action)) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = title.isNotBlank(),
+                onClick = {
+                    onSave(
+                        title.trim(),
+                        description.ifBlank { null },
+                        priority,
+                        status,
+                        dueDate,
+                        assignedToUserId?.ifBlank { null },
+                        selectedCalendar?.id,
+                    )
+                },
+            ) { Text(stringResource(if (isEdit) R.string.tasks_save else R.string.tasks_create)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.tasks_cancel)) }
+        },
+    )
+
+    if (confirmDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.tasks_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.tasks_delete_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete()
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text(stringResource(R.string.tasks_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(stringResource(R.string.tasks_cancel))
+                }
+            },
+        )
+    }
+    
+    // STEP 23: Recurrence picker dialog
+    if (showRecurrenceDialog) {
+        RecurrencePickerDialog(
+            initialRule = recurrenceRule,
+            onConfirm = { rule ->
+                recurrenceRule = rule
+                showRecurrenceDialog = false
+            },
+            onDismiss = { showRecurrenceDialog = false }
+        )
+    }
+}
+
+/**
+ * Minimal recurrence picker dialog for STEP 23.
+ * Allows selection of frequency, interval, and termination (count/until).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecurrencePickerDialog(
+    initialRule: RecurrenceRule?,
+    onConfirm: (RecurrenceRule) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var frequency by remember { 
+        mutableStateOf(initialRule?.frequency ?: RecurrenceRule.Frequency.WEEKLY) 
+    }
+    var interval by remember { 
+        mutableStateOf(initialRule?.interval ?: 1) 
+    }
+    var intervalStr by remember { mutableStateOf(interval.toString()) }
+    var terminationType by remember { 
+        mutableStateOf(if (initialRule?.count != null) "count" else "until") 
+    }
+    var countStr by remember { mutableStateOf((initialRule?.count ?: 10).toString()) }
+    var untilDate by remember { mutableStateOf(initialRule?.until?.let { formatInstantToDate(it) } ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Configure Recurrence") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Frequency selector
+                var freqMenuOpen by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(
+                    expanded = freqMenuOpen,
+                    onExpandedChange = { freqMenuOpen = !freqMenuOpen },
+                ) {
+                    OutlinedTextField(
+                        value = frequency.name,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Frequency") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = freqMenuOpen) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = freqMenuOpen,
+                        onDismissRequest = { freqMenuOpen = false },
+                    ) {
+                        RecurrenceRule.Frequency.entries.forEach { freq ->
+                            DropdownMenuItem(
+                                text = { Text(freq.name) },
+                                onClick = {
+                                    frequency = freq
+                                    freqMenuOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // Interval
+                OutlinedTextField(
+                    value = intervalStr,
+                    onValueChange = { intervalStr = it; interval = it.toIntOrNull() ?: 1 },
+                    label = { Text("Interval") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+
+                // Termination type
+                var termMenuOpen by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(
+                    expanded = termMenuOpen,
+                    onExpandedChange = { termMenuOpen = !termMenuOpen },
+                ) {
+                    OutlinedTextField(
+                        value = if (terminationType == "count") "After X occurrences" else "Until date",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Ends") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = termMenuOpen) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = termMenuOpen,
+                        onDismissRequest = { termMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("After X occurrences") },
+                            onClick = {
+                                terminationType = "count"
+                                termMenuOpen = false
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Until date") },
+                            onClick = {
+                                terminationType = "until"
+                                termMenuOpen = false
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Never") },
+                            onClick = {
+                                terminationType = "never"
+                                termMenuOpen = false
+                            },
+                        )
+                    }
+                }
+
+                // Termination value
+                when (terminationType) {
+                    "count" -> OutlinedTextField(
+                        value = countStr,
+                        onValueChange = { countStr = it },
+                        label = { Text("Number of occurrences") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    "until" -> OutlinedTextField(
+                        value = untilDate,
+                        onValueChange = { untilDate = it },
+                        label = { Text("Until date (YYYY-MM-DD)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val rule = RecurrenceRule(
+                    frequency = frequency,
+                    interval = interval,
+                    count = if (terminationType == "count") countStr.toIntOrNull() else null,
+                    until = if (terminationType == "until") parseDate(untilDate) else null,
+                )
+                onConfirm(rule)
+            }) {
+                Text("OK")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+private fun formatRelativeTime(isoString: String): String {
+    return try {
+        val parsed = java.time.Instant.parse(isoString)
+        val now = java.time.Instant.now()
+        val duration = java.time.Duration.between(parsed, now)
+        
+        when {
+            duration.seconds < 60 -> "just now"
+            duration.seconds < 3600 -> "${duration.seconds / 60}m ago"
+            duration.seconds < 86400 -> "${duration.seconds / 3600}h ago"
+            duration.seconds < 604800 -> "${duration.toDays()}d ago"
+            else -> parsed.toString()
+        }
+    } catch (e: Exception) {
+        isoString
+    }
+}
+
+private fun formatInstantToDate(instant: Instant): String {
+    return try {
+        val zdt = instant.atZone(java.time.ZoneId.systemDefault())
+        zdt.format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
+    } catch (e: Exception) {
+        ""
+    }
+}
+
+private fun parseDate(dateStr: String): Instant? {
+    return try {
+        val ld = java.time.LocalDate.parse(dateStr)
+        ld.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+    } catch (e: Exception) {
+        null
+    }
+}
+
+private fun TaskPriority.label(context: android.content.Context): String = when (this) {
+    TaskPriority.LOW -> context.getString(R.string.tasks_priority_low)
+    TaskPriority.MEDIUM -> context.getString(R.string.tasks_priority_medium)
+    TaskPriority.HIGH -> context.getString(R.string.tasks_priority_high)
+    TaskPriority.URGENT -> context.getString(R.string.tasks_priority_urgent)
+}
+
+private fun TaskStatus.label(context: android.content.Context): String = when (this) {
+    TaskStatus.OPEN -> context.getString(R.string.tasks_filter_open)
+    TaskStatus.IN_PROGRESS -> context.getString(R.string.tasks_filter_in_progress)
+    TaskStatus.DONE -> context.getString(R.string.tasks_filter_done)
+    TaskStatus.CANCELLED -> context.getString(R.string.tasks_filter_cancelled)
+}
+
+/**
+ * Convert RecurrenceRule to RFC 5545 RRULE string format.
+ */
+fun RecurrenceRule.toRRuleString(): String {
+    val parts = mutableListOf("FREQ=${frequency.name}")
+    if (interval > 1) parts.add("INTERVAL=$interval")
+    if (byDay.isNotEmpty()) parts.add("BYDAY=${byDay.joinToString(",") { it.token }}")
+    if (byMonthDay != null) parts.add("BYMONTHDAY=$byMonthDay")
+    if (bySetPos != null) parts.add("BYSETPOS=$bySetPos")
+    if (byMonth != null) parts.add("BYMONTH=$byMonth")
+    if (count != null) parts.add("COUNT=$count")
+    if (until != null) {
+        val untilStr = until.atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'"))
+        parts.add("UNTIL=$untilStr")
+    }
+    return "RRULE:" + parts.joinToString(";")
+}

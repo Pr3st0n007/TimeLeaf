@@ -1,637 +1,94 @@
-# TimeLeaf — TimeTree Feature Parity Concept
-
-> Generated: 2026-04-26  
-> Status: Ready for Implementation Agent  
-> Reference: Analysis of [timetreeapp.com](https://timetreeapp.com) and its support documentation
-
----
-
-## 1. Executive Summary
-
-This document defines the features that TimeTree offers for event creation and editing and specifies exactly what must be implemented in TimeLeaf to achieve feature parity. The analysis is based on live inspection of the TimeTree web app and support documentation.
-
-**Current TimeLeaf state:** Basic event CRUD with title, all-day toggle, start/end times, location, description, raw RRULE input, and calendar selector.
-
-**Gap:** 11 features present in TimeTree are missing from TimeLeaf's event form and surrounding UX.
-
----
-
-## 2. TimeTree Feature Inventory
-
-### 2.1 Event Creation / Editing Form Fields
-
-TimeTree's event editor collects the following data:
-
-| # | Field | Type | Notes |
-|---|-------|------|-------|
-| 1 | Title | Text (required) | Max ~200 chars |
-| 2 | All-day toggle | Boolean | Hides time pickers |
-| 3 | Start date + time | DateTime | Respects all-day toggle |
-| 4 | End date + time | DateTime | Respects all-day toggle |
-| 5 | Repeat / Recurrence | Picker | Human-friendly (daily/weekly/monthly/yearly/custom) not raw RRULE |
-| 6 | Label / Color | Color picker | **Per-event** color, distinct from calendar color. Up to N named label slots per calendar |
-| 7 | Location | Text | Optional |
-| 8 | URL | Text (url) | Web link attached to event |
-| 9 | Notes / Description | Textarea | Optional rich text |
-| 10 | Alert / Reminder | Picker | Before-event offset: 5 min, 15 min, 30 min, 1 h, 1 day, etc. |
-| 11 | Attending | Enum | `attending` / `keep in mind` / `not attending` — per-user per-event status |
-| 12 | Attendees | Multi-select | Invite calendar members to a specific event (RSVP) |
-| 13 | "Save to memo" toggle | Boolean | If enabled, saves as a dateless memo instead of a calendar event |
-
-### 2.2 Calendar & Sharing Features (already partially implemented)
-
-| Feature | TimeTree | TimeLeaf Status |
-|---------|----------|-----------------|
-| Multiple calendars per user | ✅ | ✅ Implemented |
-| Calendar color | ✅ | ✅ Implemented |
-| Calendar cover image | ✅ | ❌ Missing |
-| Invite members via email | ✅ | ✅ Implemented |
-| Owner / Member roles | ✅ | ✅ Implemented |
-| Member last-active indicator | ✅ | ❌ Out of scope |
-| Member attendance filter | ✅ | ❌ Phase 2 |
-
-### 2.3 Calendar Views
-
-| View | TimeTree | TimeLeaf Status |
-|------|----------|-----------------|
-| Monthly | ✅ | ✅ Implemented (FullCalendar) |
-| Weekly | ✅ | ✅ Implemented |
-| Day | ✅ | ✅ Implemented |
-| Vertical 3-day (premium) | ✅ | ❌ Optional nice-to-have |
-| Drag-and-drop event move | ✅ | ❌ Currently `editable={false}` |
-| Event label colors on calendar | ✅ | ❌ Only shows calendar color |
-
-### 2.4 Surrounding UX Features
-
-| Feature | TimeTree | TimeLeaf Status | Priority |
-|---------|----------|-----------------|----------|
-| Memos (dateless notes per calendar) | ✅ | ❌ Missing | Medium |
-| Activity feed (recent changes) | ✅ | ❌ Missing | Medium |
-| Event search | ✅ | ❌ Missing | High |
-| Event comments/reactions | ✅ | ❌ Missing | Medium |
-| Copy / duplicate event | ✅ | ❌ Missing | Low |
-| Event pin to top (premium equiv.) | ✅ | ❌ Missing | Low |
-| File attachments (premium) | ✅ | ❌ Out of scope for MVP |
-
----
-
-## 3. Implementation Plan
-
-### 3.1 Scope Decision
-
-This concept targets the **core missing features** that materially affect day-to-day usability:
-
-1. **Event label/color** (per-event color label) — high impact on UX
-2. **Recurrence UI** (friendly picker replacing raw RRULE input)
-3. **Event reminders/alerts** (per-event reminder offset)
-4. **Attending status** (per-user per-event: attending / keep in mind / not attending)
-5. **URL field on events**
-6. **Drag-and-drop event moving** on calendar
-7. **Event search** (keyword search across events)
-8. **Memos** (dateless notes per calendar)
-9. **Activity feed** (audit log of calendar changes)
-10. **Event comments** (members can post comments on events)
-11. **Copy event** (duplicate an existing event)
-
----
-
-## 4. Data Model Changes
-
-### 4.1 Event Label (per-event color)
-
-Add a `label_color` column to `events`. Store the hex color string directly. No separate table needed for MVP.
-
-```sql
-ALTER TABLE events ADD COLUMN label_color VARCHAR(16);
-```
-
-Display logic:
-- If `label_color` is set → use it for the event chip color on calendar
-- If `label_color` is null → fall back to the calendar color
-
-### 4.2 Event Reminders
-
-```sql
-CREATE TABLE event_reminders (
-  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  event_id    UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  offset_min  INTEGER NOT NULL,  -- minutes before event start (e.g. 15, 60, 1440)
-  sent_at     TIMESTAMPTZ,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (event_id, user_id, offset_min)
-);
-
-CREATE INDEX idx_event_reminders_event_id ON event_reminders(event_id);
-CREATE INDEX idx_event_reminders_sent_at ON event_reminders(sent_at) WHERE sent_at IS NULL;
-```
-
-### 4.3 Attending Status
-
-The `event_attendees` table already exists with a `response_status` column. The schema supports this — the gap is UI-only:
-- Add `response_status` to the event editor and event detail view
-- Values: `accepted` (attending), `tentative` (keep in mind), `declined` (not attending), `pending`
-
-No schema change required. Extend `event_attendees` usage.
-
-### 4.4 URL Field on Events
-
-```sql
-ALTER TABLE events ADD COLUMN url TEXT;
-```
-
-### 4.5 Event Comments
-
-```sql
-CREATE TABLE event_comments (
-  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  event_id    UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  body        TEXT NOT NULL CHECK (char_length(body) BETWEEN 1 AND 2000),
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  deleted_at  TIMESTAMPTZ
-);
-
-CREATE INDEX idx_event_comments_event_id ON event_comments(event_id);
-```
-
-### 4.6 Memos (dateless calendar notes)
-
-```sql
-CREATE TABLE memos (
-  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  calendar_id UUID NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
-  created_by  UUID NOT NULL REFERENCES users(id),
-  body        TEXT NOT NULL CHECK (char_length(body) BETWEEN 1 AND 4000),
-  sort_order  INTEGER NOT NULL DEFAULT 0,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  deleted_at  TIMESTAMPTZ
-);
-
-CREATE INDEX idx_memos_calendar_id ON memos(calendar_id);
-```
-
-### 4.7 Activity Feed
-
-The activity feed uses the existing `notifications` table's `payload` for context but needs a dedicated view-model. For simplicity, store activity entries in a new table to decouple from push notifications:
-
-```sql
-CREATE TABLE activity_log (
-  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  calendar_id     UUID NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
-  actor_id        UUID NOT NULL REFERENCES users(id),
-  action          VARCHAR(32) NOT NULL,  -- 'event.created', 'event.updated', 'event.deleted', 'memo.created', etc.
-  reference_type  VARCHAR(16) NOT NULL,  -- 'event', 'task', 'memo', 'member'
-  reference_id    UUID NOT NULL,
-  reference_title VARCHAR(200),           -- denormalized for display
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE INDEX idx_activity_log_calendar_id_created ON activity_log(calendar_id, created_at DESC);
-```
-
-Retention: keep 14 days (matching TimeTree's behavior). Add a nightly cleanup job or use `pg_cron` / a scheduled task.
-
----
-
-## 5. API Changes
-
-### 5.1 Updated Event Schema
-
-**`PATCH /api/v1/events/:id`** and **`POST /api/v1/events`** — add fields:
-
-```json
-{
-  "label_color": "#FF6B6B",
-  "url": "https://meet.google.com/xyz",
-  "recurrence_rule": "FREQ=WEEKLY;BYDAY=MO",
-  "reminder_offsets": [15, 1440]
-}
-```
-
-`reminder_offsets` is an array of integers (minutes before start). The backend upserts rows in `event_reminders`.
-
-### 5.2 Attending Status Endpoint
-
-```
-PUT /api/v1/events/:id/attending
-Body: { "status": "accepted" | "tentative" | "declined" }
-Response 200: { "event_id": "...", "user_id": "...", "response_status": "accepted" }
-```
-
-Logic:
-1. Verify caller is a member of the event's calendar
-2. Upsert into `event_attendees` for (event_id, current user)
-
-### 5.3 Event Comments Endpoints
-
-```
-GET    /api/v1/events/:id/comments           → 200 array of comments
-POST   /api/v1/events/:id/comments           → 201 new comment { body }
-DELETE /api/v1/events/:eventId/comments/:id  → 204 soft-delete (own comments only)
-```
-
-Authorization: only calendar members can comment. Users can only delete their own comments.
-
-### 5.4 Memos Endpoints
-
-```
-GET    /api/v1/calendars/:id/memos           → 200 array (sorted by sort_order)
-POST   /api/v1/calendars/:id/memos           → 201 { body, sort_order? }
-PATCH  /api/v1/calendars/:id/memos/:memoId   → 200 { body?, sort_order? }
-DELETE /api/v1/calendars/:id/memos/:memoId   → 204 soft-delete
-```
-
-### 5.5 Activity Feed Endpoint
-
-```
-GET /api/v1/calendars/:id/activity?limit=50&cursor=<created_at_iso>
-→ 200 { items: ActivityEntry[], next_cursor: string | null }
-```
-
-`ActivityEntry`:
-```typescript
-{
-  id: string;
-  actor: { id: string; display_name: string; avatar_url: string | null };
-  action: string;        // 'event.created', 'event.updated', etc.
-  reference_type: string;
-  reference_id: string;
-  reference_title: string;
-  created_at: string;
-}
-```
-
-### 5.6 Event Search Endpoint
-
-```
-GET /api/v1/events/search?q=<keyword>&calendar_ids=<csv>&from=<iso>&to=<iso>&limit=20&cursor=<id>
-```
-
-Implementation:
-- Use PostgreSQL `tsvector` full-text search on `events.title || ' ' || COALESCE(events.description, '')`
-- Or simpler: `ILIKE '%keyword%'` on `title` — sufficient for MVP
-- Filter by `calendar_ids` (must be member of each calendar)
-- Order by `start_at DESC`
-
-Add index for search:
-```sql
-CREATE INDEX idx_events_title_search ON events USING gin(to_tsvector('simple', title));
-```
-
-### 5.7 Copy Event Endpoint
-
-```
-POST /api/v1/events/:id/copy
-Body: { "start_at": "<iso>", "end_at": "<iso>", "calendar_id": "<uuid>" }
-→ 201 new event (same title, description, label_color, location, url — new id/timestamps)
-```
-
-### 5.8 Activity Log Triggers (Backend Middleware)
-
-Add a service-layer hook that writes to `activity_log` after every successful:
-- Event create / update / delete
-- Memo create / update / delete  
-- Calendar member added / removed
-- Task create / delete
-
-Do this in the service layer (not DB triggers) to keep logic visible and testable.
-
----
-
-## 6. Frontend Changes (Web — Next.js)
-
-### 6.1 EventEditorDialog Enhancements
-
-Replace / extend [apps/web/src/components/calendar/EventEditorDialog.tsx](../../apps/web/src/components/calendar/EventEditorDialog.tsx):
-
-**New fields to add:**
-
-| Field | Component | Notes |
-|-------|-----------|-------|
-| Label color | Color swatch row | Show 8 fixed colors + "custom" → `<input type="color">`. Store as `label_color` |
-| URL | `<input type="url">` | Optional, validated as URL |
-| Reminder | `<select>` | Options: None, 5 min, 15 min, 30 min, 1 hour, 1 day, 1 week |
-| Attending status | 3-button toggle | `attending` / `keep in mind` / `not attending`. Only shown when editing an existing event |
-| Recurrence | Replace raw RRULE input with `<select>` | Options: Does not repeat / Daily / Weekly (on same day) / Monthly / Yearly / Custom. "Custom" reveals raw RRULE field for power users |
-
-**Dialog footer:**
-
-Add "Duplicate" button for existing events → calls `POST /api/v1/events/:id/copy` with same start/end → opens editor on new event.
-
-### 6.2 Calendar Color Display (Label Colors)
-
-In [apps/web/src/components/CalendarClient.tsx](../../apps/web/src/components/CalendarClient.tsx), when mapping events to FullCalendar format:
-
-```typescript
-// Before:
-backgroundColor: color,  // always calendar color
-
-// After:
-backgroundColor: e.label_color ?? color,  // prefer event label color
-borderColor: e.label_color ?? color,
-```
-
-### 6.3 Enable Drag-and-Drop
-
-In `CalendarClient.tsx`, change `editable={false}` → `editable={true}` and add event drop/resize handlers:
-
-```typescript
-eventDrop={async (arg) => {
-  await api.patch(`/api/v1/events/${arg.event.id}`, {
-    start_at: arg.event.startStr,
-    end_at: arg.event.endStr,
-    version: arg.event.extendedProps.raw.version,
-  });
-  queryClient.invalidateQueries({ queryKey: ['events'] });
-}}
-eventResize={/* same pattern */}
-```
-
-Show a conflict toast if the PATCH returns `409 Conflict`.
-
-### 6.4 Event Detail Panel (New Component)
-
-Instead of opening the editor immediately on event click, show a **read-only detail panel first** (like TimeTree). This panel contains:
-
-- Title, date/time, location, URL (clickable link), description
-- Label color chip
-- Attending status buttons (accept / tentative / decline)
-- Attendees list (avatars + response status)
-- Comments section (thread of messages from calendar members)
-- Action buttons: Edit | Duplicate | Delete
-
-**Component:** `apps/web/src/components/calendar/EventDetailSheet.tsx` (a side sheet / drawer)
-
-### 6.5 Event Search UI
-
-Add a search button / `Cmd+K` shortcut that opens a search modal:
-
-**Component:** `apps/web/src/components/calendar/EventSearchModal.tsx`
-
-- Debounced input → `GET /api/v1/events/search?q=...`
-- Results list: title, date, calendar color indicator, location snippet
-- Click result → open EventDetailSheet for that event
-
-### 6.6 Memos Page
-
-Add a **Memos** tab/panel per calendar:
-
-**Component:** `apps/web/src/components/calendar/MemosPanel.tsx`
-
-- List of memos (ordered by sort_order)
-- Inline add: press Enter to create new memo
-- Click to edit inline
-- Drag-to-reorder (or up/down arrows for simplicity)
-- Delete button (trash icon on hover)
-
-Route: accessible from calendar sidebar or dedicated `/calendar/:id/memos` page.
-
-### 6.7 Activity Feed
-
-**Component:** `apps/web/src/components/calendar/ActivityFeed.tsx`
-
-- List of recent activity items with avatar, action description, timestamp
-- Auto-refreshed via SSE (existing `/api/v1/sync/events` SSE) or polling every 60s
-- Shown in a side panel (similar to TimeTree's "Activity" panel)
-
----
-
-## 7. Android Changes
-
-### 7.1 EventEditorScreen Enhancements
-
-In [android/app/src/main/kotlin/com/timeleaf/](../../android/app/src/main/kotlin/com/timeleaf/), the `CreateEventUseCase` `CreateEventParams` must be extended:
-
-```kotlin
-data class CreateEventParams(
-    // existing fields ...
-    val labelColor: String? = null,      // NEW: hex color
-    val url: String? = null,             // NEW
-    val reminderOffsets: List<Int> = emptyList(), // NEW: minutes before event
-    val attendingStatus: String? = null, // NEW: for edit mode
-)
-```
-
-The Android event creation/edit screen should mirror the web field additions:
-- Color label row (horizontal scrollable chip row with 8 preset colors)
-- URL text field
-- Reminder dropdown
-- Attending status chips (for edit mode)
-- Recurrence dropdown (replacing any raw RRULE field if present)
-
-### 7.2 Offline Support for New Fields
-
-The local `EventEntity` in Room must add the new columns. Migration:
-
-```kotlin
-// In AppDatabase migration
-database.execSQL("ALTER TABLE events ADD COLUMN label_color TEXT")
-database.execSQL("ALTER TABLE events ADD COLUMN url TEXT")
-// reminder_offsets stored as JSON string or separate table
-```
-
----
-
-## 8. Shared Package Changes
-
-### 8.1 Updated Event Schema (`packages/shared`)
-
-In [packages/shared/src/schemas/event.schema.ts](../../packages/shared/src/schemas/event.schema.ts):
-
-```typescript
-export const EventSchema = z.object({
-  // ... existing fields ...
-  label_color: z.string().max(16).nullable().default(null),  // NEW
-  url: z.string().url().nullable().default(null),             // NEW
-});
-
-export const CreateEventSchema = z.object({
-  // ... existing fields ...
-  label_color: z.string().max(16).optional().nullable(),
-  url: z.string().url().optional().nullable(),
-  reminder_offsets: z.array(z.number().int().min(0)).optional().default([]),
-});
-
-export const UpdateEventSchema = CreateEventSchema.partial().omit({ calendar_id: true }).extend({
-  version: z.number().int().positive(),
-});
-```
-
-### 8.2 New Schemas
-
-Add to `packages/shared/src/schemas/`:
-
-- `comment.schema.ts` — `CommentSchema`, `CreateCommentSchema`
-- `memo.schema.ts` — `MemoSchema`, `CreateMemoSchema`, `UpdateMemoSchema`
-- `activity.schema.ts` — `ActivityEntrySchema`
-- `attending.schema.ts` — `AttendingStatusSchema` = `z.enum(['accepted', 'tentative', 'declined', 'pending'])`
-
----
-
-## 9. Implementation Phases
-
-### Phase 1 — Core Event Fields (2–3 days)
-
-High priority, directly visible to users every time they create/edit an event.
-
-**Deliverables:**
-- [ ] DB migration: `label_color`, `url` on `events`
-- [ ] Backend: accept and return `label_color`, `url` in create/update endpoints
-- [ ] Shared: update Zod schemas
-- [ ] Web: add label color picker, URL field, recurrence dropdown (replacing raw RRULE), reminder selector to EventEditorDialog
-- [ ] Web: apply `label_color` to FullCalendar event chips
-- [ ] Android: extend `CreateEventParams`, add fields to Room entity and UI
-
-**Acceptance Criteria:**
-- Event can be created with a custom label color; color renders on calendar chip
-- Event can be saved with a URL; URL is clickable in event detail
-- Recurrence picker shows human-friendly options; "Custom" still allows raw RRULE
-- Reminder can be set; backend creates rows in `event_reminders`
-
-### Phase 2 — Attending & Social Features (2–3 days)
-
-**Deliverables:**
-- [ ] Web: EventDetailSheet component (read-only panel opening on event click)
-- [ ] Web: Attending status buttons in EventDetailSheet and editor
-- [ ] Backend: `PUT /api/v1/events/:id/attending` endpoint
-- [ ] DB migration: `event_reminders` table
-- [ ] Web: Attendees list in EventDetailSheet
-- [ ] Web: Enable drag-and-drop in FullCalendar with conflict handling
-- [ ] Web: Copy/Duplicate event button + API endpoint
-
-**Acceptance Criteria:**
-- Member can click an event and see a detail panel before editing
-- Attending status updates are visible to all calendar members in real-time (SSE)
-- Dragging an event on calendar updates its times in the backend
-
-### Phase 3 — Comments, Search & Activity (3–4 days)
-
-**Deliverables:**
-- [ ] DB migrations: `event_comments`, `activity_log`
-- [ ] Backend: comment CRUD endpoints
-- [ ] Backend: activity log writes (service hooks)
-- [ ] Backend: `GET /api/v1/activity` per-calendar endpoint
-- [ ] Backend: `GET /api/v1/events/search` with ILIKE / tsvector
-- [ ] Web: Comments thread in EventDetailSheet
-- [ ] Web: EventSearchModal component with keyboard shortcut
-- [ ] Web: ActivityFeed panel
-
-**Acceptance Criteria:**
-- Multiple members can comment on an event; comments appear in real-time
-- Search finds events by title keyword across all accessible calendars
-- Activity feed shows last 50 actions in calendar (newest first)
-
-### Phase 4 — Memos (1–2 days)
-
-**Deliverables:**
-- [ ] DB migration: `memos` table
-- [ ] Backend: memos CRUD endpoints
-- [ ] Web: MemosPanel component accessible from calendar view
-- [ ] Android: Memos screen / section
-
-**Acceptance Criteria:**
-- Users can create, edit, reorder, and delete memos per calendar
-- Memos are visible to all calendar members
-
----
-
-## 10. Security Considerations
-
-| Concern | Mitigation |
-|---------|-----------|
-| IDOR on comments / memos | All endpoints verify caller is a member of the target calendar (existing `requireCalendarMember` middleware pattern) |
-| Mass assignment on events | Backend explicitly picks only allowed fields from request body — no spread of `req.body` |
-| XSS via comment body | Server-side: stored as plain text. Frontend: render as `{comment.body}` (React auto-escapes), never `dangerouslySetInnerHTML` |
-| URL field injection | Validate with Zod `z.string().url()`. Frontend: open with `rel="noopener noreferrer" target="_blank"` |
-| Reminder abuse | Limit to max 3 reminder offsets per event per user |
-| Activity log PII | `reference_title` stores only the event title (no PII like attendee names); actor stored by ID, resolved at read time |
-
----
-
-## 11. Test Cases to Write
-
-### Unit Tests
-- `label_color` defaults to `null` when not provided in `CreateEventSchema`
-- Zod rejects invalid hex in `label_color` (e.g. `"notacolor"`)
-- `z.string().url()` rejects non-URL values in `url` field
-- `reminder_offsets` with negative values rejected
-- `AttendingStatusSchema` rejects unknown strings
-
-### Integration Tests
-- `PATCH /api/v1/events/:id` with `label_color` persists and returns in GET
-- `PUT /api/v1/events/:id/attending` with non-member returns 403
-- `POST /api/v1/events/:id/comments` creates comment; `GET /api/v1/events/:id/comments` returns it
-- Deleting own comment succeeds; deleting another user's comment returns 403
-- `GET /api/v1/events/search?q=meeting` returns only events where caller is a member
-
-### E2E Tests (Playwright)
-- Create event with label color → verify chip color matches on calendar
-- Edit event → change attending to "keep in mind" → verify status shown in detail panel
-- Drag event to new day → verify start/end updated in backend
-- Search for event by keyword → click result → EventDetailSheet opens
-- Post comment on event → second user sees comment appear
-
----
-
-## 12. File Change Manifest
-
-### New Files
-```
-packages/shared/src/schemas/comment.schema.ts
-packages/shared/src/schemas/memo.schema.ts
-packages/shared/src/schemas/activity.schema.ts
-packages/shared/src/schemas/attending.schema.ts
-packages/backend/src/events/comments.routes.ts
-packages/backend/src/events/comments.repo.ts
-packages/backend/src/events/attending.routes.ts
-packages/backend/src/calendars/memos.routes.ts
-packages/backend/src/calendars/memos.repo.ts
-packages/backend/src/calendars/activity.routes.ts
-packages/backend/src/calendars/activity.repo.ts
-packages/backend/src/events/search.routes.ts
-packages/backend/migrations/YYYYMMDD_event_label_url.sql
-packages/backend/migrations/YYYYMMDD_event_reminders.sql
-packages/backend/migrations/YYYYMMDD_event_comments.sql
-packages/backend/migrations/YYYYMMDD_memos.sql
-packages/backend/migrations/YYYYMMDD_activity_log.sql
-apps/web/src/components/calendar/EventDetailSheet.tsx
-apps/web/src/components/calendar/EventSearchModal.tsx
-apps/web/src/components/calendar/MemosPanel.tsx
-apps/web/src/components/calendar/ActivityFeed.tsx
-apps/web/src/components/calendar/EventComments.tsx
-apps/web/src/components/calendar/AttendingToggle.tsx
-apps/web/src/components/calendar/LabelColorPicker.tsx
-apps/web/src/components/calendar/RecurrencePicker.tsx
-```
-
-### Modified Files
-```
-infrastructure/postgres/init.sql                         ← add new tables
-packages/shared/src/schemas/event.schema.ts              ← add label_color, url
-packages/shared/src/index.ts                             ← export new schemas
-packages/backend/src/events/events.routes.ts             ← add url, label_color; add copy, search, attending endpoints
-packages/backend/src/events/events.repo.ts               ← add columns
-packages/backend/src/events/events.service.ts            ← activity log hooks
-packages/backend/src/app.ts                              ← register new route plugins
-apps/web/src/components/calendar/EventEditorDialog.tsx   ← new fields (label color, url, recurrence picker, reminder)
-apps/web/src/components/CalendarClient.tsx               ← label color + drag-and-drop + event click → detail sheet
-android/app/src/main/kotlin/com/timeleaf/domain/usecase/CreateEventUseCase.kt ← new params
-android/app/src/main/kotlin/com/timeleaf/domain/model/Event.kt                ← new fields
-android/app/src/main/kotlin/com/timeleaf/data/db/entity/EventEntity.kt        ← new columns
-```
-
----
-
-## 13. Decision Log
-
-| Decision | Rationale |
-|----------|-----------|
-| Store `label_color` as hex string on `events` directly | Simpler than a separate labels table. TimeTree allows per-calendar named label slots but for TimeLeaf MVP, free color choice is sufficient and avoids extra complexity |
-| Separate `event_reminders` table (not column on events) | A user may want multiple reminders; also different users on the same event may want different reminders |
-| ILIKE search before tsvector | ILIKE is simpler to implement and maintain for small-to-medium datasets (< 100k events for a self-hosted family app). Migrate to tsvector if performance becomes an issue |
-| Activity log as separate table (not re-use notifications) | `notifications` is for push/browser/email dispatch. Activity feed is a different read model with different retention and query patterns |
-| EventDetailSheet as read-only first step | Matches TimeTree's UX: tap to view details, then tap Edit to modify. Prevents accidental edits and adds space for comments/attendees |
-| No file attachments | Premium feature in TimeTree; out of scope for self-hosted family MVP. S3/object storage setup adds significant infrastructure complexity |
+# TimeTree and TimeLeaf Feature Matrix
+
+> **Audit cutoff:** 2026-07-31
+> **Purpose:** product comparison and implementation map, not a commitment to copy every TimeTree capability. TimeLeaf remains a self-hosted family and small-team product. The explicit exclusions in [timeleaf-concept.md](timeleaf-concept.md#1-projektziel--scope) control scope.
+
+## Method and source set
+
+The TimeTree side is limited to TimeTree-owned product, pricing, public-calendar, news, and help properties. Availability can vary by country, account, operating system, and rollout cohort. In particular, a source that documents a control does not establish that it is present on every plan or client.
+
+| ID | Official source | Used for |
+| --- | --- | --- |
+| TT-1 | [TimeTree product site](https://timetreeapp.com/intl/en/) | shared calendars, calendar views, product platforms |
+| TT-2 | [TimeTree Help Center](https://support.timetreeapp.com/hc/en-us) | calendar, event, invitation, account, and device workflow documentation |
+| TT-3 | [TimeTree Premium](https://timetreeapp.com/intl/en/premium) | paid-plan benefits and plan boundaries |
+| TT-4 | [TimeTree Public Calendar](https://timetreeapp.com/intl/en/public-calendar) | public calendar creation, following, sharing, and publishing |
+| TT-5 | [TimeTree News](https://timetreeapp.com/intl/en/news/) | dated announcements, including platform and feature rollout notes |
+| TT-6 | [TimeTree Android listing](https://play.google.com/store/apps/details?id=works.jubilee.timetree) and [TimeTree iOS listing](https://apps.apple.com/app/timetree-shared-calendar/id835534296) | platform availability and store-described capabilities from the TimeTree publisher |
+| TT-7 | [How to add a To-Do List](https://support.timetreeapp.com/hc/en-us/articles/900001090463-How-to-add-To-Do-List) | official event and memo To-Do List behavior |
+| TT-8 | [Virtual Member released](https://timetreeapp.com/intl/en/newsroom/2024-07-16/veirtual-member-released) | virtual-member and birthday use cases |
+The links above are the source index for the matrix. This avoids treating third-party comparison pages as product evidence. The audit intentionally records **not confirmed** where an official TimeTree source in this set did not confirm a feature. It does **not** turn that absence into a TimeLeaf requirement.
+
+### Status key
+
+- **Implemented**: present in the named current TimeLeaf paths.
+- **Partial**: a useful subset exists; the missing subset is stated.
+- **Absent**: no corresponding current implementation was found.
+- **Out of scope**: intentionally excluded by the concept; not a parity defect.
+- **Extension**: a TimeLeaf capability, rather than a confirmed TimeTree requirement.
+
+### Plan and platform key
+
+- **Free** and **Premium** describe the TimeTree offering category in the cited official material.
+- **Public Calendar** describes the separate publishing surface, not a private-calendar entitlement.
+- **Platform** means a client-specific capability. It must not be read as web, Android, and iOS parity.
+
+## Matrix
+
+| Area | TimeTree offering and category | TimeLeaf status and current evidence | Decision |
+| --- | --- | --- | --- |
+| Shared and private multiple calendars | **Free** private shared calendars and personal calendar organization are core product behavior. [TT-1](https://timetreeapp.com/intl/en/) [TT-2](https://support.timetreeapp.com/hc/en-us) | **Implemented.** Backend calendar membership and invitations: `packages/backend/src/calendars/`; web: `apps/web/src/components/calendar/CalendarSidebar.tsx`; Android: `data/repository/CalendarMembersRepository.kt`. | Core parity target. |
+| Unified Home Calendar filtering and calendar reordering | TimeTree documents a Home Calendar style aggregate view and calendar selection controls; ordering behavior is client UX. **Free**, subject to rollout. [TT-1](https://timetreeapp.com/intl/en/) [TT-2](https://support.timetreeapp.com/hc/en-us) | **Partial.** Web calendar selection is in `CalendarSidebar.tsx` and `CalendarClient.tsx`; Android filter preferences are in `ui/calendar/CalendarFilterPrefs.kt`. No persisted drag reorder or dedicated unified Home Calendar model exists. | Useful UX follow-up, not an API parity blocker. |
+| Create, edit, delete, recurring, and copy events | Core event flows are **Free**. [TT-1](https://timetreeapp.com/intl/en/) [TT-2](https://support.timetreeapp.com/hc/en-us) | **Implemented.** RRULE expansion, exceptions, scoped edits, copy, and delete: `packages/backend/src/events/events.service.ts`; web: `EventEditorDialog.tsx`, `RecurrenceEditor.tsx`, `SeriesEditorDialog.tsx`; Android: `util/RecurrenceRule.kt`, `ui/calendar/EventEditorDialog.kt`. | Core parity target. |
+| Labels and event or calendar colors | Calendar/event color organization is documented as a core calendar feature. **Free**. [TT-1](https://timetreeapp.com/intl/en/) [TT-2](https://support.timetreeapp.com/hc/en-us) | **Implemented.** `label_color` shared contract: `packages/shared/src/schemas/event.schema.ts`; backend event persistence; web editor/client; Android `domain/model/Event.kt` and calendar UI. | Core parity target. |
+| Public holidays | TimeTree provides platform-side holiday calendars in supported regions. **Free, platform and region specific.** [TT-2](https://support.timetreeapp.com/hc/en-us) | **Partial.** Android `DeviceCalendarOverlay` can display a device holiday calendar. There is no TimeLeaf-managed holiday feed or web holiday source. | Platform parity is partial; no native feed is required by the concept. |
+| Time zones | TimeTree documents timezone-aware calendar behavior. **Free, platform specific presentation**. [TT-2](https://support.timetreeapp.com/hc/en-us) | **Implemented.** UTC persistence plus display preferences: `packages/backend/src/users/`, `packages/backend/src/db/migrations/004_simplify_timezones.sql`; web `apps/web/src/lib/timezones.ts`; Android `util/TimeUtils.kt`. | Core correctness requirement. |
+| Memos or Keep, reorder, and memo-to-event conversion | TimeTree documents shared Keep or memo behavior and conversion from a memo into a dated event. **Free.** [TT-1](https://timetreeapp.com/intl/en/) [TT-2](https://support.timetreeapp.com/hc/en-us) | **Partial.** Shared memo CRUD: `packages/backend/src/memos/`; web `components/keep/KeepPanel.tsx`; Android `ui/keep/KeepScreen.kt`. Manual reorder and both memo-to-event and event-to-memo conversion flows are absent. | Reorder and conversion are optional UX work. |
+| To-do lists and checklists | TimeTree officially supports To-Do Lists attached to events and memos. **Free.** [TT-7](https://support.timetreeapp.com/hc/en-us/articles/900001090463-How-to-add-To-Do-List) | **Partial extension.** TimeLeaf has standalone shared tasks, subtasks, and task comments in `packages/backend/src/tasks/`, web `TaskBoard.tsx`, and Android task UI. It has no embedded event or memo checklist. | Keep standalone tasks as an extension; embedded checklist parity is optional. |
+| Shared photo albums | TimeTree shared photo albums are a **Free/core** calendar capability, distinct from Premium event file attachments. [TT-2](https://support.timetreeapp.com/hc/en-us) | **Partial.** Event attachments exist in `packages/backend/src/attachments/`, web `EventEditorDialog.tsx`, and Android event detail; no shared album or gallery model exists. | The concept excludes photo albums as a required feature. |
+| Stickers | Sticker or animated decoration is a TimeTree client feature. **Free, platform specific**. [TT-2](https://support.timetreeapp.com/hc/en-us) | **Out of scope.** No sticker model or renderer. | Explicitly excluded by the concept. |
+| Event Scan | TimeTree Event Scan is a scan-assisted event entry workflow. **Platform and rollout specific; official plan entitlement must be checked at release time.** [TT-5](https://timetreeapp.com/intl/en/news/) [TT-6](https://play.google.com/store/apps/details?id=works.jubilee.timetree) | **Absent.** No camera, OCR, or scan ingestion path. | Not required by the concept. |
+| Email invitations, invite links, QR, and expiry | Email invitation is core private-calendar sharing. Link, QR, and expiry options are documented in TimeTree invitation flows where available. **Free, client-specific controls.** [TT-2](https://support.timetreeapp.com/hc/en-us) | **Partial.** Email invitation and acceptance: `packages/backend/src/calendars/calendars.routes.ts`; web `components/members/InviteInbox.tsx`; Android `data/repository/InvitesRepository.kt`. No public invite link, QR, or expiry. | Email flow is core; link/QR/expiry are optional. |
+| Calendar and member limits | At this 2026-07-31 audit cutoff, official TimeTree limits are **20 calendars** and **500 members per calendar**; limits can change by plan or product policy. [TT-2](https://support.timetreeapp.com/hc/en-us) [TT-3](https://timetreeapp.com/intl/en/premium) | **Absent by design.** No product quota layer; PostgreSQL capacity and host resources define practical limits. | Self-hosted deployment decision, not a missing required feature. |
+| Virtual members | TimeTree officially announced virtual members, including birthday-oriented use. **Free product feature.** [TT-8](https://timetreeapp.com/intl/en/newsroom/2024-07-16/veirtual-member-released) | **Absent.** `calendar_members` references real `users`; there is no non-login or birthday virtual-member model. | Missing optional collaboration capability; do not confuse it with TimeLeaf RSVP. |
+| Public calendars, follow, copy, embed, administrator tools, and analytics | **Public Calendar** is a distinct TimeTree publishing surface with follow/share/embed and publisher tooling where offered. [TT-4](https://timetreeapp.com/intl/en/public-calendar) | **Out of scope.** No public ACL, follower model, embed renderer, publisher administration, or analytics in TimeLeaf. | Explicit concept exclusion; never report as a required private-calendar gap. |
+| Event comments and chat | Shared event conversation is a core social calendar workflow. **Free**. [TT-1](https://timetreeapp.com/intl/en/) [TT-2](https://support.timetreeapp.com/hc/en-us) | **Implemented.** `packages/backend/src/events/event-comments.*`; web `EventDetailDialog.tsx`; Android `ui/event/EventDetailScreen.kt`. | Core parity target. |
+| Activity feed | TimeTree activity/change history is a calendar UX feature. **Free, client specific.** [TT-2](https://support.timetreeapp.com/hc/en-us) | **Absent.** SSE change delivery exists in `packages/backend/src/sync/`, but no persisted activity-feed model or UI. | Optional; concept lists it as later work. |
+| Reactions | Event reactions are a social interaction control. **Free, client specific.** [TT-2](https://support.timetreeapp.com/hc/en-us) | **Implemented.** `packages/backend/src/events/event-reactions.*`; web `EventDetailDialog.tsx`; Android `data/repository/ReactionsRepository.kt`. | Parity improvement. |
+| Reminder, update, and message notifications | TimeTree supplies event reminders and calendar/message updates. **Free; delivery depends on device notification permission.** [TT-2](https://support.timetreeapp.com/hc/en-us) | **Partial.** Due task and recurring event dispatch: `packages/backend/src/notifications/reminder-dispatcher.ts`; inbox: `notifications.*`; web `NotificationBell.tsx`; Android `notifications/` and `push/`. Event/comment SSE exists, but a complete update/message notification policy is not yet modeled. | Reminder delivery is implemented; broader policy remains optional. |
+| External calendars | TimeTree supports connected/imported external calendars on supported clients. **Platform specific.** [TT-2](https://support.timetreeapp.com/hc/en-us) | **Partial platform extension.** Android device-calendar import/overlay: `android/app/src/main/kotlin/com/timeleaf/data/devicecal/`; no backend Google/iCal sync. | The concept explicitly excludes third-party calendar sync. |
+| Android and iOS widgets | TimeTree provides mobile widgets according to platform support. **Platform specific.** [TT-6](https://play.google.com/store/apps/details?id=works.jubilee.timetree) | **Android implemented; iOS absent.** Android `ui/widgets/AgendaWidget.kt`, `MonthCalendarWidget.kt`, `QuickAddWidget.kt`. | Android scope only; iOS is not a TimeLeaf client. |
+| Apple Watch | TimeTree offers Apple Watch support where documented. **iOS/watchOS specific.** [TT-6](https://apps.apple.com/app/timetree-shared-calendar/id835534296) | **Out of scope.** No Apple-platform project. | Do not count against Android/web scope. |
+| Web and tablet clients | TimeTree has web and tablet-capable experiences. **Platform specific.** [TT-1](https://timetreeapp.com/intl/en/) [TT-6](https://apps.apple.com/app/timetree-shared-calendar/id835534296) | **Web implemented** in `apps/web/`; Compose Android screens are the tablet-capable mobile client, but no separate tablet layout audit is claimed. | Web is in scope; tablet polish is follow-up. |
+| Email/password authentication | TimeTree account login supports email-based account workflows. **Free.** [TT-2](https://support.timetreeapp.com/hc/en-us) | **Implemented.** Argon2id, RS256 access tokens, refresh-cookie rotation: `packages/backend/src/auth/`; web auth routes/pages; Android `data/auth/SessionStore.kt`. | Core security requirement. |
+| Social login | TimeTree may expose provider login depending on client/region. **Platform/account specific.** [TT-2](https://support.timetreeapp.com/hc/en-us) | **Absent.** No OAuth/OIDC provider integration. | Not required by the concept. |
+| Device transfer | TimeTree documents account and device-transfer workflows. **Platform/account specific.** [TT-2](https://support.timetreeapp.com/hc/en-us) | **Partial.** Normal TimeLeaf account login on another device accesses server-held calendars and data through the existing auth/sync flow; there is no separate transfer wizard or export flow. | Ordinary account sign-in already covers data portability. |
+| Account deletion | TimeTree supplies account deletion/support workflows. **Free account lifecycle.** [TT-2](https://support.timetreeapp.com/hc/en-us) | **Implemented backend; UI partial.** `packages/backend/src/users/users.routes.ts` and `users.service.ts`; settings clients need a dedicated deletion UX audit. | Keep endpoint covered by auth/retention policy. |
+| No advertising | **Premium** includes ad-free use. [TT-3](https://timetreeapp.com/intl/en/premium) | **Extension.** TimeLeaf is self-hosted and has no advertising subsystem. | Not a tier to reproduce. |
+| File attachments | **Premium** benefit in TimeTree product material. [TT-3](https://timetreeapp.com/intl/en/premium) | **Implemented extension.** Local attachment storage, authorization, and clients are in `packages/backend/src/attachments/`, web editor, and Android event detail. | Existing capability; photo albums remain excluded. |
+| Vertical and hourly calendar view | TimeTree offers a Premium vertical-view benefit. [TT-3](https://timetreeapp.com/intl/en/premium) | **Implemented.** Web `CalendarClient.tsx` provides `timeGridWeek`, `timeGridThreeDay`, and `timeGridDay`; Android provides `ui/calendar/WeekView.kt`. | Existing capability; no new Premium tier is implied. |
+| Pinning | **Premium** event pinning benefit. [TT-3](https://timetreeapp.com/intl/en/premium) | **Implemented extension.** `events.pinned`, migration `011_event_pinned.sql`, web pinned sort, Android event model. | Existing local enhancement. |
+| Premium support | **Premium** support entitlement. [TT-3](https://timetreeapp.com/intl/en/premium) | **Not applicable.** Self-hosted operations are documented in `infrastructure/` and the concept operations section. | No hosted support tier is planned. |
+
+## TimeLeaf extensions and non-requirements
+
+### Explicit TimeLeaf extensions
+
+1. **RSVP and attendee records are a TimeLeaf extension.** The API has real attendee listing and response endpoints in `packages/backend/src/events/events.routes.ts`, the shared attendee schemas in `packages/shared/src/schemas/event.schema.ts`, and member-safe validation in `events.service.ts`. No official TimeTree source in the source set confirmed a standalone RSVP or attendee-list feature with this contract. Do not describe RSVP as confirmed TimeTree parity.
+2. **Optimistic-lock conflict handling** is a TimeLeaf extension: `version` based event/task writes, `ConflictError`, Android mutation queue, and web `ConflictDialog.tsx` are deliberate offline-safe behavior.
+3. **Shared tasks, subtasks, and task comments** are TimeLeaf collaboration features, not a confirmed TimeTree feature requirement.
+4. **Self-hosting, local PostgreSQL, Caddy, backup/restore, and no advertising** are TimeLeaf product differentiators.
+5. **Local event attachments** are implemented beyond the concept baseline. They are not evidence that photo albums or a Premium tier must be built.
+
+### Intentional exclusions that must not be converted into defects
+
+The concept explicitly excludes public calendars, third-party calendar sync, photo albums/file-storage dependency as a required scope, stickers, advertising, and a Premium tier. Apple Watch and iOS-specific work are outside the agreed Android/web stack. These rows remain visible in the matrix for product awareness, but they are not implementation acceptance criteria.
+
+## Current backend/shared audit notes
+
+This audit aligns the matrix with the code rather than the former proposal document:
+
+- Event responses now carry `reminder_offsets`; create and update reject `end_at <= start_at` before the database check. See `packages/shared/src/schemas/event.schema.ts` and `packages/backend/src/events/events.service.ts`.
+- Attendee list and mutation authorization are member-safe. A target must be an accepted member of the event calendar; unauthorized event reads remain membership-protected.
+- Reminder delivery has durable claim/retry state in migration `packages/backend/src/db/migrations/012_recurrence_and_reminder_delivery.sql` and lifecycle startup in `packages/backend/src/server.ts`.
+- Public Calendar, social login, QR invite links, and provider calendar sync have no hidden backend placeholder. Virtual members and platform holiday feeds are documented gaps, not falsely marked complete.

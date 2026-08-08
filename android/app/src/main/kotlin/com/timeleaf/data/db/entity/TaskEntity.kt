@@ -21,4 +21,19 @@ data class TaskEntity(
     val isDeleted: Boolean = false,
     val createdAt: Instant,
     val updatedAt: Instant,
+    /** RFC 5545 RRULE string. */
+    val recurrenceRule: String? = null,
+    /** Optional series end; cached for range queries. */
+    val recurrenceUntil: Instant? = null,
+    /** Set for single-occurrence overrides from a recurring series. */
+    val parentTaskId: String? = null,
+    /** Minute offsets at which a reminder should fire before [dueDate]. */
+    val reminderOffsets: List<Int> = emptyList(),
+    /**
+     * Edit scope forwarded to PATCH body on flush.
+     * One of `this`, `this_and_future`, `all`.
+     */
+    val pendingScope: String = "this",
+    /** Original due_date used for recurring partial-scope edits/deletes. */
+    val pendingOccurrenceDueDate: String? = null,
 )

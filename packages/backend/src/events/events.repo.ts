@@ -16,6 +16,7 @@ export interface DbEvent {
   recurrence_until: Date | null;
   parent_event_id: string | null;
   status: string;
+  pinned: boolean;
   version: number;
   created_at: Date;
   updated_at: Date;
@@ -46,7 +47,7 @@ export async function listEvents(params: {
         (start_at >= ${params.start} AND start_at < ${params.end})
         OR (end_at > ${params.start} AND end_at <= ${params.end})
         OR (start_at <= ${params.start} AND end_at >= ${params.end})
-        OR recurrence_rule IS NOT NULL
+        OR (recurrence_rule IS NOT NULL AND (recurrence_until IS NULL OR recurrence_until >= ${params.start}))
       )
     ORDER BY start_at ASC
   `;
@@ -56,6 +57,31 @@ export async function findEventById(id: string): Promise<DbEvent | null> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`SELECT * FROM events WHERE id = ${id} AND deleted_at IS NULL LIMIT 1`;
   return rows[0] ?? null;
+}
+
+/**
+ * Case-insensitive substring search over title, description, and location
+ * across the given calendars, excluding soft-deleted events.
+ */
+export async function searchEvents(params: {
+  calendarIds: string[];
+  query: string;
+  limit: number;
+}): Promise<DbEvent[]> {
+  const sql = getDb();
+  const needle = params.query.toLowerCase();
+  return sql<DbEvent[]>`
+    SELECT * FROM events
+    WHERE calendar_id = ANY(${params.calendarIds}::uuid[])
+      AND deleted_at IS NULL
+      AND (
+        strpos(lower(title), ${needle}) > 0
+        OR strpos(lower(COALESCE(description, '')), ${needle}) > 0
+        OR strpos(lower(COALESCE(location, '')), ${needle}) > 0
+      )
+    ORDER BY start_at DESC
+    LIMIT ${params.limit}
+  `;
 }
 
 export async function createEvent(params: {
@@ -73,15 +99,16 @@ export async function createEvent(params: {
   recurrence_rule?: string | null;
   recurrence_until?: Date | null;
   status?: string;
+  pinned?: boolean;
 }): Promise<DbEvent> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`
-    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status)
+    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, pinned)
     VALUES (
       ${params.calendar_id}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
       ${params.start_at}, ${params.end_at}, ${params.all_day ?? false},
       ${params.location ?? null}, ${params.label_color ?? null}, ${params.url ?? null}, ${params.recurrence_rule ?? null}, ${params.recurrence_until ?? null},
-      ${params.status ?? 'confirmed'}
+      ${params.status ?? 'confirmed'}, ${params.pinned ?? false}
     )
     RETURNING *
   `;
@@ -104,6 +131,7 @@ export async function updateEventWithVersionCheck(
     recurrence_rule?: string | null;
     recurrence_until?: Date | null;
     status?: string;
+    pinned?: boolean;
   },
 ): Promise<DbEvent | null> {
   const sql = getDb();
@@ -121,6 +149,7 @@ export async function updateEventWithVersionCheck(
       recurrence_rule = CASE WHEN ${params.recurrence_rule !== undefined}::boolean THEN ${params.recurrence_rule ?? null} ELSE recurrence_rule END,
       recurrence_until = CASE WHEN ${params.recurrence_until !== undefined}::boolean THEN ${params.recurrence_until ?? null} ELSE recurrence_until END,
       status = COALESCE(${params.status ?? null}, status),
+      pinned = CASE WHEN ${params.pinned !== undefined}::boolean THEN ${params.pinned ?? false} ELSE pinned END,
       version = version + 1,
       updated_at = now()
     WHERE id = ${id} AND version = ${version} AND deleted_at IS NULL
@@ -154,6 +183,25 @@ export async function appendRecurrenceException(eventId: string, occurrenceStart
         updated_at = now()
     WHERE id = ${eventId} AND deleted_at IS NULL
   `;
+}
+
+/** Atomically records an EXDATE only when the client version is current. */
+export async function appendRecurrenceExceptionWithVersionCheck(
+  eventId: string,
+  occurrenceStart: Date,
+  version: number,
+): Promise<DbEvent | null> {
+  const sql = getDb();
+  const rows = await sql<DbEvent[]>`
+    UPDATE events
+    SET recurrence_exceptions =
+          (SELECT ARRAY(SELECT DISTINCT unnest(array_append(COALESCE(recurrence_exceptions, '{}'), ${occurrenceStart}::timestamptz)))),
+        version = version + 1,
+        updated_at = now()
+    WHERE id = ${eventId} AND version = ${version} AND deleted_at IS NULL
+    RETURNING *
+  `;
+  return rows[0] ?? null;
 }
 
 export async function truncateRecurrence(eventId: string, until: Date): Promise<void> {
@@ -283,9 +331,31 @@ export async function listOverridesByParent(parentId: string, includeDeleted = f
 export async function upsertEventReminders(eventId: string, userId: string, offsets: number[]): Promise<void> {
   const sql = getDb();
   await sql`DELETE FROM event_reminders WHERE event_id = ${eventId} AND user_id = ${userId}`;
-  if (offsets.length === 0) return;
-  const rows = offsets.map((offset_min) => ({ event_id: eventId, user_id: userId, offset_min }));
+  const uniqueOffsets = [...new Set(offsets)];
+  if (uniqueOffsets.length === 0) return;
+  const rows = uniqueOffsets.map((offset_min) => ({ event_id: eventId, user_id: userId, offset_min }));
   await sql`INSERT INTO event_reminders ${sql(rows)}`;
+}
+
+export async function listEventReminderOffsets(eventId: string, userId: string): Promise<number[]> {
+  const sql = getDb();
+  const rows = await sql<{ offset_min: number }[]>`
+    SELECT offset_min
+    FROM event_reminders
+    WHERE event_id = ${eventId} AND user_id = ${userId}
+    ORDER BY offset_min ASC
+  `;
+  return rows.map((row) => Number(row.offset_min));
+}
+
+export async function listAttendeesByEvent(eventId: string): Promise<DbEventAttendee[]> {
+  const sql = getDb();
+  return sql<DbEventAttendee[]>`
+    SELECT id, event_id, user_id, response_status, created_at, updated_at
+    FROM event_attendees
+    WHERE event_id = ${eventId}
+    ORDER BY created_at ASC
+  `;
 }
 
 export async function addAttendee(params: {

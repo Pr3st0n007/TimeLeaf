@@ -104,7 +104,6 @@ function parseValue(value: string | null | undefined, start: Date): { spec: Spec
     }
 
     const byweekday = (Array.isArray(o.byweekday) ? o.byweekday : o.byweekday ? [o.byweekday] : []) as Weekday[];
-    const bysetpos = Array.isArray(o.bysetpos) ? o.bysetpos[0] : (o.bysetpos as number | undefined);
     const bymonthday = Array.isArray(o.bymonthday) ? o.bymonthday[0] : (o.bymonthday as number | undefined);
     const bymonth = Array.isArray(o.bymonth) ? o.bymonth[0] : (o.bymonth as number | undefined);
 

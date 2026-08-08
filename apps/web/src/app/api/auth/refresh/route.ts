@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import { resolveInternalApiUrl } from '@/lib/internal-api-url';
 
 export async function POST() {
   const cookieStore = await cookies();
@@ -9,11 +10,7 @@ export async function POST() {
     return NextResponse.json({ error: 'No refresh token' }, { status: 401 });
   }
 
-  // Server-side URL — see ../login/route.ts for the rationale.
-  const apiUrl =
-    process.env['INTERNAL_API_URL'] ??
-    process.env['NEXT_PUBLIC_API_URL'] ??
-    'http://backend:3000';
+  const apiUrl = resolveInternalApiUrl();
   const res = await fetch(`${apiUrl}/api/v1/auth/refresh`, {
     method: 'POST',
     headers: { Cookie: `refresh_token=${refreshToken}` },

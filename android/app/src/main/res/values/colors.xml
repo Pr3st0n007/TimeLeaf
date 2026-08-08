@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#2F855A</color>
+    <!-- TimeTree-Green accent used to tint the small reminder notification icon. -->
+    <color name="timetree_green">#2F855A</color>
 </resources>

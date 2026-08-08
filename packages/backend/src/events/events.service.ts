@@ -1,7 +1,7 @@
 import { RRule } from 'rrule';
 import { AppError, ErrorCodes, ConflictError } from '@timeleaf/shared';
 import * as repo from './events.repo.js';
-import { findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
+import { findMemberByCalendarAndUser, listCalendarsForUser } from '../calendars/calendars.repo.js';
 
 function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
   // RRule.fromString silently defaults dtstart to `new Date()` ("today") when the
@@ -9,6 +9,25 @@ function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
   // Force the master event's start_at as the anchor instead.
   const opts = RRule.parseString(ruleString);
   return new RRule({ ...opts, dtstart });
+}
+
+type EventWithReminderOffsets = repo.DbEvent & { reminder_offsets: number[] };
+
+async function withReminderOffsets(event: repo.DbEvent, userId: string): Promise<EventWithReminderOffsets> {
+  return { ...event, reminder_offsets: await repo.listEventReminderOffsets(event.id, userId) };
+}
+
+function assertEndAfterStart(startAt: Date, endAt: Date): void {
+  if (endAt.getTime() <= startAt.getTime()) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, "end_at must be after start_at", 400);
+  }
+}
+
+function throwEventConflict(params: Record<string, unknown>, current: repo.DbEvent | null): never {
+  throw new ConflictError("Version conflict", {
+    your_changes: params,
+    current_server_state: current as unknown as Record<string, unknown>,
+  });
 }
 
 export async function listEvents(userId: string, calendarId: string, start: string, end: string) {
@@ -63,7 +82,7 @@ export async function listEvents(userId: string, calendarId: string, start: stri
       expanded.push(event);
     }
   }
-  return expanded;
+  return Promise.all(expanded.map((event) => withReminderOffsets(event, userId)));
 }
 
 export async function getEvent(id: string, userId: string) {
@@ -71,7 +90,55 @@ export async function getEvent(id: string, userId: string) {
   if (!event) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
   const member = await findMemberByCalendarAndUser(event.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
-  return event;
+  return withReminderOffsets(event, userId);
+}
+
+export async function listEventAttendees(eventId: string, userId: string) {
+  await getEvent(eventId, userId);
+  return repo.listAttendeesByEvent(eventId);
+}
+
+export async function addEventAttendee(eventId: string, userId: string, attendeeUserId: string) {
+  const event = await getEvent(eventId, userId);
+  const targetMember = await findMemberByCalendarAndUser(event.calendar_id, attendeeUserId);
+  if (!targetMember || !targetMember.accepted_at) {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Calendar member not found", 404);
+  }
+  return repo.addAttendee({ event_id: event.id, user_id: attendeeUserId });
+}
+
+export async function updateOwnEventAttendance(
+  eventId: string,
+  userId: string,
+  responseStatus: string,
+) {
+  await getEvent(eventId, userId);
+  const attendee = await repo.updateAttendeeResponse(eventId, userId, responseStatus);
+  if (!attendee) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Attendee not found", 404);
+  return attendee;
+}
+
+export const SEARCH_MAX_LIMIT = 50;
+export const SEARCH_DEFAULT_LIMIT = 20;
+
+/**
+ * Case-insensitive substring search over title, description, and location
+ * across all calendars the user is an accepted member of.
+ */
+export async function searchEvents(userId: string, query: string, limit: number) {
+  const trimmed = query.trim();
+  if (trimmed.length === 0) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'query must not be empty', 400);
+  }
+  const cap = Math.min(Math.max(1, Math.floor(limit)), SEARCH_MAX_LIMIT);
+  const calendars = await listCalendarsForUser(userId);
+  if (calendars.length === 0) return [];
+  const events = await repo.searchEvents({
+    calendarIds: calendars.map((c) => c.id),
+    query: trimmed,
+    limit: cap,
+  });
+  return Promise.all(events.map((event) => withReminderOffsets(event, userId)));
 }
 
 export async function createEvent(userId: string, params: {
@@ -87,10 +154,12 @@ export async function createEvent(userId: string, params: {
   recurrence_rule?: string | null;
   recurrence_until?: string | null;
   status?: string;
+  pinned?: boolean;
   reminder_offsets?: number[];
 }) {
   const member = await findMemberByCalendarAndUser(params.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
+  assertEndAfterStart(new Date(params.start_at), new Date(params.end_at));
   const event = await repo.createEvent({
     calendar_id: params.calendar_id,
     created_by: userId,
@@ -105,11 +174,12 @@ export async function createEvent(userId: string, params: {
     recurrence_rule: params.recurrence_rule,
     recurrence_until: params.recurrence_until ? new Date(params.recurrence_until) : null,
     status: params.status,
+    pinned: params.pinned,
   });
   if (params.reminder_offsets && params.reminder_offsets.length > 0) {
     await repo.upsertEventReminders(event.id, userId, params.reminder_offsets);
   }
-  return event;
+  return withReminderOffsets(event, userId);
 }
 
 export async function updateEvent(
@@ -117,107 +187,56 @@ export async function updateEvent(
   userId: string,
   version: number,
   params: Record<string, unknown>,
-  scope: string = 'this',
+  scope: string = "this",
   occurrenceStartIso?: string,
 ) {
   const existing = await repo.findEventById(id);
-  if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
+  if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Event not found", 404);
   const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
-  if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
+  if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
 
-  // If the user is moving the event to a different calendar, they must also
-  // be an accepted member of the target calendar. We only allow the move on
-  // the 'all' scope (or non-recurring events) — moving a single occurrence
-  // out of a series to another calendar would silently dissociate it from
-  // its master and is not a documented use case here.
-  const targetCalendarId = typeof params.calendar_id === 'string' ? params.calendar_id : undefined;
+  const targetCalendarId = typeof params.calendar_id === "string" ? params.calendar_id : undefined;
   if (targetCalendarId && targetCalendarId !== existing.calendar_id) {
-    if (scope !== 'all' && (existing.recurrence_rule || existing.parent_event_id)) {
+    if (scope !== "all" && (existing.recurrence_rule || existing.parent_event_id)) {
       throw new AppError(
         ErrorCodes.VALIDATION_ERROR,
-        'Changing the calendar is only supported for the entire series.',
+        "Changing the calendar is only supported for the entire series.",
         400,
       );
     }
     const targetMember = await findMemberByCalendarAndUser(targetCalendarId, userId);
     if (!targetMember || !targetMember.accepted_at) {
-      throw new AppError(ErrorCodes.FORBIDDEN, 'You are not a member of the target calendar', 403);
+      throw new AppError(ErrorCodes.FORBIDDEN, "You are not a member of the target calendar", 403);
     }
   } else {
-    // Drop a no-op calendar_id so it never reaches the repo update params.
     delete params.calendar_id;
   }
 
-  // If the user clicked a single-occurrence override (parent_event_id set, no
-  // recurrence_rule of its own) and chose a series-wide scope, redirect the
-  // operation to the parent master so "ab diesem Termin" / "komplette Serie"
-  // do what the user expects. The override's own start_at acts as the
-  // occurrence boundary.
-  if (existing.parent_event_id && !existing.recurrence_rule && scope !== 'this') {
+  if (existing.parent_event_id && !existing.recurrence_rule && scope !== "this") {
+    if (existing.version !== version) throwEventConflict(params, existing);
     const parent = await repo.findEventById(existing.parent_event_id);
-    if (parent && parent.recurrence_rule) {
-      const overrideStartIso = typeof existing.start_at === 'string'
-        ? existing.start_at
-        : new Date(existing.start_at).toISOString();
+    if (parent?.recurrence_rule) {
+      const overrideStartIso = new Date(existing.start_at).toISOString();
       return updateEvent(parent.id, userId, parent.version, params, scope, occurrenceStartIso ?? overrideStartIso);
     }
   }
 
-  // Apply recurrence-aware scope logic for recurring events
-  if (existing.recurrence_rule && scope !== 'all') {
-    // The original occurrence date (before any time change) is needed to suppress
-    // the un-modified instance from the expanded series. The client passes it via
-    // the `occurrence_start` query param; fall back to the new start_at (or the
-    // master's start_at) for legacy callers.
+  if (existing.recurrence_rule && scope !== "all") {
     const originalOccurrence = occurrenceStartIso
       ? new Date(occurrenceStartIso)
       : params.start_at
         ? new Date(params.start_at as string)
         : new Date(existing.start_at);
-    const newStart = params.start_at
-      ? new Date(params.start_at as string)
-      : originalOccurrence;
+    const newStart = params.start_at ? new Date(params.start_at as string) : originalOccurrence;
     const duration = new Date(existing.end_at).getTime() - new Date(existing.start_at).getTime();
+    const newEnd = params.end_at
+      ? new Date(params.end_at as string)
+      : new Date(newStart.getTime() + duration);
+    assertEndAfterStart(newStart, newEnd);
 
-    if (scope === 'this') {
-      // Create a single-occurrence child override anchored at the (possibly new)
-      // start time. The override's start_at is what FullCalendar renders, while
-      // the original occurrence date is added to the master's EXDATE list so we
-      // don't render both the calculated occurrence AND the override.
-      const overrideEnd = params.end_at
-        ? new Date(params.end_at as string)
-        : new Date(newStart.getTime() + duration);
-      const created = await repo.createEvent({
-        calendar_id: existing.calendar_id,
-        created_by: userId,
-        parent_event_id: id,
-        title: (params.title as string | undefined) ?? existing.title,
-        description: (params.description as string | null | undefined) ?? existing.description,
-        start_at: newStart,
-        end_at: overrideEnd,
-        all_day: (params.all_day as boolean | undefined) ?? existing.all_day,
-        location: (params.location as string | null | undefined) ?? existing.location,
-        label_color: (params.label_color as string | null | undefined) ?? existing.label_color,
-        url: (params.url as string | null | undefined) ?? existing.url,
-        recurrence_rule: null,
-        recurrence_until: null,
-        status: (params.status as string | undefined) ?? existing.status,
-      });
-      // EXDATE the original occurrence so it isn't rendered alongside the override.
-      // Without this, changing the time of a single occurrence produces a duplicate:
-      // the un-modified expansion at the old time AND the override at the new time.
-      await repo.appendRecurrenceException(id, originalOccurrence);
-      return created;
-    }
-
-    if (scope === 'this_and_future') {
-      // Truncate the parent's recurrence one millisecond before this occurrence,
-      // then create a new series starting from this occurrence with the updated fields.
-      const truncateAt = new Date(originalOccurrence.getTime() - 1);
-      await repo.updateEventWithVersionCheck(id, version, { recurrence_until: truncateAt });
-      const newEnd = params.end_at
-        ? new Date(params.end_at as string)
-        : new Date(newStart.getTime() + duration);
+    if (scope === "this") {
+      const master = await repo.appendRecurrenceExceptionWithVersionCheck(id, originalOccurrence, version);
+      if (!master) throwEventConflict(params, await repo.findEventById(id));
       const created = await repo.createEvent({
         calendar_id: existing.calendar_id,
         created_by: userId,
@@ -230,25 +249,60 @@ export async function updateEvent(
         location: (params.location as string | null | undefined) ?? existing.location,
         label_color: (params.label_color as string | null | undefined) ?? existing.label_color,
         url: (params.url as string | null | undefined) ?? existing.url,
-        recurrence_rule: (params.recurrence_rule as string | null | undefined) ?? existing.recurrence_rule,
-        recurrence_until: existing.recurrence_until,
+        recurrence_rule: null,
+        recurrence_until: null,
         status: (params.status as string | undefined) ?? existing.status,
+        pinned: (params.pinned as boolean | undefined) ?? existing.pinned,
       });
-      // Re-parent any single-occurrence overrides that fell into the new
-      // sub-series so the user's prior customizations (e.g. time changes for
-      // specific days) are preserved on the new master.
+      const offsets = Array.isArray(params.reminder_offsets)
+        ? params.reminder_offsets as number[]
+        : await repo.listEventReminderOffsets(existing.id, userId);
+      await repo.upsertEventReminders(created.id, userId, offsets);
+      return withReminderOffsets(created, userId);
+    }
+
+    if (scope === "this_and_future") {
+      const truncateAt = new Date(originalOccurrence.getTime() - 1);
+      const master = await repo.updateEventWithVersionCheck(id, version, { recurrence_until: truncateAt });
+      if (!master) throwEventConflict(params, await repo.findEventById(id));
+      const created = await repo.createEvent({
+        calendar_id: existing.calendar_id,
+        created_by: userId,
+        parent_event_id: null,
+        title: (params.title as string | undefined) ?? existing.title,
+        description: (params.description as string | null | undefined) ?? existing.description,
+        start_at: newStart,
+        end_at: newEnd,
+        all_day: (params.all_day as boolean | undefined) ?? existing.all_day,
+        location: (params.location as string | null | undefined) ?? existing.location,
+        label_color: (params.label_color as string | null | undefined) ?? existing.label_color,
+        url: (params.url as string | null | undefined) ?? existing.url,
+        recurrence_rule: (params.recurrence_rule as string | null | undefined) ?? existing.recurrence_rule,
+        recurrence_until: params.recurrence_until !== undefined
+          ? params.recurrence_until ? new Date(params.recurrence_until as string) : null
+          : existing.recurrence_until,
+        status: (params.status as string | undefined) ?? existing.status,
+        pinned: (params.pinned as boolean | undefined) ?? existing.pinned,
+      });
       await repo.reparentOverrides(id, created.id, originalOccurrence);
-      return created;
+      const offsets = Array.isArray(params.reminder_offsets)
+        ? params.reminder_offsets as number[]
+        : await repo.listEventReminderOffsets(existing.id, userId);
+      await repo.upsertEventReminders(created.id, userId, offsets);
+      return withReminderOffsets(created, userId);
     }
   }
 
-  // 'all' scope or non-recurring: update the master event directly
+  const startAt = params.start_at ? new Date(params.start_at as string) : new Date(existing.start_at);
+  const endAt = params.end_at ? new Date(params.end_at as string) : new Date(existing.end_at);
+  assertEndAfterStart(startAt, endAt);
+
   const updateParams: Parameters<typeof repo.updateEventWithVersionCheck>[2] = {};
   if (params.calendar_id !== undefined) updateParams.calendar_id = params.calendar_id as string;
   if (params.title !== undefined) updateParams.title = params.title as string;
   if (params.description !== undefined) updateParams.description = params.description as string | null;
-  if (params.start_at !== undefined) updateParams.start_at = new Date(params.start_at as string);
-  if (params.end_at !== undefined) updateParams.end_at = new Date(params.end_at as string);
+  if (params.start_at !== undefined) updateParams.start_at = startAt;
+  if (params.end_at !== undefined) updateParams.end_at = endAt;
   if (params.all_day !== undefined) updateParams.all_day = params.all_day as boolean;
   if (params.location !== undefined) updateParams.location = params.location as string | null;
   if (params.label_color !== undefined) updateParams.label_color = params.label_color as string | null;
@@ -256,19 +310,14 @@ export async function updateEvent(
   if (params.recurrence_rule !== undefined) updateParams.recurrence_rule = params.recurrence_rule as string | null;
   if (params.recurrence_until !== undefined) updateParams.recurrence_until = params.recurrence_until ? new Date(params.recurrence_until as string) : null;
   if (params.status !== undefined) updateParams.status = params.status as string;
+  if (params.pinned !== undefined) updateParams.pinned = params.pinned as boolean;
 
   const updated = await repo.updateEventWithVersionCheck(id, version, updateParams);
-  if (!updated) {
-    const current = await repo.findEventById(id);
-    throw new ConflictError('Version conflict', {
-      your_changes: params,
-      current_server_state: current as unknown as Record<string, unknown>,
-    });
-  }
+  if (!updated) throwEventConflict(params, await repo.findEventById(id));
   if (Array.isArray(params.reminder_offsets)) {
     await repo.upsertEventReminders(updated.id, userId, params.reminder_offsets as number[]);
   }
-  return updated;
+  return withReminderOffsets(updated, userId);
 }
 
 export async function deleteEvent(
@@ -372,7 +421,7 @@ export async function restoreOccurrences(
     await repo.extendRecurrenceUntil(master.id, to);
   }
   const updated = await repo.findEventById(master.id);
-  return updated ?? master;
+  return withReminderOffsets(updated ?? master, userId);
 }
 
 /**
@@ -410,6 +459,7 @@ export async function duplicateEvent(id: string, userId: string): Promise<repo.D
     recurrence_rule: isSeriesMaster ? source.recurrence_rule : null,
     recurrence_until: isSeriesMaster ? source.recurrence_until : null,
     status: source.status,
+    pinned: source.pinned,
   });
 
   if (isSeriesMaster) {
@@ -430,9 +480,10 @@ export async function duplicateEvent(id: string, userId: string): Promise<repo.D
         recurrence_rule: null,
         recurrence_until: null,
         status: ov.status,
+        pinned: ov.pinned,
       });
     }
   }
 
-  return created;
+  return withReminderOffsets(created, userId);
 }

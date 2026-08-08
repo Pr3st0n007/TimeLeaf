@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/glo
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
+import { loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
@@ -20,14 +21,6 @@ beforeEach(async () => {
   await cleanupTestDb();
 });
 
-async function loginAndGetToken(email: string, password: string): Promise<string> {
-  const res = await app.inject({
-    method: 'POST', url: '/api/v1/auth/login',
-    payload: { email, password },
-  });
-  return JSON.parse(res.body).data.access_token;
-}
-
 async function createCalendar(token: string, name: string): Promise<string> {
   const res = await app.inject({
     method: 'POST', url: '/api/v1/calendars',
@@ -40,7 +33,7 @@ async function createCalendar(token: string, name: string): Promise<string> {
 describe('Events', () => {
   it('creates and updates an event with label color and url', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -78,7 +71,7 @@ describe('Events', () => {
 
   it('rejects invalid label color', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -97,7 +90,7 @@ describe('Events', () => {
 
   it('creates an event with reminder_offsets', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -117,7 +110,7 @@ describe('Events', () => {
 
   it('rejects reminder_offsets with more than 3 entries', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -136,7 +129,7 @@ describe('Events', () => {
 
   it('creates and retrieves an event', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -162,7 +155,7 @@ describe('Events', () => {
 
   it('returns 409 on version conflict', async () => {
     const user = await createTestUser();
-    const token = await loginAndGetToken(user.email, user.password);
+    const token = await loginAndGetToken(app, user.username, user.password);
     const calId = await createCalendar(token, 'Work');
 
     const create = await app.inject({
@@ -188,5 +181,163 @@ describe('Events', () => {
     expect(body.error.code).toBe('CONFLICT');
     expect(body.error.details.your_changes).toBeDefined();
     expect(body.error.details.current_server_state).toBeDefined();
+  });
+});
+
+
+describe("Event reminders, attendees, and scoped optimistic locking", () => {
+  it("round-trips reminder offsets and rejects an invalid event range before persistence", async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const calId = await createCalendar(token, "Work");
+
+    const invalid = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers: { authorization: ["Bearer", token].join(" ") },
+      payload: {
+        calendar_id: calId,
+        title: "Invalid range",
+        start_at: "2026-07-01T10:00:00Z",
+        end_at: "2026-07-01T10:00:00Z",
+      },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers: { authorization: ["Bearer", token].join(" ") },
+      payload: {
+        calendar_id: calId,
+        title: "Reminder response",
+        start_at: "2026-07-02T10:00:00Z",
+        end_at: "2026-07-02T11:00:00Z",
+        reminder_offsets: [60, 15],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const event = JSON.parse(created.body).data;
+    expect(event.reminder_offsets).toEqual([15, 60]);
+
+    const fetched = await app.inject({
+      method: "GET",
+      url: `/api/v1/events/${event.id}`,
+      headers: { authorization: ["Bearer", token].join(" ") },
+    });
+    expect(JSON.parse(fetched.body).data.reminder_offsets).toEqual([15, 60]);
+  });
+
+  it("lists attendees and only allows accepted calendar members to be added", async () => {
+    const owner = await createTestUser();
+    const member = await createTestUser();
+    const outsider = await createTestUser();
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    const outsiderToken = await loginAndGetToken(app, outsider.username, outsider.password);
+    const calId = await createCalendar(ownerToken, "Family");
+    const eventResponse = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: {
+        calendar_id: calId,
+        title: "Attendee event",
+        start_at: "2026-07-03T10:00:00Z",
+        end_at: "2026-07-03T11:00:00Z",
+      },
+    });
+    const eventId = JSON.parse(eventResponse.body).data.id;
+
+    const invite = await app.inject({
+      method: "POST",
+      url: `/api/v1/calendars/${calId}/invites`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { username: member.username },
+    });
+    const inviteId = JSON.parse(invite.body).data.id;
+
+    const pendingAdd = await app.inject({
+      method: "POST",
+      url: `/api/v1/events/${eventId}/attendees`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { user_id: member.id },
+    });
+    expect(pendingAdd.statusCode).toBe(404);
+
+    await app.inject({
+      method: "PATCH",
+      url: `/api/v1/calendars/${calId}/invites/${inviteId}`,
+      headers: { authorization: ["Bearer", memberToken].join(" ") },
+      payload: { action: "accept" },
+    });
+    const added = await app.inject({
+      method: "POST",
+      url: `/api/v1/events/${eventId}/attendees`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { user_id: member.id },
+    });
+    expect(added.statusCode).toBe(201);
+
+    const list = await app.inject({
+      method: "GET",
+      url: `/api/v1/events/${eventId}/attendees`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+    });
+    expect(list.statusCode).toBe(200);
+    expect(JSON.parse(list.body).data).toEqual([
+      expect.objectContaining({ user_id: member.id, response_status: "pending" }),
+    ]);
+
+    const ownResponse = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${eventId}/attendees/me`,
+      headers: { authorization: ["Bearer", memberToken].join(" ") },
+      payload: { response_status: "accepted" },
+    });
+    expect(ownResponse.statusCode).toBe(200);
+
+    const forbidden = await app.inject({
+      method: "GET",
+      url: `/api/v1/events/${eventId}/attendees`,
+      headers: { authorization: ["Bearer", outsiderToken].join(" ") },
+    });
+    expect(forbidden.statusCode).toBe(403);
+  });
+
+  it("returns a conflict for a stale scoped recurring event edit", async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const calId = await createCalendar(token, "Recurring");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers: { authorization: ["Bearer", token].join(" ") },
+      payload: {
+        calendar_id: calId,
+        title: "Daily standup",
+        start_at: "2026-07-10T10:00:00Z",
+        end_at: "2026-07-10T11:00:00Z",
+        recurrence_rule: "FREQ=DAILY",
+      },
+    });
+    const event = JSON.parse(created.body).data;
+    const query = "scope=this&occurrence_start=2026-07-11T10%3A00%3A00.000Z";
+
+    const first = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${event.id}?${query}`,
+      headers: { authorization: ["Bearer", token].join(" ") },
+      payload: { title: "Changed once", version: event.version },
+    });
+    expect(first.statusCode).toBe(200);
+
+    const stale = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${event.id}?${query}`,
+      headers: { authorization: ["Bearer", token].join(" ") },
+      payload: { title: "Stale change", version: event.version },
+    });
+    expect(stale.statusCode).toBe(409);
   });
 });

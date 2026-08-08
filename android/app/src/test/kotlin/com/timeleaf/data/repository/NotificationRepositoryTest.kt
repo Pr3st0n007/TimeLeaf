@@ -1,0 +1,291 @@
+package com.timeleaf.data.repository
+
+import com.timeleaf.data.db.dao.NotificationDao
+import com.timeleaf.data.db.entity.NotificationEntity
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.NotificationDto
+import com.timeleaf.data.network.PushDeviceDto
+import com.timeleaf.data.network.PushDeviceUpsertRequest
+import com.timeleaf.data.network.SyncChanges
+import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.network.UnreadCountDto
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class NotificationRepositoryTest {
+
+    private lateinit var dao: FakeNotificationDao
+    private lateinit var api: FakeApi
+    private lateinit var repo: NotificationRepository
+
+    @Before
+    fun setUp() {
+        dao = FakeNotificationDao()
+        api = FakeApi()
+        repo = NotificationRepository(dao, api)
+    }
+
+    @Test
+    fun `sync upserts notifications from api`() = runTest {
+        api.notificationsResponse = ApiResponse(
+            data = listOf(
+                dto(id = "n1", type = "invite", title = "Invite", read = null),
+                dto(id = "n2", type = "reminder", title = "Reminder", read = null),
+            ),
+            error = null,
+        )
+
+        val count = repo.sync()
+
+        assertEquals(2, count)
+        assertEquals(2, dao.storage.size)
+    }
+
+    @Test
+    fun `markRead marks dirty and calls api`() = runTest {
+        dao.storage["n1"] = entity("n1", readAt = null)
+
+        repo.markRead("n1")
+
+        assertNotNull(dao.storage["n1"]?.readAt)
+        // After successful api call, dirty is cleared
+        assertEquals(false, dao.storage["n1"]?.isDirty)
+        assertEquals(listOf("n1"), api.markReadCalls)
+    }
+
+    @Test
+    fun `markRead keeps dirty flag when api fails`() = runTest {
+        dao.storage["n1"] = entity("n1", readAt = null)
+        api.failMarkRead = true
+
+        repo.markRead("n1")
+
+        assertNotNull(dao.storage["n1"]?.readAt)
+        assertEquals(true, dao.storage["n1"]?.isDirty)
+    }
+
+    @Test
+    fun `markAllRead updates every unread entry and calls api`() = runTest {
+        dao.storage["n1"] = entity("n1", readAt = null)
+        dao.storage["n2"] = entity("n2", readAt = null)
+        dao.storage["n3"] = entity("n3", readAt = 123L)
+
+        repo.markAllRead()
+
+        assertNotNull(dao.storage["n1"]?.readAt)
+        assertNotNull(dao.storage["n2"]?.readAt)
+        assertEquals(123L, dao.storage["n3"]?.readAt)
+        assertEquals(1, api.markAllReadCalls)
+    }
+
+    @Test
+    fun `flushPendingReads retries dirty notifications`() = runTest {
+        dao.storage["n1"] = entity("n1", readAt = 1L, dirty = true)
+        dao.storage["n2"] = entity("n2", readAt = null, dirty = false)
+
+        repo.flushPendingReads()
+
+        assertEquals(listOf("n1"), api.markReadCalls)
+        assertEquals(false, dao.storage["n1"]?.isDirty)
+    }
+
+    @Test
+    fun `unread count flows from dao`() = runTest {
+        dao.storage["n1"] = entity("n1", readAt = null)
+        dao.storage["n2"] = entity("n2", readAt = null)
+        dao.storage["n3"] = entity("n3", readAt = 99L)
+        dao.refreshFlows()
+
+        val value = repo.observeUnreadCount().firstValueBlocking()
+        assertEquals(2, value)
+    }
+
+    @Test
+    fun `dto without payload falls back to default title`() = runTest {
+        api.notificationsResponse = ApiResponse(
+            data = listOf(dto(id = "n1", type = "update", title = null, read = null)),
+            error = null,
+        )
+        repo.sync()
+        assertEquals("Kalender aktualisiert", dao.storage["n1"]?.title)
+        assertNull(dao.storage["n1"]?.readAt)
+    }
+
+    // ---- helpers ----------------------------------------------------------
+
+    private fun dto(id: String, type: String, title: String?, read: String?) = NotificationDto(
+        id = id,
+        user_id = "u1",
+        reference_type = "event",
+        reference_id = "e1",
+        type = type,
+        channel = "push",
+        payload = if (title != null) mapOf("title" to title, "body" to "body") else emptyMap(),
+        trigger_at = "2026-05-01T10:00:00Z",
+        sent_at = null,
+        read_at = read,
+        created_at = "2026-05-01T10:00:00Z",
+        updated_at = "2026-05-01T10:00:00Z",
+    )
+
+    private fun entity(id: String, readAt: Long?, dirty: Boolean = false) = NotificationEntity(
+        id = id,
+        type = "invite",
+        title = "t",
+        body = "b",
+        payloadJson = "{}",
+        readAt = readAt,
+        createdAt = 1L,
+        eventId = null,
+        calendarId = null,
+        isDirty = dirty,
+    )
+}
+
+private fun <T> Flow<T>.firstValueBlocking(): T = runBlocking { first() }
+
+private class FakeApi : TimeLeafApi {
+    var notificationsResponse: ApiResponse<List<NotificationDto>> = ApiResponse(emptyList(), null)
+    val markReadCalls = mutableListOf<String>()
+    var markAllReadCalls = 0
+    var failMarkRead = false
+
+    override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = error("not used")
+    override suspend fun login(request: com.timeleaf.data.network.LoginRequest) = error("not used")
+    override suspend fun refresh() = error("not used")
+    override suspend fun logout() = error("not used")
+    override suspend fun getMe() = error("not used")
+    override suspend fun getUsersMe() = error("not used")
+    override suspend fun updateMe(changes: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun updateMe(changes: com.timeleaf.data.network.UpdateUserRequest) = error("not used")
+    override suspend fun getCalendars() = error("not used")
+    override suspend fun createCalendar(calendar: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun updateCalendar(id: String, changes: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun deleteCalendar(id: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+    override suspend fun getEvents(calendarId: String, start: String, end: String) = error("not used")
+    override suspend fun searchEvents(query: String, limit: Int) = error("not used")
+    override suspend fun createEvent(event: Map<String, Any?>) = error("not used")
+    override suspend fun updateEvent(id: String, scope: String, occurrenceStart: String?, changes: Map<String, Any?>) = error("not used")
+    override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?) = error("not used")
+    override suspend fun uploadEventAttachment(id: String, file: okhttp3.MultipartBody.Part) = error("not used")
+    override suspend fun getEventAttachments(eventId: String) = error("not used")
+    override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = error("not used")
+    override suspend fun createTask(task: Map<String, Any?>) = error("not used")
+    override suspend fun updateTask(
+        id: String,
+        scope: String,
+        occurrenceDueDate: String?,
+        changes: Map<String, @JvmSuppressWildcards Any?>,
+    ) = error("not used")
+    override suspend fun deleteTask(id: String) = error("not used")
+    override suspend fun getSubtasks(taskId: String) = error("not used")
+    override suspend fun createSubtask(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun updateSubtask(taskId: String, subId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun deleteSubtask(taskId: String, subId: String) = error("not used")
+    override suspend fun getTaskComments(taskId: String, limit: Int, offset: Int) = error("not used")
+    override suspend fun createTaskComment(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun updateTaskComment(taskId: String, commentId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
+    override suspend fun deleteTaskComment(taskId: String, commentId: String) = error("not used")
+    override suspend fun getChanges(updatedAfter: String): ApiResponse<SyncChanges> = error("not used")
+    override suspend fun getCalendarMembers(id: String) = error("not used")
+    override suspend fun updateMemberRole(id: String, memberId: String, body: Map<String, String>) = error("not used")
+    override suspend fun removeMember(id: String, memberId: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+    override suspend fun inviteUser(id: String, body: Map<String, String>) = error("not used")
+    override suspend fun getPendingInvites() = error("not used")
+    override suspend fun respondToInvite(id: String, inviteId: String, body: Map<String, String>) = error("not used")
+
+    override suspend fun getNotifications(): ApiResponse<List<NotificationDto>> = notificationsResponse
+
+    override suspend fun markNotificationRead(id: String): ApiResponse<NotificationDto> {
+        if (failMarkRead) throw RuntimeException("network down")
+        markReadCalls += id
+        return ApiResponse(data = null, error = null)
+    }
+
+    override suspend fun markAllNotificationsRead(): ApiResponse<Map<String, Any?>> {
+        markAllReadCalls++
+        return ApiResponse(data = mapOf("success" to true), error = null)
+    }
+
+    override suspend fun getUnreadNotificationCount(): ApiResponse<UnreadCountDto> =
+        ApiResponse(data = UnreadCountDto(count = 0), error = null)
+
+    override suspend fun putPushDevice(request: PushDeviceUpsertRequest): ApiResponse<PushDeviceDto> =
+        throw UnsupportedOperationException("not used in tests")
+
+    override suspend fun deletePushDevice(instanceId: String): retrofit2.Response<Unit> =
+        retrofit2.Response.success(null)
+
+    override suspend fun getEventComments(eventId: String, cursor: String?, limit: Int?): ApiResponse<com.timeleaf.data.network.EventCommentPageDto> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun createEventComment(eventId: String, request: com.timeleaf.data.network.CreateEventCommentRequest): ApiResponse<com.timeleaf.data.network.EventCommentDto> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun updateEventComment(eventId: String, commentId: String, request: com.timeleaf.data.network.UpdateEventCommentRequest): ApiResponse<com.timeleaf.data.network.EventCommentDto> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun deleteEventComment(eventId: String, commentId: String): ApiResponse<Map<String, String>> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun getEventReactions(eventId: String): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun addEventReaction(eventId: String, request: com.timeleaf.data.network.AddReactionRequest): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun removeEventReaction(eventId: String, emoji: String): ApiResponse<List<com.timeleaf.data.network.EventReactionAggregateDto>> =
+        throw UnsupportedOperationException("not used in tests")
+    override suspend fun getMemos(calendarId: String) = error("not used")
+    override suspend fun createMemo(calendarId: String, request: com.timeleaf.data.network.CreateMemoRequest) = error("not used")
+    override suspend fun updateMemo(id: String, request: com.timeleaf.data.network.UpdateMemoRequest) = error("not used")
+    override suspend fun deleteMemo(id: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+}
+
+private class FakeNotificationDao : NotificationDao {
+    val storage = linkedMapOf<String, NotificationEntity>()
+    private val allFlow = MutableStateFlow<List<NotificationEntity>>(emptyList())
+
+    fun refreshFlows() { allFlow.value = storage.values.sortedByDescending { it.createdAt } }
+
+    override fun observeAll(): Flow<List<NotificationEntity>> = allFlow
+    override fun observeUnreadCount(): Flow<Int> = allFlow.map { list -> list.count { it.readAt == null } }
+
+    override suspend fun getById(id: String): NotificationEntity? = storage[id]
+    override suspend fun getDirty(): List<NotificationEntity> = storage.values.filter { it.isDirty }
+
+    override suspend fun upsertAll(items: List<NotificationEntity>) {
+        items.forEach { storage[it.id] = it }
+        refreshFlows()
+    }
+    override suspend fun upsert(item: NotificationEntity) {
+        storage[item.id] = item; refreshFlows()
+    }
+
+    override suspend fun markRead(id: String, readAt: Long, dirty: Boolean): Int {
+        val existing = storage[id] ?: return 0
+        if (existing.readAt != null) return 0
+        storage[id] = existing.copy(readAt = readAt, isDirty = dirty)
+        refreshFlows()
+        return 1
+    }
+
+    override suspend fun markAllRead(readAt: Long, dirty: Boolean): Int {
+        var n = 0
+        storage.entries.toList().forEach { (k, v) ->
+            if (v.readAt == null) {
+                storage[k] = v.copy(readAt = readAt, isDirty = dirty); n++
+            }
+        }
+        refreshFlows()
+        return n
+    }
+
+    override suspend fun clearDirty(id: String) {
+        storage[id]?.let { storage[id] = it.copy(isDirty = false); refreshFlows() }
+    }
+}

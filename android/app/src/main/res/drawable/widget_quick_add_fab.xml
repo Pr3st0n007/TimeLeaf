@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Round TimeTree green FAB drawable (#2EBD6B) used as the background for
+  the centred "+" button in the quick-add widget.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#2EBD6B" />
+</shape>

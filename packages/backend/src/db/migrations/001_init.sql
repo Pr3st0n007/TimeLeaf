@@ -3,14 +3,51 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  email VARCHAR(255) NOT NULL UNIQUE,
+  username VARCHAR(40) NOT NULL UNIQUE,
+  email VARCHAR(255) UNIQUE,
   password_hash TEXT NOT NULL,
   display_name VARCHAR(120) NOT NULL,
+  is_admin BOOLEAN NOT NULL DEFAULT FALSE,
   avatar_url TEXT,
   timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+  language VARCHAR(8) NOT NULL DEFAULT 'en',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(40);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS language VARCHAR(8) NOT NULL DEFAULT 'en';
+ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
+
+WITH username_candidates AS (
+  SELECT
+    id,
+    trim(both '-' from regexp_replace(lower(coalesce(nullif(split_part(email, '@', 1), ''), nullif(display_name, ''), 'user')), '[^a-z0-9._-]+', '-', 'g')) AS base
+  FROM users
+  WHERE username IS NULL
+)
+UPDATE users u
+SET username = left(coalesce(nullif(c.base, ''), 'user'), 31) || '_' || substr(replace(u.id::text, '-', ''), 1, 8)
+FROM username_candidates c
+WHERE u.id = c.id;
+
+ALTER TABLE users ALTER COLUMN username SET NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_unique ON users (lower(username));
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_language_check;
+ALTER TABLE users ADD CONSTRAINT users_language_check CHECK (language IN ('en', 'de', 'es'));
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  allow_self_registration BOOLEAN NOT NULL DEFAULT FALSE,
+  setup_completed_at TIMESTAMPTZ,
+  setup_completed_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO app_settings (id)
+VALUES (1)
+ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS calendars (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -154,6 +191,7 @@ CREATE INDEX IF NOT EXISTS idx_refresh_tokens_token_hash ON refresh_tokens(token
 
 -- down:
 DROP TABLE IF EXISTS refresh_tokens CASCADE;
+DROP TABLE IF EXISTS app_settings CASCADE;
 DROP TABLE IF EXISTS notifications CASCADE;
 DROP TABLE IF EXISTS tasks CASCADE;
 DROP TABLE IF EXISTS event_attendees CASCADE;

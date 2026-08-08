@@ -12,9 +12,30 @@ data class Event(
     val endAt: Instant,
     val allDay: Boolean,
     val location: String?,
+    val url: String? = null,
+    val labelColor: String? = null,
     val recurrenceRule: String?,
+    val recurrenceUntil: Instant? = null,
+    val parentEventId: String? = null,
+    val reminderOffsets: List<Int> = emptyList(),
+    /** Pinned events sort first in day cells and the day sheet (T-E1). */
+    val pinned: Boolean = false,
     val status: EventStatus,
     val version: Int,
+    val syncedAt: Instant?,
+    val isDirty: Boolean,
+    /**
+     * For recurring events, the start time of this specific occurrence.
+     * Matches the server's `occurrence_start` query param.
+     */
+    val occurrenceStartAt: Instant? = null,
 )
 
 enum class EventStatus { CONFIRMED, TENTATIVE, CANCELLED }
+
+/** Edit scope passed to PATCH/DELETE /events/:id. */
+enum class EventEditScope(val apiValue: String) {
+    THIS("this"),
+    THIS_AND_FUTURE("this_and_future"),
+    ALL("all"),
+}

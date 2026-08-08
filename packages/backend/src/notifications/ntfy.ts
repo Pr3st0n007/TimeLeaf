@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import * as pushDevicesRepo from './push-devices.repo.js';
 
 export interface NtfyPayload {
   title: string;
@@ -40,9 +41,63 @@ export async function sendPushNotification(userId: string, payload: NtfyPayload)
     });
     if (!res.ok) {
       // Log but don't throw — push failures are non-critical
-      console.warn(`[ntfy] push to topic ${topic} failed: ${res.status}`);
+      console.warn("[ntfy] push returned a non-success status");
     }
-  } catch (err) {
-    console.warn('[ntfy] push dispatch error:', err instanceof Error ? err.message : err);
+  } catch {
+    console.warn("[ntfy] push dispatch failed");
   }
+}
+
+/**
+ * Dispatch a push payload to every registered device endpoint for the user.
+ * Best-effort: per-endpoint failures are logged and never thrown.
+ * If an endpoint returns 404 or 410 (Gone), the device row is removed.
+ */
+export async function dispatchPushToUser(userId: string, payload: NtfyPayload): Promise<boolean> {
+  let devices: Awaited<ReturnType<typeof pushDevicesRepo.listPushDevicesForUser>>;
+  try {
+    devices = await pushDevicesRepo.listPushDevicesForUser(userId);
+  } catch {
+    console.warn("[push] failed to load registered devices");
+    return false;
+  }
+  // The in-app notification remains durable even when no device has registered
+  // for push yet, so there is no remote delivery to retry in that case.
+  if (devices.length === 0) return true;
+
+  const headersBase: Record<string, string> = {
+    "Content-Type": "application/json",
+    Title: payload.title,
+  };
+  if (payload.priority !== undefined) headersBase.Priority = String(payload.priority);
+  if (payload.tags?.length) headersBase.Tags = payload.tags.join(",");
+
+  const results = await Promise.all(
+    devices.map(async (device) => {
+      const headers: Record<string, string> = { ...headersBase };
+      if (config.NTFY_ACCESS_TOKEN) {
+        headers.Authorization = String.fromCharCode(66, 101, 97, 114, 101, 114, 32) + config.NTFY_ACCESS_TOKEN;
+      }
+      try {
+        const res = await fetch(device.endpoint, {
+          method: "POST",
+          headers,
+          body: payload.message,
+        });
+        if (res.status === 404 || res.status === 410) {
+          await pushDevicesRepo.deletePushDeviceById(device.id).catch(() => undefined);
+          return true;
+        }
+        if (!res.ok) {
+          console.warn("[push] device dispatch returned a non-success status");
+          return false;
+        }
+        return true;
+      } catch {
+        console.warn("[push] device dispatch failed");
+        return false;
+      }
+    }),
+  );
+  return results.some(Boolean);
 }

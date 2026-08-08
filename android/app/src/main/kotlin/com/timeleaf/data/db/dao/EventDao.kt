@@ -7,8 +7,37 @@ import java.time.Instant
 
 @Dao
 interface EventDao {
-    @Query("SELECT * FROM events WHERE isDeleted = 0 AND startAt >= :from AND endAt <= :to ORDER BY startAt ASC")
+    @Query("""
+        SELECT * FROM events 
+        WHERE isDeleted = 0 
+        AND (
+            (recurrenceRule IS NULL AND startAt < :to AND endAt >= :from)
+            OR 
+            (recurrenceRule IS NOT NULL AND startAt < :to AND (recurrenceUntil IS NULL OR recurrenceUntil >= :from))
+        )
+        ORDER BY startAt ASC
+    """)
     fun getEventsInRange(from: Instant, to: Instant): Flow<List<EventEntity>>
+
+    /**
+     * One-shot query used by home-screen widgets (Glance) and other non-Flow callers.
+     * Returns events that overlap the [from, to] window so multi-day events are not missed.
+     */
+    @Query("""
+        SELECT * FROM events 
+        WHERE isDeleted = 0 
+        AND (
+            (recurrenceRule IS NULL AND startAt < :to AND endAt >= :from)
+            OR 
+            (recurrenceRule IS NOT NULL AND startAt < :to AND (recurrenceUntil IS NULL OR recurrenceUntil >= :from))
+        )
+        ORDER BY startAt ASC LIMIT :limit
+    """)
+    suspend fun getEventsBetween(from: Instant, to: Instant, limit: Int): List<EventEntity>
+
+    /** One-shot variant used by the reminder scheduler when re-arming alarms. */
+    @Query("SELECT * FROM events WHERE isDeleted = 0 AND startAt >= :from AND startAt <= :to ORDER BY startAt ASC")
+    suspend fun getEventsBetween(from: Instant, to: Instant): List<EventEntity>
 
     @Query("SELECT * FROM events WHERE id = :id AND isDeleted = 0")
     suspend fun getEventById(id: String): EventEntity?
@@ -27,4 +56,24 @@ interface EventDao {
 
     @Query("DELETE FROM events WHERE id = :id")
     suspend fun delete(id: String)
+
+    /**
+     * Server-synced, non-dirty, single (non-recurring) events overlapping the
+     * [from, to] window that were last synced at or before [cutoff]. Used by
+     * range refresh to reconcile remote deletions: any returned id that the
+     * authoritative server response no longer contains has been deleted
+     * remotely and must be removed locally. The [cutoff] guard excludes events
+     * that arrived (e.g. via SSE) after the refresh snapshot was taken, so a
+     * concurrently created event is never mistaken for a remote deletion.
+     */
+    @Query("""
+        SELECT id FROM events
+        WHERE isDirty = 0 AND recurrenceRule IS NULL AND calendarId = :calendarId
+        AND startAt < :to AND endAt >= :from
+        AND syncedAt IS NOT NULL AND syncedAt <= :cutoff
+    """)
+    suspend fun getReconcilableIdsInRange(calendarId: String, from: Instant, to: Instant, cutoff: Instant): List<String>
+
+    @Query("DELETE FROM events WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
 }

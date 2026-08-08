@@ -5,7 +5,7 @@ import { AppError, ErrorCodes } from '@timeleaf/shared';
 
 export interface JwtPayload {
   sub: string;
-  email: string;
+  username: string;
   iat: number;
   exp: number;
 }

@@ -1,0 +1,169 @@
+package com.timeleaf.ui.event
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.repository.CommentsRepository
+import com.timeleaf.data.repository.ReactionsRepository
+import com.timeleaf.data.network.EventAttachmentDto
+import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.EventComment
+import com.timeleaf.domain.model.EventStatus
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * State + actions for [EventDetailScreen]. Loads the event from local Room
+ * cache (offline-first) and the current user id from the backend so the
+ * UI can decide who may edit/delete which comment.
+ */
+@HiltViewModel
+class EventDetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val commentsRepository: CommentsRepository,
+    private val reactionsRepository: ReactionsRepository,
+    private val eventDao: EventDao,
+    private val api: TimeLeafApi,
+) : ViewModel() {
+
+    /** Route argument set in [com.timeleaf.ui.MainActivity]. */
+    val eventId: String = savedStateHandle.get<String>("eventId").orEmpty()
+
+    private val _event = MutableStateFlow<Event?>(null)
+    val event: StateFlow<Event?> = _event.asStateFlow()
+
+    private val _currentUserId = MutableStateFlow<String?>(null)
+    val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
+
+    private val _attachments = MutableStateFlow<List<EventAttachmentDto>>(emptyList())
+    val attachments: StateFlow<List<EventAttachmentDto>> = _attachments.asStateFlow()
+
+    private val _attachmentsLoading = MutableStateFlow(false)
+    val attachmentsLoading: StateFlow<Boolean> = _attachmentsLoading.asStateFlow()
+
+    val comments: StateFlow<List<EventComment>> = commentsRepository.observe(eventId)
+        .map { it.comments }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val state: StateFlow<CommentsRepository.State> = commentsRepository.observe(eventId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CommentsRepository.State())
+
+    val reactionsState: StateFlow<ReactionsRepository.State> = reactionsRepository.observe(eventId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReactionsRepository.State())
+
+    init {
+        if (eventId.isNotBlank()) {
+            viewModelScope.launch { loadEvent() }
+            viewModelScope.launch { loadMe() }
+            viewModelScope.launch { loadAttachments() }
+            viewModelScope.launch { commentsRepository.loadInitial(eventId) }
+            viewModelScope.launch { reactionsRepository.loadInitial(eventId) }
+        }
+    }
+
+    private suspend fun loadEvent() {
+        runCatching { eventDao.getEventById(eventId) }.getOrNull()?.let { entity ->
+            _event.value = entity.toDomain()
+        }
+    }
+
+    private suspend fun loadMe() {
+        runCatching { api.getMe().data }.getOrNull()?.let { user ->
+            _currentUserId.value = user.id
+        }
+    }
+
+    private suspend fun loadAttachments() {
+        _attachmentsLoading.value = true
+        try {
+            val res = api.getEventAttachments(eventId)
+            if (res.error != null) {
+                android.util.Log.e("EventDetailViewModel", "Failed to load attachments: ${res.error.message}")
+            } else {
+                _attachments.value = res.data ?: emptyList()
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("EventDetailViewModel", "Exception loading attachments", e)
+        } finally {
+            _attachmentsLoading.value = false
+        }
+    }
+
+    fun refresh() {
+        viewModelScope.launch { commentsRepository.loadInitial(eventId) }
+    }
+
+    fun loadOlder() {
+        viewModelScope.launch { commentsRepository.loadOlder(eventId) }
+    }
+
+    fun send(body: String) {
+        val author = _currentUserId.value ?: return
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch { commentsRepository.create(eventId, author, trimmed) }
+    }
+
+    fun edit(commentId: String, body: String) {
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch { commentsRepository.update(eventId, commentId, trimmed) }
+    }
+
+    fun delete(commentId: String) {
+        viewModelScope.launch { commentsRepository.delete(eventId, commentId) }
+        reactionsRepository.clearError(eventId)
+    }
+
+    /**
+     * Toggles the caller's reaction with [emoji] on the current event.
+     * No-op while the current user id has not been resolved yet so we never
+     * issue a request without an author.
+     */
+    fun toggleReaction(emoji: String) {
+        val viewer = _currentUserId.value ?: return
+        val trimmed = emoji.trim()
+        if (trimmed.isEmpty() || trimmed.length > 16) return
+        viewModelScope.launch { reactionsRepository.toggle(eventId, trimmed, viewer) }
+    }
+
+    fun clearError() {
+        commentsRepository.clearError(eventId)
+    }
+
+    fun refreshAttachments() {
+        viewModelScope.launch { loadAttachments() }
+    }
+}
+
+private fun com.timeleaf.data.db.entity.EventEntity.toDomain(): Event = Event(
+    id = id,
+    calendarId = calendarId,
+    createdBy = createdBy,
+    title = title,
+    description = description,
+    startAt = startAt,
+    endAt = endAt,
+    allDay = allDay,
+    location = location,
+    url = url,
+    labelColor = labelColor,
+    recurrenceRule = recurrenceRule,
+    recurrenceUntil = recurrenceUntil,
+    parentEventId = parentEventId,
+    reminderOffsets = reminderOffsets,
+    status = runCatching { EventStatus.valueOf(status.uppercase()) }.getOrDefault(EventStatus.CONFIRMED),
+    version = version,
+    syncedAt = syncedAt,
+    isDirty = isDirty,
+    occurrenceStartAt = null,
+)

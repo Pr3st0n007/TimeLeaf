@@ -3,6 +3,7 @@ import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { AppError, ErrorCodes } from '@timeleaf/shared';
+import type { Language } from '@timeleaf/shared';
 import * as repo from './auth.repo.js';
 
 const ARGON2_OPTIONS = {
@@ -15,8 +16,16 @@ function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-function generateAccessToken(userId: string, email: string): string {
-  return jwt.sign({ sub: userId, email }, config.JWT_PRIVATE_KEY, {
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export function normalizeUsername(username: string): string {
+  return username.trim().toLowerCase();
+}
+
+function generateAccessToken(userId: string, username: string): string {
+  return jwt.sign({ sub: userId, username }, config.JWT_PRIVATE_KEY, {
     algorithm: 'RS256',
     expiresIn: config.JWT_ACCESS_EXPIRY,
   });
@@ -28,35 +37,81 @@ export interface AuthTokens {
   expires_in: number;
 }
 
+export async function hashPassword(password: string): Promise<string> {
+  return argon2.hash(password, ARGON2_OPTIONS);
+}
+
 export async function register(params: {
-  email: string;
+  username: string;
+  email?: string;
   password: string;
   display_name: string;
   timezone?: string;
+  language?: Language;
 }): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
-  const existing = await repo.findUserByEmail(params.email);
-  if (existing) {
-    throw new AppError(ErrorCodes.CONFLICT, 'Email already registered', 409);
-  }
-  const password_hash = await argon2.hash(params.password, ARGON2_OPTIONS);
-  const user = await repo.createUser({
+  const user = await createUserAccount({
+    username: params.username,
     email: params.email,
-    password_hash,
+    password: params.password,
     display_name: params.display_name,
-    timezone: params.timezone ?? 'UTC',
+    timezone: params.timezone,
+    language: params.language,
+    is_admin: false,
   });
-  const tokens = await issueTokens(user.id, user.email, null, null);
+  const tokens = await issueTokens(user.id, user.username, null, null);
   const { password_hash: _, ...safeUser } = user;
   return { user: safeUser, tokens };
 }
 
+export async function createUserAccount(params: {
+  username: string;
+  email?: string;
+  password: string;
+  display_name: string;
+  timezone?: string;
+  language?: Language;
+  is_admin?: boolean;
+}): Promise<repo.DbUser> {
+  const normalizedUsername = normalizeUsername(params.username);
+  const existing = await repo.findUserByUsername(normalizedUsername);
+  if (existing) {
+    throw new AppError(ErrorCodes.CONFLICT, 'Username already registered', 409);
+  }
+
+  const normalizedEmail = params.email ? normalizeEmail(params.email) : null;
+  const password_hash = await hashPassword(params.password);
+  return repo.createUser({
+    username: normalizedUsername,
+    email: normalizedEmail,
+    password_hash,
+    display_name: params.display_name,
+    timezone: params.timezone ?? 'UTC',
+    language: params.language ?? 'en',
+    is_admin: params.is_admin ?? false,
+  });
+}
+
+export async function createUserByAdmin(params: {
+  username: string;
+  email?: string;
+  password: string;
+  display_name: string;
+  timezone?: string;
+  language?: Language;
+  is_admin?: boolean;
+}): Promise<Omit<repo.DbUser, 'password_hash'>> {
+  const user = await createUserAccount(params);
+  const { password_hash: _, ...safeUser } = user;
+  return safeUser;
+}
+
 export async function login(
-  email: string,
+  username: string,
   password: string,
   userAgent: string | null,
   ipAddr: string | null,
 ): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
-  const user = await repo.findUserByEmail(email);
+  const user = await repo.findUserByUsername(normalizeUsername(username));
   if (!user) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid credentials', 401);
   }
@@ -64,7 +119,7 @@ export async function login(
   if (!valid) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid credentials', 401);
   }
-  const tokens = await issueTokens(user.id, user.email, userAgent, ipAddr);
+  const tokens = await issueTokens(user.id, user.username, userAgent, ipAddr);
   const { password_hash: _, ...safeUser } = user;
   return { user: safeUser, tokens };
 }
@@ -96,7 +151,7 @@ export async function refresh(
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'User not found', 401);
   }
 
-  const tokens = await issueTokens(user.id, user.email, userAgent, ipAddr);
+  const tokens = await issueTokens(user.id, user.username, userAgent, ipAddr);
   const newHash = hashToken(tokens.refresh_token);
   const newToken = await repo.findRefreshToken(newHash);
   await repo.revokeRefreshToken(stored.id, newToken?.id);
@@ -114,11 +169,11 @@ export async function logout(rawToken: string): Promise<void> {
 
 async function issueTokens(
   userId: string,
-  email: string,
+  username: string,
   userAgent: string | null,
   ipAddr: string | null,
 ): Promise<AuthTokens> {
-  const access_token = generateAccessToken(userId, email);
+  const access_token = generateAccessToken(userId, username);
   const rawRefresh = crypto.randomUUID() + crypto.randomUUID();
   const tokenHash = hashToken(rawRefresh);
   const expiresAt = new Date(Date.now() + config.JWT_REFRESH_EXPIRY * 1000);
@@ -134,4 +189,13 @@ async function issueTokens(
     refresh_token: rawRefresh,
     expires_in: config.JWT_ACCESS_EXPIRY,
   };
+}
+
+export async function issueLoginTokensForUser(
+  userId: string,
+  username: string,
+  userAgent: string | null,
+  ipAddr: string | null,
+): Promise<AuthTokens> {
+  return issueTokens(userId, username, userAgent, ipAddr);
 }

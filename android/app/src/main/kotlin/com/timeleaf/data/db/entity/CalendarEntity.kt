@@ -14,6 +14,7 @@ data class CalendarEntity(
     val isDefault: Boolean,
     val syncedAt: Instant?,
     val isDirty: Boolean = false,
+    val isDeleted: Boolean = false,
     val createdAt: Instant,
     val updatedAt: Instant,
 )
