@@ -1,5 +1,4 @@
 import type { FastifyPluginAsync } from 'fastify';
-import rateLimit from '@fastify/rate-limit';
 import { CreateUserSchema, LoginSchema } from '@timeleaf/shared';
 import { authenticate } from '../middleware/authenticate.js';
 import * as service from './auth.service.js';
@@ -16,14 +15,15 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     maxAge: config.JWT_REFRESH_EXPIRY,
   };
 
-  // Tighter rate limit on auth endpoints — strict in production, relaxed in dev/test.
-  await fastify.register(rateLimit, {
-    max: config.NODE_ENV === 'production' ? 5 : 100,
-    timeWindow: '15 minutes',
-    keyGenerator: (req) => req.ip,
-  });
-
-  fastify.post('/api/v1/auth/register', async (request, reply) => {
+  fastify.post('/api/v1/auth/register', {
+    config: {
+      rateLimit: {
+        max: config.NODE_ENV === 'production' ? 5 : 100,
+        timeWindow: '15 minutes',
+        groupId: 'auth-register',
+      },
+    },
+  }, async (request, reply) => {
     const parsed = CreateUserSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
@@ -41,7 +41,15 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
-  fastify.post('/api/v1/auth/login', async (request, reply) => {
+  fastify.post('/api/v1/auth/login', {
+    config: {
+      rateLimit: {
+        max: config.NODE_ENV === 'production' ? 5 : 100,
+        timeWindow: '15 minutes',
+        groupId: 'auth-login',
+      },
+    },
+  }, async (request, reply) => {
     const parsed = LoginSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
@@ -61,7 +69,13 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   fastify.post('/api/v1/auth/refresh', {
-    config: { rateLimit: { max: 10, timeWindow: '15 minutes' } },
+    config: {
+      rateLimit: {
+        max: config.NODE_ENV === 'production' ? 10 : 100,
+        timeWindow: '15 minutes',
+        groupId: 'auth-refresh',
+      },
+    },
   }, async (request, reply) => {
     const rawToken = (request.cookies as Record<string, string>)?.refresh_token
       ?? (request.body as Record<string, string>)?.refresh_token;
