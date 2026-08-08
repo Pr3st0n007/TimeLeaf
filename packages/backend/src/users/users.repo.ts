@@ -212,8 +212,6 @@ export async function deleteUserWithOwnedData(userId: string): Promise<DeleteUse
       }
     }
 
-    await tx`DELETE FROM task_subtasks WHERE created_by = ${userId}`;
-    await tx`DELETE FROM task_comments WHERE created_by = ${userId}`;
     await tx`DELETE FROM tasks WHERE created_by = ${userId}`;
     await tx`UPDATE tasks SET assigned_to = NULL, updated_at = now() WHERE assigned_to = ${userId}`;
     await tx`DELETE FROM memos WHERE author_id = ${userId}`;
