@@ -176,9 +176,13 @@ fun LoginScreen(navController: NavController) {
                                     "${it.message}${it.details?.let { d -> "\nDetails: $d" } ?: ""}"
                                 } ?: "Login failed"
                             }
-                        } catch (e: HttpException) {
-                            Log.e("LoginScreen", "HttpException: ${e.code()} - ${e.message()}")
-                            error = "Serverfehler ${e.code()} bei $serverBaseUrl"
+                        } catch (httpError: HttpException) {
+                            Log.e("LoginScreen", "HttpException: ${httpError.code()} - ${httpError.message()}")
+                            val retryAfterSeconds = httpError.response()
+                                ?.headers()
+                                ?.get("Retry-After")
+                                ?.toLongOrNull()
+                            error = loginHttpErrorMessage(httpError.code(), retryAfterSeconds, serverBaseUrl)
                         } catch (_: IOException) {
                             error = "Backend nicht erreichbar: $serverBaseUrl"
                         } catch (ex: Exception) {
@@ -271,6 +275,25 @@ fun LoginScreen(navController: NavController) {
             },
         )
     }
+}
+
+internal fun loginHttpErrorMessage(
+    statusCode: Int,
+    retryAfterSeconds: Long?,
+    serverBaseUrl: String,
+): String = when (statusCode) {
+    400 -> "Ungültige Anmeldedaten."
+    401 -> "Benutzername oder Passwort ist falsch."
+    429 -> {
+        val waitMinutes = retryAfterSeconds?.let { (it + 59) / 60 }
+        if (waitMinutes != null) {
+            "Zu viele Anmeldeversuche. Bitte in $waitMinutes Minute(n) erneut versuchen."
+        } else {
+            "Zu viele Anmeldeversuche. Bitte später erneut versuchen."
+        }
+    }
+    in 500..599 -> "Serverfehler $statusCode bei $serverBaseUrl"
+    else -> "Anmeldung fehlgeschlagen (HTTP $statusCode)."
 }
 
 private fun normalizeBaseUrl(raw: String): String? {

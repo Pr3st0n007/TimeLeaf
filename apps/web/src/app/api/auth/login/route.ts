@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { resolveInternalApiUrl } from '@/lib/internal-api-url';
+import { rewriteProxyCookie } from '@/lib/proxy-cookie';
 
 /**
  * Proxy for POST /api/v1/auth/login.
@@ -31,12 +32,7 @@ export async function POST(req: Request) {
       : ([upstream.headers.get('set-cookie')].filter((v): v is string => v !== null));
 
   for (const cookie of setCookies) {
-    // Rewrite `Path=/api/v1/auth` (or any other) to `Path=/` so the cookie
-    // is sent on every request that the Next.js middleware inspects.
-    const rewritten = /;\s*Path=/i.test(cookie)
-      ? cookie.replace(/;\s*Path=[^;]*/i, '; Path=/')
-      : `${cookie}; Path=/`;
-    response.headers.append('set-cookie', rewritten);
+    response.headers.append('set-cookie', rewriteProxyCookie(cookie, req));
   }
 
   return response;
