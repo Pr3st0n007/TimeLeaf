@@ -1,4 +1,4 @@
-FROM node:22-alpine AS deps
+FROM --platform=$BUILDPLATFORM node:22-alpine AS deps
 WORKDIR /app
 RUN npm install -g pnpm
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml* ./
@@ -8,7 +8,7 @@ COPY packages/backend/package.json ./packages/backend/
 COPY apps/web/package.json ./apps/web/
 RUN pnpm install --frozen-lockfile
 
-FROM node:22-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 WORKDIR /app
 RUN npm install -g pnpm
 COPY --from=deps /app/node_modules ./node_modules
@@ -30,12 +30,10 @@ RUN pnpm --filter @timeleaf/web build
 
 FROM node:22-alpine AS runtime
 WORKDIR /app
-RUN addgroup -S timeleaf && adduser -S timeleaf -G timeleaf
-RUN npm install -g pnpm
-COPY --from=builder /app/apps/web/.next-build/standalone ./
-COPY --from=builder /app/apps/web/.next-build/static ./apps/web/.next-build/static
-COPY --from=builder /app/apps/web/public ./apps/web/public
-USER timeleaf
+COPY --from=builder --chown=node:node /app/apps/web/.next-build/standalone ./
+COPY --from=builder --chown=node:node /app/apps/web/.next-build/static ./apps/web/.next-build/static
+COPY --from=builder --chown=node:node /app/apps/web/public ./apps/web/public
+USER node
 EXPOSE 3001
 ENV PORT=3001
 ENV HOSTNAME=0.0.0.0
