@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { resolveInternalApiUrl } from '@/lib/internal-api-url';
+import { rewriteProxyCookie } from '@/lib/proxy-cookie';
 
-export async function POST() {
+export async function POST(request: Request) {
   const cookieStore = await cookies();
   const refreshToken = cookieStore.get('refresh_token')?.value;
 
@@ -31,12 +32,7 @@ export async function POST() {
       : ([res.headers.get('set-cookie')].filter((v): v is string => v !== null));
 
   for (const cookie of setCookieValues) {
-    // The backend issues the cookie with `Path=/api/v1/auth`; rewrite to `/`
-    // so it is sent to every Next.js request (middleware + proxy routes).
-    const rewritten = /;\s*Path=/i.test(cookie)
-      ? cookie.replace(/;\s*Path=[^;]*/i, '; Path=/')
-      : `${cookie}; Path=/`;
-    response.headers.append('set-cookie', rewritten);
+    response.headers.append('set-cookie', rewriteProxyCookie(cookie, request));
   }
 
   // The access token is kept in memory only (Zustand); do not store it in any cookie.
