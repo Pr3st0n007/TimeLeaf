@@ -55,8 +55,9 @@ android/build/
 android/.kotlin/
 android/**/build/
 android/local.properties
-android/*.jks
-android/*.keystore
+android/key.properties
+android/**/*.jks
+android/**/*.keystore
 
 # === Backend / Node ===
 packages/backend/dist/

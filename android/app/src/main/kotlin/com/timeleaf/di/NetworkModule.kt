@@ -3,6 +3,7 @@ package com.timeleaf.di
 import android.content.Context
 import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.TokenRefreshCoordinator
 import com.timeleaf.data.network.TimeLeafApi
 import dagger.Module
 import dagger.Provides
@@ -11,10 +12,25 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import javax.inject.Singleton
+
+private val AUTH_ENDPOINT_SUFFIXES = listOf(
+    "/auth/login", "/auth/register", "/auth/refresh", "/auth/logout",
+)
+
+private fun responseCount(response: Response): Int {
+    var count = 1
+    var prior = response.priorResponse
+    while (prior != null) {
+        count++
+        prior = prior.priorResponse
+    }
+    return count
+}
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -22,9 +38,17 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideTimeLeafApi(@ApplicationContext context: Context): TimeLeafApi {
+    fun provideTimeLeafApi(
+        @ApplicationContext context: Context,
+        tokenRefreshCoordinator: TokenRefreshCoordinator,
+    ): TimeLeafApi {
+        // SECURITY (OWASP A09): BASIC only — BODY would log bearer tokens from
+        // the Authorization header and the login/refresh response bodies.
         val logging = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            level = HttpLoggingInterceptor.Level.BASIC
+            redactHeader("Authorization")
+            redactHeader("Cookie")
+            redactHeader("Set-Cookie")
         }
         val client = OkHttpClient.Builder()
             .addInterceptor(logging)
@@ -50,14 +74,25 @@ object NetworkModule {
             }
             .addInterceptor { chain ->
                 val token = SessionStore.accessToken(context)
-                val request = if (token != null) {
-                    chain.request().newBuilder()
-                        .header("Authorization", "Bearer $token")
-                        .build()
-                } else {
-                    chain.request()
+                val builder = chain.request().newBuilder()
+                    // Ask the backend for body-based refresh tokens (no cookies on Android).
+                    .header("X-TimeLeaf-Client", "native")
+                if (token != null) {
+                    builder.header("Authorization", "Bearer $token")
                 }
-                chain.proceed(request)
+                chain.proceed(builder.build())
+            }
+            // On 401, refresh the token pair once and retry with the new access token.
+            .authenticator { _, response ->
+                val path = response.request.url.encodedPath
+                if (AUTH_ENDPOINT_SUFFIXES.any { path.endsWith(it) }) return@authenticator null
+                if (responseCount(response) >= 2) return@authenticator null
+                val staleToken = response.request.header("Authorization")?.removePrefix("Bearer ")
+                val newToken = tokenRefreshCoordinator.refreshBlocking(staleToken)
+                    ?: return@authenticator null
+                response.request.newBuilder()
+                    .header("Authorization", "Bearer $newToken")
+                    .build()
             }
             .build()
 

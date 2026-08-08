@@ -12,6 +12,10 @@ const ARGON2_OPTIONS = {
   timeCost: 3,
 };
 
+// Reuse of a just-rotated token within this window is treated as a benign
+// concurrent refresh (e.g. two browser tabs), not as token theft.
+const ROTATION_GRACE_MS = 30_000;
+
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
@@ -48,6 +52,8 @@ export async function register(params: {
   display_name: string;
   timezone?: string;
   language?: Language;
+  userAgent?: string | null;
+  ipAddr?: string | null;
 }): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
   const user = await createUserAccount({
     username: params.username,
@@ -58,7 +64,7 @@ export async function register(params: {
     language: params.language,
     is_admin: false,
   });
-  const tokens = await issueTokens(user.id, user.username, null, null);
+  const tokens = await issueTokens(user.id, user.username, params.userAgent ?? null, params.ipAddr ?? null);
   const { password_hash: _, ...safeUser } = user;
   return { user: safeUser, tokens };
 }
@@ -111,7 +117,7 @@ export async function login(
   userAgent: string | null,
   ipAddr: string | null,
 ): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
-  const user = await repo.findUserByUsername(normalizeUsername(username));
+  const user = await repo.findUserByLoginIdentifier(normalizeUsername(username));
   if (!user) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid credentials', 401);
   }
@@ -137,9 +143,14 @@ export async function refresh(
   }
 
   if (stored.revoked_at !== null) {
-    // Replay attack detected - revoke entire family
-    await repo.revokeAllTokensForUser(stored.user_id);
-    throw new AppError(ErrorCodes.UNAUTHORIZED, 'Refresh token reuse detected', 401);
+    const revokedAgoMs = Date.now() - new Date(stored.revoked_at).getTime();
+    const isBenignConcurrentRotation =
+      stored.replaced_by_token_id !== null && revokedAgoMs < ROTATION_GRACE_MS;
+    if (!isBenignConcurrentRotation) {
+      // Replay attack detected - revoke entire family
+      await repo.revokeAllTokensForUser(stored.user_id);
+      throw new AppError(ErrorCodes.UNAUTHORIZED, 'Refresh token reuse detected', 401);
+    }
   }
 
   if (new Date(stored.expires_at) < new Date()) {
@@ -152,9 +163,11 @@ export async function refresh(
   }
 
   const tokens = await issueTokens(user.id, user.username, userAgent, ipAddr);
-  const newHash = hashToken(tokens.refresh_token);
-  const newToken = await repo.findRefreshToken(newHash);
-  await repo.revokeRefreshToken(stored.id, newToken?.id);
+  if (stored.revoked_at === null) {
+    const newHash = hashToken(tokens.refresh_token);
+    const newToken = await repo.findRefreshToken(newHash);
+    await repo.revokeRefreshToken(stored.id, newToken?.id);
+  }
 
   return tokens;
 }

@@ -120,6 +120,14 @@ class ReactionsRepository @Inject constructor(
         }
     }
 
+    /** Clears all in-memory reaction state (used when switching backend env). */
+    fun clearAll() {
+        synchronized(states) {
+            states.values.forEach { it.value = State() }
+            states.clear()
+        }
+    }
+
     private fun flowFor(eventId: String): MutableStateFlow<State> =
         synchronized(states) {
             states.getOrPut(eventId) { MutableStateFlow(State()) }

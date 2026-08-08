@@ -35,6 +35,7 @@ class RegisterViewModelTest {
     private fun sampleAuthResponse() = AuthResponse(
         user = UserDto(
             id = "user-1",
+            username = "alice",
             email = "alice@example.com",
             display_name = "Alice",
             avatar_url = null,
@@ -45,6 +46,7 @@ class RegisterViewModelTest {
         ),
         access_token = "test-access-token",
         expires_in = 900,
+        refresh_token = "test-refresh-token",
     )
 
     private fun httpException(code: Int, body: String = ""): HttpException {
@@ -55,7 +57,7 @@ class RegisterViewModelTest {
     @Test
     fun `client validation rejects short password without calling api`() = runTest {
         val vm = buildViewModel()
-        vm.register(email = "alice@example.com", password = "short", displayName = "Alice")
+        vm.register(username = "alice", email = "alice@example.com", password = "short", displayName = "Alice")
 
         val state = vm.state.value
         assertTrue("expected FieldErrors, got $state", state is RegisterUiState.FieldErrors)
@@ -68,7 +70,7 @@ class RegisterViewModelTest {
     @Test
     fun `client validation rejects invalid email`() = runTest {
         val vm = buildViewModel()
-        vm.register(email = "not-an-email", password = "password123", displayName = "Alice")
+        vm.register(username = "alice", email = "not-an-email", password = "password123", displayName = "Alice")
 
         val state = vm.state.value
         assertTrue(state is RegisterUiState.FieldErrors)
@@ -82,11 +84,12 @@ class RegisterViewModelTest {
         val response = sampleAuthResponse()
         coEvery { api.register(any()) } returns ApiResponse(response, null)
         mockkObject(SessionStore)
-        every { SessionStore.saveSession(any(), any(), any(), any(), any()) } returns Unit
+        every { SessionStore.saveSession(any(), any(), any(), any(), any(), any()) } returns Unit
         try {
             val vm = buildViewModel()
 
             val result = vm.performRegister(
+                username = "alice",
                 email = "alice@example.com",
                 password = "password123",
                 displayName = "Alice",
@@ -94,7 +97,7 @@ class RegisterViewModelTest {
 
             assertEquals(RegisterUiState.Success, result)
             coVerify {
-                api.register(RegisterRequest("alice@example.com", "password123", "Alice"))
+                api.register(RegisterRequest("alice", "alice@example.com", "password123", "Alice"))
             }
             verify {
                 SessionStore.saveSession(
@@ -103,6 +106,7 @@ class RegisterViewModelTest {
                     displayName = "Alice",
                     email = "alice@example.com",
                     userId = "user-1",
+                    refreshToken = "test-refresh-token",
                 )
             }
         } finally {
@@ -111,13 +115,14 @@ class RegisterViewModelTest {
     }
 
     @Test
-    fun `409 conflict maps to email_taken field error`() = runTest {
+    fun `409 conflict maps to username_taken field error`() = runTest {
         coEvery { api.register(any()) } throws httpException(409, "{\"error\":\"conflict\"}")
         mockkObject(SessionStore)
         try {
             val vm = buildViewModel()
 
             val result = vm.performRegister(
+                username = "alice",
                 email = "alice@example.com",
                 password = "password123",
                 displayName = "Alice",
@@ -125,9 +130,9 @@ class RegisterViewModelTest {
 
             assertTrue(result is RegisterUiState.FieldErrors)
             val errors = (result as RegisterUiState.FieldErrors).errors
-            assertEquals(RegisterViewModel.ERROR_EMAIL_TAKEN, errors.email)
+            assertEquals(RegisterViewModel.ERROR_USERNAME_TAKEN, errors.username)
             verify(exactly = 0) {
-                SessionStore.saveSession(any(), any(), any(), any(), any())
+                SessionStore.saveSession(any(), any(), any(), any(), any(), any())
             }
         } finally {
             unmockkObject(SessionStore)
@@ -143,6 +148,7 @@ class RegisterViewModelTest {
         val vm = buildViewModel()
 
         val result = vm.performRegister(
+            username = "alice",
             email = "alice@example.com",
             password = "password123",
             displayName = "Alice",
@@ -159,6 +165,7 @@ class RegisterViewModelTest {
         val vm = buildViewModel()
 
         val result = vm.performRegister(
+            username = "alice",
             email = "alice@example.com",
             password = "password123",
             displayName = "Alice",
@@ -174,6 +181,7 @@ class RegisterViewModelTest {
         val vm = buildViewModel()
 
         val result = vm.performRegister(
+            username = "alice",
             email = "alice@example.com",
             password = "password123",
             displayName = "Alice",
@@ -192,6 +200,7 @@ class RegisterViewModelTest {
         val vm = buildViewModel()
 
         val result = vm.performRegister(
+            username = "alice",
             email = "alice@example.com",
             password = "password123",
             displayName = "Alice",

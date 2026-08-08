@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.Task
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.DayOfWeek
 import java.time.Duration
@@ -58,6 +59,7 @@ private val TIME_GUTTER_WIDTH_DP = 44.dp
 private val ALL_DAY_ROW_HEIGHT_DP = 22.dp
 private const val ALL_DAY_MAX_ROWS = 3
 private const val MINUTES_PER_DAY = 24 * 60
+private val TASK_CHIP_COLOR = Color(0xFF6B7280)
 
 // Anchor Monday: 1969-12-29 is a Monday close to the epoch. Weeks before this
 // give negative indices, which is exactly what we want for a bidirectional pager.
@@ -193,10 +195,12 @@ private fun dateFromWeekIndex(
 fun WeekView(
     currentDate: LocalDate,
     eventsLoader: (LocalDate) -> List<Event>,
+    tasks: List<Task>,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onWeekChanged: (LocalDate) -> Unit,
     onEventClick: (Event) -> Unit,
+    onTaskClick: (Task) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
 ) {
     val zone = remember { ZoneId.systemDefault() }
@@ -243,9 +247,11 @@ fun WeekView(
             monday = monday,
             zone = zone,
             events = eventsLoader(monday),
+            tasks = tasks,
             calendarsById = calendarsById,
             fallbackColor = fallbackColor,
             onEventClick = onEventClick,
+            onTaskClick = onTaskClick,
             onCreateAt = onCreateAt,
         )
     }
@@ -256,9 +262,11 @@ private fun WeekPage(
     monday: LocalDate,
     zone: ZoneId,
     events: List<Event>,
+    tasks: List<Task>,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onEventClick: (Event) -> Unit,
+    onTaskClick: (Task) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
 ) {
     val days = remember(monday) { (0..6).map { monday.plusDays(it.toLong()) } }
@@ -317,10 +325,12 @@ private fun WeekPage(
         AllDayStrip(
             days = days,
             events = events,
+            tasks = tasks,
             zone = zone,
             calendarsById = calendarsById,
             fallbackColor = fallbackColor,
             onEventClick = onEventClick,
+            onTaskClick = onTaskClick,
         )
 
         // Hourly grid + positioned event blocks.
@@ -343,15 +353,22 @@ private fun WeekPage(
 private fun AllDayStrip(
     days: List<LocalDate>,
     events: List<Event>,
+    tasks: List<Task>,
     zone: ZoneId,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onEventClick: (Event) -> Unit,
+    onTaskClick: (Task) -> Unit,
 ) {
     val allDayByDay = remember(days, events) {
         days.associateWith { d -> events.filter { isAllDayOnDay(it, d, zone) } }
     }
-    val maxCount = allDayByDay.values.maxOfOrNull { it.size } ?: 0
+    val tasksByDay = remember(days, tasks) {
+        days.associateWith { day -> tasks.filter { it.dueDate == day } }
+    }
+    val maxCount = days.maxOfOrNull { day ->
+        allDayByDay[day].orEmpty().size + tasksByDay[day].orEmpty().size
+    } ?: 0
     if (maxCount == 0) {
         Spacer(modifier = Modifier.height(4.dp))
         return
@@ -368,6 +385,7 @@ private fun AllDayStrip(
         Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
         days.forEach { day ->
             val dayEvents = allDayByDay[day].orEmpty()
+            val dayTasks = tasksByDay[day].orEmpty()
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -375,7 +393,8 @@ private fun AllDayStrip(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 val visible = dayEvents.take(ALL_DAY_MAX_ROWS)
-                val overflow = dayEvents.size - visible.size
+                val visibleTasks = dayTasks.take((ALL_DAY_MAX_ROWS - visible.size).coerceAtLeast(0))
+                val overflow = dayEvents.size + dayTasks.size - visible.size - visibleTasks.size
                 visible.forEach { ev ->
                     val color = parseHexColor(
                         calendarsById[ev.calendarId]?.color,
@@ -395,6 +414,27 @@ private fun AllDayStrip(
                     ) {
                         Text(
                             ev.title.ifBlank { "(no title)" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                visibleTasks.forEach { task ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(ALL_DAY_ROW_HEIGHT_DP)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(TASK_CHIP_COLOR)
+                            .pointerInput(task.id) {
+                                detectTapGestures(onTap = { onTaskClick(task) })
+                            }
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            "\u2611 ${task.title}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             maxLines = 1,

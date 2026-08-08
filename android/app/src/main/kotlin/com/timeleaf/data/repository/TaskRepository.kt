@@ -8,6 +8,8 @@ import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
+import com.timeleaf.util.normalizeApiLocalDate
+import com.timeleaf.util.parseApiLocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
@@ -189,7 +191,7 @@ class TaskRepository @Inject constructor(
         title = title,
         description = description,
         priority = priority,
-        dueDate = due_date,
+        dueDate = normalizeApiLocalDate(due_date),
         status = status,
         version = version,
         syncedAt = syncedAt,
@@ -212,7 +214,7 @@ class TaskRepository @Inject constructor(
             "urgent" -> TaskPriority.URGENT
             else -> TaskPriority.MEDIUM
         },
-        dueDate = dueDate?.let { LocalDate.parse(it) },
+        dueDate = parseApiLocalDate(dueDate),
         status = when (status) {
             "in_progress" -> TaskStatus.IN_PROGRESS
             "done" -> TaskStatus.DONE

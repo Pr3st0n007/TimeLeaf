@@ -70,21 +70,64 @@ jobs:
           sed -i -E 's/versionCode = [0-9]+/versionCode = ${{ steps.android_version.outputs.build_number }}/' android/app/build.gradle.kts
           sed -i -E 's/versionName = ".*"/versionName = "${{ steps.android_version.outputs.build_name }}"/' android/app/build.gradle.kts
 
+      - name: Configure release signing
+        working-directory: android
+        shell: bash
+        env:
+          TIMELEAF_RELEASE_KEYSTORE: ${{ secrets.PLAY_STORE_UPLOAD_KEY }}
+          TIMELEAF_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
+          TIMELEAF_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
+          TIMELEAF_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          required_values=(
+            TIMELEAF_RELEASE_KEYSTORE
+            TIMELEAF_KEY_ALIAS
+            TIMELEAF_KEY_PASSWORD
+            TIMELEAF_KEYSTORE_PASSWORD
+          )
+          for variable_name in "${required_values[@]}"; do
+            if [[ -z "${!variable_name}" ]]; then
+              echo "Required signing secret is missing: $variable_name" >&2
+              exit 1
+            fi
+          done
+
+          printf '%s' "$TIMELEAF_RELEASE_KEYSTORE" | base64 --decode > app/timeleaf-release.jks
+          {
+            echo "storeFile=app/timeleaf-release.jks"
+            echo "keyAlias=$TIMELEAF_KEY_ALIAS"
+            echo "storePassword=$TIMELEAF_KEYSTORE_PASSWORD"
+            echo "keyPassword=$TIMELEAF_KEY_PASSWORD"
+          } > key.properties
+
       - name: Build release APK
         working-directory: android
         run: ./gradlew :app:assembleRelease
+
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          apk_path="android/app/build/outputs/apk/release/app-release.apk"
+          apksigner_path="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
+          if [[ ! -x "$apksigner_path" ]]; then
+            echo "apksigner was not found in the Android SDK" >&2
+            exit 1
+          fi
+
+          "$apksigner_path" verify --verbose --print-certs "$apk_path"
 
       - name: Prepare release asset
         shell: bash
         run: |
           set -euo pipefail
 
-          apk_path=""
-          if [[ -f android/app/build/outputs/apk/release/app-release.apk ]]; then
-            apk_path="android/app/build/outputs/apk/release/app-release.apk"
-          elif [[ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]]; then
-            apk_path="android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          else
+          apk_path="android/app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -f "$apk_path" ]]; then
             echo "Release APK not found" >&2
             exit 1
           fi

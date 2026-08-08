@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.WorkManager
+import com.timeleaf.data.db.TimeLeafDatabase
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.NotificationDao
@@ -20,11 +21,14 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.sync.SseRemoteSink
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.notifications.ReminderScheduler
+import com.timeleaf.util.normalizeApiLocalDate
 import com.timeleaf.util.RecurrenceRule
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Owns the on-device representation of the shared TimeLeaf state. Combines:
@@ -36,6 +40,7 @@ import javax.inject.Singleton
 class SyncRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val api: TimeLeafApi,
+    private val db: TimeLeafDatabase,
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
     private val calendarDao: CalendarDao,
@@ -57,6 +62,19 @@ class SyncRepository @Inject constructor(
 
     fun cancelSync() {
         WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.WORK_NAME)
+    }
+
+    /**
+     * Clears all local persisted/singleton sync state when the backend base URL changes.
+     * This prevents data from one environment from leaking into another in the UI.
+     */
+    suspend fun resetLocalStateForEnvironmentSwitch() {
+        withContext(Dispatchers.IO) {
+            db.clearAllTables()
+            prefs.edit().clear().apply()
+            commentsRepository.clearAll()
+            reactionsRepository.clearAll()
+        }
     }
 
     /**
@@ -88,7 +106,7 @@ class SyncRepository @Inject constructor(
                     title = dto.title,
                     description = dto.description,
                     priority = dto.priority,
-                    dueDate = dto.due_date,
+                    dueDate = normalizeApiLocalDate(dto.due_date),
                     status = dto.status,
                     version = dto.version,
                     syncedAt = now,
@@ -150,7 +168,7 @@ class SyncRepository @Inject constructor(
                 title = dto.title,
                 description = dto.description,
                 priority = dto.priority,
-                dueDate = dto.due_date,
+                dueDate = normalizeApiLocalDate(dto.due_date),
                 status = dto.status,
                 version = dto.version,
                 syncedAt = Instant.now(),
@@ -318,7 +336,7 @@ internal fun TaskDto.toEntity(): TaskEntity {
         title = title,
         description = description,
         priority = priority,
-        dueDate = due_date,
+        dueDate = normalizeApiLocalDate(due_date),
         status = status,
         version = version,
         syncedAt = now,

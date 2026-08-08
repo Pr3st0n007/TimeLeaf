@@ -61,6 +61,9 @@ pnpm --filter @timeleaf/backend dev
 # Start web in dev mode
 pnpm --filter @timeleaf/web dev
 
+# Delete all dockder data
+docker compose down --volumes --remove-orphans
+
 # Open http://localhost:3001/setup for first-run bootstrap
 # (create first admin + initial calendar)
 ```
@@ -90,6 +93,31 @@ openssl rsa -in private.pem -pubout -out public.pem
 # Deploy with a specific image SHA
 bash infrastructure/scripts/deploy.sh <git-sha>
 ```
+
+### Signed Android Release
+
+Create the TimeLeaf release key once and keep an encrypted backup. Every update for
+the same Android application ID must use this exact key.
+
+```bash
+keytool -genkeypair -v \
+  -keystore android/app/timeleaf-release.jks \
+  -alias timeleaf \
+  -keyalg RSA -keysize 4096 -validity 10000
+cp android/key.properties.example android/key.properties
+android/gradlew -p android :app:assembleRelease
+```
+
+Set the real passwords in the ignored `android/key.properties`, then verify the APK:
+
+```bash
+"$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)" \
+  verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
+```
+
+For GitHub releases, store the base64-encoded keystore in the
+`PLAY_STORE_UPLOAD_KEY` secret and configure `KEYSTORE_KEY_ALIAS`,
+`KEYSTORE_STORE_PASSWORD`, and `KEYSTORE_KEY_PASSWORD` with the same values.
 
 ## Features
 

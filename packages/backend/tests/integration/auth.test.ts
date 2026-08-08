@@ -20,6 +20,19 @@ beforeEach(async () => {
   await cleanupTestDb();
 });
 
+describe('Rate limiting', () => {
+  it('does not apply an IP-wide quota to ordinary API routes', async () => {
+    for (let requestCount = 0; requestCount <= 1000; requestCount += 1) {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/v1/calendars',
+      });
+
+      expect(response.statusCode).toBe(401);
+    }
+  });
+});
+
 describe('POST /api/v1/auth/register', () => {
   it('rejects registration before initial setup is completed', async () => {
     const res = await app.inject({
@@ -365,6 +378,18 @@ describe('POST /api/v1/auth/login', () => {
     expect(body.data.access_token).toBeTruthy();
   });
 
+  it('logs in with a valid email address', async () => {
+    await createTestUser({ username: 'email_login_user', email: 'email-login@example.com', password: 'Password123!', display_name: 'Email Login User' });
+    const res = await app.inject({
+      method: 'POST', url: '/api/v1/auth/login',
+      payload: { username: 'email-login@example.com', password: 'Password123!' },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.data.user.username).toBe('email_login_user');
+    expect(body.data.access_token).toBeTruthy();
+  });
+
   it('returns 401 for invalid credentials', async () => {
     const res = await app.inject({
       method: 'POST', url: '/api/v1/auth/login',
@@ -400,5 +425,187 @@ describe("POST /api/v1/auth/logout", () => {
 
     expect(logout.statusCode).toBe(200);
     expect(String(logout.headers["set-cookie"])).toContain("Path=/");
+  });
+
+  it("revokes the refresh token without requiring an access token", async () => {
+    await createTestUser({ username: 'logout_noauth', email: 'logout-noauth@example.com', password: 'Password123!', display_name: 'Logout User' });
+
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { username: 'logout_noauth', password: 'Password123!' },
+    });
+    const refreshCookie = String(login.headers['set-cookie']).split(';')[0];
+
+    // No Authorization header — possession of the refresh token is enough.
+    const logout = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/logout',
+      headers: { cookie: refreshCookie },
+    });
+    expect(logout.statusCode).toBe(200);
+
+    // The revoked token must no longer be usable for refresh.
+    const refresh = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      headers: { cookie: refreshCookie },
+    });
+    expect(refresh.statusCode).toBe(401);
+  });
+});
+
+describe('Native client token flow (x-timeleaf-client: native)', () => {
+  it('returns the refresh token in the login body instead of a cookie', async () => {
+    await createTestUser({ username: 'native_user', email: 'native@example.com', password: 'Password123!', display_name: 'Native User' });
+
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { username: 'native_user', password: 'Password123!' },
+    });
+
+    expect(login.statusCode).toBe(200);
+    const body = JSON.parse(login.body).data;
+    expect(body.access_token).toBeTruthy();
+    expect(body.refresh_token).toBeTruthy();
+    expect(login.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('rotates the refresh token via request body and returns the new one', async () => {
+    await createTestUser({ username: 'native_refresh', email: 'native-refresh@example.com', password: 'Password123!', display_name: 'Native User' });
+
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { username: 'native_refresh', password: 'Password123!' },
+    });
+    const { refresh_token: initialToken } = JSON.parse(login.body).data;
+
+    const refresh = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { refresh_token: initialToken },
+    });
+
+    expect(refresh.statusCode).toBe(200);
+    const refreshed = JSON.parse(refresh.body).data;
+    expect(refreshed.access_token).toBeTruthy();
+    expect(refreshed.refresh_token).toBeTruthy();
+    expect(refreshed.refresh_token).not.toBe(initialToken);
+    expect(refresh.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('revokes a body-supplied refresh token on logout', async () => {
+    await createTestUser({ username: 'native_logout', email: 'native-logout@example.com', password: 'Password123!', display_name: 'Native User' });
+
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { username: 'native_logout', password: 'Password123!' },
+    });
+    const { refresh_token: refreshToken } = JSON.parse(login.body).data;
+
+    const logout = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/logout',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { refresh_token: refreshToken },
+    });
+    expect(logout.statusCode).toBe(200);
+
+    const refresh = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { refresh_token: refreshToken },
+    });
+    expect(refresh.statusCode).toBe(401);
+  });
+});
+
+describe('Refresh token rotation', () => {
+  async function loginNative(username: string) {
+    await createTestUser({ username, email: `${username}@example.com`, password: 'Password123!', display_name: 'Rotation User' });
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { username, password: 'Password123!' },
+    });
+    return JSON.parse(login.body).data as { refresh_token: string };
+  }
+
+  it('tolerates concurrent reuse of a just-rotated token (grace period)', async () => {
+    const { refresh_token: tokenA } = await loginNative('rotation_grace');
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { refresh_token: tokenA },
+    });
+    expect(first.statusCode).toBe(200);
+    const { refresh_token: tokenB } = JSON.parse(first.body).data;
+
+    // Second tab / racing request replays tokenA right after rotation.
+    const replay = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { refresh_token: tokenA },
+    });
+    expect(replay.statusCode).toBe(200);
+
+    // The family must not have been revoked: tokenB still works.
+    const followUp = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { refresh_token: tokenB },
+    });
+    expect(followUp.statusCode).toBe(200);
+  });
+
+  it('revokes the whole family when a token is replayed after the grace period', async () => {
+    const { refresh_token: tokenA } = await loginNative('rotation_replay');
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { refresh_token: tokenA },
+    });
+    expect(first.statusCode).toBe(200);
+    const { refresh_token: tokenB } = JSON.parse(first.body).data;
+
+    // Age the rotation beyond the grace window.
+    const sql = getTestDb();
+    await sql`
+      UPDATE refresh_tokens
+      SET revoked_at = now() - interval '60 seconds'
+      WHERE revoked_at IS NOT NULL
+    `;
+
+    const replay = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { refresh_token: tokenA },
+    });
+    expect(replay.statusCode).toBe(401);
+
+    // Reuse detection must have revoked the successor as well.
+    const followUp = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      headers: { 'x-timeleaf-client': 'native' },
+      payload: { refresh_token: tokenB },
+    });
+    expect(followUp.statusCode).toBe(401);
   });
 });

@@ -88,6 +88,7 @@ class RegisterViewModel @Inject constructor(
                     displayName = data.user.display_name,
                     email = data.user.email.orEmpty(),
                     userId = data.user.id,
+                    refreshToken = data.refresh_token,
                 )
                 RegisterUiState.Success
             } else {

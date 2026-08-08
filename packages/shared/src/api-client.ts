@@ -28,6 +28,7 @@ const fetchFn: FetchFn = async (input, init) => {
 
 export interface ApiClientOptions {
   baseUrl: string;
+  refreshPath?: string;
   getAccessToken?: () => string | null;
   onTokenRefresh?: (newToken: string) => void;
   onUnauthorized?: () => void;
@@ -35,6 +36,7 @@ export interface ApiClientOptions {
 
 export class ApiClient {
   private baseUrl: string;
+  private refreshPath: string;
   private getAccessToken?: () => string | null;
   private onTokenRefresh?: (newToken: string) => void;
   private onUnauthorized?: () => void;
@@ -42,6 +44,7 @@ export class ApiClient {
 
   constructor(options: ApiClientOptions) {
     this.baseUrl = options.baseUrl;
+    this.refreshPath = options.refreshPath ?? '/api/v1/auth/refresh';
     this.getAccessToken = options.getAccessToken;
     this.onTokenRefresh = options.onTokenRefresh;
     this.onUnauthorized = options.onUnauthorized;
@@ -140,7 +143,7 @@ export class ApiClient {
     if (this.refreshPromise) return this.refreshPromise;
     this.refreshPromise = (async () => {
       try {
-        const res = await fetchFn(`${this.baseUrl}/api/v1/auth/refresh`, {
+        const res = await fetchFn(`${this.baseUrl}${this.refreshPath}`, {
           method: 'POST',
           credentials: 'include',
         });
