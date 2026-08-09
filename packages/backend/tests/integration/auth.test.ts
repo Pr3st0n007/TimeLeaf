@@ -20,6 +20,19 @@ beforeEach(async () => {
   await cleanupTestDb();
 });
 
+describe('Rate limiting', () => {
+  it('does not apply an IP-wide quota to ordinary API routes', async () => {
+    for (let requestCount = 0; requestCount <= 1000; requestCount += 1) {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/v1/calendars',
+      });
+
+      expect(response.statusCode).toBe(401);
+    }
+  });
+});
+
 describe('POST /api/v1/auth/register', () => {
   it('rejects registration before initial setup is completed', async () => {
     const res = await app.inject({

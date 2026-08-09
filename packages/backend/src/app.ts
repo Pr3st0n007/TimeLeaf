@@ -35,12 +35,8 @@ export async function buildApp() {
     },
   });
   await configureCors(fastify);
-  // Global rate limit — tighter in production, relaxed in development/test to avoid
-  // blocking iterative local and integration-test flows.
   await fastify.register(rateLimit, {
-    max: config.NODE_ENV === 'production' ? 100 : 1000,
-    timeWindow: '1 minute',
-    keyGenerator: (req) => req.ip,
+    global: false,
   });
   await fastify.register(healthPlugin);
   await fastify.register(setupRoutes);
