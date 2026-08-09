@@ -43,7 +43,7 @@ export const CreateUserSchema = z.object({
 });
 
 export const LoginSchema = z.object({
-  username: UsernameSchema,
+  username: z.string().trim().min(1).max(255),
   password: z.string().min(1),
 });
 

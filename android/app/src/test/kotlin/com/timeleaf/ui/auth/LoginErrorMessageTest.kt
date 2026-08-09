@@ -5,6 +5,14 @@ import org.junit.Test
 
 class LoginErrorMessageTest {
     @Test
+    fun `400 explains invalid request format`() {
+        assertEquals(
+            "Die Anmeldedaten haben ein ungültiges Format.",
+            loginHttpErrorMessage(400, null, "http://10.0.0.3:3000/"),
+        )
+    }
+
+    @Test
     fun `401 explains invalid credentials`() {
         assertEquals(
             "Benutzername oder Passwort ist falsch.",

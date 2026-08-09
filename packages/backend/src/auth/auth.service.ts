@@ -111,7 +111,7 @@ export async function login(
   userAgent: string | null,
   ipAddr: string | null,
 ): Promise<{ user: Omit<repo.DbUser, 'password_hash'>; tokens: AuthTokens }> {
-  const user = await repo.findUserByUsername(normalizeUsername(username));
+  const user = await repo.findUserByLoginIdentifier(normalizeUsername(username));
   if (!user) {
     throw new AppError(ErrorCodes.UNAUTHORIZED, 'Invalid credentials', 401);
   }

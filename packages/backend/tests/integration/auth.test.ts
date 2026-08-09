@@ -365,6 +365,18 @@ describe('POST /api/v1/auth/login', () => {
     expect(body.data.access_token).toBeTruthy();
   });
 
+  it('logs in with a valid email address', async () => {
+    await createTestUser({ username: 'email_login_user', email: 'email-login@example.com', password: 'Password123!', display_name: 'Email Login User' });
+    const res = await app.inject({
+      method: 'POST', url: '/api/v1/auth/login',
+      payload: { username: 'email-login@example.com', password: 'Password123!' },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.data.user.username).toBe('email_login_user');
+    expect(body.data.access_token).toBeTruthy();
+  });
+
   it('returns 401 for invalid credentials', async () => {
     const res = await app.inject({
       method: 'POST', url: '/api/v1/auth/login',

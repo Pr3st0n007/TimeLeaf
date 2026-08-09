@@ -1,6 +1,7 @@
 # Required Portainer stack variables:
 #   POSTGRES_PASSWORD - long URL-safe value (letters, numbers, hyphens, underscores)
 #   TIMELEAF_URL      - browser URL without a trailing slash, for example http://192.168.1.20:3001
+# Optional: TIMELEAF_API_PORT - backend API host port (default: 3000)
 name: timeleaf
 
 services:
@@ -78,6 +79,8 @@ services:
     volumes:
       - attachments_data:/var/lib/timeleaf/attachments
       - jwt_keys:/run/timeleaf-jwt:ro
+    ports:
+      - "${TIMELEAF_API_PORT:-3000}:3000"
     depends_on:
       postgres:
         condition: service_healthy
