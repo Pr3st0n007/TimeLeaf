@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@timeleaf/shared'],
   output: 'standalone',
-  distDir: process.env['NEXT_DIST_DIR'] ?? '.next',
+  distDir: process.env['NEXT_DIST_DIR'] ?? (process.env.NODE_ENV === 'development' ? '.next-dev' : '.next-build'),
   async rewrites() {
     return {
       beforeFiles: [
