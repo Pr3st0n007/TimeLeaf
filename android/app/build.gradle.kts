@@ -32,15 +32,14 @@ val releaseTaskRequested = gradle.startParameter.taskNames.any {
     it.contains("release", ignoreCase = true)
 }
 
+val DEBUG_API_BASE_URL = "http://10.0.2.2:3000/"
+val RELEASE_API_BASE_URL = ""
+
 if (releaseTaskRequested && releaseSigningValues.any { it == null }) {
     throw GradleException(
         "Release signing is required. Configure android/key.properties or the TIMELEAF_KEYSTORE_* environment variables.",
     )
 }
-
-val apiBaseUrl = ((project.findProperty("TIMELEAF_ANDROID_API_BASE_URL") as String?)
-    ?: "http://10.0.2.2:3000/")
-    .let { if (it.endsWith("/")) it else "$it/" }
 
 android {
     namespace = "com.timeleaf"
@@ -53,7 +52,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+        buildConfigField("String", "API_BASE_URL", "\"$RELEASE_API_BASE_URL\"")
     }
 
     signingConfigs {
@@ -68,7 +67,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "API_BASE_URL", "\"$DEBUG_API_BASE_URL\"")
+        }
         release {
+            buildConfigField("String", "API_BASE_URL", "\"$RELEASE_API_BASE_URL\"")
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

@@ -105,7 +105,10 @@ jobs:
 
       - name: Build release APK
         working-directory: android
-        run: ./gradlew :app:assembleRelease
+        run: |
+          set -euo pipefail
+
+          ./gradlew :app:assembleRelease
 
       - name: Verify APK signature
         shell: bash
