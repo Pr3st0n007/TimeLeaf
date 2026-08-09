@@ -16,10 +16,14 @@ import androidx.navigation.NavController
 import androidx.work.WorkManager
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
+import com.timeleaf.data.network.LogoutRequest
 import com.timeleaf.data.sync.SseService
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.ui.Screen
+import com.timeleaf.ui.uiDeps
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -202,10 +206,21 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         showLogoutDialog = false
-                        SseService.stop(context)
-                        SessionStore.clear(context)
-                        navController.navigate(Screen.Login.route) {
-                            popUpTo(0) { inclusive = true }
+                        scope.launch {
+                            // Best-effort server-side revocation of the refresh token.
+                            val refreshToken = SessionStore.refreshToken(context)
+                            if (refreshToken != null) {
+                                runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        context.uiDeps().api().logout(LogoutRequest(refreshToken))
+                                    }
+                                }
+                            }
+                            SseService.stop(context)
+                            SessionStore.clear(context)
+                            navController.navigate(Screen.Login.route) {
+                                popUpTo(0) { inclusive = true }
+                            }
                         }
                     }
                 ) { Text("Sign Out") }

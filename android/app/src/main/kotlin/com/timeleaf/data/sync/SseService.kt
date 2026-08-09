@@ -12,6 +12,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.TokenRefreshCoordinator
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Foreground service that keeps the SSE connection alive even when the app is in the background.
@@ -32,6 +34,7 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class SseService : Service() {
     @Inject lateinit var sseSyncClient: SseSyncClient
+    @Inject lateinit var tokenRefreshCoordinator: TokenRefreshCoordinator
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -62,6 +65,13 @@ class SseService : Service() {
                     this@SseService,
                     com.timeleaf.BuildConfig.API_BASE_URL
                 )
+                sseSyncClient.setTokenRefresher {
+                    withContext(Dispatchers.IO) {
+                        tokenRefreshCoordinator.refreshBlocking(
+                            SessionStore.accessToken(this@SseService)
+                        )
+                    }
+                }
                 sseSyncClient.configure(baseUrl, token)
                 sseSyncClient.start()
             }

@@ -9,9 +9,9 @@ import { rewriteProxyCookie } from '@/lib/proxy-cookie';
  *  - The browser must call a same-origin endpoint so the `refresh_token`
  *    HttpOnly cookie set by the backend is bound to the Next.js host (the
  *    middleware reads it to gate protected pages).
- *  - The backend issues the cookie with `Path=/api/v1/auth` to limit its
- *    surface; we rewrite it to `Path=/` so the middleware and the other
- *    proxy routes (refresh/logout) can see it.
+ *  - `rewriteProxyCookie` normalizes the cookie for this origin: it forces
+ *    `Path=/` and strips the `Secure` flag when serving over plain HTTP in
+ *    development.
  */
 export async function POST(req: Request) {
   const body = await req.text();

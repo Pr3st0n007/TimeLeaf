@@ -1,8 +1,8 @@
 package com.timeleaf.ui.auth
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,19 +29,14 @@ import android.util.Log
 fun LoginScreen(navController: NavController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var serverBaseUrl by remember {
+    var serverInput by remember {
         mutableStateOf(SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL))
     }
-    val api = remember(serverBaseUrl) {
-        createApiClient(serverBaseUrl) { SessionStore.accessToken(context) }
-    }
-    val serverHost = remember(serverBaseUrl) { extractHost(serverBaseUrl) }
 
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    var showServerDialog by remember { mutableStateOf(false) }
 
     // Pick up an error message handed over from SplashScreen (e.g. expired session,
     // backend unreachable). Consume it so it does not reappear on recomposition.
@@ -55,46 +50,13 @@ fun LoginScreen(navController: NavController) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { },
-                actions = {
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                try {
-                                    val result = runCatching {
-                                        api.getMe()
-                                    }.getOrNull()
-                                    Log.d("LoginScreen", "Connection test successful")
-                                } catch (e: Exception) {
-                                    Log.e("LoginScreen", "Connection test failed: ${e.message}")
-                                }
-                            }
-                        }
-                    ) {
-                        Text("Test")
-                    }
-                    TextButton(
-                        onClick = { showServerDialog = true }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SwapHoriz,
-                            contentDescription = "Server wechseln"
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Server")
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
+    Scaffold { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(24.dp),
+                .padding(24.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -104,14 +66,18 @@ fun LoginScreen(navController: NavController) {
                 color = MaterialTheme.colorScheme.primary
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                "Anmeldung bei $serverHost",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
-            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = serverInput,
+                onValueChange = { serverInput = it; error = null },
+                label = { Text("Backend API URL") },
+                supportingText = { Text("Beispiel: http://10.0.0.3:3000") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it; error = null },
@@ -139,17 +105,26 @@ fun LoginScreen(navController: NavController) {
 
             Button(
                 onClick = {
+                    val normalizedServerUrl = normalizeBaseUrl(serverInput)
+                    if (normalizedServerUrl == null) {
+                        error = "Ungültige Backend API URL."
+                        return@Button
+                    }
                     if (username.isBlank() || password.isBlank()) {
                         error = "Bitte Benutzername oder E-Mail und Passwort eingeben."
                         return@Button
                     }
 
+                    SessionStore.setServerBaseUrl(context, normalizedServerUrl)
+                    serverInput = normalizedServerUrl
                     scope.launch {
                         loading = true
                         error = null
                         try {
-                            val response = api.login(LoginRequest(username.trim(), password))
-                            Log.d("LoginScreen", "Login response: $response")
+                            val loginApi = createApiClient(normalizedServerUrl) {
+                                SessionStore.accessToken(context)
+                            }
+                            val response = loginApi.login(LoginRequest(username.trim(), password))
                             val auth = response.data
                             if (auth != null) {
                                 SessionStore.saveSession(
@@ -157,6 +132,8 @@ fun LoginScreen(navController: NavController) {
                                     accessToken = auth.access_token,
                                     displayName = auth.user.display_name,
                                     email = auth.user.email.orEmpty(),
+                                    userId = auth.user.id,
+                                    refreshToken = auth.refresh_token,
                                 )
                                 val syncRepository = context.uiDeps().syncRepository()
                                 syncRepository.schedulePeriodicSync()
@@ -182,9 +159,9 @@ fun LoginScreen(navController: NavController) {
                                 ?.headers()
                                 ?.get("Retry-After")
                                 ?.toLongOrNull()
-                            error = loginHttpErrorMessage(httpError.code(), retryAfterSeconds, serverBaseUrl)
+                            error = loginHttpErrorMessage(httpError.code(), retryAfterSeconds, normalizedServerUrl)
                         } catch (_: IOException) {
-                            error = "Backend nicht erreichbar: $serverBaseUrl"
+                            error = "Backend nicht erreichbar: $normalizedServerUrl"
                         } catch (ex: Exception) {
                             Log.e("LoginScreen", "Unbekannter Fehler", ex)
                             error = "Unerwarteter Fehler beim Login"
@@ -202,78 +179,21 @@ fun LoginScreen(navController: NavController) {
             Spacer(modifier = Modifier.height(16.dp))
 
             TextButton(
-                onClick = { navController.navigate(Screen.Register.route) },
+                onClick = {
+                    val normalizedServerUrl = normalizeBaseUrl(serverInput)
+                    if (normalizedServerUrl == null) {
+                        error = "Ungültige Backend API URL."
+                        return@TextButton
+                    }
+                    SessionStore.setServerBaseUrl(context, normalizedServerUrl)
+                    serverInput = normalizedServerUrl
+                    navController.navigate(Screen.Register.route)
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Don't have an account? Create one")
             }
         }
-    }
-
-    if (showServerDialog) {
-        var serverInput by remember(serverBaseUrl) { mutableStateOf(serverBaseUrl) }
-        var inputError by remember { mutableStateOf<String?>(null) }
-
-        AlertDialog(
-            onDismissRequest = { showServerDialog = false },
-            title = { Text("Server wechseln") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = serverInput,
-                        onValueChange = {
-                            serverInput = it
-                            inputError = null
-                        },
-                        label = { Text("Server URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        supportingText = {
-                            Text("Beispiel: http://10.0.0.27:3000 (Geraet) oder http://10.0.2.2:3000 (Emulator)")
-                        },
-                    )
-                    if (inputError != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(inputError!!, color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val normalized = normalizeBaseUrl(serverInput)
-                        if (normalized == null) {
-                            inputError = "Ungueltige URL"
-                            return@TextButton
-                        }
-                        SessionStore.setServerBaseUrl(context, normalized)
-                        serverBaseUrl = normalized
-                        error = null
-                        showServerDialog = false
-                    }
-                ) {
-                    Text("Speichern")
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = {
-                            val defaultUrl = BuildConfig.API_BASE_URL
-                            SessionStore.setServerBaseUrl(context, defaultUrl)
-                            serverBaseUrl = defaultUrl
-                            error = null
-                            showServerDialog = false
-                        }
-                    ) {
-                        Text("Standard")
-                    }
-                    TextButton(onClick = { showServerDialog = false }) {
-                        Text("Abbrechen")
-                    }
-                }
-            },
-        )
     }
 }
 
@@ -296,7 +216,7 @@ internal fun loginHttpErrorMessage(
     else -> "Anmeldung fehlgeschlagen (HTTP $statusCode)."
 }
 
-private fun normalizeBaseUrl(raw: String): String? {
+internal fun normalizeBaseUrl(raw: String): String? {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return null
 
@@ -321,8 +241,3 @@ private fun normalizeBaseUrl(raw: String): String? {
         ).toString().let { if (it.endsWith("/")) it else "$it/" }
     }.getOrNull()
 }
-
-private fun extractHost(baseUrl: String): String =
-    runCatching { URI(baseUrl).host ?: baseUrl }
-        .getOrDefault(baseUrl)
-        .ifBlank { baseUrl }

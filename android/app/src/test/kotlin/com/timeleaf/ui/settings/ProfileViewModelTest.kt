@@ -120,6 +120,7 @@ class ProfileViewModelTest {
         val (vm, repo, api, _) = setup()
         api.nextUser = UserDto(
             id = "u1",
+            username = "xuser",
             email = "x@example.com",
             display_name = "X",
             avatar_url = null,
@@ -214,6 +215,7 @@ class ProfileViewModelTest {
             return ApiResponse(
                 data = UserDto(
                     id = "u1",
+                    username = "xuser",
                     email = "x@example.com",
                     display_name = "X",
                     avatar_url = null,
@@ -233,8 +235,8 @@ class ProfileViewModelTest {
         private fun unsupported(): Nothing = throw NotImplementedError("not used in ProfileViewModelTest")
         override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = unsupported()
         override suspend fun login(request: com.timeleaf.data.network.LoginRequest) = unsupported()
-        override suspend fun refresh() = unsupported()
-        override suspend fun logout() = unsupported()
+        override suspend fun refresh(request: com.timeleaf.data.network.RefreshRequest) = unsupported()
+        override suspend fun logout(request: com.timeleaf.data.network.LogoutRequest) = unsupported()
         override suspend fun getMe() = unsupported()
         override suspend fun getCalendars() = unsupported()
         override suspend fun createCalendar(calendar: Map<String, @JvmSuppressWildcards Any?>) = unsupported()

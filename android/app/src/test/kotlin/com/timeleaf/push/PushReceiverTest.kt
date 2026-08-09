@@ -38,7 +38,11 @@ class PushReceiverTest {
              "tags":["type:reminder","event:evt-1"]}
         """.trimIndent().toByteArray()
 
-        receiver.onMessage(ctx, payload, instance = "inst-x")
+        receiver.onMessage(
+            ctx,
+            org.unifiedpush.android.connector.data.PushMessage(payload, decrypted = true),
+            instance = "inst-x",
+        )
 
         // goAsync() runs on the Robolectric main thread executor; flush.
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
@@ -80,8 +84,8 @@ private class FakeApi : TimeLeafApi {
     val pushDeviceUpserts = mutableListOf<PushDeviceUpsertRequest>()
     override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = error("nyi")
     override suspend fun login(request: com.timeleaf.data.network.LoginRequest) = error("nyi")
-    override suspend fun refresh() = error("nyi")
-    override suspend fun logout() = error("nyi")
+    override suspend fun refresh(request: com.timeleaf.data.network.RefreshRequest) = error("nyi")
+    override suspend fun logout(request: com.timeleaf.data.network.LogoutRequest) = error("nyi")
     override suspend fun getMe() = error("nyi")
     override suspend fun getUsersMe() = error("nyi")
     override suspend fun updateMe(changes: Map<String, @JvmSuppressWildcards Any?>) = error("nyi")

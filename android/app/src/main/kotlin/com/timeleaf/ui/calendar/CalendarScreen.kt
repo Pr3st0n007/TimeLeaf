@@ -32,11 +32,15 @@ import androidx.navigation.NavController
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.Task
+import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.eventDetailRoute
+import com.timeleaf.ui.tasks.TaskEditorDialog
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -57,6 +61,7 @@ fun CalendarScreen(
     var showEventEditor by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var editingEvent by remember { mutableStateOf<Event?>(null) }
+    var editingTask by remember { mutableStateOf<Task?>(null) }
     // TimeTree-style day sheet: tapping a day in the month grid opens a bottom
     // sheet with that day's events instead of switching the view mode.
     var daySheetDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -66,6 +71,7 @@ fun CalendarScreen(
 
     val context = LocalContext.current
     val deps = remember(context) { context.uiDeps() }
+    val scope = rememberCoroutineScope()
     val zone = remember { ZoneId.systemDefault() }
 
     // Calendars observed from the local DB so events from every calendar can be
@@ -102,11 +108,17 @@ fun CalendarScreen(
     val allEvents by deps.eventRepository()
         .getEventsInRange(window.first, window.second)
         .collectAsState(initial = emptyList())
+    val allTasks by deps.taskRepository()
+        .getAllTasks()
+        .collectAsState(initial = emptyList())
 
     // Apply the user's calendar filter for display.
     val events = remember(allEvents, hiddenCalendarIds) {
         if (hiddenCalendarIds.isEmpty()) allEvents
         else allEvents.filter { it.calendarId !in hiddenCalendarIds }
+    }
+    val tasks = remember(allTasks, hiddenCalendarIds, window) {
+        calendarTasks(allTasks, hiddenCalendarIds, window.first, window.second, zone)
     }
 
     // Refresh from API whenever the window changes or a save/refresh is requested.
@@ -136,6 +148,7 @@ fun CalendarScreen(
                 val ids = dtos.map { it.id }
                 withContext(Dispatchers.IO) {
                     deps.eventRepository().refresh(ids, window.first, window.second)
+                    deps.syncRepository().pullTasks(updatedAfter = null)
                 }
             }
         } catch (e: Exception) {
@@ -295,6 +308,7 @@ fun CalendarScreen(
                         MonthView(
                             month = month,
                             events = events,
+                            tasks = tasks,
                             calendarsById = calendarsById,
                             fallbackColor = fallbackColor,
                             onDateClick = { date ->
@@ -313,6 +327,7 @@ fun CalendarScreen(
                             it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd)
                         }
                     },
+                    tasks = tasks,
                     calendarsById = calendarsById,
                     fallbackColor = fallbackColor,
                     onWeekChanged = { newMonday ->
@@ -329,6 +344,7 @@ fun CalendarScreen(
                         editingEvent = event
                         showEventEditor = true
                     },
+                    onTaskClick = { editingTask = it },
                     onCreateAt = { date, time ->
                         selectedDate = date
                         editingEvent = null
@@ -340,6 +356,7 @@ fun CalendarScreen(
                 ViewMode.DAY -> DayView(
                     currentDate = selectedDate,
                     events = events,
+                    tasks = tasks,
                     calendarsById = calendarsById,
                     fallbackColor = fallbackColor,
                     onEventClick = { event ->
@@ -349,6 +366,7 @@ fun CalendarScreen(
                         editingEvent = event
                         showEventEditor = true
                     },
+                    onTaskClick = { editingTask = it },
                 )
             }
         }
@@ -406,6 +424,7 @@ fun CalendarScreen(
             events = events
                 .filter { it.endAt.isAfter(sheetStart) && it.startAt.isBefore(sheetEnd) }
                 .sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt }),
+            tasks = tasks.filter { it.dueDate == sheetDate },
             calendarsById = calendarsById,
             fallbackColor = fallbackColor,
             onDismiss = { daySheetDate = null },
@@ -417,6 +436,10 @@ fun CalendarScreen(
                 daySheetDate = null
                 editingEvent = event
                 showEventEditor = true
+            },
+            onTaskClick = { task ->
+                daySheetDate = null
+                editingTask = task
             },
             onAddEvent = {
                 daySheetDate = null
@@ -462,6 +485,53 @@ fun CalendarScreen(
             },
         )
     }
+
+    editingTask?.let { task ->
+        TaskEditorDialog(
+            existingTask = task,
+            onDismiss = { editingTask = null },
+            onSave = { title, description, priority, status, dueDate, assignedTo, calendarId ->
+                scope.launch(Dispatchers.IO) {
+                    deps.taskRepository().updateTask(
+                        id = task.id,
+                        title = title,
+                        description = description,
+                        priority = priority,
+                        status = status,
+                        dueDate = dueDate,
+                        assignedTo = assignedTo,
+                        calendarId = calendarId,
+                        recurrenceRule = task.recurrenceRule,
+                    )
+                }
+                editingTask = null
+            },
+            onDelete = {
+                scope.launch(Dispatchers.IO) { deps.taskRepository().deleteTask(task.id) }
+                editingTask = null
+            },
+        )
+    }
+}
+
+internal fun calendarTasks(
+    tasks: List<Task>,
+    hiddenCalendarIds: Set<String>,
+    windowStart: Instant,
+    windowEnd: Instant,
+    zone: ZoneId,
+): List<Task> {
+    val startDate = windowStart.atZone(zone).toLocalDate()
+    val endDateExclusive = windowEnd.atZone(zone).toLocalDate()
+    return tasks.filter { task ->
+        val dueDate = task.dueDate
+        dueDate != null &&
+            dueDate >= startDate &&
+            dueDate < endDateExclusive &&
+            task.status != TaskStatus.DONE &&
+            task.status != TaskStatus.CANCELLED &&
+            (task.calendarId == null || task.calendarId !in hiddenCalendarIds)
+    }
 }
 
 @Composable
@@ -503,6 +573,7 @@ private fun CalendarFilterRow(
 // TimeTree-style weekend accents: Sunday red, Saturday blue.
 private val SundayRed = Color(0xFFE4574B)
 private val SaturdayBlue = Color(0xFF4E86E0)
+private val TaskChipColor = Color(0xFF6B7280)
 
 private fun weekdayAccent(dayOfWeek: DayOfWeek, default: Color): Color = when (dayOfWeek) {
     DayOfWeek.SUNDAY -> SundayRed
@@ -519,6 +590,7 @@ private fun weekdayAccent(dayOfWeek: DayOfWeek, default: Color): Color = when (d
 fun MonthView(
     month: YearMonth,
     events: List<Event>,
+    tasks: List<Task>,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onDateClick: (LocalDate) -> Unit,
@@ -559,11 +631,13 @@ fun MonthView(
                     val dayEvents = events.filter {
                         it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd)
                     }.sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt })
+                    val dayTasks = tasks.filter { it.dueDate == date }
                     MonthDayCell(
                         date = date,
                         inMonth = YearMonth.from(date) == month,
                         isToday = date == today,
                         events = dayEvents,
+                        tasks = dayTasks,
                         calendarsById = calendarsById,
                         fallbackColor = fallbackColor,
                         onClick = { onDateClick(date) },
@@ -589,6 +663,7 @@ private fun MonthDayCell(
     inMonth: Boolean,
     isToday: Boolean,
     events: List<Event>,
+    tasks: List<Task>,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onClick: () -> Unit,
@@ -596,7 +671,9 @@ private fun MonthDayCell(
 ) {
     val maxVisibleEvents = 4
     val visibleEvents = events.take(maxVisibleEvents)
-    val hiddenCount = (events.size - visibleEvents.size).coerceAtLeast(0)
+    val visibleTasks = tasks.take((maxVisibleEvents - visibleEvents.size).coerceAtLeast(0))
+    val hiddenCount = (events.size + tasks.size - visibleEvents.size - visibleTasks.size)
+        .coerceAtLeast(0)
     val accent = weekdayAccent(date.dayOfWeek, MaterialTheme.colorScheme.onSurface)
 
     Column(
@@ -625,7 +702,7 @@ private fun MonthDayCell(
                 },
             )
         }
-        if (visibleEvents.isNotEmpty()) {
+        if (visibleEvents.isNotEmpty() || visibleTasks.isNotEmpty()) {
             Spacer(modifier = Modifier.height(2.dp))
             Column(
                 verticalArrangement = Arrangement.spacedBy(1.5.dp),
@@ -639,6 +716,12 @@ private fun MonthDayCell(
                     MonthEventBar(
                         title = if (event.pinned) "\uD83D\uDCCC ${event.title}" else event.title,
                         backgroundColor = if (inMonth) eventColor else eventColor.copy(alpha = 0.45f),
+                    )
+                }
+                visibleTasks.forEach { task ->
+                    MonthEventBar(
+                        title = "\u2611 ${task.title}",
+                        backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
                     )
                 }
                 if (hiddenCount > 0) {
@@ -665,11 +748,13 @@ private fun MonthDayCell(
 private fun DayEventsSheet(
     date: LocalDate,
     events: List<Event>,
+    tasks: List<Task>,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onDismiss: () -> Unit,
     onEventClick: (Event) -> Unit,
     onEditEvent: (Event) -> Unit,
+    onTaskClick: (Task) -> Unit,
     onAddEvent: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -700,7 +785,7 @@ private fun DayEventsSheet(
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
-            if (events.isEmpty()) {
+            if (events.isEmpty() && tasks.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -708,7 +793,7 @@ private fun DayEventsSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "No events",
+                        "No events or tasks",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyLarge,
                     )
@@ -732,6 +817,9 @@ private fun DayEventsSheet(
                             onClick = { onEventClick(event) },
                             onEdit = { onEditEvent(event) },
                         )
+                    }
+                    items(tasks, key = { "task-${it.id}" }) { task ->
+                        CalendarTaskCard(task = task, onClick = { onTaskClick(task) })
                     }
                 }
             }
@@ -767,23 +855,26 @@ private fun MonthEventBar(
 fun DayView(
     currentDate: LocalDate,
     events: List<Event>,
+    tasks: List<Task>,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onEventClick: (Event) -> Unit,
     onEditEvent: ((Event) -> Unit)? = null,
+    onTaskClick: (Task) -> Unit = {},
 ) {
     val dayStart = currentDate.atStartOfDay(ZoneId.systemDefault()).toInstant()
     val dayEnd = currentDate.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()
     val dayEvents = events.filter {
         it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd)
     }
+    val dayTasks = tasks.filter { it.dueDate == currentDate }
     
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (dayEvents.isEmpty()) {
+        if (dayEvents.isEmpty() && dayTasks.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier
@@ -792,7 +883,7 @@ fun DayView(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "No events on this day",
+                        "No events or tasks on this day",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyLarge
                     )
@@ -811,6 +902,37 @@ fun DayView(
                     onClick = { onEventClick(event) },
                     onEdit = onEditEvent?.let { edit -> { edit(event) } },
                 )
+            }
+            items(dayTasks, key = { "task-${it.id}" }) { task ->
+                CalendarTaskCard(task = task, onClick = { onTaskClick(task) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarTaskCard(task: Task, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(48.dp)
+                    .background(TaskChipColor, RoundedCornerShape(2.dp)),
+            )
+            Spacer(Modifier.width(12.dp))
+            Icon(Icons.Default.CheckBox, contentDescription = null, tint = TaskChipColor)
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(task.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Task due today", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

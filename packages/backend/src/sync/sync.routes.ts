@@ -27,7 +27,8 @@ export const syncRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/api/v1/sync/stream', { preHandler: [authenticateSse] }, async (request, reply) => {
     applySseCorsHeaders(request, reply);
     reply.raw.setHeader('Content-Type', 'text/event-stream');
-    reply.raw.setHeader('Cache-Control', 'no-cache');
+    // no-transform keeps proxies (incl. Next.js compression) from gzip-buffering the stream
+    reply.raw.setHeader('Cache-Control', 'no-cache, no-transform');
     reply.raw.setHeader('Connection', 'keep-alive');
     reply.raw.setHeader('X-Accel-Buffering', 'no');
     reply.raw.flushHeaders();

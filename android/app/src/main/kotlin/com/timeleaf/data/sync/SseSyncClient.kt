@@ -186,6 +186,10 @@ class SseSyncClient internal constructor(
 
         val factory = EventSources.createFactory(httpClient)
         val outcome = CompletableDeferred<ConnectOutcome>()
+        // The connection must stay open for its full lifetime; completing the
+        // outcome on the first frame would cancel the stream after every event
+        // and turn the client into a tight reconnect loop.
+        val receivedData = java.util.concurrent.atomic.AtomicBoolean(false)
 
         val listener = object : EventSourceListener() {
             override fun onOpen(eventSource: EventSource, response: Response) {
@@ -198,12 +202,17 @@ class SseSyncClient internal constructor(
                 type: String?,
                 data: String,
             ) {
-                if (!outcome.isCompleted) outcome.complete(ConnectOutcome.RECEIVED)
+                receivedData.set(true)
                 scope.launch { dispatch(data) }
             }
 
             override fun onClosed(eventSource: EventSource) {
-                if (!outcome.isCompleted) outcome.complete(ConnectOutcome.CLOSED_BY_SERVER)
+                if (!outcome.isCompleted) {
+                    outcome.complete(
+                        if (receivedData.get()) ConnectOutcome.RECEIVED
+                        else ConnectOutcome.CLOSED_BY_SERVER,
+                    )
+                }
             }
 
             override fun onFailure(
@@ -213,8 +222,11 @@ class SseSyncClient internal constructor(
             ) {
                 if (outcome.isCompleted) return
                 outcome.complete(
-                    if (response?.code == 401) ConnectOutcome.UNAUTHORIZED
-                    else ConnectOutcome.FAILED,
+                    when {
+                        response?.code == 401 -> ConnectOutcome.UNAUTHORIZED
+                        receivedData.get() -> ConnectOutcome.RECEIVED
+                        else -> ConnectOutcome.FAILED
+                    },
                 )
             }
         }

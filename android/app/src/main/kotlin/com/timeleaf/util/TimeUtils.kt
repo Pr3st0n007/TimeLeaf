@@ -1,7 +1,16 @@
 package com.timeleaf.util
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+
+fun parseApiLocalDate(value: String?): LocalDate? {
+    if (value.isNullOrBlank()) return null
+    val dateValue = value.take(10)
+    return runCatching { LocalDate.parse(dateValue) }.getOrNull()
+}
+
+fun normalizeApiLocalDate(value: String?): String? = parseApiLocalDate(value)?.toString()
 
 /**
  * Returns the next full hour at or after [now] in [zone].

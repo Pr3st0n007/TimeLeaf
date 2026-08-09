@@ -20,6 +20,7 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.sync.SseRemoteSink
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.notifications.ReminderScheduler
+import com.timeleaf.util.normalizeApiLocalDate
 import com.timeleaf.util.RecurrenceRule
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
@@ -88,7 +89,7 @@ class SyncRepository @Inject constructor(
                     title = dto.title,
                     description = dto.description,
                     priority = dto.priority,
-                    dueDate = dto.due_date,
+                    dueDate = normalizeApiLocalDate(dto.due_date),
                     status = dto.status,
                     version = dto.version,
                     syncedAt = now,
@@ -150,7 +151,7 @@ class SyncRepository @Inject constructor(
                 title = dto.title,
                 description = dto.description,
                 priority = dto.priority,
-                dueDate = dto.due_date,
+                dueDate = normalizeApiLocalDate(dto.due_date),
                 status = dto.status,
                 version = dto.version,
                 syncedAt = Instant.now(),
@@ -318,7 +319,7 @@ internal fun TaskDto.toEntity(): TaskEntity {
         title = title,
         description = description,
         priority = priority,
-        dueDate = due_date,
+        dueDate = normalizeApiLocalDate(due_date),
         status = status,
         version = version,
         syncedAt = now,

@@ -19,6 +19,7 @@ export function getApiClient(): ApiClient {
   if (!_client) {
     _client = new ApiClient({
       baseUrl: resolveApiBaseUrl(),
+      refreshPath: '/api/auth/refresh',
       getAccessToken: () => useAuthStore.getState().accessToken,
       onTokenRefresh: (token) => useAuthStore.getState().setAccessToken(token),
       onUnauthorized: () => {

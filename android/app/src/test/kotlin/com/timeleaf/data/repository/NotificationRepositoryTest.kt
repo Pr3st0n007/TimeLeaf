@@ -162,8 +162,8 @@ private class FakeApi : TimeLeafApi {
 
     override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = error("not used")
     override suspend fun login(request: com.timeleaf.data.network.LoginRequest) = error("not used")
-    override suspend fun refresh() = error("not used")
-    override suspend fun logout() = error("not used")
+    override suspend fun refresh(request: com.timeleaf.data.network.RefreshRequest) = error("not used")
+    override suspend fun logout(request: com.timeleaf.data.network.LogoutRequest) = error("not used")
     override suspend fun getMe() = error("not used")
     override suspend fun getUsersMe() = error("not used")
     override suspend fun updateMe(changes: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
