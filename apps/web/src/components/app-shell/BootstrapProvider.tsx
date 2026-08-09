@@ -12,12 +12,15 @@ export function BootstrapProvider({ children }: { children: React.ReactNode }) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const logout = useAuthStore((s) => s.logout);
   const [ready, setReady] = useState<boolean>(() => Boolean(accessToken && user));
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     if (ready) return;
 
     (async () => {
+      setError(null);
       const client = getApiClient();
       const token = accessToken ?? await client.refreshAccessToken();
       if (cancelled) return;
@@ -34,14 +37,35 @@ export function BootstrapProvider({ children }: { children: React.ReactNode }) {
       if (!cancelled && res.data) {
         setUser(res.data);
         setReady(true);
+      } else if (!cancelled) {
+        setError(res.error?.message ?? 'Unable to load your account.');
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [accessToken, logout, queryClient, ready, setUser]);
+  }, [accessToken, attempt, logout, queryClient, ready, setUser]);
 
-  if (!ready) return null;
+  if (error) {
+    return (
+      <main className="flex min-h-screen items-center justify-center p-6">
+        <div className="text-center" role="alert">
+          <p className="mb-4 text-gray-700">{error}</p>
+          <button
+            className="rounded bg-green-700 px-4 py-2 font-medium text-white hover:bg-green-800"
+            onClick={() => setAttempt((current) => current + 1)}
+            type="button"
+          >
+            Retry
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (!ready) {
+    return <div className="flex min-h-screen items-center justify-center text-gray-600" role="status">Loading...</div>;
+  }
   return <>{children}</>;
 }

@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS users (
   timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
   use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE,
   language VARCHAR(8) NOT NULL DEFAULT 'en',
+  date_format VARCHAR(16) NOT NULL DEFAULT 'auto',
+  time_format VARCHAR(8) NOT NULL DEFAULT 'auto',
+  week_start SMALLINT NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -18,6 +21,9 @@ CREATE TABLE IF NOT EXISTS users (
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS language VARCHAR(8) NOT NULL DEFAULT 'en';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS date_format VARCHAR(16) NOT NULL DEFAULT 'auto';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS time_format VARCHAR(8) NOT NULL DEFAULT 'auto';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS week_start SMALLINT NOT NULL DEFAULT 1;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(40);
 ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
 
@@ -37,6 +43,12 @@ ALTER TABLE users ALTER COLUMN username SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_unique ON users (lower(username));
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_language_check;
 ALTER TABLE users ADD CONSTRAINT users_language_check CHECK (language IN ('en', 'de', 'es'));
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_date_format_check;
+ALTER TABLE users ADD CONSTRAINT users_date_format_check CHECK (date_format IN ('auto', 'iso', 'eu_dot', 'eu_slash', 'us_slash', 'long'));
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_time_format_check;
+ALTER TABLE users ADD CONSTRAINT users_time_format_check CHECK (time_format IN ('auto', 'h24', 'h12'));
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_week_start_check;
+ALTER TABLE users ADD CONSTRAINT users_week_start_check CHECK (week_start IN (0, 1, 6));
 
 CREATE TABLE IF NOT EXISTS app_settings (
   id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
