@@ -22,6 +22,8 @@ private val AUTH_ENDPOINT_SUFFIXES = listOf(
     "/auth/login", "/auth/register", "/auth/refresh", "/auth/logout",
 )
 
+private const val INTERNAL_PLACEHOLDER_BASE_URL = "http://127.0.0.1/"
+
 private fun responseCount(response: Response): Int {
     var count = 1
     var prior = response.priorResponse
@@ -98,7 +100,7 @@ object NetworkModule {
 
         // baseUrl here is only a placeholder; the interceptor above rewrites it
         // for every request based on the currently configured server URL.
-        val placeholderBaseUrl = SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)
+        val placeholderBaseUrl = INTERNAL_PLACEHOLDER_BASE_URL
         return Retrofit.Builder()
             .baseUrl(placeholderBaseUrl)
             .client(client)
