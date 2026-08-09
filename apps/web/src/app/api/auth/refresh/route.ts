@@ -3,12 +3,18 @@ import { cookies } from 'next/headers';
 import { resolveInternalApiUrl } from '@/lib/internal-api-url';
 import { rewriteProxyCookie } from '@/lib/proxy-cookie';
 
+function unauthorizedResponse() {
+  const response = NextResponse.json({ error: 'Refresh failed' }, { status: 401 });
+  response.cookies.delete('refresh_token');
+  return response;
+}
+
 export async function POST(request: Request) {
   const cookieStore = await cookies();
   const refreshToken = cookieStore.get('refresh_token')?.value;
 
   if (!refreshToken) {
-    return NextResponse.json({ error: 'No refresh token' }, { status: 401 });
+    return unauthorizedResponse();
   }
 
   const apiUrl = resolveInternalApiUrl();
@@ -18,7 +24,7 @@ export async function POST(request: Request) {
   });
 
   if (!res.ok) {
-    return NextResponse.json({ error: 'Refresh failed' }, { status: 401 });
+    return unauthorizedResponse();
   }
 
   const data = await res.json() as { data: { access_token: string; expires_in: number } };
