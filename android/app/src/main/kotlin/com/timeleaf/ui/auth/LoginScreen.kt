@@ -115,7 +115,7 @@ fun LoginScreen(navController: NavController) {
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it; error = null },
-                label = { Text("Username") },
+                label = { Text("Benutzername oder E-Mail") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
@@ -140,7 +140,7 @@ fun LoginScreen(navController: NavController) {
             Button(
                 onClick = {
                     if (username.isBlank() || password.isBlank()) {
-                        error = "Please enter username and password"
+                        error = "Bitte Benutzername oder E-Mail und Passwort eingeben."
                         return@Button
                     }
 
@@ -282,7 +282,7 @@ internal fun loginHttpErrorMessage(
     retryAfterSeconds: Long?,
     serverBaseUrl: String,
 ): String = when (statusCode) {
-    400 -> "Ungültige Anmeldedaten."
+    400 -> "Die Anmeldedaten haben ein ungültiges Format."
     401 -> "Benutzername oder Passwort ist falsch."
     429 -> {
         val waitMinutes = retryAfterSeconds?.let { (it + 59) / 60 }
