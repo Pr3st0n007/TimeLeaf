@@ -29,12 +29,14 @@ import java.util.concurrent.TimeUnit
 class SyncWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
+    private val mutationQueue: MutationQueue,
     private val syncRepository: SyncRepository,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
         return try {
             val force = inputData.getBoolean(KEY_FORCE, false)
+            mutationQueue.flush()
             syncRepository.pullAll(force = force)
 
             // Update widgets after a successful sync.
