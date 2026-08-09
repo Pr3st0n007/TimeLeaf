@@ -2,6 +2,9 @@ package com.timeleaf.ui.calendar
 
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.domain.model.Task
+import com.timeleaf.domain.model.TaskPriority
+import com.timeleaf.domain.model.TaskStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,6 +44,24 @@ class WeekViewLayoutTest {
             isDirty = false,
         )
     }
+
+    private fun task(
+        id: String,
+        dueDate: LocalDate?,
+        status: TaskStatus = TaskStatus.OPEN,
+        calendarId: String? = "cal-1",
+    ) = Task(
+        id = id,
+        calendarId = calendarId,
+        createdBy = "user-1",
+        assignedTo = null,
+        title = "Task $id",
+        description = null,
+        priority = TaskPriority.MEDIUM,
+        dueDate = dueDate,
+        status = status,
+        version = 1,
+    )
 
     @Test
     fun `two overlapping events get two adjacent columns`() {
@@ -112,5 +133,38 @@ class WeekViewLayoutTest {
         val idxNext = weekIndexSinceEpoch(nextMonday, DayOfWeek.MONDAY)
         assertEquals(idxMon, idxSun)
         assertEquals(idxMon + 1, idxNext)
+    }
+
+    @Test
+    fun `calendar tasks include only active due tasks in visible window`() {
+        val start = day.atStartOfDay(zone).toInstant()
+        val end = day.plusDays(7).atStartOfDay(zone).toInstant()
+        val tasks = listOf(
+            task("open", day),
+            task("in-progress", day.plusDays(1), TaskStatus.IN_PROGRESS),
+            task("done", day.plusDays(2), TaskStatus.DONE),
+            task("cancelled", day.plusDays(3), TaskStatus.CANCELLED),
+            task("no-date", null),
+            task("outside", day.plusDays(7)),
+        )
+
+        val result = calendarTasks(tasks, emptySet(), start, end, zone)
+
+        assertEquals(listOf("open", "in-progress"), result.map { it.id })
+    }
+
+    @Test
+    fun `calendar task filtering respects hidden calendars but keeps unassigned tasks`() {
+        val start = day.atStartOfDay(zone).toInstant()
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant()
+        val tasks = listOf(
+            task("hidden", day, calendarId = "cal-hidden"),
+            task("visible", day, calendarId = "cal-visible"),
+            task("unassigned", day, calendarId = null),
+        )
+
+        val result = calendarTasks(tasks, setOf("cal-hidden"), start, end, zone)
+
+        assertEquals(listOf("visible", "unassigned"), result.map { it.id })
     }
 }
