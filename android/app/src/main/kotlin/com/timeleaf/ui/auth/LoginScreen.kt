@@ -1,12 +1,16 @@
 package com.timeleaf.ui.auth
 
+import android.util.Log
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -22,21 +26,24 @@ import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
 import java.net.URI
-import android.util.Log
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(navController: NavController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var serverInput by remember {
-        mutableStateOf(SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL))
-    }
+    var serverInput by remember { mutableStateOf(SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)) }
+    var serverMenuOpen by remember { mutableStateOf(false) }
+    var serverDialogOpen by remember { mutableStateOf(false) }
+    var serverDialogInput by remember { mutableStateOf(serverInput) }
+    var serverDialogError by remember { mutableStateOf<String?>(null) }
 
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+
+    val currentServerLabel = remember(serverInput) { serverDisplayName(serverInput) }
 
     // Pick up an error message handed over from SplashScreen (e.g. expired session,
     // backend unreachable). Consume it so it does not reappear on recomposition.
@@ -60,23 +67,52 @@ fun LoginScreen(navController: NavController) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.TopEnd,
+            ) {
+                Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
+                    IconButton(onClick = { serverMenuOpen = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "Server wechseln",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = serverMenuOpen,
+                        onDismissRequest = { serverMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Server wechseln") },
+                            onClick = {
+                                serverMenuOpen = false
+                                serverDialogInput = serverInput
+                                serverDialogError = null
+                                serverDialogOpen = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Aktuell: $currentServerLabel") },
+                            onClick = { serverMenuOpen = false },
+                            enabled = false,
+                        )
+                    }
+                }
+            }
+
             Text(
                 "🌿 TimeLeaf",
                 style = MaterialTheme.typography.displayMedium,
                 color = MaterialTheme.colorScheme.primary
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Spacer(modifier = Modifier.height(32.dp))
-
-            OutlinedTextField(
-                value = serverInput,
-                onValueChange = { serverInput = it; error = null },
-                label = { Text("Backend API URL") },
-                supportingText = { Text("Beispiel: http://10.0.0.3:3000") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
+            Text(
+                text = "Anmeldung bei $currentServerLabel",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
             OutlinedTextField(
                 value = username,
@@ -204,6 +240,85 @@ fun LoginScreen(navController: NavController) {
             }
         }
     }
+
+    if (serverDialogOpen) {
+        AlertDialog(
+            onDismissRequest = {
+                serverDialogOpen = false
+                serverDialogError = null
+            },
+            title = { Text("Server wechseln") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Aktuell: $currentServerLabel",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = serverDialogInput,
+                        onValueChange = {
+                            serverDialogInput = it
+                            serverDialogError = null
+                        },
+                        label = { Text("Backend API URL") },
+                        supportingText = { Text("Beispiel: http://timeleaf.home.local:3000") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    if (serverDialogError != null) {
+                        Text(
+                            text = serverDialogError!!,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val normalizedServerUrl = normalizeBaseUrl(serverDialogInput)
+                        if (normalizedServerUrl == null) {
+                            serverDialogError = "Ungültige Backend API URL."
+                            return@Button
+                        }
+
+                        val previousBaseUrl = SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)
+                        val backendChanged = previousBaseUrl.trimEnd('/') != normalizedServerUrl.trimEnd('/')
+                        SessionStore.setServerBaseUrl(context, normalizedServerUrl)
+                        serverInput = normalizedServerUrl
+                        serverDialogInput = normalizedServerUrl
+                        serverDialogOpen = false
+                        serverMenuOpen = false
+                        serverDialogError = null
+
+                        if (backendChanged) {
+                            scope.launch {
+                                runCatching { SseService.stop(context) }
+                                runCatching {
+                                    val syncRepository = context.uiDeps().syncRepository()
+                                    syncRepository.cancelSync()
+                                    syncRepository.resetLocalStateForEnvironmentSwitch()
+                                }
+                                SessionStore.clearTokens(context)
+                            }
+                        }
+                    },
+                ) {
+                    Text("Speichern")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        serverDialogOpen = false
+                        serverDialogError = null
+                    },
+                ) {
+                    Text("Abbrechen")
+                }
+            },
+        )
+    }
 }
 
 internal fun loginHttpErrorMessage(
@@ -249,4 +364,17 @@ internal fun normalizeBaseUrl(raw: String): String? {
             null,
         ).toString().let { if (it.endsWith("/")) it else "$it/" }
     }.getOrNull()
+}
+
+private fun serverDisplayName(baseUrl: String): String {
+    val trimmed = baseUrl.trim()
+    if (trimmed.isBlank()) return "Nicht konfiguriert"
+
+    return runCatching {
+        val uri = URI(trimmed)
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: trimmed
+        val port = if (uri.port > 0) ":${uri.port}" else ""
+        val path = uri.rawPath?.trim('/')?.takeIf { it.isNotBlank() }?.let { "/$it" } ?: ""
+        "$host$port$path"
+    }.getOrDefault(trimmed)
 }

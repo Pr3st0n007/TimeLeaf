@@ -354,7 +354,7 @@ class SseSyncClient internal constructor(
 
     companion object {
         const val TYPE_REACTION_CHANGED = "reaction.changed"
-        const val DEFAULT_BASE_URL = "http://10.0.2.2:3000"
+        const val DEFAULT_BASE_URL = "http://127.0.0.1/"
 
         const val TYPE_CONNECTED = "connected"
         const val TYPE_CALENDAR_EVENT_UPDATED = "calendar_event_updated"
