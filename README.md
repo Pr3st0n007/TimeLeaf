@@ -61,6 +61,9 @@ pnpm --filter @timeleaf/backend dev
 # Start web in dev mode
 pnpm --filter @timeleaf/web dev
 
+# Delete all dockder data
+docker compose down --volumes --remove-orphans
+
 # Open http://localhost:3001/setup for first-run bootstrap
 # (create first admin + initial calendar)
 ```
