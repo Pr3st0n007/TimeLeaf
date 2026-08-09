@@ -115,6 +115,8 @@ fun LoginScreen(navController: NavController) {
                         return@Button
                     }
 
+                    val previousBaseUrl = SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)
+                    val backendChanged = previousBaseUrl.trimEnd('/') != normalizedServerUrl.trimEnd('/')
                     SessionStore.setServerBaseUrl(context, normalizedServerUrl)
                     serverInput = normalizedServerUrl
                     scope.launch {
@@ -127,6 +129,14 @@ fun LoginScreen(navController: NavController) {
                             val response = loginApi.login(LoginRequest(username.trim(), password))
                             val auth = response.data
                             if (auth != null) {
+                                val syncRepository = context.uiDeps().syncRepository()
+                                if (backendChanged) {
+                                    // Environment isolation: drop old backend data before hydrating
+                                    // from the newly selected server.
+                                    SseService.stop(context)
+                                    syncRepository.cancelSync()
+                                    syncRepository.resetLocalStateForEnvironmentSwitch()
+                                }
                                 SessionStore.saveSession(
                                     context = context,
                                     accessToken = auth.access_token,
@@ -135,14 +145,13 @@ fun LoginScreen(navController: NavController) {
                                     userId = auth.user.id,
                                     refreshToken = auth.refresh_token,
                                 )
-                                val syncRepository = context.uiDeps().syncRepository()
                                 syncRepository.schedulePeriodicSync()
 
                                 // Login can happen without an Activity restart.
                                 // Start/reconfigure real-time sync immediately so
                                 // an already-open calendar view updates live.
                                 SseService.start(context)
-                                runCatching { syncRepository.pullAll(force = false) }
+                                runCatching { syncRepository.pullAll(force = backendChanged) }
 
                                 navController.navigate(Screen.Calendar.route) {
                                     popUpTo(Screen.Login.route) { inclusive = true }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.WorkManager
+import com.timeleaf.data.db.TimeLeafDatabase
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.NotificationDao
@@ -26,6 +27,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Owns the on-device representation of the shared TimeLeaf state. Combines:
@@ -37,6 +40,7 @@ import javax.inject.Singleton
 class SyncRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val api: TimeLeafApi,
+    private val db: TimeLeafDatabase,
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
     private val calendarDao: CalendarDao,
@@ -58,6 +62,19 @@ class SyncRepository @Inject constructor(
 
     fun cancelSync() {
         WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.WORK_NAME)
+    }
+
+    /**
+     * Clears all local persisted/singleton sync state when the backend base URL changes.
+     * This prevents data from one environment from leaking into another in the UI.
+     */
+    suspend fun resetLocalStateForEnvironmentSwitch() {
+        withContext(Dispatchers.IO) {
+            db.clearAllTables()
+            prefs.edit().clear().apply()
+            commentsRepository.clearAll()
+            reactionsRepository.clearAll()
+        }
     }
 
     /**
