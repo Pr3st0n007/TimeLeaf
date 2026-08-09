@@ -1,6 +1,7 @@
 package com.timeleaf.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
@@ -39,5 +40,20 @@ class TimeUtilsTest {
         val berlin = ZoneId.of("Europe/Berlin")
         val now = Instant.parse("2026-05-29T22:15:00Z")
         assertEquals(Instant.parse("2026-05-29T23:00:00Z"), computeNextFullHour(now, berlin))
+    }
+
+    @Test
+    fun `API local date accepts date-only value`() {
+        assertEquals("2026-08-16", normalizeApiLocalDate("2026-08-16"))
+    }
+
+    @Test
+    fun `API local date accepts timestamp value`() {
+        assertEquals("2026-08-16", normalizeApiLocalDate("2026-08-16T00:00:00.000Z"))
+    }
+
+    @Test
+    fun `API local date rejects malformed value`() {
+        assertNull(normalizeApiLocalDate("not-a-date"))
     }
 }
