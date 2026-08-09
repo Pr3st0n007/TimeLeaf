@@ -27,6 +27,11 @@ interface CalendarMembersResponse {
   members: CalendarMember[];
 }
 
+interface TaskCommentsResponse {
+  comments: TaskComment[];
+  total: number;
+}
+
 interface Props {
   task?: Task | null;
   onClose: () => void;
@@ -208,12 +213,16 @@ function CommentsSection({ taskId }: { taskId: string }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState('');
 
-  const { data: commentsRes } = useQuery({
+  const { data: comments = [] } = useQuery({
     queryKey: ['task-comments', taskId],
-    queryFn: () =>
-      getApiClient().get<TaskComment[]>(`/api/v1/tasks/${taskId}/comments?limit=50&offset=0`),
+    queryFn: async () => {
+      const response = await getApiClient().get<TaskCommentsResponse>(
+        `/api/v1/tasks/${taskId}/comments?limit=50&offset=0`,
+      );
+      if (response.error) throw new Error(response.error.message);
+      return response.data?.comments ?? [];
+    },
   });
-  const comments = commentsRes?.data ?? [];
 
   const postMut = useMutation({
     mutationFn: (text: string) =>
