@@ -1,10 +1,19 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { CreateUserSchema, LoginSchema } from '@timeleaf/shared';
 import { authenticate } from '../middleware/authenticate.js';
 import * as service from './auth.service.js';
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import { config } from '../config.js';
 import { assertSelfRegistrationAllowed } from '../setup/setup.service.js';
+
+/**
+ * Native clients (Android) cannot use httpOnly cookies; they identify
+ * themselves via this header and receive the refresh token in the
+ * response body instead of a Set-Cookie header.
+ */
+function isNativeClient(request: FastifyRequest): boolean {
+  return request.headers['x-timeleaf-client'] === 'native';
+}
 
 export const authRoutes: FastifyPluginAsync = async (fastify) => {
   const refreshCookieOptions = {
@@ -30,7 +39,12 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     }
     try {
       await assertSelfRegistrationAllowed();
-      const { user, tokens } = await service.register(parsed.data);
+      const userAgent = request.headers['user-agent'] ?? null;
+      const ipAddr = request.ip ?? null;
+      const { user, tokens } = await service.register({ ...parsed.data, userAgent, ipAddr });
+      if (isNativeClient(request)) {
+        return reply.status(201).send({ data: { user, access_token: tokens.access_token, refresh_token: tokens.refresh_token, expires_in: tokens.expires_in }, error: null });
+      }
       reply.setCookie('refresh_token', tokens.refresh_token, refreshCookieOptions);
       return reply.status(201).send({ data: { user, access_token: tokens.access_token, expires_in: tokens.expires_in }, error: null });
     } catch (err) {
@@ -58,6 +72,9 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       const userAgent = request.headers['user-agent'] ?? null;
       const ipAddr = request.ip ?? null;
       const { user, tokens } = await service.login(parsed.data.username, parsed.data.password, userAgent, ipAddr);
+      if (isNativeClient(request)) {
+        return reply.send({ data: { user, access_token: tokens.access_token, refresh_token: tokens.refresh_token, expires_in: tokens.expires_in }, error: null });
+      }
       reply.setCookie('refresh_token', tokens.refresh_token, refreshCookieOptions);
       return reply.send({ data: { user, access_token: tokens.access_token, expires_in: tokens.expires_in }, error: null });
     } catch (err) {
@@ -86,6 +103,9 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       const userAgent = request.headers['user-agent'] ?? null;
       const ipAddr = request.ip ?? null;
       const tokens = await service.refresh(rawToken, userAgent, ipAddr);
+      if (isNativeClient(request)) {
+        return reply.send({ data: { access_token: tokens.access_token, refresh_token: tokens.refresh_token, expires_in: tokens.expires_in }, error: null });
+      }
       reply.setCookie('refresh_token', tokens.refresh_token, refreshCookieOptions);
       return reply.send({ data: { access_token: tokens.access_token, expires_in: tokens.expires_in }, error: null });
     } catch (err) {
@@ -96,7 +116,18 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
-  fastify.post('/api/v1/auth/logout', { preHandler: [authenticate] }, async (request, reply) => {
+  // No auth middleware: possession of the refresh token is the credential
+  // being revoked, and users must be able to log out after their short-lived
+  // access token has already expired.
+  fastify.post('/api/v1/auth/logout', {
+    config: {
+      rateLimit: {
+        max: config.NODE_ENV === 'production' ? 10 : 100,
+        timeWindow: '15 minutes',
+        groupId: 'auth-logout',
+      },
+    },
+  }, async (request, reply) => {
     const rawToken = (request.cookies as Record<string, string>)?.refresh_token
       ?? (request.body as Record<string, string>)?.refresh_token;
     if (rawToken) {

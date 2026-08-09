@@ -125,7 +125,6 @@ fun LoginScreen(navController: NavController) {
                                 SessionStore.accessToken(context)
                             }
                             val response = loginApi.login(LoginRequest(username.trim(), password))
-                            Log.d("LoginScreen", "Login response: $response")
                             val auth = response.data
                             if (auth != null) {
                                 SessionStore.saveSession(
@@ -133,6 +132,8 @@ fun LoginScreen(navController: NavController) {
                                     accessToken = auth.access_token,
                                     displayName = auth.user.display_name,
                                     email = auth.user.email.orEmpty(),
+                                    userId = auth.user.id,
+                                    refreshToken = auth.refresh_token,
                                 )
                                 val syncRepository = context.uiDeps().syncRepository()
                                 syncRepository.schedulePeriodicSync()

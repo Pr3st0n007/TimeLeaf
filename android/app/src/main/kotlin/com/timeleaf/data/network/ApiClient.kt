@@ -26,8 +26,19 @@ data class RegisterRequest(
     val password: String,
     val display_name: String,
 )
-data class AuthResponse(val user: UserDto, val access_token: String, val expires_in: Int)
-data class TokenResponse(val access_token: String, val expires_in: Int)
+data class AuthResponse(
+    val user: UserDto,
+    val access_token: String,
+    val expires_in: Int,
+    val refresh_token: String? = null,
+)
+data class TokenResponse(
+    val access_token: String,
+    val expires_in: Int,
+    val refresh_token: String? = null,
+)
+data class RefreshRequest(val refresh_token: String)
+data class LogoutRequest(val refresh_token: String)
 
 data class UserDto(
     val id: String,
@@ -270,10 +281,10 @@ interface TimeLeafApi {
     suspend fun login(@Body request: LoginRequest): ApiResponse<AuthResponse>
 
     @POST("api/v1/auth/refresh")
-    suspend fun refresh(): ApiResponse<TokenResponse>
+    suspend fun refresh(@Body request: RefreshRequest): ApiResponse<TokenResponse>
 
     @POST("api/v1/auth/logout")
-    suspend fun logout(): ApiResponse<Map<String, String>>
+    suspend fun logout(@Body request: LogoutRequest): ApiResponse<Map<String, String>>
 
     @GET("api/v1/auth/me")
     suspend fun getMe(): ApiResponse<UserDto>
@@ -560,14 +571,13 @@ fun createApiClient(baseUrl: String, tokenProvider: () -> String?): TimeLeafApi 
         .addInterceptor(logging)
         .addInterceptor { chain ->
             val token = tokenProvider()
-            val request = if (token != null) {
-                chain.request().newBuilder()
-                    .header("Authorization", "Bearer $token")
-                    .build()
-            } else {
-                chain.request()
+            val builder = chain.request().newBuilder()
+                // Ask the backend for body-based refresh tokens (no cookies on Android).
+                .header("X-TimeLeaf-Client", "native")
+            if (token != null) {
+                builder.header("Authorization", "Bearer $token")
             }
-            chain.proceed(request)
+            chain.proceed(builder.build())
         }
         .build()
 

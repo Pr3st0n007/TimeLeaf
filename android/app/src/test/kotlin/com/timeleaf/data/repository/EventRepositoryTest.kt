@@ -312,8 +312,8 @@ private class FakeEventApi : TimeLeafApi {
 
     override suspend fun register(request: RegisterRequest): ApiResponse<AuthResponse> = unsupported()
     override suspend fun login(request: LoginRequest): ApiResponse<AuthResponse> = unsupported()
-    override suspend fun refresh(): ApiResponse<TokenResponse> = unsupported()
-    override suspend fun logout(): ApiResponse<Map<String, String>> = unsupported()
+    override suspend fun refresh(request: com.timeleaf.data.network.RefreshRequest): ApiResponse<TokenResponse> = unsupported()
+    override suspend fun logout(request: com.timeleaf.data.network.LogoutRequest): ApiResponse<Map<String, String>> = unsupported()
     override suspend fun getMe(): ApiResponse<UserDto> = unsupported()
     override suspend fun getUsersMe(): ApiResponse<UserDto> = unsupported()
     override suspend fun updateMe(changes: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<UserDto> = unsupported()

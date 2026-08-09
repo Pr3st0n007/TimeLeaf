@@ -1,9 +1,16 @@
 package com.timeleaf.data.auth
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 
-private const val PREFS_NAME = "timeleaf_session"
+private const val TAG = "SessionStore"
+private const val LEGACY_PREFS_NAME = "timeleaf_session"
+private const val SECURE_PREFS_NAME = "timeleaf_session_secure"
 private const val KEY_ACCESS_TOKEN = "access_token"
+private const val KEY_REFRESH_TOKEN = "refresh_token"
 private const val KEY_USER_DISPLAY_NAME = "user_display_name"
 private const val KEY_USER_EMAIL = "user_email"
 private const val KEY_USER_ID = "user_id"
@@ -14,8 +21,60 @@ private const val KEY_THEME_MODE = "theme_mode"
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 object SessionStore {
-    private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    @Volatile
+    private var cachedPrefs: SharedPreferences? = null
+
+    private fun prefs(context: Context): SharedPreferences {
+        cachedPrefs?.let { return it }
+        synchronized(this) {
+            cachedPrefs?.let { return it }
+            val appContext = context.applicationContext
+            val secure = createEncryptedPrefs(appContext)
+            val resolved = if (secure != null) {
+                migrateLegacyPrefs(appContext, secure)
+                secure
+            } else {
+                // Keystore unavailable/corrupt: keep the app functional on plain prefs.
+                appContext.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+            }
+            cachedPrefs = resolved
+            return resolved
+        }
+    }
+
+    private fun createEncryptedPrefs(context: Context): SharedPreferences? {
+        repeat(2) { attempt ->
+            try {
+                val masterKey = MasterKey.Builder(context)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build()
+                return EncryptedSharedPreferences.create(
+                    context,
+                    SECURE_PREFS_NAME,
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Encrypted prefs unavailable (attempt ${attempt + 1})", e)
+                // A corrupt keyset makes the file permanently unreadable; reset and retry once.
+                context.deleteSharedPreferences(SECURE_PREFS_NAME)
+            }
+        }
+        return null
+    }
+
+    private fun migrateLegacyPrefs(context: Context, secure: SharedPreferences) {
+        val legacy = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        val entries = legacy.all
+        if (entries.isEmpty()) return
+        val editor = secure.edit()
+        for ((key, value) in entries) {
+            if (value is String && !secure.contains(key)) editor.putString(key, value)
+        }
+        editor.apply()
+        legacy.edit().clear().apply()
+    }
 
     fun saveSession(
         context: Context,
@@ -23,6 +82,7 @@ object SessionStore {
         displayName: String,
         email: String,
         userId: String? = null,
+        refreshToken: String? = null,
     ) {
         prefs(context).edit()
             .putString(KEY_ACCESS_TOKEN, accessToken)
@@ -30,6 +90,17 @@ object SessionStore {
             .putString(KEY_USER_EMAIL, email)
             .apply {
                 if (userId != null) putString(KEY_USER_ID, userId)
+                if (refreshToken != null) putString(KEY_REFRESH_TOKEN, refreshToken)
+            }
+            .apply()
+    }
+
+    /** Persists a rotated token pair after a successful refresh. */
+    fun updateTokens(context: Context, accessToken: String, refreshToken: String?) {
+        prefs(context).edit()
+            .putString(KEY_ACCESS_TOKEN, accessToken)
+            .apply {
+                if (refreshToken != null) putString(KEY_REFRESH_TOKEN, refreshToken)
             }
             .apply()
     }
@@ -43,6 +114,9 @@ object SessionStore {
 
     fun accessToken(context: Context): String? =
         prefs(context).getString(KEY_ACCESS_TOKEN, null)
+
+    fun refreshToken(context: Context): String? =
+        prefs(context).getString(KEY_REFRESH_TOKEN, null)
 
     fun displayName(context: Context): String =
         prefs(context).getString(KEY_USER_DISPLAY_NAME, null).orEmpty()
@@ -73,9 +147,18 @@ object SessionStore {
 
     fun hasSession(context: Context): Boolean = !accessToken(context).isNullOrBlank()
 
+    /** Drops only the token pair (e.g. after a definitive 401 on refresh). */
+    fun clearTokens(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_ACCESS_TOKEN)
+            .remove(KEY_REFRESH_TOKEN)
+            .apply()
+    }
+
     fun clear(context: Context) {
         prefs(context).edit()
             .remove(KEY_ACCESS_TOKEN)
+            .remove(KEY_REFRESH_TOKEN)
             .remove(KEY_USER_DISPLAY_NAME)
             .remove(KEY_USER_EMAIL)
             .remove(KEY_USER_ID)
