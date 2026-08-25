@@ -289,9 +289,15 @@ class MutationQueue @Inject constructor(
                             // `current_server_state`; the version we must adopt for
                             // a client-wins retry lives inside that map.
                             @Suppress("UNCHECKED_CAST")
-                            val serverState = serverDetails?.get("current_server_state") as? Map<String, Any?>
-                                ?: serverDetails
-                                ?: emptyMap()
+                            val currentServerState =
+                                serverDetails?.get("current_server_state") as? Map<String, Any?>
+                            if (currentServerState == null) {
+                                android.util.Log.w(
+                                    "MutationQueue",
+                                    "Task CONFLICT payload missing current_server_state; falling back to raw details",
+                                )
+                            }
+                            val serverState = currentServerState ?: serverDetails ?: emptyMap()
                             conflictEventBus.emitTaskConflict(
                                 TaskConflictEvent(
                                     localChanges = mapOf(

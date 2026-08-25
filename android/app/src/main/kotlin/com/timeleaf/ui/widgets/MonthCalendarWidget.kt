@@ -18,6 +18,7 @@ import com.timeleaf.ui.MainActivity
 import com.timeleaf.util.RecurrenceRule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -128,7 +129,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
      */
     private fun runOffMainThread(block: suspend () -> Unit) {
         val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.Default).launch {
+        widgetScope.launch {
             try {
                 block()
             } catch (e: Exception) {
@@ -140,6 +141,10 @@ class MonthCalendarWidget : AppWidgetProvider() {
     }
 
     companion object {
+        // Shared process-wide scope for widget broadcast work; receiver instances
+        // are short-lived, and each job is bounded by goAsync's broadcast window.
+        private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
         internal const val ACTION_PREV_MONTH = "com.timeleaf.widget.month.PREV"
         internal const val ACTION_NEXT_MONTH = "com.timeleaf.widget.month.NEXT"
         internal const val ACTION_GO_TODAY = "com.timeleaf.widget.month.TODAY"
