@@ -16,7 +16,10 @@ import com.timeleaf.R
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.ui.MainActivity
 import com.timeleaf.util.RecurrenceRule
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
@@ -37,10 +40,14 @@ class MonthCalendarWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        appWidgetIds.forEach { appWidgetId ->
-            ensureDefaults(context, appWidgetId)
-            val state = MonthWidgetDataSource.resolveWidgetState(context, appWidgetId)
-            updateWidget(context, appWidgetManager, appWidgetId, state)
+        // Widget rendering reads the Room database; run it off the main thread
+        // (AppWidgetProvider callbacks arrive on the main thread) to avoid ANRs.
+        runOffMainThread {
+            appWidgetIds.forEach { appWidgetId ->
+                ensureDefaults(context, appWidgetId)
+                val state = MonthWidgetDataSource.resolveWidgetState(context, appWidgetId)
+                updateWidget(context, appWidgetManager, appWidgetId, state)
+            }
         }
     }
 
@@ -56,7 +63,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
         newOptions: android.os.Bundle,
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        refreshSingle(context, appWidgetId)
+        runOffMainThread { refreshSingle(context, appWidgetId) }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -73,7 +80,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 val next = current - 1
                 val monthStart = LocalDate.now().withDayOfMonth(1).plusMonths(next.toLong())
                 MonthWidgetPrefs.setSelection(context, appWidgetId, next, monthStart.toEpochDay())
-                refreshSingle(context, appWidgetId)
+                runOffMainThread { refreshSingle(context, appWidgetId) }
             }
 
             ACTION_NEXT_MONTH -> {
@@ -81,13 +88,13 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 val next = current + 1
                 val monthStart = LocalDate.now().withDayOfMonth(1).plusMonths(next.toLong())
                 MonthWidgetPrefs.setSelection(context, appWidgetId, next, monthStart.toEpochDay())
-                refreshSingle(context, appWidgetId)
+                runOffMainThread { refreshSingle(context, appWidgetId) }
             }
 
             ACTION_GO_TODAY -> {
                 val today = LocalDate.now()
                 MonthWidgetPrefs.setSelection(context, appWidgetId, 0, today.toEpochDay())
-                refreshSingle(context, appWidgetId)
+                runOffMainThread { refreshSingle(context, appWidgetId) }
             }
 
             ACTION_SELECT_DATE -> {
@@ -108,8 +115,26 @@ class MonthCalendarWidget : AppWidgetProvider() {
 
                 MonthWidgetPrefs.setSelection(context, appWidgetId, monthOffset, selectedEpochDay)
                 Log.d(WIDGET_ACTION_TAG, "SelectDateAction: requesting widget refresh")
-                refreshSingle(context, appWidgetId)
+                runOffMainThread { refreshSingle(context, appWidgetId) }
                 Log.d(WIDGET_ACTION_TAG, "SelectDateAction: widget refresh requested")
+            }
+        }
+    }
+
+    /**
+     * Runs [block] on a background dispatcher while keeping the broadcast alive
+     * via [goAsync]. AppWidgetProvider callbacks arrive on the main thread, and
+     * rendering reads the Room database, so it must not run inline.
+     */
+    private fun runOffMainThread(block: suspend () -> Unit) {
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                Log.e(WIDGET_ACTION_TAG, "Widget background work failed", e)
+            } finally {
+                pendingResult?.finish()
             }
         }
     }
@@ -136,13 +161,13 @@ class MonthCalendarWidget : AppWidgetProvider() {
         private const val REQUEST_BASE_DAY_CLICK = 0x4E00
         private const val REQUEST_BASE_EVENT_CLICK = 0x4F00
 
-        fun refreshAll(context: Context) {
+        suspend fun refreshAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, MonthCalendarWidget::class.java))
             ids.forEach { refreshSingle(context, it) }
         }
 
-        fun refreshSingle(context: Context, appWidgetId: Int) {
+        suspend fun refreshSingle(context: Context, appWidgetId: Int) {
             val manager = AppWidgetManager.getInstance(context)
             // Snapshot the selection version before doing any work. If a newer selection lands
             // while we prepare/render (e.g. a user tap racing with a background sync refresh),
@@ -170,7 +195,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
          * final push is gated on the persisted selection version still matching, so a stale render
          * (older selection) cannot overwrite a newer one. Returns true if the views were pushed.
          */
-        private fun updateWidget(
+        private suspend fun updateWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
@@ -519,11 +544,11 @@ internal object MonthWidgetPrefs {
 
 private object MonthWidgetDataSource {
     private const val MONTH_CACHE_TTL_MS = 15_000L
-    fun getModel(
+    suspend fun getModel(
         context: Context,
         appWidgetId: Int,
         state: MonthWidgetState = resolveWidgetState(context, appWidgetId),
-    ): MonthWidgetModel = runBlocking {
+    ): MonthWidgetModel = withContext(Dispatchers.IO) {
         val today = LocalDate.now()
         val zone = ZoneId.systemDefault()
 

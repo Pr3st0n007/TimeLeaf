@@ -21,6 +21,7 @@ class ConflictResolver @Inject constructor(
         localEvent: EventEntity,
         serverDetails: Map<String, Any>?,
         strategy: ConflictStrategy = ConflictStrategy.SERVER_WINS,
+        serverVersion: Int? = null,
     ) {
         when (strategy) {
             ConflictStrategy.SERVER_WINS -> {
@@ -28,8 +29,14 @@ class ConflictResolver @Inject constructor(
                 eventDao.upsert(localEvent.copy(isDirty = false))
             }
             ConflictStrategy.CLIENT_WINS -> {
-                // Bump version to force re-send
-                eventDao.upsert(localEvent.copy(isDirty = true))
+                // Adopt the server's version so the re-sent mutation passes the
+                // backend's optimistic-concurrency check instead of conflicting again.
+                eventDao.upsert(
+                    localEvent.copy(
+                        isDirty = true,
+                        version = serverVersion ?: localEvent.version,
+                    )
+                )
             }
         }
     }
@@ -38,13 +45,19 @@ class ConflictResolver @Inject constructor(
         localTask: TaskEntity,
         serverDetails: Map<String, Any>?,
         strategy: ConflictStrategy = ConflictStrategy.SERVER_WINS,
+        serverVersion: Int? = null,
     ) {
         when (strategy) {
             ConflictStrategy.SERVER_WINS -> {
                 taskDao.upsert(localTask.copy(isDirty = false))
             }
             ConflictStrategy.CLIENT_WINS -> {
-                taskDao.upsert(localTask.copy(isDirty = true))
+                taskDao.upsert(
+                    localTask.copy(
+                        isDirty = true,
+                        version = serverVersion ?: localTask.version,
+                    )
+                )
             }
         }
     }

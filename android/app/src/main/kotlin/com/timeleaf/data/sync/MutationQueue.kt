@@ -285,6 +285,13 @@ class MutationQueue @Inject constructor(
                         )
                         if (response.error?.code == "CONFLICT") {
                             val serverDetails = response.error.details
+                            // The backend nests the winning row under
+                            // `current_server_state`; the version we must adopt for
+                            // a client-wins retry lives inside that map.
+                            @Suppress("UNCHECKED_CAST")
+                            val serverState = serverDetails?.get("current_server_state") as? Map<String, Any?>
+                                ?: serverDetails
+                                ?: emptyMap()
                             conflictEventBus.emitTaskConflict(
                                 TaskConflictEvent(
                                     localChanges = mapOf(
@@ -295,10 +302,10 @@ class MutationQueue @Inject constructor(
                                         "assigned_to" to task.assignedTo,
                                         "description" to task.description,
                                     ),
-                                    serverState = serverDetails ?: emptyMap(),
+                                    serverState = serverState,
                                     taskId = task.id,
-                                    serverVersion = (serverDetails?.get("version") as? Double)?.toInt()
-                                        ?: (serverDetails?.get("version") as? Int)
+                                    serverVersion = (serverState["version"] as? Double)?.toInt()
+                                        ?: (serverState["version"] as? Int)
                                         ?: task.version,
                                 )
                             )
