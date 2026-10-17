@@ -293,6 +293,8 @@ private class FakeEventDao : EventDao {
 
     override suspend fun getSyncedEvents(): List<EventEntity> = storage.values.filter { it.syncedAt != null }
 
+    override suspend fun getEventsForCalendar(calendarId: String): List<EventEntity> = storage.values.filter { it.calendarId == calendarId }
+
     override suspend fun getDirtyEvents(): List<EventEntity> = storage.values.filter { it.isDirty }
 
     override suspend fun upsert(event: EventEntity) { storage[event.id] = event }

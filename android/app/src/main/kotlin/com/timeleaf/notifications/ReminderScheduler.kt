@@ -183,7 +183,7 @@ class ReminderScheduler @Inject constructor(
         }
     }
 
-    private fun cancelTaskReminders(taskId: String, offsets: List<Int>) {
+    fun cancelTaskReminders(taskId: String, offsets: List<Int>) {
         val distinct = offsets.toSet()
         for (offset in distinct) {
             val intent = baseTaskIntent(taskId, offset)

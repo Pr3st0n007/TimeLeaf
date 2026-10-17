@@ -1,6 +1,11 @@
 package com.timeleaf.data.network
 
 abstract class TimeLeafApiStub : TimeLeafApi {
+    override suspend fun releasePerson(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected profile release")
+    override suspend fun renamePerson(id: String, body: Map<String, String>): ApiResponse<PersonDto> = error("Unexpected profile rename")
+    override suspend fun deletePerson(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected profile deletion")
+    override suspend fun renameGroup(id: String, body: Map<String, String>): ApiResponse<GroupDto> = error("Unexpected group rename")
+    override suspend fun deleteGroup(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected group deletion")
     override suspend fun leaveCalendar(id: String): ApiResponse<Map<String, String>> = error("Unexpected calendar leave")
     override suspend fun getPeople(): ApiResponse<List<PersonDto>> = error("Unexpected people request")
     override suspend fun createPerson(body: Map<String, String>): ApiResponse<PersonDto> = error("Unexpected profile creation")

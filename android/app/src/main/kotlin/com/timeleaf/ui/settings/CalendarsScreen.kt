@@ -164,7 +164,7 @@ fun CalendarsScreen(navController: NavController) {
     var showPeople by remember { mutableStateOf(false) }
     var pendingDeleteCalendar by remember { mutableStateOf<CalendarDto?>(null) }
 
-    if (showPeople) PeopleManagementDialog(onDismiss = { showPeople = false; vm.refresh() })
+    if (showPeople) PeopleManagementDialog(onOpenCalendar = { id -> showPeople = false; navController.navigate("calendar_detail/$id") }, onDismiss = { showPeople = false; vm.refresh() })
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

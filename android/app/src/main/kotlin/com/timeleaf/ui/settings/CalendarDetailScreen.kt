@@ -211,7 +211,7 @@ fun CalendarDetailScreen(navController: NavController) {
     val isPersonal = cal?.personal_user_id != null
     var pendingMemberRemoval by remember { mutableStateOf<CalendarMemberDto?>(null) }
     var showGroupManagement by remember { mutableStateOf(false) }
-    if (showGroupManagement) PeopleManagementDialog(initialGroupId = cal?.group_id, onDismiss = { showGroupManagement = false; vm.refresh() })
+    if (showGroupManagement) PeopleManagementDialog(initialGroupId = cal?.group_id, onOpenCalendar = { id -> showGroupManagement = false; navController.navigate("calendar_detail/$id") }, onDismiss = { showGroupManagement = false; vm.refresh() })
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

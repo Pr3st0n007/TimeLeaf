@@ -45,6 +45,34 @@ class ProfileViewModelTest {
     }
 
     @Test
+    fun `only managed profiles without a login can be renamed or deleted`() {
+        assertTrue(canEditManagedProfile(com.timeleaf.data.network.PersonDto("child", null, "Child", true)))
+        org.junit.Assert.assertFalse(canEditManagedProfile(com.timeleaf.data.network.PersonDto("other", null, "Other", false)))
+        org.junit.Assert.assertFalse(canEditManagedProfile(com.timeleaf.data.network.PersonDto("self", "user", "Self", true)))
+    }
+
+    @Test
+    fun `pending admin invitations cannot replace the last accepted admin`() {
+        val admin = com.timeleaf.data.network.GroupMemberDto("membership", "person", "Admin", "admin", "now")
+        val pending = admin.copy(id = "invitation", person_id = "invited", accepted_at = null)
+        assertTrue(isLastAcceptedAdmin(admin, listOf(admin, pending)))
+        org.junit.Assert.assertFalse(isLastAcceptedAdmin(pending, listOf(admin, pending)))
+        org.junit.Assert.assertFalse(isLastAcceptedAdmin(admin, listOf(admin, pending.copy(accepted_at = "now"))))
+        org.junit.Assert.assertFalse(isLastAcceptedAdmin(admin.copy(role = "member"), listOf(admin)))
+    }
+
+    @Test
+    fun `management selects a joined group by default and reconciles deletion`() {
+        val pending = com.timeleaf.data.network.GroupDto("invitation", "Pending", "member", null)
+        val joined = pending.copy(id = "joined", accepted_at = "now")
+        val other = joined.copy(id = "other")
+        assertEquals("joined", selectedManagementGroup(listOf(pending, joined, other), ""))
+        assertEquals("other", selectedManagementGroup(listOf(pending, joined, other), "other"))
+        assertEquals("joined", selectedManagementGroup(listOf(pending, joined), "other"))
+        assertEquals("", selectedManagementGroup(listOf(pending), "invitation"))
+    }
+
+    @Test
     fun `setDateFormat persists locally and calls api`() = runTest(dispatcher) {
         val (vm, repo, api, _) = setup()
 

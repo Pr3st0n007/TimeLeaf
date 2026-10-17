@@ -15,10 +15,13 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.repository.toApiError
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import retrofit2.HttpException
 
 private val COMMON_TIMEZONES = listOf(
     "UTC", "Europe/Berlin", "Europe/London", "Europe/Paris", "Europe/Madrid",
@@ -43,15 +46,19 @@ fun ProfileScreen(navController: NavController) {
     var defaultMemoCalendarId by remember { mutableStateOf("") }
 
     var loading by remember { mutableStateOf(true) }
+    var loaded by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var success by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    suspend fun loadProfile() {
+        loading = true
+        loaded = false
+        error = null
         try {
-            calendars = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars().data.orEmpty() }
-            val resp = withContext(Dispatchers.IO) { context.uiDeps().api().getMe() }
-            resp.data?.let {
+            calendars = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars().requiredData() }
+            val user = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().requiredData() }
+            user.let {
                 displayName = it.display_name
                 email = it.email.orEmpty()
                 timezone = it.timezone
@@ -62,12 +69,16 @@ fun ProfileScreen(navController: NavController) {
                 defaultTaskCalendarId = it.default_task_calendar_id ?: fallbackId
                 defaultMemoCalendarId = it.default_memo_calendar_id ?: fallbackId
             }
-        } catch (_: Exception) {
-            // Keep cached values from SessionStore.
+            loaded = true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = if (failure is HttpException) failure.toApiError().message else failure.message ?: "Could not load profile"
         } finally {
             loading = false
         }
     }
+    LaunchedEffect(Unit) { loadProfile() }
 
     Scaffold(
         topBar = {
@@ -85,6 +96,7 @@ fun ProfileScreen(navController: NavController) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -97,6 +109,7 @@ fun ProfileScreen(navController: NavController) {
             }
             if (error != null) {
                 Text(error!!, color = MaterialTheme.colorScheme.error)
+                TextButton(enabled = !loading && !saving, onClick = { scope.launch { loadProfile() } }) { Text("Reload profile") }
             }
 
             OutlinedTextField(
@@ -110,27 +123,28 @@ fun ProfileScreen(navController: NavController) {
 
             OutlinedTextField(
                 value = displayName,
-                onValueChange = { displayName = it },
+                onValueChange = { displayName = it.take(120); success = false },
+                enabled = !loading && !saving,
                 label = { Text("Display name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = useBrowserTimezone, onCheckedChange = { useBrowserTimezone = it })
+                Switch(checked = useBrowserTimezone, enabled = !loading && !saving, onCheckedChange = { useBrowserTimezone = it })
                 Spacer(Modifier.width(8.dp))
                 Text("Use device timezone")
             }
 
             ExposedDropdownMenuBox(
                 expanded = tzMenuOpen,
-                onExpandedChange = { if (!useBrowserTimezone) tzMenuOpen = !tzMenuOpen },
+                onExpandedChange = { if (!useBrowserTimezone && !loading && !saving) tzMenuOpen = !tzMenuOpen },
             ) {
                 OutlinedTextField(
                     value = timezone,
                     onValueChange = {},
                     readOnly = true,
-                    enabled = !useBrowserTimezone,
+                    enabled = !useBrowserTimezone && !loading && !saving,
                     label = { Text("Default timezone") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = tzMenuOpen) },
                     modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, !useBrowserTimezone).fillMaxWidth(),
@@ -156,18 +170,21 @@ fun ProfileScreen(navController: NavController) {
                 label = "Default calendar for events",
                 calendars = calendars,
                 selectedId = defaultEventCalendarId,
+                enabled = !loading && !saving,
                 onSelected = { defaultEventCalendarId = it },
             )
             DefaultCalendarPicker(
                 label = "Default calendar for tasks",
                 calendars = calendars,
                 selectedId = defaultTaskCalendarId,
+                enabled = !loading && !saving,
                 onSelected = { defaultTaskCalendarId = it },
             )
             DefaultCalendarPicker(
                 label = "Default calendar for memos",
                 calendars = calendars,
                 selectedId = defaultMemoCalendarId,
+                enabled = !loading && !saving,
                 onSelected = { defaultMemoCalendarId = it },
             )
 
@@ -195,14 +212,16 @@ fun ProfileScreen(navController: NavController) {
                             } else {
                                 error = resp.error?.message ?: "Unknown error"
                             }
-                        } catch (e: Exception) {
-                            error = e.message ?: "Failed to update profile"
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = if (failure is HttpException) failure.toApiError().message else failure.message ?: "Failed to update profile"
                         } finally {
                             saving = false
                         }
                     }
                 },
-                enabled = !saving && displayName.isNotBlank(),
+                enabled = loaded && !loading && !saving && displayName.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (saving) "Saving…" else "Save profile")
@@ -217,19 +236,20 @@ private fun DefaultCalendarPicker(
     label: String,
     calendars: List<CalendarDto>,
     selectedId: String,
+    enabled: Boolean,
     onSelected: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedName = calendars.firstOrNull { it.id == selectedId }?.name.orEmpty()
     ExposedDropdownMenuBox(
         expanded = expanded,
-        onExpandedChange = { expanded = !expanded },
+        onExpandedChange = { if (enabled && calendars.isNotEmpty()) expanded = !expanded },
     ) {
         OutlinedTextField(
             value = selectedName,
             onValueChange = {},
             readOnly = true,
-            enabled = calendars.isNotEmpty(),
+            enabled = enabled && calendars.isNotEmpty(),
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),

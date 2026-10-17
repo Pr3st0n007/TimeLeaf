@@ -137,8 +137,13 @@ class SyncRepository @Inject constructor(
     override suspend fun pullAll(force: Boolean) {
         val cursor = if (force) EPOCH else (prefs.getString(KEY_CURSOR, null) ?: EPOCH)
         val response = api.getChanges(cursor)
-        val changes = response.data ?: return
+        check(response.error == null) { response.error?.message.orEmpty() }
+        val changes = response.data ?: throw IllegalStateException(response.error?.message ?: "Sync returned no data")
         changes.requireEventSnapshot()
+        val calendarResponse = api.getCalendars()
+        check(calendarResponse.error == null) { calendarResponse.error?.message.orEmpty() }
+        val calendarSnapshot = calendarResponse.data
+            ?: throw IllegalStateException(calendarResponse.error?.message ?: "Calendar refresh returned no data")
 
         if (changes.event_snapshot) {
             val visibleIds = changes.events.filter { it.deleted_at == null }.map { it.id }.toSet()
@@ -148,9 +153,8 @@ class SyncRepository @Inject constructor(
             }
         }
 
+        reconcileCalendarSnapshot(calendarSnapshot, changes.events.filter { it.deleted_at == null }.map { it.id }.toSet())
         applyCalendarChanges(changes.calendars)
-        runCatching { api.getCalendars().data ?: emptyList() }
-            .onSuccess { reconcileCalendarSnapshot(it) }
 
         // The /sync/changes endpoint returns soft-deleted rows too (deleted_at
         // set, updated_at bumped). Partition them so deletions are applied
@@ -228,16 +232,28 @@ class SyncRepository @Inject constructor(
         }
     }
 
-    private suspend fun reconcileCalendarSnapshot(calendars: List<CalendarDto>) {
+    internal suspend fun reconcileCalendarSnapshot(calendars: List<CalendarDto>, visibleEventIds: Set<String>) {
         val dirtyIds = calendarDao.getDirtyCalendars().map { it.id }.toSet()
-        val authoritativeIds = calendars.map { it.id }.toSet()
+        val authoritativeIds = calendars.filter { it.deleted_at == null }.map { it.id }.toSet()
 
         calendarDao.getAllCalendarsOnce()
             .filter { !it.isDirty && it.id !in authoritativeIds }
-            .forEach { calendarDao.delete(it.id) }
+            .forEach { calendar ->
+                eventDao.getEventsForCalendar(calendar.id).filter { it.id !in visibleEventIds }.forEach { event ->
+                    reminderScheduler.cancel(event.id, event.reminderOffsets)
+                    eventDao.delete(event.id)
+                }
+                taskDao.getTasksForCalendar(calendar.id).forEach { task ->
+                    reminderScheduler.cancelTaskReminders(task.id, task.reminderOffsets)
+                    taskDao.delete(task.id)
+                }
+                commentsRepository.clearAll()
+                reactionsRepository.clearAll()
+                calendarDao.delete(calendar.id)
+            }
 
         val activeEntities = calendars
-            .filter { it.id !in dirtyIds }
+            .filter { it.deleted_at == null && it.id !in dirtyIds }
             .map { it.toEntity() }
         if (activeEntities.isNotEmpty()) {
             calendarDao.upsertAll(activeEntities)

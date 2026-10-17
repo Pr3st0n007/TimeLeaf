@@ -5,16 +5,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.timeleaf.R
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.*
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.launch
@@ -42,8 +43,22 @@ internal fun SettingChoice(label: String, value: String, choices: List<Pair<Stri
     }
 }
 
+internal fun canEditManagedProfile(person: PersonDto): Boolean = person.can_manage && person.user_id == null
+
+internal fun isLastAcceptedAdmin(member: GroupMemberDto, members: List<GroupMemberDto>): Boolean =
+    member.role == "admin" && member.accepted_at != null &&
+        members.count { it.role == "admin" && it.accepted_at != null } <= 1
+
+internal fun selectedManagementGroup(groups: List<GroupDto>, selectedId: String): String =
+    groups.firstOrNull { it.id == selectedId && it.accepted_at != null }?.id
+        ?: groups.firstOrNull { it.accepted_at != null }?.id.orEmpty()
+
+private data class ManagementConfirmation(val title: String, val message: String, val action: String, val submit: suspend () -> Unit)
+private data class ManagementRename(val title: String, val value: String, val limit: Int, val submit: suspend (String) -> Unit)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PeopleManagementDialog(initialGroupId: String? = null, onDismiss: () -> Unit) {
+fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((String) -> Unit)? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val deps = remember(context) { context.uiDeps() }
     val api = deps.api()
@@ -52,8 +67,10 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onDismiss: () -> Unit
     var groups by remember { mutableStateOf<List<GroupDto>>(emptyList()) }
     var members by remember { mutableStateOf<List<GroupMemberDto>>(emptyList()) }
     var shares by remember { mutableStateOf<List<PersonShareDto>>(emptyList()) }
+    var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
     var profileId by remember { mutableStateOf("") }
     var groupId by remember { mutableStateOf(initialGroupId.orEmpty()) }
+    var tab by remember { mutableIntStateOf(if (initialGroupId == null) 0 else 1) }
     var personName by remember { mutableStateOf("") }
     var groupName by remember { mutableStateOf("") }
     var inviteUsername by remember { mutableStateOf("") }
@@ -62,103 +79,245 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onDismiss: () -> Unit
     var calendarName by remember { mutableStateOf("") }
     var calendarOwner by remember { mutableStateOf("") }
     var calendarVisibility by remember { mutableStateOf("full") }
-    var busy by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var pendingRemoval by remember { mutableStateOf<GroupMemberDto?>(null) }
+    var success by remember { mutableStateOf<String?>(null) }
+    var detailsReady by remember { mutableStateOf(false) }
+    var confirmation by remember { mutableStateOf<ManagementConfirmation?>(null) }
+    var rename by remember { mutableStateOf<ManagementRename?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
 
     suspend fun refresh() {
-        people = api.getPeople().requiredData()
-        groups = api.getGroups().requiredData()
-        if (people.none { it.id == profileId && it.can_manage }) profileId = people.firstOrNull { it.can_manage }?.id.orEmpty()
-        shares = if (profileId.isNotBlank()) api.getPersonShares(profileId).requiredData() else emptyList()
-        members = if (groups.any { it.id == groupId && it.accepted_at != null }) api.getGroupMembers(groupId).requiredData() else emptyList()
+        detailsReady = false
+        val nextPeople = api.getPeople().requiredData()
+        val nextGroups = api.getGroups().requiredData()
+        val nextProfileId = nextPeople.firstOrNull { it.id == profileId }?.id
+            ?: nextPeople.firstOrNull { it.can_manage }?.id ?: nextPeople.firstOrNull()?.id.orEmpty()
+        val nextGroupId = selectedManagementGroup(nextGroups, groupId)
+        val nextShares = if (nextPeople.any { it.id == nextProfileId && it.can_manage }) api.getPersonShares(nextProfileId).requiredData() else emptyList()
+        val nextMembers = if (nextGroupId.isNotBlank()) api.getGroupMembers(nextGroupId).requiredData() else emptyList()
+        val nextCalendars = api.getCalendars().requiredData()
+        people = nextPeople; groups = nextGroups; profileId = nextProfileId; groupId = nextGroupId
+        shares = nextShares; members = nextMembers; calendars = nextCalendars
+        val owners = nextPeople.filter { it.can_manage }.map { "person:${it.id}" } + nextGroups.filter { it.accepted_at != null && it.role == "admin" }.map { "group:${it.id}" }
+        if (calendarOwner !in owners) calendarOwner = owners.firstOrNull().orEmpty()
+        detailsReady = true
     }
-    fun run(operation: suspend () -> Unit) {
+    fun run(message: String? = null, reconcile: Boolean = true, operation: suspend () -> Unit) {
+        busy = true; error = null; success = null
         scope.launch {
-            busy = true; error = null
-            try { operation(); refresh() }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (failure: HttpException) { error = failure.toApiError().message }
-            catch (failure: Exception) { error = failure.message ?: "Request failed" }
-            finally { busy = false }
+            var completed = false
+            try {
+                operation()
+                completed = true
+                if (reconcile) deps.syncRepository().pullAll(force = true)
+                refresh()
+                success = message
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                val detail = if (failure is HttpException) failure.toApiError().message else failure.message ?: "Request failed"
+                error = if (completed && message != null) "$message. Refresh failed: $detail" else detail
+            } finally { busy = false }
         }
     }
-    LaunchedEffect(Unit) { run {} }
+    LaunchedEffect(Unit) { run(reconcile = false) {} }
+    LaunchedEffect(profileId, groupId, tab) { password = ""; username = ""; inviteUsername = ""; rename = null; confirmation = null }
     val profile = people.firstOrNull { it.id == profileId }
     val group = groups.firstOrNull { it.id == groupId }
+    val selfPersonId = people.firstOrNull { it.user_id == SessionStore.userId(context) }?.id
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("People and groups", style = MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close") }
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                TopAppBar(title = { Text("Management") }, navigationIcon = {
+                    IconButton(enabled = !busy, onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close management") }
+                })
+                PrimaryTabRow(selectedTabIndex = tab) {
+                    listOf("People", "Groups", "Calendars").forEachIndexed { index, label ->
+                        Tab(selected = tab == index, enabled = !busy, onClick = { tab = index; error = null; success = null }, text = { Text(label) })
+                    }
                 }
                 if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Groups", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(value = groupName, onValueChange = { groupName = it }, label = { Text("Group name") }, modifier = Modifier.fillMaxWidth())
-                    Button(enabled = !busy && groupName.isNotBlank(), onClick = { run { groupId = api.createGroup(mapOf("name" to groupName)).requiredData().id; groupName = "" } }) { Text("Create group") }
-                    groups.forEach { entry ->
-                        if (entry.accepted_at == null) {
-                            Text(entry.name)
-                            Row {
-                                TextButton(enabled = !busy, onClick = { run { api.respondGroup(entry.id, mapOf("accept" to true)).requiredData() } }) { Text("Accept") }
-                                TextButton(enabled = !busy, onClick = { run { api.respondGroup(entry.id, mapOf("accept" to false)).requiredData() } }) { Text("Decline") }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    error?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error)
+                        TextButton(enabled = !busy, onClick = { run {} }) { Text("Refresh") }
+                    }
+                    success?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                    when (tab) {
+                        0 -> {
+                            if (!busy && people.isEmpty()) Text("No people yet")
+                            SettingChoice("Person", profileId, people.map { it.id to it.display_name }, !busy) { id ->
+                                profileId = id; shares = emptyList(); run(reconcile = false) {}
                             }
-                        } else TextButton(enabled = !busy, onClick = { groupId = entry.id; run {} }) { Text(entry.name) }
-                    }
-                    if (group?.accepted_at != null) {
-                        Text(group.name, style = MaterialTheme.typography.titleSmall)
-                        members.forEach { member ->
-                            Text(member.display_name)
-                            if (group.role == "admin") {
-                                SettingChoice("Role", member.role, listOf("member" to "Member", "admin" to "Admin"), !busy) { role -> run { api.changeGroupRole(group.id, member.id, mapOf("role" to role)).requiredData() } }
-                                TextButton(enabled = !busy, onClick = { pendingRemoval = member }) { Text("Remove member") }
-                            } else if (member.person_id == com.timeleaf.data.auth.SessionStore.userId(context)) {
-                                TextButton(enabled = !busy, onClick = { pendingRemoval = member }) { Text("Leave group") }
+                            profile?.takeIf { detailsReady }?.let { person ->
+                                Text(person.display_name, style = MaterialTheme.typography.titleMedium)
+                                Text(if (person.user_id == null) "Managed profile · No login" else "Login active")
+                                Text(if (person.can_manage) "You can manage this profile" else "Shared profile · Read only")
+                                if (canEditManagedProfile(person)) {
+                                    Row {
+                                        IconButton(enabled = !busy, onClick = {
+                                            renameDraft = person.display_name
+                                            rename = ManagementRename("Rename profile", person.display_name, 120) { value -> api.renamePerson(person.id, mapOf("display_name" to value)).requiredData() }
+                                        }) { Icon(Icons.Default.Edit, contentDescription = "Rename ${person.display_name}") }
+                                        IconButton(enabled = !busy, onClick = {
+                                            confirmation = ManagementConfirmation("Delete ${person.display_name}?", "Deleting this profile removes its personal calendar and access. This cannot be undone.", "Delete") {
+                                                check(api.deletePerson(person.id).requiredData()["deleted"] == true)
+                                                people = emptyList(); shares = emptyList(); calendars = emptyList(); members = emptyList()
+                                            }
+                                        }) { Icon(Icons.Default.Delete, contentDescription = "Delete ${person.display_name}") }
+                                    }
+                                }
+                                if (person.can_manage) {
+                                    HorizontalDivider()
+                                    Text("Calendar privacy", style = MaterialTheme.typography.titleSmall)
+                                    people.filter { it.id != person.id }.forEach { recipient ->
+                                        SettingChoice("Visibility for ${recipient.display_name}", shares.firstOrNull { it.recipient_id == recipient.id }?.visibility ?: "none", visibilityChoices, !busy) { visibility ->
+                                            run("Privacy updated") { api.setPersonShare(person.id, mapOf("recipient_id" to recipient.id, "visibility" to visibility)).requiredData() }
+                                        }
+                                    }
+                                    SettingChoice("Additional manager", "", people.filter { it.id != person.id && it.user_id != null }.map { it.id to it.display_name }, !busy) { id ->
+                                        val managerName = people.first { it.id == id }.display_name
+                                        confirmation = ManagementConfirmation("Add $managerName as manager?", "They will be able to manage ${person.display_name} and its personal calendar.", "Add manager") {
+                                            api.addPersonManager(person.id, mapOf("manager_id" to id)).requiredData()
+                                        }
+                                    }
+                                    if (person.user_id == null) {
+                                        Text("Activate login", style = MaterialTheme.typography.titleSmall)
+                                        OutlinedTextField(value = username, onValueChange = { username = it.take(40) }, enabled = !busy, singleLine = true, label = { Text("Profile username") }, supportingText = { Text("3–40 characters: letters, numbers, dot, hyphen, underscore") }, modifier = Modifier.fillMaxWidth())
+                                        OutlinedTextField(value = password, onValueChange = { password = it.take(128) }, enabled = !busy, singleLine = true, visualTransformation = PasswordVisualTransformation(), label = { Text("Profile password") }, supportingText = { Text("12–128 characters") }, modifier = Modifier.fillMaxWidth())
+                                        Button(enabled = !busy && username.trim().matches(Regex("[a-zA-Z0-9._-]{3,40}")) && password.length in 12..128, onClick = {
+                                            val credentials = mapOf("username" to username.trim(), "password" to password)
+                                            run("Login activated") { api.activatePerson(person.id, credentials).requiredData(); password = ""; username = "" }
+                                        }) { Text("Activate login") }
+                                    }
+                                    if (person.can_release && person.user_id != null) {
+                                        TextButton(enabled = !busy, onClick = {
+                                            confirmation = ManagementConfirmation("Release ${person.display_name}?", "Permanently give up your creator access to this profile and its personal calendar. Their login remains active. This cannot be undone.", "Release profile") {
+                                                check(api.releasePerson(person.id).requiredData()["released"] == true)
+                                                shares = emptyList(); people = emptyList(); calendars = emptyList()
+                                            }
+                                        }) { Text("Release profile") }
+                                    }
+                                }
                             }
+                            HorizontalDivider()
+                            Text("New managed profile", style = MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(value = personName, onValueChange = { personName = it.take(120) }, enabled = !busy, singleLine = true, label = { Text("Person name") }, modifier = Modifier.fillMaxWidth())
+                            Button(enabled = !busy && personName.isNotBlank(), onClick = {
+                                val name = personName.trim()
+                                run("Profile created") { profileId = api.createPerson(mapOf("display_name" to name)).requiredData().id; personName = "" }
+                            }) { Text("Create profile") }
                         }
-                        if (group.role == "admin") {
-                            OutlinedTextField(value = inviteUsername, onValueChange = { inviteUsername = it }, label = { Text("Invite username") }, modifier = Modifier.fillMaxWidth())
-                            Button(enabled = !busy && inviteUsername.isNotBlank(), onClick = { run { api.addGroupMember(group.id, mapOf("username" to inviteUsername)).requiredData(); inviteUsername = "" } }) { Text("Invite") }
-                            SettingChoice("Add managed person", "", people.filter { it.can_manage && members.none { member -> member.person_id == it.id } }.map { it.id to it.display_name }, !busy) { id -> run { api.addGroupMember(group.id, mapOf("person_id" to id)).requiredData() } }
+                        1 -> {
+                            groups.filter { it.accepted_at == null }.forEach { invitation ->
+                                Text(invitation.name, style = MaterialTheme.typography.titleMedium)
+                                Text("Invitation pending · ${invitation.role}")
+                                Row {
+                                    TextButton(enabled = !busy, onClick = { run("Invitation accepted") { api.respondGroup(invitation.id, mapOf("accept" to true)).requiredData(); groupId = invitation.id } }) { Text("Accept") }
+                                    TextButton(enabled = !busy, onClick = { run("Invitation declined") { api.respondGroup(invitation.id, mapOf("accept" to false)).requiredData() } }) { Text("Decline") }
+                                }
+                            }
+                            if (!busy && groups.none { it.accepted_at != null }) Text("No joined groups")
+                            SettingChoice("Group", groupId, groups.filter { it.accepted_at != null }.map { it.id to it.name }, !busy) { id -> groupId = id; members = emptyList(); run(reconcile = false) {} }
+                            group?.takeIf { detailsReady }?.let { selected ->
+                                Text(selected.name, style = MaterialTheme.typography.titleMedium)
+                                Text("Your role: ${selected.role} · Joined")
+                                if (selected.role == "admin") {
+                                    Row {
+                                        IconButton(enabled = !busy, onClick = {
+                                            renameDraft = selected.name
+                                            rename = ManagementRename("Rename group", selected.name, 120) { value -> api.renameGroup(selected.id, mapOf("name" to value)).requiredData() }
+                                        }) { Icon(Icons.Default.Edit, contentDescription = "Rename ${selected.name}") }
+                                        IconButton(enabled = !busy, onClick = {
+                                            confirmation = ManagementConfirmation("Delete ${selected.name}?", "Deleting this group removes its shared calendars and access for all members. This cannot be undone.", "Delete") {
+                                                check(api.deleteGroup(selected.id).requiredData()["deleted"] == true)
+                                                groups = emptyList(); members = emptyList(); calendars = emptyList()
+                                            }
+                                        }) { Icon(Icons.Default.Delete, contentDescription = "Delete ${selected.name}") }
+                                    }
+                                }
+                                Text("Members", style = MaterialTheme.typography.titleSmall)
+                                if (!busy && members.isEmpty()) Text("No members")
+                                members.forEach { member ->
+                                    val self = member.person_id == selfPersonId
+                                    val lastAdmin = isLastAcceptedAdmin(member, members)
+                                    Text(member.display_name + if (self) " (You)" else "", style = MaterialTheme.typography.titleSmall)
+                                    Text("${member.role} · ${if (member.accepted_at == null) "Invitation pending" else "Joined"}")
+                                    if (lastAdmin) Text("Last admin · Add another admin before leaving or changing role", style = MaterialTheme.typography.bodySmall)
+                                    if (selected.role == "admin") {
+                                        SettingChoice("Role for ${member.display_name}", member.role, listOf("member" to "Member", "admin" to "Admin"), !busy && !lastAdmin) { role ->
+                                            run("Role updated") { api.changeGroupRole(selected.id, member.id, mapOf("role" to role)).requiredData() }
+                                        }
+                                    }
+                                    if (selected.role == "admin" || self) {
+                                        val action = if (member.accepted_at == null) "Cancel invitation" else if (self) "Leave group" else "Remove member"
+                                        TextButton(enabled = !busy && !lastAdmin, onClick = {
+                                            confirmation = ManagementConfirmation("$action?", if (member.accepted_at == null) "Cancel the invitation for ${member.display_name}?" else "${member.display_name} will lose group calendar access. Their personal calendar and existing attendance remain unchanged.", action) {
+                                                api.removeGroupMember(selected.id, member.id).requiredData()
+                                                members = emptyList(); calendars = emptyList()
+                                            }
+                                        }) { Text(action) }
+                                    }
+                                    HorizontalDivider()
+                                }
+                                if (selected.role == "admin") {
+                                    OutlinedTextField(value = inviteUsername, onValueChange = { inviteUsername = it }, enabled = !busy, singleLine = true, label = { Text("Invite username") }, modifier = Modifier.fillMaxWidth())
+                                    Button(enabled = !busy && inviteUsername.isNotBlank(), onClick = {
+                                        val invited = inviteUsername.trim()
+                                        run("Invitation sent") { api.addGroupMember(selected.id, mapOf("username" to invited)).requiredData(); inviteUsername = "" }
+                                    }) { Text("Invite") }
+                                    SettingChoice("Add managed person", "", people.filter { it.can_manage && members.none { member -> member.person_id == it.id } }.map { it.id to it.display_name }, !busy) { id ->
+                                        run("Person added") { api.addGroupMember(selected.id, mapOf("person_id" to id)).requiredData() }
+                                    }
+                                }
+                            }
+                            HorizontalDivider()
+                            Text("New group", style = MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(value = groupName, onValueChange = { groupName = it.take(120) }, enabled = !busy, singleLine = true, label = { Text("Group name") }, modifier = Modifier.fillMaxWidth())
+                            Button(enabled = !busy && groupName.isNotBlank(), onClick = {
+                                val name = groupName.trim()
+                                run("Group created") { groupId = api.createGroup(mapOf("name" to name)).requiredData().id; groupName = "" }
+                            }) { Text("Create group") }
+                        }
+                        2 -> {
+                            Text("Calendars", style = MaterialTheme.typography.titleMedium)
+                            if (!busy && calendars.isEmpty()) Text("No calendars")
+                            calendars.forEach { calendar ->
+                                ListItem(headlineContent = { Text(calendar.name) }, supportingContent = { Text(if (calendar.group_id != null) "Group calendar" else "Personal calendar") }, trailingContent = {
+                                    if (onOpenCalendar != null) IconButton(enabled = !busy, onClick = { onOpenCalendar(calendar.id) }) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Manage ${calendar.name}")
+                                    }
+                                })
+                            }
+                            HorizontalDivider()
+                            Text("New calendar", style = MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(value = calendarName, onValueChange = { calendarName = it.take(120) }, enabled = !busy, singleLine = true, label = { Text("Calendar name") }, modifier = Modifier.fillMaxWidth())
+                            SettingChoice("Owner", calendarOwner, people.filter { it.can_manage }.map { "person:${it.id}" to "${it.display_name} · Person" } + groups.filter { it.accepted_at != null && it.role == "admin" }.map { "group:${it.id}" to "${it.name} · Group" }, !busy) { calendarOwner = it }
+                            SettingChoice("Default visibility", calendarVisibility, visibilityChoices, !busy) { calendarVisibility = it }
+                            Button(enabled = !busy && calendarName.isNotBlank() && calendarOwner.isNotBlank(), onClick = {
+                                val owner = calendarOwner
+                                val body = mapOf("name" to calendarName.trim(), (if (owner.startsWith("group:")) "group_id" else "owner_id") to owner.substringAfter(':'), "default_visibility" to calendarVisibility)
+                                run("Calendar created") { api.createCalendar(body).requiredData(); calendarName = "" }
+                            }) { Text("Create calendar") }
                         }
                     }
-                    HorizontalDivider()
-                    Text("Profiles", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(value = personName, onValueChange = { personName = it }, label = { Text("Person name") }, modifier = Modifier.fillMaxWidth())
-                    Button(enabled = !busy && personName.isNotBlank(), onClick = { run { profileId = api.createPerson(mapOf("display_name" to personName)).requiredData().id; personName = "" } }) { Text("Create profile") }
-                    SettingChoice("Manage profile", profileId, people.filter { it.can_manage }.map { it.id to it.display_name }, !busy) { id -> profileId = id; password = ""; username = ""; run {} }
-                    if (profile != null) {
-                        people.filter { it.id != profile.id }.forEach { recipient ->
-                            SettingChoice("Visibility for ${recipient.display_name}", shares.firstOrNull { it.recipient_id == recipient.id }?.visibility ?: "none", visibilityChoices, !busy) { visibility -> run { api.setPersonShare(profile.id, mapOf("recipient_id" to recipient.id, "visibility" to visibility)).requiredData() } }
-                        }
-                        SettingChoice("Additional manager", "", people.filter { it.id != profile.id && it.user_id != null }.map { it.id to it.display_name }, !busy) { id -> run { api.addPersonManager(profile.id, mapOf("manager_id" to id)).requiredData() } }
-                        if (profile.user_id == null) {
-                            OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Profile username") }, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = password, onValueChange = { password = it }, visualTransformation = PasswordVisualTransformation(), label = { Text("Profile password") }, modifier = Modifier.fillMaxWidth())
-                            Button(enabled = !busy && username.length >= 3 && password.length >= 12, onClick = { run { api.activatePerson(profile.id, mapOf("username" to username, "password" to password)).requiredData(); password = ""; username = "" } }) { Text("Activate login") }
-                        }
-                    }
-                    HorizontalDivider()
-                    Text("Create calendar", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(value = calendarName, onValueChange = { calendarName = it }, label = { Text("Calendar name") }, modifier = Modifier.fillMaxWidth())
-                    SettingChoice("Owner", calendarOwner, people.filter { it.can_manage }.map { "person:${it.id}" to it.display_name } + groups.filter { it.accepted_at != null && it.role == "admin" }.map { "group:${it.id}" to it.name }, !busy) { calendarOwner = it }
-                    SettingChoice("Default visibility", calendarVisibility, visibilityChoices, !busy) { calendarVisibility = it }
-                    Button(enabled = !busy && calendarName.isNotBlank() && calendarOwner.isNotBlank(), onClick = { run {
-                        val ownerField = if (calendarOwner.startsWith("group:")) "group_id" else "owner_id"
-                        api.createCalendar(mapOf("name" to calendarName, ownerField to calendarOwner.substringAfter(':'), "default_visibility" to calendarVisibility)).requiredData()
-                        calendarName = ""; deps.syncRepository().pullAll(force = true)
-                    } }) { Text("Create calendar") }
                 }
             }
         }
+        confirmation?.let { pending ->
+            AlertDialog(onDismissRequest = { confirmation = null }, title = { Text(pending.title) }, text = { Text(pending.message) },
+                confirmButton = { TextButton(enabled = !busy, onClick = { confirmation = null; run("${pending.action} completed", operation = pending.submit) }) { Text(pending.action) } },
+                dismissButton = { TextButton(onClick = { confirmation = null }) { Text("Cancel") } })
+        }
+        rename?.let { pending ->
+            AlertDialog(onDismissRequest = { rename = null }, title = { Text(pending.title) }, text = {
+                OutlinedTextField(value = renameDraft, onValueChange = { renameDraft = it.take(pending.limit) }, singleLine = true, label = { Text("Name") })
+            }, confirmButton = { TextButton(enabled = !busy && renameDraft.isNotBlank() && renameDraft.trim() != pending.value, onClick = {
+                val value = renameDraft.trim()
+                rename = null
+                run("Name updated") { pending.submit(value) }
+            }) { Text("Save") } }, dismissButton = { TextButton(onClick = { rename = null }) { Text("Cancel") } })
+        }
     }
-    pendingRemoval?.let { member -> AlertDialog(onDismissRequest = { pendingRemoval = null }, title = { Text("Remove ${member.display_name}?") }, text = {
-        Text(stringResource(R.string.group_member_remove_confirm_message))
-    }, confirmButton = {
-        TextButton(onClick = { pendingRemoval = null; run { api.removeGroupMember(groupId, member.id).requiredData() } }) { Text("Remove") }
-    }, dismissButton = { TextButton(onClick = { pendingRemoval = null }) { Text("Cancel") } }) }
 }

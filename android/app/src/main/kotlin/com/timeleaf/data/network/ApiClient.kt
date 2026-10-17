@@ -19,7 +19,7 @@ data class ApiError(
     val details: Map<String, Any>?
 )
 
-data class PersonDto(val id: String, val user_id: String?, val display_name: String, val can_manage: Boolean)
+data class PersonDto(val id: String, val user_id: String?, val display_name: String, val can_manage: Boolean, val can_release: Boolean = false)
 data class GroupDto(val id: String, val name: String, val role: String, val accepted_at: String?)
 data class GroupMemberDto(val id: String, val person_id: String, val display_name: String, val role: String, val accepted_at: String?)
 data class PersonShareDto(val recipient_id: String, val visibility: String)
@@ -331,11 +331,23 @@ interface TimeLeafApi {
     @POST("api/v1/people")
     suspend fun createPerson(@Body body: Map<String, String>): ApiResponse<PersonDto>
 
+    @PATCH("api/v1/people/{id}")
+    suspend fun renamePerson(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<PersonDto>
+
+    @DELETE("api/v1/people/{id}")
+    suspend fun deletePerson(@Path("id") id: String): ApiResponse<Map<String, Boolean>>
+
     @GET("api/v1/groups")
     suspend fun getGroups(): ApiResponse<List<GroupDto>>
 
     @POST("api/v1/groups")
     suspend fun createGroup(@Body body: Map<String, String>): ApiResponse<GroupDto>
+
+    @PATCH("api/v1/groups/{id}")
+    suspend fun renameGroup(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<GroupDto>
+
+    @DELETE("api/v1/groups/{id}")
+    suspend fun deleteGroup(@Path("id") id: String): ApiResponse<Map<String, Boolean>>
 
     @GET("api/v1/groups/{id}/members")
     suspend fun getGroupMembers(@Path("id") id: String): ApiResponse<List<GroupMemberDto>>
@@ -360,6 +372,9 @@ interface TimeLeafApi {
 
     @POST("api/v1/people/{id}/activate")
     suspend fun activatePerson(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<Map<String, String>>
+
+    @POST("api/v1/people/{id}/release")
+    suspend fun releasePerson(@Path("id") id: String): ApiResponse<Map<String, Boolean>>
 
     @POST("api/v1/people/{id}/managers")
     suspend fun addPersonManager(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<Map<String, String>>

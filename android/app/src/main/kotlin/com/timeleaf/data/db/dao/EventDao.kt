@@ -51,6 +51,9 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE syncedAt IS NOT NULL")
     suspend fun getSyncedEvents(): List<EventEntity>
 
+    @Query("SELECT * FROM events WHERE calendarId = :calendarId")
+    suspend fun getEventsForCalendar(calendarId: String): List<EventEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(event: EventEntity)
 
