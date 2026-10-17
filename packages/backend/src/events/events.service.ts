@@ -165,6 +165,14 @@ export async function addEventAttendee(eventId: string, userId: string, attendee
   return repo.addAttendee({ event_id: event.parent_event_id ?? event.id, user_id: attendeeUserId });
 }
 
+export async function removeEventAttendee(eventId: string, userId: string, attendeeUserId: string) {
+  const event = await getEvent(eventId, userId);
+  if (!event.can_edit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
+  await assertVisiblePerson(userId, attendeeUserId);
+  await repo.removeAttendee(event.parent_event_id ?? event.id, attendeeUserId);
+  return { success: true };
+}
+
 export async function updateOwnEventAttendance(
   eventId: string,
   userId: string,
