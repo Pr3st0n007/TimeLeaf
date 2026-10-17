@@ -348,7 +348,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   const [description, setDescription] = useState(task?.description ?? '');
   const [priority, setPriority] = useState<'low' | 'medium' | 'high' | 'urgent'>(task?.priority ?? 'medium');
   const [status, setStatus] = useState(task?.status ?? 'open');
-  const [dueDate, setDueDate] = useState(task?.due_date ?? '');
+  const [dueDate, setDueDate] = useState(task?.due_date?.slice(0, 10) ?? '');
   const [dueTime, setDueTime] = useState(task?.due_time ?? '');
   const [calendarId, setCalendarId] = useState(task?.calendar_id ?? '');
   const [assignedTo, setAssignedTo] = useState(task?.assigned_to ?? '');
@@ -433,24 +433,29 @@ export function TaskEditorDialog({ task, onClose }: Props) {
 
   function handleSave() {
     setError(null);
-    if (isEdit && task?.recurrence_rule) {
+    if (showRecurrence && recurrenceRule && !dueDate) {
+      setError('A recurring task needs a due date.');
+      return;
+    }
+    if (isEdit && task?.recurrence_rule && status !== 'done') {
       pendingScopePayload.current = {};
       setShowScopePrompt(true);
     } else {
-      saveMut.mutate({});
+      saveMut.mutate(task?.recurrence_rule ? { scope: 'this', occurrence_due_date: task.due_date } : {});
     }
   }
 
   function handleScopeSelect(scope: RecurringScope) {
     setShowScopePrompt(false);
-    saveMut.mutate({ scope, occurrence_due_date: task?.due_date ?? undefined });
+    pendingScopePayload.current = { scope, occurrence_due_date: task?.due_date ?? undefined };
+    saveMut.mutate(pendingScopePayload.current);
   }
 
   function handleConflictKeepYours() {
     if (!conflictData) { setConflictData(null); return; }
     const serverVersion = (conflictData.current_server_state as { version?: number }).version;
     setConflictData(null);
-    saveMut.mutate({ version: serverVersion });
+    saveMut.mutate({ ...pendingScopePayload.current, version: serverVersion });
   }
 
   function handleConflictAcceptServer() {
