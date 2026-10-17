@@ -5,7 +5,7 @@ export const TaskStatusSchema = z.enum(['open', 'in_progress', 'done', 'cancelle
 
 export const TaskSchema = z.object({
   id: z.string().uuid(),
-  calendar_id: z.string().uuid().nullable(),
+  calendar_id: z.string().uuid(),
   created_by: z.string().uuid(),
   assigned_to: z.string().uuid().nullable(),
   title: z.string().min(1).max(200),

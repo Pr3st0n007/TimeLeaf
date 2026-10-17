@@ -208,6 +208,8 @@ fun CalendarDetailScreen(navController: NavController) {
     val state by vm.state.collectAsState()
     val cal = state.calendar
     val isOwner = state.currentUserRole == "owner"
+    val isPersonal = cal?.personal_user_id != null
+    var pendingMemberRemoval by remember { mutableStateOf<CalendarMemberDto?>(null) }
     var showGroupManagement by remember { mutableStateOf(false) }
     if (showGroupManagement) PeopleManagementDialog(initialGroupId = cal?.group_id, onDismiss = { showGroupManagement = false; vm.refresh() })
 
@@ -321,8 +323,10 @@ fun CalendarDetailScreen(navController: NavController) {
                     MemberRow(
                         member = m,
                         showOwnerActions = isOwner,
+                        canTransferOwnership = !isPersonal,
+                        canRemoveMember = !isPersonal || m.user_id != cal.personal_user_id,
                         onRoleChange = { newRole -> vm.updateMemberRole(m.id, newRole) },
-                        onRemove = { vm.removeMember(m.id) },
+                        onRemove = { pendingMemberRemoval = m },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -330,7 +334,7 @@ fun CalendarDetailScreen(navController: NavController) {
 
             // Footer: leave / delete
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            if (isOwner) {
+            if (isOwner && !isPersonal) {
                 TextButton(
                     onClick = { vm.deleteCalendar { navController.popBackStack() } },
                     modifier = Modifier
@@ -342,7 +346,7 @@ fun CalendarDetailScreen(navController: NavController) {
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-            } else {
+            } else if (!isOwner) {
                 TextButton(
                     onClick = { vm.leaveCalendar { navController.popBackStack() } },
                     modifier = Modifier
@@ -365,6 +369,26 @@ fun CalendarDetailScreen(navController: NavController) {
             validateUsername = { vm.isUsernameValid(it) },
         )
     }
+    pendingMemberRemoval?.let { member ->
+        AlertDialog(
+            onDismissRequest = { pendingMemberRemoval = null },
+            title = { Text(stringResource(R.string.member_remove_confirm_title)) },
+            text = { Text(stringResource(R.string.member_remove_confirm_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.removeMember(member.id)
+                    pendingMemberRemoval = null
+                }) {
+                    Text(stringResource(R.string.member_action_remove), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingMemberRemoval = null }) {
+                    Text(stringResource(R.string.tasks_cancel))
+                }
+            },
+        )
+    }
     if (state.showEditDialog && cal != null) {
         EditCalendarDialog(
             calendar = cal,
@@ -383,6 +407,8 @@ fun CalendarDetailScreen(navController: NavController) {
 private fun MemberRow(
     member: CalendarMemberDto,
     showOwnerActions: Boolean,
+    canTransferOwnership: Boolean,
+    canRemoveMember: Boolean,
     onRoleChange: (String) -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -416,7 +442,7 @@ private fun MemberRow(
             }
         }
         RoleChip(member.role)
-        if (showOwnerActions) {
+        if (showOwnerActions && (canTransferOwnership || canRemoveMember)) {
             Box {
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
@@ -429,21 +455,23 @@ private fun MemberRow(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
                 ) {
-                    if (member.role == "member") {
+                    if (canTransferOwnership && member.role == "member") {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.member_action_make_owner)) },
                             onClick = { menuOpen = false; onRoleChange("owner") },
                         )
-                    } else {
+                    } else if (canTransferOwnership) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.member_action_make_member)) },
                             onClick = { menuOpen = false; onRoleChange("member") },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.member_action_remove)) },
-                        onClick = { menuOpen = false; onRemove() },
-                    )
+                    if (canRemoveMember) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.member_action_remove)) },
+                            onClick = { menuOpen = false; onRemove() },
+                        )
+                    }
                 }
             }
         }

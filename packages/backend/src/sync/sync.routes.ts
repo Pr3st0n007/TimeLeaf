@@ -73,7 +73,9 @@ export const syncRoutes: FastifyPluginAsync = async (fastify) => {
         LEFT JOIN calendar_members cm ON cm.calendar_id = c.id AND cm.user_id = ${userId} AND cm.accepted_at IS NOT NULL
         LEFT JOIN group_members gm ON gm.group_id = c.group_id AND gm.person_id = ${userId} AND gm.accepted_at IS NOT NULL
         LEFT JOIN person_managers pm ON pm.person_id = c.owner_id AND pm.manager_id = ${userId}
-        WHERE c.updated_at > ${since} AND (cm.id IS NOT NULL OR gm.id IS NOT NULL OR pm.person_id IS NOT NULL OR c.owner_id = ${userId})
+        WHERE c.updated_at > ${since}
+          AND (cm.id IS NOT NULL OR gm.id IS NOT NULL OR pm.person_id IS NOT NULL OR c.owner_id = ${userId})
+          AND NOT EXISTS (SELECT 1 FROM calendar_access_revocations car WHERE car.calendar_id = c.id AND car.user_id = ${userId})
       `,
       sql<DbEvent[]>`
         SELECT e.* FROM events e
@@ -85,12 +87,16 @@ export const syncRoutes: FastifyPluginAsync = async (fastify) => {
           OR EXISTS (SELECT 1 FROM event_attendees ea WHERE ea.event_id = COALESCE(e.parent_event_id, e.id) AND ea.user_id = ${userId})
           OR EXISTS (SELECT 1 FROM person_shares ps WHERE ps.recipient_id = ${userId})
           OR EXISTS (SELECT 1 FROM person_managers pm WHERE pm.manager_id = ${userId})
+        ) AND NOT EXISTS (
+          SELECT 1 FROM calendar_access_revocations car WHERE car.calendar_id = c.id AND car.user_id = ${userId}
         )
       `,
       sql`
         SELECT t.* FROM tasks t
+        JOIN calendars c ON c.id = t.calendar_id AND c.deleted_at IS NULL
         LEFT JOIN calendar_members cm ON cm.calendar_id = t.calendar_id AND cm.user_id = ${userId}
-        WHERE t.updated_at > ${since} AND (t.created_by = ${userId} OR t.assigned_to = ${userId} OR cm.accepted_at IS NOT NULL)
+        LEFT JOIN group_members gm ON gm.group_id = c.group_id AND gm.person_id = ${userId} AND gm.accepted_at IS NOT NULL
+        WHERE t.updated_at > ${since} AND (cm.accepted_at IS NOT NULL OR gm.accepted_at IS NOT NULL)
       `,
       sql<DbNotification[]>`SELECT * FROM notifications WHERE user_id = ${userId} AND updated_at > ${since}`,
     ]);

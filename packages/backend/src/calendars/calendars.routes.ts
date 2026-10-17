@@ -91,18 +91,19 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.delete<{ Params: { id: string } }>('/api/v1/calendars/:id', {
     preHandler: [authorizeCalendarOwner],
   }, async (request, reply) => {
+    let members: Awaited<ReturnType<typeof listCalendarMembers>> = [];
     try {
-      // Notify all members of the calendar deletion before deleting.
-      const members = await listCalendarMembers(request.params.id);
-      for (const member of members) {
-        if (member.accepted_at) {
-          broadcastToUser(member.user_id, { type: 'calendar_deleted', payload: { calendar_id: request.params.id } });
-        }
-      }
-    } catch {
-      // broadcast failure must not crash the request
+      members = await listCalendarMembers(request.params.id);
+      await service.deleteCalendar(request.params.id, request.user.sub);
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
     }
-    await service.deleteCalendar(request.params.id);
+    for (const member of members) {
+      if (member.accepted_at) {
+        broadcastToUser(member.user_id, { type: 'calendar_deleted', payload: { calendar_id: request.params.id } });
+      }
+    }
     return reply.send({ data: { message: 'Calendar deleted' }, error: null });
   });
 

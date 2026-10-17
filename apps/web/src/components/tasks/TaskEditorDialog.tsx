@@ -341,6 +341,7 @@ function CommentsSection({ taskId }: { taskId: string }) {
 
 export function TaskEditorDialog({ task, onClose }: Props) {
   const queryClient = useQueryClient();
+  const user = useAuthStore((state) => state.user);
   const prefs = usePreferences();
   const isEdit = !!task;
 
@@ -350,7 +351,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   const [status, setStatus] = useState(task?.status ?? 'open');
   const [dueDate, setDueDate] = useState(task?.due_date?.slice(0, 10) ?? '');
   const [dueTime, setDueTime] = useState(task?.due_time ?? '');
-  const [calendarId, setCalendarId] = useState(task?.calendar_id ?? '');
+  const [calendarId, setCalendarId] = useState(task?.calendar_id ?? user?.default_task_calendar_id ?? '');
   const [assignedTo, setAssignedTo] = useState(task?.assigned_to ?? '');
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(task?.recurrence_rule ?? null);
   const [showRecurrence, setShowRecurrence] = useState(!!task?.recurrence_rule);
@@ -368,6 +369,12 @@ export function TaskEditorDialog({ task, onClose }: Props) {
     queryFn: () => getApiClient().get<Calendar[]>('/api/v1/calendars'),
   });
   const calendars = calRes?.data ?? [];
+
+  useEffect(() => {
+    if (!isEdit && !calendarId && calendars.length > 0) {
+      setCalendarId(user?.default_task_calendar_id ?? calendars[0].id);
+    }
+  }, [calendarId, calendars, isEdit, user?.default_task_calendar_id]);
 
   // Fetch calendar members when a calendar is selected (Step 12)
   const { data: membersRes } = useQuery({
@@ -416,7 +423,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
         if (res.error) throw new Error(res.error.message);
         return res;
       } else {
-        Object.assign(payload, { calendar_id: calendarId || null });
+        Object.assign(payload, { calendar_id: calendarId });
         const res = await getApiClient().post<Task>('/api/v1/tasks', payload);
         if (res.error) throw new Error(res.error.message);
         return res;
@@ -522,10 +529,10 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                     setCalendarId(e.target.value);
                     setAssignedTo(''); // reset assignee when calendar changes
                   }}
+                  required
                   disabled={isEdit}
                   className="w-full border border-gray-300 rounded px-3 py-2 text-sm disabled:bg-gray-50"
                 >
-                  <option value="">No calendar</option>
                   {calendars.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
@@ -666,7 +673,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                 </button>
                 <button
                   onClick={handleSave}
-                  disabled={!title || saveMut.isPending}
+                  disabled={!title || !calendarId || saveMut.isPending}
                   className="px-4 py-2 bg-green-600 text-white rounded text-sm hover:bg-green-700 disabled:opacity-50"
                 >
                   {saveMut.isPending ? 'Saving…' : isEdit ? 'Save' : 'Create'}

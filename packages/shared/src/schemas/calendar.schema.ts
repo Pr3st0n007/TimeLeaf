@@ -7,6 +7,7 @@ const StartHourSchema = z.number().int().min(0).max(23);
 export const CalendarSchema = z.object({
   id: z.string().uuid(),
   owner_id: z.string().uuid().nullable(),
+  personal_user_id: z.string().uuid().nullable().default(null),
   group_id: z.string().uuid().nullable().default(null),
   default_visibility: VisibilitySchema.default('full'),
   name: z.string().min(1).max(120),

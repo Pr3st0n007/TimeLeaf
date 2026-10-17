@@ -23,7 +23,7 @@ beforeEach(async () => {
 
 describe('GET /api/v1/users/me', () => {
   it('returns current user profile', async () => {
-    const { accessToken: token } = await createAndLoginTestUser(app, {
+    const { user, accessToken: token } = await createAndLoginTestUser(app, {
       email: 'me@example.com',
       display_name: 'me',
     });
@@ -36,6 +36,21 @@ describe('GET /api/v1/users/me', () => {
     const body = JSON.parse(res.body);
     expect(body.data.email).toBe('me@example.com');
     expect(body.data.password_hash).toBeUndefined();
+    expect(body.data.default_event_calendar_id).toBeTruthy();
+    expect(body.data.default_task_calendar_id).toBe(body.data.default_event_calendar_id);
+    expect(body.data.default_memo_calendar_id).toBe(body.data.default_event_calendar_id);
+    const calendars = await app.inject({
+      method: 'GET',
+      url: '/api/v1/calendars',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(calendars.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: body.data.default_event_calendar_id,
+        personal_user_id: user.id,
+        name: "me's Calendar",
+      }),
+    ]));
   });
 
   it('returns 401 without token', async () => {
@@ -60,6 +75,14 @@ describe('PATCH /api/v1/users/me', () => {
     const body = JSON.parse(res.body);
     expect(body.data.display_name).toBe('Updated Name');
     expect(body.data.timezone).toBe('Europe/Berlin');
+    const calendars = await app.inject({
+      method: 'GET',
+      url: '/api/v1/calendars',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(calendars.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "patch's Calendar" }),
+    ]));
   });
 
   it('round-trips date_format, time_format and week_start', async () => {

@@ -16,6 +16,9 @@ export interface DbUserPublic {
   date_format: DateFormat;
   time_format: TimeFormat;
   week_start: WeekStart;
+  default_event_calendar_id: string;
+  default_task_calendar_id: string;
+  default_memo_calendar_id: string;
   created_at: Date;
   updated_at: Date;
 }
@@ -24,7 +27,8 @@ export async function findUserById(id: string): Promise<DbUserPublic | null> {
   const sql = getDb();
   const rows = await sql<DbUserPublic[]>`
     SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
-           language, date_format, time_format, week_start, created_at, updated_at
+          language, date_format, time_format, week_start, default_event_calendar_id,
+          default_task_calendar_id, default_memo_calendar_id, created_at, updated_at
     FROM users WHERE id = ${id} LIMIT 1
   `;
   return rows[0] ?? null;
@@ -41,6 +45,9 @@ export async function updateUser(
     date_format?: DateFormat;
     time_format?: TimeFormat;
     week_start?: WeekStart;
+    default_event_calendar_id?: string;
+    default_task_calendar_id?: string;
+    default_memo_calendar_id?: string;
   },
 ): Promise<DbUserPublic | null> {
   const sql = getDb();
@@ -60,10 +67,14 @@ export async function updateUser(
       week_start   = CASE WHEN ${params.week_start !== undefined}::boolean
                       THEN ${params.week_start ?? 1}
                       ELSE week_start END,
+              default_event_calendar_id = COALESCE(${params.default_event_calendar_id ?? null}, default_event_calendar_id),
+              default_task_calendar_id = COALESCE(${params.default_task_calendar_id ?? null}, default_task_calendar_id),
+              default_memo_calendar_id = COALESCE(${params.default_memo_calendar_id ?? null}, default_memo_calendar_id),
       updated_at   = now()
     WHERE id = ${id}
     RETURNING id, username, email, display_name, avatar_url, timezone, use_browser_timezone,
-              language, date_format, time_format, week_start, created_at, updated_at, is_admin
+              language, date_format, time_format, week_start, default_event_calendar_id,
+              default_task_calendar_id, default_memo_calendar_id, created_at, updated_at, is_admin
   `;
   return rows[0] ?? null;
 }
@@ -73,7 +84,8 @@ export async function searchUsers(query: string, visibleIds: string[], limit = 1
   const needle = query.toLowerCase();
   return sql<DbUserPublic[]>`
     SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
-        language, date_format, time_format, week_start, created_at, updated_at
+      language, date_format, time_format, week_start, default_event_calendar_id,
+      default_task_calendar_id, default_memo_calendar_id, created_at, updated_at
     FROM users
     WHERE (id = ANY(${visibleIds}::uuid[]) OR lower(username) = ${needle}) AND (
       strpos(lower(display_name), ${needle}) > 0
@@ -88,7 +100,8 @@ export async function listUsersForAdmin(limit = 100): Promise<DbUserPublic[]> {
   const sql = getDb();
   return sql<DbUserPublic[]>`
     SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
-        language, date_format, time_format, week_start, created_at, updated_at
+      language, date_format, time_format, week_start, default_event_calendar_id,
+      default_task_calendar_id, default_memo_calendar_id, created_at, updated_at
     FROM users
     ORDER BY created_at DESC
     LIMIT ${limit}
@@ -122,9 +135,10 @@ export async function deleteUserWithOwnedData(userId: string): Promise<DeleteUse
       }
     }
 
-    const ownedCalendars = await tx<{ calendar_id: string; fallback_owner_id: string | null }[]>`
+    const ownedCalendars = await tx<{ calendar_id: string; personal_user_id: string | null; fallback_owner_id: string | null }[]>`
       SELECT
         c.id AS calendar_id,
+        c.personal_user_id,
         (
           SELECT cm.user_id
           FROM calendar_members cm
@@ -136,12 +150,12 @@ export async function deleteUserWithOwnedData(userId: string): Promise<DeleteUse
           LIMIT 1
         ) AS fallback_owner_id
       FROM calendars c
-      WHERE c.owner_id = ${userId} AND c.deleted_at IS NULL
+      WHERE (c.owner_id = ${userId} OR c.personal_user_id = ${userId}) AND c.deleted_at IS NULL
       ORDER BY c.created_at ASC
     `;
 
     for (const calendar of ownedCalendars) {
-      if (calendar.fallback_owner_id) {
+      if (calendar.fallback_owner_id && calendar.personal_user_id !== userId) {
         await tx`
           UPDATE calendars
           SET owner_id = ${calendar.fallback_owner_id}, updated_at = now()

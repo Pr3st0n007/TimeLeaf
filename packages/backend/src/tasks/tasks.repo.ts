@@ -5,7 +5,7 @@ type TaskDatabase = ReturnType<typeof getDb> | postgres.TransactionSql;
 
 export interface DbTask {
   id: string;
-  calendar_id: string | null;
+  calendar_id: string;
   created_by: string;
   assigned_to: string | null;
   title: string;
@@ -65,9 +65,11 @@ export async function listTasks(params: {
 
   return sql<DbTask[]>`
     SELECT t.* FROM tasks t
+    JOIN calendars c ON c.id = t.calendar_id AND c.deleted_at IS NULL
     LEFT JOIN calendar_members cm ON cm.calendar_id = t.calendar_id AND cm.user_id = ${params.userId}
+    LEFT JOIN group_members gm ON gm.group_id = c.group_id AND gm.person_id = ${params.userId} AND gm.accepted_at IS NOT NULL
     WHERE t.deleted_at IS NULL
-      AND (t.created_by = ${params.userId} OR t.assigned_to = ${params.userId} OR (cm.accepted_at IS NOT NULL))
+      AND (cm.accepted_at IS NOT NULL OR gm.accepted_at IS NOT NULL)
       AND (${params.status ?? null}::text IS NULL OR t.status = ${params.status ?? null})
       AND (${params.assignee ?? null}::text IS NULL OR t.assigned_to = ${params.assignee ?? null}::uuid)
       AND (${params.calendarId ?? null}::text IS NULL OR t.calendar_id = ${params.calendarId ?? null}::uuid)

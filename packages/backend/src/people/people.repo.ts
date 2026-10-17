@@ -1,5 +1,53 @@
 import { getDb } from '../db/index.js';
+import { personalCalendarName } from '../calendars/personal-calendar.js';
+import type postgres from 'postgres';
 import type { Person, Group, GroupMember, Visibility } from '@timeleaf/shared';
+
+async function updateGroupCalendarAccess(tx: postgres.TransactionSql, groupId: string, personId: string, restore: boolean) {
+  const [person] = await tx<{ user_id: string | null }[]>`SELECT user_id FROM persons WHERE id = ${personId}`;
+  if (!person?.user_id) return;
+  const userId = person.user_id;
+  const calendars = await tx<{ id: string }[]>`
+    SELECT id FROM calendars WHERE group_id = ${groupId} AND deleted_at IS NULL
+  `;
+  if (restore) {
+    await tx`DELETE FROM calendar_access_revocations
+      WHERE user_id = ${userId} AND calendar_id = ANY(${calendars.map((calendar) => calendar.id)}::uuid[])`;
+    return;
+  }
+
+  const [personal] = await tx<{ id: string }[]>`
+    SELECT id FROM calendars WHERE personal_user_id = ${userId} AND deleted_at IS NULL
+  `;
+  for (const calendar of calendars) {
+    await tx`
+      INSERT INTO calendar_access_revocations (calendar_id, user_id, revoked_at)
+      VALUES (${calendar.id}, ${userId}, now())
+      ON CONFLICT (calendar_id, user_id) DO UPDATE SET revoked_at = now()
+    `;
+    if (personal) {
+      await tx`
+        UPDATE users SET
+          default_event_calendar_id = CASE WHEN default_event_calendar_id = ${calendar.id} THEN ${personal.id} ELSE default_event_calendar_id END,
+          default_task_calendar_id = CASE WHEN default_task_calendar_id = ${calendar.id} THEN ${personal.id} ELSE default_task_calendar_id END,
+          default_memo_calendar_id = CASE WHEN default_memo_calendar_id = ${calendar.id} THEN ${personal.id} ELSE default_memo_calendar_id END,
+          updated_at = now()
+        WHERE id = ${userId}
+      `;
+    }
+    await tx`DELETE FROM event_reminders
+      WHERE user_id = ${userId} AND event_id IN (SELECT id FROM events WHERE calendar_id = ${calendar.id})`;
+    await tx`
+      DELETE FROM notifications n
+      WHERE n.user_id = ${userId}
+        AND (
+          (n.reference_type = 'calendar' AND n.reference_id = ${calendar.id})
+          OR (n.reference_type = 'event' AND n.reference_id IN (SELECT id FROM events WHERE calendar_id = ${calendar.id}))
+          OR (n.reference_type = 'task' AND n.reference_id IN (SELECT id FROM tasks WHERE calendar_id = ${calendar.id}))
+        )
+    `;
+  }
+}
 
 export async function canManage(actorId: string, personId: string): Promise<boolean> {
   const sql = getDb();
@@ -90,20 +138,26 @@ export async function groupMembers(groupId: string): Promise<GroupMember[]> {
 
 export async function addGroupMember(groupId: string, personId: string, role: string, accepted: boolean) {
   const sql = getDb();
-  const rows = await sql`
-    INSERT INTO group_members (group_id, person_id, role, accepted_at)
-    VALUES (${groupId}, ${personId}, ${role}, ${accepted ? new Date() : null})
-    ON CONFLICT (group_id, person_id) DO NOTHING RETURNING id, person_id, role, accepted_at
-  `;
-  return rows[0] ?? null;
+  return sql.begin(async (tx) => {
+    const rows = await tx`
+      INSERT INTO group_members (group_id, person_id, role, accepted_at)
+      VALUES (${groupId}, ${personId}, ${role}, ${accepted ? new Date() : null})
+      ON CONFLICT (group_id, person_id) DO NOTHING RETURNING id, person_id, role, accepted_at
+    `;
+    if (accepted && rows[0]) await updateGroupCalendarAccess(tx, groupId, personId, true);
+    return rows[0] ?? null;
+  });
 }
 
 export async function respondGroup(actorId: string, groupId: string, accept: boolean) {
   const sql = getDb();
   if (accept) {
-    const rows = await sql`UPDATE group_members SET accepted_at = now(), updated_at = now()
-      WHERE group_id = ${groupId} AND person_id = ${actorId} AND accepted_at IS NULL RETURNING id`;
-    return rows[0] ?? null;
+    return sql.begin(async (tx) => {
+      const rows = await tx`UPDATE group_members SET accepted_at = now(), updated_at = now()
+        WHERE group_id = ${groupId} AND person_id = ${actorId} AND accepted_at IS NULL RETURNING id`;
+      if (rows[0]) await updateGroupCalendarAccess(tx, groupId, actorId, true);
+      return rows[0] ?? null;
+    });
   }
   const rows = await sql`DELETE FROM group_members WHERE group_id = ${groupId}
     AND person_id = ${actorId} AND accepted_at IS NULL RETURNING id`;
@@ -135,6 +189,18 @@ export async function activatePerson(personId: string, username: string, passwor
     if (!person || person.user_id) return null;
     const [user] = await tx`INSERT INTO users (id, username, password_hash, display_name)
       VALUES (${personId}, ${username}, ${passwordHash}, ${person.display_name}) RETURNING id, username`;
+    const [calendar] = await tx`
+      INSERT INTO calendars (owner_id, personal_user_id, name, color, is_default)
+      VALUES (${personId}, ${user.id}, ${personalCalendarName(person.display_name, 'en')}, '#2E6F40', TRUE)
+      RETURNING id
+    `;
+    await tx`INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+      VALUES (${calendar.id}, ${user.id}, 'owner', now())`;
+    await tx`UPDATE users SET
+      default_event_calendar_id = ${calendar.id},
+      default_task_calendar_id = ${calendar.id},
+      default_memo_calendar_id = ${calendar.id}
+      WHERE id = ${user.id}`;
     return user;
   });
 }
@@ -150,7 +216,10 @@ export async function changeGroupMember(groupId: string, memberId: string, role:
       const [count] = await tx`SELECT COUNT(*)::int AS total FROM group_members WHERE group_id = ${groupId} AND role = 'admin' AND accepted_at IS NOT NULL`;
       if (count.total <= 1) return 'last_admin';
     }
-    if (role === null) await tx`DELETE FROM group_members WHERE id = ${memberId}`;
+    if (role === null) {
+      if (target.accepted_at) await updateGroupCalendarAccess(tx, groupId, target.person_id, false);
+      await tx`DELETE FROM group_members WHERE id = ${memberId}`;
+    }
     else await tx`UPDATE group_members SET role = ${role}, updated_at = now() WHERE id = ${memberId}`;
     return 'ok';
   });

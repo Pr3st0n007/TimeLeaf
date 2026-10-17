@@ -385,13 +385,19 @@ fun EventEditorDialog(
         try {
             val response = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars() }
             val list = response.data.orEmpty()
+            val defaults = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().data }
             calendars = list
             selectedCalendar = if (existingEvent != null) {
                 list.firstOrNull { it.id == existingEvent.calendarId }
+                    ?: list.firstOrNull { it.id == defaults?.default_event_calendar_id }
+                    ?: list.firstOrNull { it.personal_user_id == defaults?.id }
                     ?: list.firstOrNull { it.is_default }
                     ?: list.firstOrNull()
             } else {
-                list.firstOrNull { it.is_default } ?: list.firstOrNull()
+                list.firstOrNull { it.id == defaults?.default_event_calendar_id }
+                    ?: list.firstOrNull { it.personal_user_id == defaults?.id }
+                    ?: list.firstOrNull { it.is_default }
+                    ?: list.firstOrNull()
             }
             if (list.isEmpty()) {
                 loadError = "No calendars available. Create one in Settings first."

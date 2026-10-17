@@ -5,6 +5,7 @@ import type { AuthTokens } from '../auth/auth.service.js';
 import * as setupRepo from './setup.repo.js';
 import * as authRepo from '../auth/auth.repo.js';
 import { issueLoginTokensForUser, normalizeEmail, normalizeUsername } from '../auth/auth.service.js';
+import { personalCalendarName } from '../calendars/personal-calendar.js';
 
 const ARGON2_OPTIONS = {
   type: argon2.argon2id,
@@ -37,7 +38,6 @@ export async function bootstrap(params: {
   display_name: string;
   timezone: string;
   language: Language;
-  calendar_name: string;
   calendar_color: string;
   allow_self_registration: boolean;
   userAgent: string | null;
@@ -62,7 +62,7 @@ export async function bootstrap(params: {
       display_name: params.display_name,
       timezone: params.timezone,
       language: params.language,
-      calendar_name: params.calendar_name,
+      calendar_name: personalCalendarName(params.display_name, params.language),
       calendar_color: params.calendar_color,
       allow_self_registration: params.allow_self_registration,
     });

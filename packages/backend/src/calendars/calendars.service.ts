@@ -65,13 +65,25 @@ export async function updateCalendar(id: string, params: {
   return updated;
 }
 
-export async function deleteCalendar(id: string) {
+export async function deleteCalendar(id: string, requestingUserId: string) {
+  const calendar = await repo.findCalendarById(id);
+  if (!calendar) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
+  if (calendar.personal_user_id) {
+    throw new AppError(ErrorCodes.CONFLICT, 'Personal calendars cannot be deleted', 409);
+  }
+  const requester = await repo.findMemberByCalendarAndUser(id, requestingUserId);
+  if (!requester || !requester.accepted_at || requester.role !== 'owner') {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'Only calendar owners can delete a calendar', 403);
+  }
   await repo.softDeleteCalendar(id);
 }
 
 export async function inviteUser(calendarId: string, username: string, role: 'owner' | 'member' = 'member') {
   const calendar = await repo.findCalendarById(calendarId);
   if (calendar?.group_id) throw new AppError(ErrorCodes.FORBIDDEN, 'Manage membership through the calendar group', 403);
+  if (calendar?.personal_user_id && role === 'owner') {
+    throw new AppError(ErrorCodes.CONFLICT, 'Personal calendar ownership cannot be transferred', 409);
+  }
   const user = await findUserByUsername(normalizeUsername(username));
   if (!user) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'User not found', 404);
   const existing = await repo.findMemberByCalendarAndUser(calendarId, user.id);
@@ -106,6 +118,13 @@ export async function updateMemberRole(calendarId: string, memberId: string, rol
   if (!requester || !requester.accepted_at || requester.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Only owners can update member roles', 403);
   const target = await repo.findMemberById(memberId);
   if (!target || target.calendar_id !== calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Member not found', 404);
+  const calendar = await repo.findCalendarById(calendarId);
+  if (calendar?.personal_user_id && (target.user_id === calendar.personal_user_id && role !== 'owner' || target.user_id !== calendar.personal_user_id && role === 'owner')) {
+    throw new AppError(ErrorCodes.CONFLICT, 'Personal calendar ownership cannot be transferred', 409);
+  }
+  if (role === 'owner' && !target.accepted_at) {
+    throw new AppError(ErrorCodes.CONFLICT, 'Accept the invitation before transferring ownership', 409);
+  }
   // Prevent removing the last owner
   if (target.role === 'owner' && role === 'member') {
     const members = await repo.listCalendarMembers(calendarId);
@@ -120,6 +139,13 @@ export async function removeMember(calendarId: string, memberId: string, request
   if (!requester || !requester.accepted_at || requester.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Only owners can remove members', 403);
   const target = await repo.findMemberById(memberId);
   if (!target || target.calendar_id !== calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Member not found', 404);
+  const calendar = await repo.findCalendarById(calendarId);
+  if (calendar?.personal_user_id === target.user_id) {
+    throw new AppError(ErrorCodes.CONFLICT, 'The personal calendar owner cannot be removed', 409);
+  }
+  if (calendar?.owner_id === target.user_id) {
+    throw new AppError(ErrorCodes.CONFLICT, 'Transfer ownership before removing the owner', 409);
+  }
   // Prevent owner from removing themselves if last owner
   if (target.role === 'owner') {
     const members = await repo.listCalendarMembers(calendarId);
@@ -131,16 +157,24 @@ export async function removeMember(calendarId: string, memberId: string, request
 }
 
 export async function leaveCalendar(calendarId: string, userId: string) {
+  const calendar = await repo.findCalendarById(calendarId);
+  if (calendar?.personal_user_id === userId) {
+    throw new AppError(ErrorCodes.CONFLICT, 'The personal calendar owner cannot leave their calendar', 409);
+  }
   const member = await repo.findMemberByCalendarAndUser(calendarId, userId);
   if (!member || !member.accepted_at) {
     throw new AppError(ErrorCodes.FORBIDDEN, 'Only accepted members can leave this calendar', 403);
+  }
+
+  if (member.role === 'owner' && calendar?.owner_id === userId) {
+    throw new AppError(ErrorCodes.CONFLICT, 'Transfer ownership before leaving the calendar', 409);
   }
 
   if (member.role === 'owner') {
     const members = await repo.listCalendarMembers(calendarId);
     const ownerCount = members.filter((m) => m.role === 'owner' && m.accepted_at).length;
     if (ownerCount <= 1) {
-      throw new AppError(ErrorCodes.CONFLICT, 'Cannot leave as the last owner', 409);
+      throw new AppError(ErrorCodes.CONFLICT, 'Transfer ownership before leaving the calendar', 409);
     }
   }
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
-import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
 import { loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
@@ -64,5 +64,43 @@ describe('People and group boundaries', () => {
     expect((await call(owner.token, 'PATCH', `/groups/${group.id}/members/${memberMembership.id}`, { role: 'admin' })).statusCode).toBe(200);
     expect((await call(owner.token, 'DELETE', `/groups/${group.id}/members/${ownerMembership.id}`)).statusCode).toBe(200);
     expect((await call(owner.token, 'GET', `/groups/${group.id}/members`)).statusCode).toBe(404);
+  });
+
+  it('revokes group-calendar access and resets defaults while preserving task history', async () => {
+    const sql = getTestDb();
+    const owner = await actor();
+    const member = await actor();
+    const group = (await call(owner.token, 'POST', '/groups', { name: 'Shared schedule' })).json().data;
+    await call(owner.token, 'POST', `/groups/${group.id}/members`, { username: member.username });
+    await call(member.token, 'PATCH', `/groups/${group.id}/invitation`, { accept: true });
+    const calendar = (await call(owner.token, 'POST', '/calendars', {
+      group_id: group.id,
+      name: 'Group calendar',
+    })).json().data;
+    const preferred = await call(member.token, 'PATCH', '/users/me', {
+      default_task_calendar_id: calendar.id,
+    });
+    expect(preferred.statusCode).toBe(200);
+    const task = await call(owner.token, 'POST', '/tasks', {
+      calendar_id: calendar.id,
+      assigned_to: member.id,
+      title: 'Keep assigned history',
+    });
+    expect(task.statusCode).toBe(201);
+    const taskId = task.json().data.id as string;
+    expect((await call(member.token, 'GET', `/tasks/${taskId}`)).statusCode).toBe(200);
+
+    const members = (await call(owner.token, 'GET', `/groups/${group.id}/members`)).json().data;
+    const memberRow = members.find((entry: { person_id: string }) => entry.person_id === member.id);
+    expect((await call(owner.token, 'DELETE', `/groups/${group.id}/members/${memberRow.id}`)).statusCode).toBe(200);
+
+    expect((await call(member.token, 'GET', `/tasks/${taskId}`)).statusCode).toBe(403);
+    expect((await call(member.token, 'GET', '/calendars')).json().data.some((item: { id: string }) => item.id === calendar.id)).toBe(false);
+    const profile = (await call(member.token, 'GET', '/users/me')).json().data;
+    const personal = (await call(member.token, 'GET', '/calendars')).json().data
+      .find((item: { personal_user_id: string | null }) => item.personal_user_id === member.id);
+    expect(profile.default_task_calendar_id).toBe(personal.id);
+    const retainedTask = await sql<{ assigned_to: string }[]>`SELECT assigned_to FROM tasks WHERE id = ${taskId}`;
+    expect(retainedTask[0].assigned_to).toBe(member.id);
   });
 });

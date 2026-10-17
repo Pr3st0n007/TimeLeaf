@@ -9,10 +9,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.timeleaf.R
 import com.timeleaf.data.network.*
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.launch
@@ -154,7 +156,9 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onDismiss: () -> Unit
             }
         }
     }
-    pendingRemoval?.let { member -> AlertDialog(onDismissRequest = { pendingRemoval = null }, title = { Text("Remove ${member.display_name}?") }, confirmButton = {
+    pendingRemoval?.let { member -> AlertDialog(onDismissRequest = { pendingRemoval = null }, title = { Text("Remove ${member.display_name}?") }, text = {
+        Text(stringResource(R.string.group_member_remove_confirm_message))
+    }, confirmButton = {
         TextButton(onClick = { pendingRemoval = null; run { api.removeGroupMember(groupId, member.id).requiredData() } }) { Text("Remove") }
     }, dismissButton = { TextButton(onClick = { pendingRemoval = null }) { Text("Cancel") } }) }
 }

@@ -14,6 +14,7 @@ interface AccessRow {
   response_status: string | null;
   reminder_offsets: number[];
   managed_participants: string[];
+  revoked: boolean;
 }
 
 export async function eventAccess(userId: string, events: DbEvent[], includeManaged = true) {
@@ -21,6 +22,7 @@ export async function eventAccess(userId: string, events: DbEvent[], includeMana
   if (events.length === 0) return new Map<string, ReturnType<typeof resolveEventAccess> & { private_note: string; response_status: string | null; reminder_offsets: number[]; canManagePermissions: boolean }>();
   const rows = await sql<AccessRow[]>`
     SELECT e.id, e.created_by = ${userId} AS organizer,
+      EXISTS (SELECT 1 FROM calendar_access_revocations car WHERE car.calendar_id = e.calendar_id AND car.user_id = ${userId}) AS revoked,
       COALESCE(ep.can_edit, FALSE) AS editor,
       (c.owner_id = ${userId} OR EXISTS (
         SELECT 1 FROM person_managers pm WHERE pm.manager_id = ${userId}
@@ -53,16 +55,20 @@ export async function eventAccess(userId: string, events: DbEvent[], includeMana
     const managedIds = new Set(rows.flatMap((row) => row.managed_participants));
     for (const personId of managedIds) managedAccess.set(personId, await eventAccess(personId, events, false));
   }
-  return new Map(rows.map((row) => [row.id, {
-    ...resolveEventAccess({
+  return new Map(rows.map((row) => {
+    const access = resolveEventAccess({
       organizer: row.organizer, editor: row.editor, profileManager: row.profile_manager,
       participant: row.participant,
       grants: [...row.grants, ...row.managed_participants.map((personId) => managedAccess.get(personId)?.get(row.id)?.visibility ?? 'none')],
       ceiling: row.ceiling ?? undefined,
-    }),
-    private_note: row.private_note ?? '', response_status: row.response_status, reminder_offsets: row.reminder_offsets,
-    canManagePermissions: row.organizer || row.profile_manager,
-  }]));
+    });
+    return [row.id, {
+      ...access,
+      ...(row.revoked ? { visibility: 'none' as const, canEdit: false } : {}),
+      private_note: row.private_note ?? '', response_status: row.response_status, reminder_offsets: row.reminder_offsets,
+      canManagePermissions: !row.revoked && (row.organizer || row.profile_manager),
+    }];
+  }));
 }
 
 export async function candidateEventsForPeople(userId: string, personIds: string[], start: Date, end: Date, match: 'any' | 'all'): Promise<DbEvent[]> {

@@ -3,6 +3,7 @@ import { AppError, ErrorCodes, ConflictError } from '@timeleaf/shared';
 import * as repo from './tasks.repo.js';
 import { findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
 import { scheduleTaskReminders, cancelTaskReminders } from '../notifications/task-reminders.js';
+import { getDb } from '../db/index.js';
 
 function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
   const opts = RRule.parseString(ruleString);
@@ -99,16 +100,8 @@ export async function listTasks(userId: string, query: {
 export async function getTask(id: string, userId: string) {
   const task = await repo.findTaskById(id);
   if (!task) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Task not found', 404);
-  if (task.calendar_id) {
-    const member = await findMemberByCalendarAndUser(task.calendar_id, userId);
-    if (!member || !member.accepted_at) {
-      if (task.created_by !== userId && task.assigned_to !== userId) {
-        throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
-      }
-    }
-  } else if (task.created_by !== userId && task.assigned_to !== userId) {
-    throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
-  }
+  const member = await findMemberByCalendarAndUser(task.calendar_id, userId);
+  if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
   return task;
 }
 
@@ -127,11 +120,15 @@ export async function createTask(userId: string, params: {
   parent_task_id?: string | null;
   reminder_offsets?: number[];
 }) {
-  if (params.calendar_id) {
-    const member = await findMemberByCalendarAndUser(params.calendar_id, userId);
-    if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
-  }
-  const task = await repo.createTask({ ...params, created_by: userId });
+  const sql = getDb();
+  const [userDefaults] = await sql<{ default_task_calendar_id: string | null }[]>`
+    SELECT default_task_calendar_id FROM users WHERE id = ${userId}
+  `;
+  const calendarId = params.calendar_id ?? userDefaults?.default_task_calendar_id;
+  if (!calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Default task calendar not found', 404);
+  const member = await findMemberByCalendarAndUser(calendarId, userId);
+  if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
+  const task = await repo.createTask({ ...params, calendar_id: calendarId, created_by: userId });
   if (task.due_date && task.reminder_offsets && task.reminder_offsets.length > 0) {
     await scheduleTaskReminders(task, userId);
   }
@@ -149,16 +146,8 @@ export async function updateTask(
   const existing = await repo.findTaskById(id);
   if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Task not found", 404);
 
-  if (existing.calendar_id) {
-    const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
-    if (!member || !member.accepted_at) {
-      if (existing.created_by !== userId && existing.assigned_to !== userId) {
-        throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
-      }
-    }
-  } else if (existing.created_by !== userId && existing.assigned_to !== userId) {
-    throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
-  }
+  const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
+  if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
 
   const completingSeries = Boolean(existing.recurrence_rule && params.status === 'done' && existing.status !== 'done');
   if (existing.recurrence_rule && scope !== "all" && !completingSeries) {
@@ -314,13 +303,9 @@ export async function updateTask(
 export async function deleteTask(id: string, userId: string) {
   const task = await repo.findTaskById(id);
   if (!task) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Task not found', 404);
-  if (task.created_by !== userId) {
-    if (task.calendar_id) {
-      const member = await findMemberByCalendarAndUser(task.calendar_id, userId);
-      if (!member || !member.accepted_at || member.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
-    } else {
-      throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
-    }
+  const member = await findMemberByCalendarAndUser(task.calendar_id, userId);
+  if (!member || !member.accepted_at || (task.created_by !== userId && member.role !== 'owner')) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
   }
   await repo.softDeleteTask(id);
   await cancelTaskReminders(id);

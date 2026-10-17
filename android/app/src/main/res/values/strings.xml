@@ -124,6 +124,9 @@
     <string name="member_action_make_owner">Zum Owner machen</string>
     <string name="member_action_make_member">Zum Editor machen</string>
     <string name="member_action_remove">Entfernen</string>
+    <string name="member_remove_confirm_title">Mitglied entfernen?</string>
+    <string name="member_remove_confirm_message">Das Mitglied verliert den Zugriff auf diesen Kalender. Termine, Aufgaben, Zuweisungen und Historie bleiben erhalten.</string>
+    <string name="group_member_remove_confirm_message">Das Mitglied verliert den Zugriff auf Kalender dieser Gruppe. Termine, Aufgaben, Zuweisungen und Historie bleiben erhalten.</string>
     <string name="member_actions_label">Mitglieder-Aktionen</string>
 
     <!-- Invite dialog -->

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import type { User, DateFormat, TimeFormat, WeekStart } from '@timeleaf/shared';
@@ -39,10 +39,18 @@ export function ProfileSettings() {
   const [dateFormat, setDateFormat] = useState<DateFormat>((user?.date_format ?? 'auto') as DateFormat);
   const [timeFormat, setTimeFormat] = useState<TimeFormat>((user?.time_format ?? 'auto') as TimeFormat);
   const [weekStart, setWeekStart] = useState<WeekStart>(((user?.week_start ?? 1) as WeekStart));
+  const [defaultEventCalendarId, setDefaultEventCalendarId] = useState(user?.default_event_calendar_id ?? '');
+  const [defaultTaskCalendarId, setDefaultTaskCalendarId] = useState(user?.default_task_calendar_id ?? '');
+  const [defaultMemoCalendarId, setDefaultMemoCalendarId] = useState(user?.default_memo_calendar_id ?? '');
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const browserTz = getBrowserTimezone();
+  const calendarsQuery = useQuery({
+    queryKey: ['calendars'],
+    queryFn: () => getApiClient().get<Array<{ id: string; name: string }>>('/api/v1/calendars'),
+  });
+  const calendars = calendarsQuery.data?.data ?? [];
   const effectiveTz = useBrowserTz ? browserTz : timezone || 'UTC';
   const previewIso = new Date().toISOString();
   const datePreview = formatDate(previewIso, { tz: effectiveTz, dateFormat, timeFormat });
@@ -56,6 +64,9 @@ export function ProfileSettings() {
       setDateFormat((user.date_format ?? 'auto') as DateFormat);
       setTimeFormat((user.time_format ?? 'auto') as TimeFormat);
       setWeekStart((user.week_start ?? 1) as WeekStart);
+      setDefaultEventCalendarId(user.default_event_calendar_id);
+      setDefaultTaskCalendarId(user.default_task_calendar_id);
+      setDefaultMemoCalendarId(user.default_memo_calendar_id);
       setLanguage(resolveLanguage(user.language));
     }
   }, [user]);
@@ -74,6 +85,9 @@ export function ProfileSettings() {
         date_format: dateFormat,
         time_format: timeFormat,
         week_start: weekStart,
+        default_event_calendar_id: defaultEventCalendarId,
+        default_task_calendar_id: defaultTaskCalendarId,
+        default_memo_calendar_id: defaultMemoCalendarId,
       }),
     onSuccess: (res) => {
       if (res.data) setUser(res.data);
@@ -194,6 +208,24 @@ export function ProfileSettings() {
             ))}
           </select>
         </div>
+
+        {([
+          ['profile.defaultEventCalendar', defaultEventCalendarId, setDefaultEventCalendarId],
+          ['profile.defaultTaskCalendar', defaultTaskCalendarId, setDefaultTaskCalendarId],
+          ['profile.defaultMemoCalendar', defaultMemoCalendarId, setDefaultMemoCalendarId],
+        ] as const).map(([labelKey, value, setValue]) => (
+          <div key={labelKey}>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{t(language, labelKey)}</label>
+            <select
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              disabled={calendars.length === 0}
+              className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+            >
+              {calendars.map((calendar) => <option key={calendar.id} value={calendar.id}>{calendar.name}</option>)}
+            </select>
+          </div>
+        ))}
 
         <button
           onClick={() => saveMut.mutate()}

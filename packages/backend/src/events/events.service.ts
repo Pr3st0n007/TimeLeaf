@@ -6,6 +6,7 @@ import * as accessRepo from './event-access.repo.js';
 import { assertVisiblePerson, assertManage, listPeople } from '../people/people.service.js';
 import type { Visibility } from './event-policy.js';
 import { canManage } from '../people/people.repo.js';
+import { getDb } from '../db/index.js';
 
 function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
   // RRule.fromString silently defaults dtstart to `new Date()` ("today") when the
@@ -236,7 +237,7 @@ export async function searchEvents(userId: string, query: string, limit: number)
 }
 
 export async function createEvent(userId: string, params: {
-  calendar_id: string;
+  calendar_id?: string;
   title: string;
   description?: string | null;
   start_at: string;
@@ -253,15 +254,21 @@ export async function createEvent(userId: string, params: {
   participant_ids?: string[];
   participants_visible?: boolean;
 }) {
-  const member = await findMemberByCalendarAndUser(params.calendar_id, userId);
+  const sql = getDb();
+  const [userDefaults] = await sql<{ default_event_calendar_id: string | null }[]>`
+    SELECT default_event_calendar_id FROM users WHERE id = ${userId}
+  `;
+  const calendarId = params.calendar_id ?? userDefaults?.default_event_calendar_id;
+  if (!calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Default event calendar not found', 404);
+  const member = await findMemberByCalendarAndUser(calendarId, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
   assertEndAfterStart(new Date(params.start_at), new Date(params.end_at));
-  const calendar = await findCalendarById(params.calendar_id);
+  const calendar = await findCalendarById(calendarId);
   const participantIds = new Set(params.participant_ids ?? []);
   if (calendar?.owner_id) participantIds.add(calendar.owner_id);
   for (const personId of participantIds) await assertVisiblePerson(userId, personId);
   const event = await repo.createEvent({
-    calendar_id: params.calendar_id,
+    calendar_id: calendarId,
     created_by: userId,
     title: params.title,
     description: params.description,

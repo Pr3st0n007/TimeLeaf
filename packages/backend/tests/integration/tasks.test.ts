@@ -32,6 +32,11 @@ describe('Tasks', () => {
       payload: { title: 'Fix bug', priority: 'high' },
     });
     expect(create.statusCode).toBe(201);
+    const profile = await app.inject({
+      method: 'GET', url: '/api/v1/users/me',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(create.json().data.calendar_id).toBe(profile.json().data.default_task_calendar_id);
 
     const list = await app.inject({
       method: 'GET', url: '/api/v1/tasks',

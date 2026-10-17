@@ -31,6 +31,33 @@ async function createCalendar(token: string, name: string): Promise<string> {
 }
 
 describe('Events', () => {
+  it('uses the user event-calendar default when calendar_id is omitted', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const calendarId = await createCalendar(token, 'Preferred Events');
+    const updatedProfile = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me',
+      headers,
+      payload: { default_event_calendar_id: calendarId },
+    });
+    expect(updatedProfile.statusCode).toBe(200);
+
+    const create = await app.inject({
+      method: 'POST',
+      url: '/api/v1/events',
+      headers,
+      payload: {
+        title: 'Defaulted event',
+        start_at: '2025-06-02T10:00:00Z',
+        end_at: '2025-06-02T11:00:00Z',
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    expect(create.json().data.calendar_id).toBe(calendarId);
+  });
+
   it('creates and updates an event with label color and url', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);

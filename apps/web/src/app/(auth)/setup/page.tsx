@@ -150,12 +150,6 @@ export default function SetupPage() {
             </label>
 
             <label className="text-sm text-gray-700">
-              {t(language, 'setup.calendarName')}
-              <input {...register('calendar_name')} className="mt-1 block w-full border rounded-md px-3 py-2" />
-              {errors.calendar_name && <p className="text-red-500 text-xs mt-1">{errors.calendar_name.message}</p>}
-            </label>
-
-            <label className="text-sm text-gray-700">
               {t(language, 'setup.calendarColor')}
               <input type="color" {...register('calendar_color')} className="mt-1 block h-10 w-full border rounded-md" />
               {errors.calendar_color && <p className="text-red-500 text-xs mt-1">{errors.calendar_color.message}</p>}

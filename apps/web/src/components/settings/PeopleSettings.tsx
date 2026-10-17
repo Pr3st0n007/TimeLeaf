@@ -92,7 +92,10 @@ export function PeopleSettings() {
                   run(async () => dataOrThrow(await getApiClient().patch(`/api/v1/groups/${group.id}/members/${member.id}`, { role })));
                 }} className="rounded border border-gray-300 px-2 py-1 text-xs"><option value="member">Member</option><option value="admin">Admin</option></select> : <span className="text-xs text-gray-500">{member.accepted_at ? member.role : 'Invited'}</span>}
                 {(group.role === 'admin' || member.person_id === currentUserId) && <button type="button" disabled={mutation.isPending} onClick={() => {
-                  if (window.confirm(member.person_id === currentUserId ? 'Leave this group?' : `Remove ${member.display_name}?`)) run(async () => dataOrThrow(await getApiClient().delete(`/api/v1/groups/${group.id}/members/${member.id}`)));
+                  const warning = member.person_id === currentUserId
+                    ? 'Leave this group? You will lose access to its calendars. Existing events, tasks, assignments, and history will remain.'
+                    : `Remove ${member.display_name} from this group? They will lose access to its calendars. Existing events, tasks, assignments, and history will remain.`;
+                  if (window.confirm(warning)) run(async () => dataOrThrow(await getApiClient().delete(`/api/v1/groups/${group.id}/members/${member.id}`)));
                 }} className="text-xs text-red-700">{member.person_id === currentUserId ? 'Leave' : 'Remove'}</button>}
               </div>
             </li>)}</ul>

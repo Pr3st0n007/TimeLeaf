@@ -135,7 +135,9 @@ export function CalendarClient() {
   const calendars = calendarsRes?.data ?? [];
   const calendarColorMap = Object.fromEntries(calendars.map((c) => [c.id, c.color]));
   const isCalendarVisible = useCallback((calendarId: string) => visibility[calendarId] !== false, [visibility]);
-  const preferredCalendar = calendars.find((calendar) => isCalendarVisible(calendar.id)) ?? calendars[0];
+  const preferredCalendar = calendars.find((calendar) => calendar.id === user?.default_event_calendar_id)
+    ?? calendars.find((calendar) => isCalendarVisible(calendar.id))
+    ?? calendars[0];
 
   const buildEventsPath = useCallback((calendarId: string, start: string, end: string) => {
     const params = new URLSearchParams({

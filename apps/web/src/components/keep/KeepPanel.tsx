@@ -44,7 +44,7 @@ export function KeepPanel() {
     queryFn: () => getApiClient().get<CalendarInfo[]>('/api/v1/calendars'),
   });
   const calendars = calendarsRes?.data ?? [];
-  const calendarId = selectedCalendarId || calendars[0]?.id || '';
+  const calendarId = selectedCalendarId || user?.default_memo_calendar_id || calendars[0]?.id || '';
   const selectedCalendar = calendars.find((c) => c.id === calendarId);
 
   const memosQuery = useQuery({

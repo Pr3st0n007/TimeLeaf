@@ -5,6 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { SseClient } from "@/lib/sse-client";
 import { useAuthStore } from "@/store/auth.store";
 import { resolveInternalApiUrl } from "@/lib/internal-api-url";
+import { getApiClient } from "@/lib/api";
+import type { User } from "@timeleaf/shared";
 
 type SsePayload = Record<string, unknown>;
 
@@ -26,6 +28,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const accessToken = useAuthStore((state) => state.accessToken);
   const setAccessToken = useAuthStore((state) => state.setAccessToken);
+  const setUser = useAuthStore((state) => state.setUser);
   const sseRef = useRef<SseClient | null>(null);
 
   useEffect(() => {
@@ -102,6 +105,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           queryClient.invalidateQueries({ queryKey: ["events"] });
           queryClient.invalidateQueries({ queryKey: ["tasks"] });
           invalidateMemos(calendarId);
+          if (type === "membership_changed") {
+            void getApiClient().get<User>("/api/v1/users/me").then((response) => {
+              if (response.data) setUser(response.data);
+            });
+          }
           break;
         case "notification_created":
           queryClient.invalidateQueries({ queryKey: ["notifications"] });
@@ -117,7 +125,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       client.disconnect();
       sseRef.current = null;
     };
-  }, [queryClient, setAccessToken]);
+  }, [queryClient, setAccessToken, setUser]);
 
   useEffect(() => {
     if (!sseRef.current || !accessToken) return;

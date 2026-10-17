@@ -3,6 +3,7 @@ import { getDb } from '../db/index.js';
 export interface DbCalendar {
   id: string;
   owner_id: string | null;
+  personal_user_id: string | null;
   group_id: string | null;
   default_visibility: 'none' | 'busy' | 'title' | 'full';
   role?: 'owner' | 'member';
@@ -38,7 +39,9 @@ export async function listCalendarsForUser(userId: string): Promise<DbCalendar[]
     LEFT JOIN calendar_members cm ON cm.calendar_id = c.id AND cm.user_id = ${userId} AND cm.accepted_at IS NOT NULL
     LEFT JOIN person_managers pm ON pm.person_id = c.owner_id AND pm.manager_id = ${userId}
     LEFT JOIN group_members gm ON gm.group_id = c.group_id AND gm.person_id = ${userId} AND gm.accepted_at IS NOT NULL
-    WHERE c.deleted_at IS NULL AND (cm.id IS NOT NULL OR c.owner_id = ${userId} OR pm.manager_id IS NOT NULL OR gm.id IS NOT NULL)
+    WHERE c.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM calendar_access_revocations car WHERE car.calendar_id = c.id AND car.user_id = ${userId})
+      AND (cm.id IS NOT NULL OR c.owner_id = ${userId} OR pm.manager_id IS NOT NULL OR gm.id IS NOT NULL)
     ORDER BY c.created_at ASC
   `;
 }
@@ -82,12 +85,18 @@ export async function addCalendarMember(params: {
   accepted_at?: Date | null;
 }): Promise<DbCalendarMember> {
   const sql = getDb();
-  const rows = await sql<DbCalendarMember[]>`
-    INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
-    VALUES (${params.calendar_id}, ${params.user_id}, ${params.role}, ${params.accepted_at ?? null})
-    RETURNING *
-  `;
-  return rows[0];
+  return sql.begin(async (tx) => {
+    const rows = await tx<DbCalendarMember[]>`
+      INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+      VALUES (${params.calendar_id}, ${params.user_id}, ${params.role}, ${params.accepted_at ?? null})
+      RETURNING *
+    `;
+    if (params.accepted_at) {
+      await tx`DELETE FROM calendar_access_revocations
+        WHERE calendar_id = ${params.calendar_id} AND user_id = ${params.user_id}`;
+    }
+    return rows[0];
+  });
 }
 
 export async function updateCalendar(id: string, params: {
@@ -116,7 +125,19 @@ export async function updateCalendar(id: string, params: {
 
 export async function softDeleteCalendar(id: string): Promise<void> {
   const sql = getDb();
-  await sql`UPDATE calendars SET deleted_at = now(), updated_at = now() WHERE id = ${id}`;
+  await sql.begin(async (tx) => {
+    await tx`
+      UPDATE users u SET
+        default_event_calendar_id = CASE WHEN u.default_event_calendar_id = ${id} THEN p.id ELSE u.default_event_calendar_id END,
+        default_task_calendar_id = CASE WHEN u.default_task_calendar_id = ${id} THEN p.id ELSE u.default_task_calendar_id END,
+        default_memo_calendar_id = CASE WHEN u.default_memo_calendar_id = ${id} THEN p.id ELSE u.default_memo_calendar_id END,
+        updated_at = now()
+      FROM calendars p
+      WHERE p.personal_user_id = u.id
+        AND (u.default_event_calendar_id = ${id} OR u.default_task_calendar_id = ${id} OR u.default_memo_calendar_id = ${id})
+    `;
+    await tx`UPDATE calendars SET deleted_at = now(), updated_at = now() WHERE id = ${id}`;
+  });
 }
 
 export async function findMemberByCalendarAndUser(calendarId: string, userId: string): Promise<DbCalendarMember | null> {
@@ -124,7 +145,13 @@ export async function findMemberByCalendarAndUser(calendarId: string, userId: st
   const rows = await sql<DbCalendarMember[]>`
     SELECT * FROM calendar_members WHERE calendar_id = ${calendarId} AND user_id = ${userId} LIMIT 1
   `;
-  if (rows[0] && !rows[0].accepted_at) return rows[0];
+  if (rows[0]) return rows[0];
+  const revoked = await sql<{ exists: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM calendar_access_revocations WHERE calendar_id = ${calendarId} AND user_id = ${userId}
+    ) AS exists
+  `;
+  if (revoked[0]?.exists) return null;
   const calendar = (await listCalendarsForUser(userId)).find((item) => item.id === calendarId);
   if (calendar) return {
     id: rows[0]?.id ?? calendarId, calendar_id: calendarId, user_id: userId,
@@ -136,13 +163,19 @@ export async function findMemberByCalendarAndUser(calendarId: string, userId: st
 
 export async function updateMemberAcceptedAt(memberId: string, accepted: boolean): Promise<DbCalendarMember | null> {
   const sql = getDb();
-  const rows = await sql<DbCalendarMember[]>`
-    UPDATE calendar_members
-    SET accepted_at = ${accepted ? sql`now()` : null}, updated_at = now()
-    WHERE id = ${memberId}
-    RETURNING *
-  `;
-  return rows[0] ?? null;
+  return sql.begin(async (tx) => {
+    const rows = await tx<DbCalendarMember[]>`
+      UPDATE calendar_members
+      SET accepted_at = ${accepted ? tx`now()` : null}, updated_at = now()
+      WHERE id = ${memberId}
+      RETURNING *
+    `;
+    if (accepted && rows[0]) {
+      await tx`DELETE FROM calendar_access_revocations
+        WHERE calendar_id = ${rows[0].calendar_id} AND user_id = ${rows[0].user_id}`;
+    }
+    return rows[0] ?? null;
+  });
 }
 
 export interface DbCalendarMemberWithUser extends DbCalendarMember {
@@ -183,17 +216,68 @@ export async function findMemberById(memberId: string): Promise<DbCalendarMember
 
 export async function updateMemberRole(memberId: string, role: string): Promise<DbCalendarMember | null> {
   const sql = getDb();
-  const rows = await sql<DbCalendarMember[]>`
-    UPDATE calendar_members SET role = ${role}, updated_at = now()
-    WHERE id = ${memberId}
-    RETURNING *
-  `;
-  return rows[0] ?? null;
+  return sql.begin(async (tx) => {
+    const [member] = await tx<DbCalendarMember[]>`
+      SELECT * FROM calendar_members WHERE id = ${memberId} FOR UPDATE
+    `;
+    if (!member) return null;
+    if (role === 'owner') {
+      await tx`UPDATE calendar_members SET role = 'member', updated_at = now()
+        WHERE calendar_id = ${member.calendar_id} AND role = 'owner' AND user_id <> ${member.user_id}`;
+      await tx`UPDATE calendars SET owner_id = ${member.user_id}, updated_at = now()
+        WHERE id = ${member.calendar_id} AND personal_user_id IS NULL AND group_id IS NULL`;
+    }
+    const rows = await tx<DbCalendarMember[]>`
+      UPDATE calendar_members SET role = ${role}, updated_at = now()
+      WHERE id = ${memberId}
+      RETURNING *
+    `;
+    return rows[0] ?? null;
+  });
 }
 
 export async function removeMember(memberId: string): Promise<void> {
   const sql = getDb();
-  await sql`DELETE FROM calendar_members WHERE id = ${memberId}`;
+  await sql.begin(async (tx) => {
+    const [member] = await tx<{ id: string; calendar_id: string; user_id: string; personal_calendar_id: string | null }[]>`
+      SELECT cm.id, cm.calendar_id, cm.user_id, personal.id AS personal_calendar_id
+      FROM calendar_members cm
+      LEFT JOIN calendars personal ON personal.personal_user_id = cm.user_id AND personal.deleted_at IS NULL
+      WHERE cm.id = ${memberId}
+      FOR UPDATE OF cm
+    `;
+    if (!member) return;
+    await tx`
+      INSERT INTO calendar_access_revocations (calendar_id, user_id, revoked_at)
+      VALUES (${member.calendar_id}, ${member.user_id}, now())
+      ON CONFLICT (calendar_id, user_id) DO UPDATE SET revoked_at = now()
+    `;
+    await tx`DELETE FROM calendar_members WHERE id = ${memberId}`;
+    if (member.personal_calendar_id) {
+      await tx`
+        UPDATE users SET
+          default_event_calendar_id = CASE WHEN default_event_calendar_id = ${member.calendar_id} THEN ${member.personal_calendar_id} ELSE default_event_calendar_id END,
+          default_task_calendar_id = CASE WHEN default_task_calendar_id = ${member.calendar_id} THEN ${member.personal_calendar_id} ELSE default_task_calendar_id END,
+          default_memo_calendar_id = CASE WHEN default_memo_calendar_id = ${member.calendar_id} THEN ${member.personal_calendar_id} ELSE default_memo_calendar_id END,
+          updated_at = now()
+        WHERE id = ${member.user_id}
+      `;
+    }
+    await tx`
+      DELETE FROM event_reminders
+      WHERE user_id = ${member.user_id}
+        AND event_id IN (SELECT id FROM events WHERE calendar_id = ${member.calendar_id})
+    `;
+    await tx`
+      DELETE FROM notifications n
+      WHERE n.user_id = ${member.user_id}
+        AND (
+          (n.reference_type = 'calendar' AND n.reference_id = ${member.calendar_id})
+          OR (n.reference_type = 'event' AND n.reference_id IN (SELECT id FROM events WHERE calendar_id = ${member.calendar_id}))
+          OR (n.reference_type = 'task' AND n.reference_id IN (SELECT id FROM tasks WHERE calendar_id = ${member.calendar_id}))
+        )
+    `;
+  });
 }
 
 export async function listPendingInvitesForUser(userId: string): Promise<(DbCalendarMemberWithUser & { calendar_name: string; calendar_color: string })[]> {

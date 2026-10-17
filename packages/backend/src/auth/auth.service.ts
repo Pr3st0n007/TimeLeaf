@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import type { Language } from '@timeleaf/shared';
 import * as repo from './auth.repo.js';
+import { personalCalendarName } from '../calendars/personal-calendar.js';
 
 const ARGON2_OPTIONS = {
   type: argon2.argon2id,
@@ -94,6 +95,7 @@ export async function createUserAccount(params: {
     timezone: params.timezone ?? 'UTC',
     language: params.language ?? 'en',
     is_admin: params.is_admin ?? false,
+    personal_calendar_name: personalCalendarName(params.display_name, params.language ?? 'en'),
   });
 }
 

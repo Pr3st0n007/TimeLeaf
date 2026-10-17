@@ -51,7 +51,7 @@ export const EventSchema = z.object({
 export const CreateEventSchema = z.object({
   participant_ids: z.array(z.string().uuid()).max(100).optional(),
   participants_visible: z.boolean().optional(),
-  calendar_id: z.string().uuid(),
+  calendar_id: z.string().uuid().optional(),
   title: z.string().min(1).max(200),
   description: z.string().optional().nullable(),
   start_at: z.string().datetime(),

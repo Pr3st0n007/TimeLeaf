@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,6 +37,10 @@ fun ProfileScreen(navController: NavController) {
     var timezone by remember { mutableStateOf("UTC") }
     var useBrowserTimezone by remember { mutableStateOf(false) }
     var tzMenuOpen by remember { mutableStateOf(false) }
+    var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
+    var defaultEventCalendarId by remember { mutableStateOf("") }
+    var defaultTaskCalendarId by remember { mutableStateOf("") }
+    var defaultMemoCalendarId by remember { mutableStateOf("") }
 
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
@@ -44,12 +49,18 @@ fun ProfileScreen(navController: NavController) {
 
     LaunchedEffect(Unit) {
         try {
+            calendars = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars().data.orEmpty() }
             val resp = withContext(Dispatchers.IO) { context.uiDeps().api().getMe() }
             resp.data?.let {
                 displayName = it.display_name
                 email = it.email.orEmpty()
                 timezone = it.timezone
                 useBrowserTimezone = it.use_browser_timezone
+                val fallbackId = calendars.firstOrNull { calendar -> calendar.personal_user_id == it.id }?.id
+                    ?: calendars.firstOrNull { calendar -> calendar.is_default }?.id.orEmpty()
+                defaultEventCalendarId = it.default_event_calendar_id ?: fallbackId
+                defaultTaskCalendarId = it.default_task_calendar_id ?: fallbackId
+                defaultMemoCalendarId = it.default_memo_calendar_id ?: fallbackId
             }
         } catch (_: Exception) {
             // Keep cached values from SessionStore.
@@ -141,6 +152,25 @@ fun ProfileScreen(navController: NavController) {
                 }
             }
 
+            DefaultCalendarPicker(
+                label = "Default calendar for events",
+                calendars = calendars,
+                selectedId = defaultEventCalendarId,
+                onSelected = { defaultEventCalendarId = it },
+            )
+            DefaultCalendarPicker(
+                label = "Default calendar for tasks",
+                calendars = calendars,
+                selectedId = defaultTaskCalendarId,
+                onSelected = { defaultTaskCalendarId = it },
+            )
+            DefaultCalendarPicker(
+                label = "Default calendar for memos",
+                calendars = calendars,
+                selectedId = defaultMemoCalendarId,
+                onSelected = { defaultMemoCalendarId = it },
+            )
+
             Button(
                 onClick = {
                     saving = true
@@ -149,13 +179,15 @@ fun ProfileScreen(navController: NavController) {
                     scope.launch {
                         try {
                             val resp = withContext(Dispatchers.IO) {
-                                context.uiDeps().api().updateMe(
-                                    mapOf(
-                                        "display_name" to displayName.trim(),
-                                        "timezone" to timezone,
-                                        "use_browser_timezone" to useBrowserTimezone,
-                                    )
+                                val changes = mutableMapOf<String, Any?>(
+                                    "display_name" to displayName.trim(),
+                                    "timezone" to timezone,
+                                    "use_browser_timezone" to useBrowserTimezone,
                                 )
+                                if (defaultEventCalendarId.isNotBlank()) changes["default_event_calendar_id"] = defaultEventCalendarId
+                                if (defaultTaskCalendarId.isNotBlank()) changes["default_task_calendar_id"] = defaultTaskCalendarId
+                                if (defaultMemoCalendarId.isNotBlank()) changes["default_memo_calendar_id"] = defaultMemoCalendarId
+                                context.uiDeps().api().updateMe(changes)
                             }
                             if (resp.data != null) {
                                 SessionStore.updateProfile(context, resp.data.display_name, resp.data.email.orEmpty())
@@ -174,6 +206,43 @@ fun ProfileScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (saving) "Saving…" else "Save profile")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DefaultCalendarPicker(
+    label: String,
+    calendars: List<CalendarDto>,
+    selectedId: String,
+    onSelected: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedName = calendars.firstOrNull { it.id == selectedId }?.name.orEmpty()
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+    ) {
+        OutlinedTextField(
+            value = selectedName,
+            onValueChange = {},
+            readOnly = true,
+            enabled = calendars.isNotEmpty(),
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            calendars.forEach { calendar ->
+                DropdownMenuItem(
+                    text = { Text(calendar.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onClick = {
+                        onSelected(calendar.id)
+                        expanded = false
+                    },
+                )
             }
         }
     }

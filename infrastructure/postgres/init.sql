@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS calendars (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id UUID REFERENCES persons(id),
   group_id UUID REFERENCES groups(id),
+  personal_user_id UUID REFERENCES users(id) ON DELETE CASCADE,
   default_visibility VARCHAR(8) NOT NULL DEFAULT 'full' CHECK (default_visibility IN ('none', 'busy', 'title', 'full')),
   name VARCHAR(120) NOT NULL,
   color VARCHAR(16) NOT NULL DEFAULT '#2E6F40',
@@ -148,6 +149,29 @@ CREATE TABLE IF NOT EXISTS calendars (
 ALTER TABLE calendars ADD COLUMN IF NOT EXISTS default_event_duration_minutes INTEGER NOT NULL DEFAULT 60;
 ALTER TABLE calendars ADD COLUMN IF NOT EXISTS default_event_start_hour INTEGER NOT NULL DEFAULT 12;
 ALTER TABLE calendars DROP COLUMN IF EXISTS timezone;
+ALTER TABLE calendars ADD COLUMN IF NOT EXISTS personal_user_id UUID REFERENCES users(id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_calendars_personal_user_id
+  ON calendars(personal_user_id) WHERE personal_user_id IS NOT NULL;
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS default_event_calendar_id UUID;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS default_task_calendar_id UUID;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS default_memo_calendar_id UUID;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_default_event_calendar_fk') THEN
+    ALTER TABLE users ADD CONSTRAINT users_default_event_calendar_fk
+      FOREIGN KEY (default_event_calendar_id) REFERENCES calendars(id) ON DELETE SET NULL;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_default_task_calendar_fk') THEN
+    ALTER TABLE users ADD CONSTRAINT users_default_task_calendar_fk
+      FOREIGN KEY (default_task_calendar_id) REFERENCES calendars(id) ON DELETE SET NULL;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_default_memo_calendar_fk') THEN
+    ALTER TABLE users ADD CONSTRAINT users_default_memo_calendar_fk
+      FOREIGN KEY (default_memo_calendar_id) REFERENCES calendars(id) ON DELETE SET NULL;
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS calendar_members (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -160,6 +184,51 @@ CREATE TABLE IF NOT EXISTS calendar_members (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (calendar_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS calendar_access_revocations (
+  calendar_id UUID NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  revoked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (calendar_id, user_id)
+);
+
+UPDATE calendars SET is_default = FALSE WHERE is_default;
+
+WITH new_personal_calendars AS (
+  INSERT INTO calendars (owner_id, personal_user_id, name, color, is_default)
+  SELECT u.id, u.id,
+    CASE u.language
+      WHEN 'de' THEN u.display_name || 's Kalender'
+      WHEN 'es' THEN u.display_name || ' - Calendario'
+      ELSE u.display_name || '''s Calendar'
+    END,
+    '#2E6F40', TRUE
+  FROM users u
+  WHERE NOT EXISTS (
+    SELECT 1 FROM calendars c WHERE c.personal_user_id = u.id AND c.deleted_at IS NULL
+  )
+  RETURNING id, personal_user_id
+)
+INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+SELECT id, personal_user_id, 'owner', now()
+FROM new_personal_calendars
+ON CONFLICT (calendar_id, user_id) DO NOTHING;
+
+INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+SELECT c.id, c.personal_user_id, 'owner', now()
+FROM calendars c
+WHERE c.personal_user_id IS NOT NULL
+ON CONFLICT (calendar_id, user_id) DO UPDATE
+SET role = 'owner', accepted_at = COALESCE(calendar_members.accepted_at, now()), updated_at = now();
+
+UPDATE calendars SET is_default = (personal_user_id IS NOT NULL);
+
+UPDATE users u SET
+  default_event_calendar_id = COALESCE(u.default_event_calendar_id, c.id),
+  default_task_calendar_id = COALESCE(u.default_task_calendar_id, c.id),
+  default_memo_calendar_id = COALESCE(u.default_memo_calendar_id, c.id)
+FROM calendars c
+WHERE c.personal_user_id = u.id;
 
 CREATE TABLE IF NOT EXISTS events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -283,6 +352,14 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurrence_until TIMESTAMPTZ;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurrence_exceptions TIMESTAMPTZ[] NOT NULL DEFAULT '{}';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS parent_task_id UUID REFERENCES tasks(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reminder_offsets INTEGER[] NOT NULL DEFAULT '{}';
+
+UPDATE tasks t
+SET calendar_id = c.id
+FROM calendars c
+WHERE t.calendar_id IS NULL
+  AND c.personal_user_id = t.created_by;
+
+ALTER TABLE tasks ALTER COLUMN calendar_id SET NOT NULL;
 
 CREATE TABLE IF NOT EXISTS task_subtasks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

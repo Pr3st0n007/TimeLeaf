@@ -5,6 +5,7 @@ import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import { useI18n } from '@/lib/useI18n';
 import type { Visibility } from '@timeleaf/shared';
+import type { User } from '@timeleaf/shared';
 import { visibilityLabels } from '../settings/PeopleSettings';
 
 const USER_SEARCH_DEBOUNCE_MS = 250;
@@ -21,6 +22,7 @@ interface Calendar {
   name: string;
   color: string;
   owner_id: string | null;
+  personal_user_id?: string | null;
   group_id?: string | null;
   default_visibility?: Visibility;
   role?: 'owner' | 'member';
@@ -48,6 +50,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   const { tr } = useI18n();
   const queryClient = useQueryClient();
   const currentUserId = useAuthStore((state) => state.user?.id ?? null);
+  const setUser = useAuthStore((state) => state.setUser);
   const [name, setName] = useState(calendar.name);
   const [color, setColor] = useState(calendar.color);
   const [defaultVisibility, setDefaultVisibility] = useState<Visibility>(calendar.default_visibility ?? 'full');
@@ -77,6 +80,8 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
     [currentUserId, members],
   );
   const isOwner = calendar.role === 'owner' || (currentMember?.role === 'owner' && !!currentMember.accepted_at);
+  const isPersonal = calendar.personal_user_id != null;
+  const isPersonalOwner = calendar.personal_user_id === currentUserId;
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedInviteQuery(inviteQuery.trim()), USER_SEARCH_DEBOUNCE_MS);
@@ -164,6 +169,9 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
       getApiClient().delete(`/api/v1/calendars/${calendar.id}/members/${memberId}`),
     onSuccess: () => {
       refetchMembers();
+      void getApiClient().get<User>('/api/v1/users/me').then((response) => {
+        if (response.data) setUser(response.data);
+      });
     },
     onError: () => setError(tr('calendarAdmin.failedRemoveMember')),
   });
@@ -184,6 +192,9 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['calendars'] });
       queryClient.removeQueries({ queryKey: ['calendars', calendar.id, 'members'] });
+      void getApiClient().get<User>('/api/v1/users/me').then((response) => {
+        if (response.data) setUser(response.data);
+      });
       onClose();
     },
     onError: (err: unknown) => {
@@ -196,6 +207,9 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
     mutationFn: () => getApiClient().delete(`/api/v1/calendars/${calendar.id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['calendars'] });
+      void getApiClient().get<User>('/api/v1/users/me').then((response) => {
+        if (response.data) setUser(response.data);
+      });
       onClose();
     },
     onError: () => setError(tr('calendarAdmin.failedDeleteCalendar')),
@@ -301,7 +315,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                     {m.email && <p className="text-xs text-gray-500 truncate">{m.email}</p>}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    {m.accepted_at && isOwner ? (
+                    {m.accepted_at && isOwner && !isPersonal ? (
                       <select
                         value={m.role}
                         disabled={roleMut.isPending}
@@ -327,7 +341,11 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                     )}
                     {isOwner && m.role !== 'owner' && (
                       <button
-                        onClick={() => { setError(null); removeMut.mutate(m.id); }}
+                        onClick={() => {
+                          if (!window.confirm(tr('calendarAdmin.confirmRemoveMember'))) return;
+                          setError(null);
+                          removeMut.mutate(m.id);
+                        }}
                         className="text-xs text-red-400 hover:text-red-600"
                         title={tr('calendarAdmin.removeMember')}
                       >
@@ -450,7 +468,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                 aria-label={tr('calendarAdmin.inviteRoleAria')}
               >
                 <option value="member">{tr('calendarAdmin.member')}</option>
-                <option value="owner">{tr('calendarAdmin.owner')}</option>
+                {!isPersonal && <option value="owner">{tr('calendarAdmin.owner')}</option>}
               </select>
               <button
                 onClick={submitInvite}
@@ -467,7 +485,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
               {Object.entries(visibilityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          {!isOwner && currentMember?.accepted_at && (
+          {currentMember?.accepted_at && (!isOwner || (calendar.owner_id !== currentUserId && !isPersonalOwner)) && (
             <div className="pt-4 border-t border-gray-200">
               <button
                 onClick={() => {
@@ -485,7 +503,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
           )}
 
           {/* Danger zone */}
-          {isOwner && (
+          {isOwner && !isPersonal && (
           <div className="pt-4 border-t border-gray-200">
             <button
               onClick={() => {

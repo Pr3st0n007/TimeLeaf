@@ -289,7 +289,7 @@ fun CalendarsScreen(navController: NavController) {
                         CalendarRow(
                             calendar = cal,
                             hasPendingInvite = hasPending,
-                            canDelete = currentUserId != null && (cal.role == "owner" || cal.owner_id == currentUserId),
+                            canDelete = cal.personal_user_id == null && currentUserId != null && (cal.role == "owner" || cal.owner_id == currentUserId),
                             onClick = { navController.navigate("calendar_detail/${cal.id}") },
                             onDelete = { pendingDeleteCalendar = cal },
                         )

@@ -60,6 +60,9 @@ data class UserDto(
     val date_format: String = "auto",
     val time_format: String = "auto",
     val week_start: Int = 1,
+    val default_event_calendar_id: String? = null,
+    val default_task_calendar_id: String? = null,
+    val default_memo_calendar_id: String? = null,
     val created_at: String,
     val updated_at: String,
 )
@@ -72,6 +75,9 @@ data class UpdateUserRequest(
     val date_format: String? = null,
     val time_format: String? = null,
     val week_start: Int? = null,
+    val default_event_calendar_id: String? = null,
+    val default_task_calendar_id: String? = null,
+    val default_memo_calendar_id: String? = null,
 )
 
 data class EventDto(
@@ -170,6 +176,7 @@ data class TaskCommentsResponse(val comments: List<TaskCommentDto>, val total: I
 data class CalendarDto(
     val id: String,
     val owner_id: String?,
+    val personal_user_id: String? = null,
     val name: String,
     val color: String,
     val description: String?,

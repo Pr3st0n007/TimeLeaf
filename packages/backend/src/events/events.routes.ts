@@ -22,6 +22,8 @@ async function broadcastEventUpdate(calendarId: string, payload: unknown) {
         OR EXISTS (SELECT 1 FROM calendars c WHERE c.id = ${calendarId} AND c.owner_id = p.id)
         OR EXISTS (SELECT 1 FROM person_shares ps WHERE ps.recipient_id = p.id)
         OR EXISTS (SELECT 1 FROM person_managers pm WHERE pm.manager_id = p.id)
+      ) AND NOT EXISTS (
+        SELECT 1 FROM calendar_access_revocations car WHERE car.calendar_id = ${calendarId} AND car.user_id = p.user_id
       )
     `;
     for (const member of members) {

@@ -230,7 +230,7 @@ describe('DELETE /api/v1/calendars/:id/members/me', () => {
 
     expect(leaveRes.statusCode).toBe(409);
     const body = JSON.parse(leaveRes.body);
-    expect(body.error?.message).toBe('Cannot leave as the last owner');
+    expect(body.error?.message).toBe('Transfer ownership before leaving the calendar');
   });
 });
 
@@ -256,5 +256,230 @@ describe("accepted owner authorization", () => {
       payload: { name: "Must not update" },
     });
     expect(update.statusCode).toBe(403);
+  });
+});
+
+describe('personal calendar and membership access rules', () => {
+  it('prevents deleting, leaving, or transferring the personal calendar', async () => {
+    const { user: owner, accessToken: ownerToken } = await createAndLoginTestUser(app, {
+      email: 'personal-owner@example.com',
+      display_name: 'Personal Owner',
+    });
+    const { user: member, accessToken: memberToken } = await createAndLoginTestUser(app, {
+      email: 'personal-member@example.com',
+      display_name: 'Personal Member',
+    });
+    const calendars = await app.inject({
+      method: 'GET',
+      url: '/api/v1/calendars',
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    const personal = calendars.json().data.find((calendar: { personal_user_id: string | null }) => calendar.personal_user_id === owner.id);
+
+    const removeCalendar = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/calendars/${personal.id}`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(removeCalendar.statusCode).toBe(409);
+
+    const leaveCalendar = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/calendars/${personal.id}/members/me`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(leaveCalendar.statusCode).toBe(409);
+
+    const ownerInvite = await app.inject({
+      method: 'POST',
+      url: `/api/v1/calendars/${personal.id}/invites`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { username: member.username, role: 'owner' },
+    });
+    expect(ownerInvite.statusCode).toBe(409);
+
+    const memberInvite = await app.inject({
+      method: 'POST',
+      url: `/api/v1/calendars/${personal.id}/invites`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { username: member.username },
+    });
+    const inviteId = memberInvite.json().data.id as string;
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/calendars/${personal.id}/invites/${inviteId}`,
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { action: 'accept' },
+    });
+    const transfer = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/calendars/${personal.id}/members/${inviteId}`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { role: 'owner' },
+    });
+    expect(transfer.statusCode).toBe(409);
+  });
+
+  it('requires ownership transfer before leaving a regular calendar', async () => {
+    const { user: owner, accessToken: ownerToken } = await createAndLoginTestUser(app, {
+      email: 'transfer-owner@example.com',
+      display_name: 'Transfer Owner',
+    });
+    const { user: member, accessToken: memberToken } = await createAndLoginTestUser(app, {
+      email: 'transfer-member@example.com',
+      display_name: 'Transfer Member',
+    });
+    const calendar = await createCalendar(app, ownerToken, 'Transfer Calendar');
+    const invite = await app.inject({
+      method: 'POST',
+      url: `/api/v1/calendars/${calendar.id}/invites`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { username: member.username },
+    });
+    const memberId = invite.json().data.id as string;
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/calendars/${calendar.id}/invites/${memberId}`,
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { action: 'accept' },
+    });
+
+    const transferred = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/calendars/${calendar.id}/members/${memberId}`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { role: 'owner' },
+    });
+    expect(transferred.statusCode).toBe(200);
+    expect(transferred.json().data.role).toBe('owner');
+
+    const leave = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/calendars/${calendar.id}/members/me`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(leave.statusCode).toBe(204);
+
+    const sql = getTestDb();
+    const [updatedCalendar] = await sql<{ owner_id: string }[]>`SELECT owner_id FROM calendars WHERE id = ${calendar.id}`;
+    expect(updatedCalendar.owner_id).toBe(member.id);
+    const oldOwnerCalendars = await app.inject({
+      method: 'GET',
+      url: '/api/v1/calendars',
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(oldOwnerCalendars.json().data.some((item: { id: string }) => item.id === calendar.id)).toBe(false);
+  });
+
+  it('revokes calendar access without deleting event/task history and restores it after re-invite acceptance', async () => {
+    const sql = getTestDb();
+    const { user: owner, accessToken: ownerToken } = await createAndLoginTestUser(app, {
+      email: 'revoke-owner@example.com',
+      display_name: 'Revoke Owner',
+    });
+    const { user: member, accessToken: memberToken } = await createAndLoginTestUser(app, {
+      email: 'revoke-member@example.com',
+      display_name: 'Revoke Member',
+    });
+    const calendar = await createCalendar(app, ownerToken, 'Revocation Calendar');
+    const invite = await app.inject({
+      method: 'POST',
+      url: `/api/v1/calendars/${calendar.id}/invites`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { username: member.username },
+    });
+    const memberId = invite.json().data.id as string;
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/calendars/${calendar.id}/invites/${memberId}`,
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { action: 'accept' },
+    });
+
+    const profile = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me',
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: {
+        default_event_calendar_id: calendar.id,
+        default_task_calendar_id: calendar.id,
+        default_memo_calendar_id: calendar.id,
+      },
+    });
+    expect(profile.statusCode).toBe(200);
+
+    const [event] = await sql<{ id: string }[]>`
+      INSERT INTO events (calendar_id, created_by, title, start_at, end_at)
+      VALUES (${calendar.id}, ${owner.id}, 'Retained event', now(), now() + interval '1 hour')
+      RETURNING id
+    `;
+    await sql`INSERT INTO event_attendees (event_id, user_id) VALUES (${event.id}, ${member.id})`;
+    await sql`
+      INSERT INTO event_reminders (event_id, user_id, offset_min)
+      VALUES (${event.id}, ${member.id}, 10)
+    `;
+    await sql`
+      INSERT INTO notifications (user_id, reference_type, reference_id, type, channel, payload, trigger_at)
+      VALUES (${member.id}, 'event', ${event.id}, 'update', 'browser', ${sql.json({ title: 'Retained event' })}, now())
+    `;
+    const taskCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tasks',
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { calendar_id: calendar.id, assigned_to: member.id, title: 'Retained task' },
+    });
+    expect(taskCreate.statusCode).toBe(201);
+    const taskId = taskCreate.json().data.id as string;
+    expect((await app.inject({ method: 'GET', url: `/api/v1/events/${event.id}`, headers: { authorization: `Bearer ${memberToken}` } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: `/api/v1/tasks/${taskId}`, headers: { authorization: `Bearer ${memberToken}` } })).statusCode).toBe(200);
+
+    const remove = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/calendars/${calendar.id}/members/${memberId}`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(remove.statusCode).toBe(204);
+    expect((await app.inject({ method: 'GET', url: `/api/v1/events/${event.id}`, headers: { authorization: `Bearer ${memberToken}` } })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/api/v1/tasks/${taskId}`, headers: { authorization: `Bearer ${memberToken}` } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: `/api/v1/calendars/${calendar.id}/memos`, headers: { authorization: `Bearer ${memberToken}` } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/api/v1/calendars', headers: { authorization: `Bearer ${memberToken}` } })).json().data.some((item: { id: string }) => item.id === calendar.id)).toBe(false);
+
+    const memberProfile = await app.inject({
+      method: 'GET',
+      url: '/api/v1/users/me',
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    const personal = (await app.inject({ method: 'GET', url: '/api/v1/calendars', headers: { authorization: `Bearer ${memberToken}` } }))
+      .json().data.find((item: { personal_user_id: string | null }) => item.personal_user_id === member.id);
+    expect(memberProfile.json().data).toMatchObject({
+      default_event_calendar_id: personal.id,
+      default_task_calendar_id: personal.id,
+      default_memo_calendar_id: personal.id,
+    });
+
+    const retainedAttendee = await sql<{ user_id: string }[]>`SELECT user_id FROM event_attendees WHERE event_id = ${event.id}`;
+    const retainedTask = await sql<{ assigned_to: string }[]>`SELECT assigned_to FROM tasks WHERE id = ${taskId}`;
+    const deletedReminders = await sql<{ count: number }[]>`SELECT COUNT(*)::int AS count FROM event_reminders WHERE event_id = ${event.id} AND user_id = ${member.id}`;
+    const deletedNotifications = await sql<{ count: number }[]>`SELECT COUNT(*)::int AS count FROM notifications WHERE user_id = ${member.id} AND reference_id = ${event.id}`;
+    expect(retainedAttendee).toEqual([{ user_id: member.id }]);
+    expect(retainedTask[0].assigned_to).toBe(member.id);
+    expect(deletedReminders[0].count).toBe(0);
+    expect(deletedNotifications[0].count).toBe(0);
+
+    const reinvite = await app.inject({
+      method: 'POST',
+      url: `/api/v1/calendars/${calendar.id}/invites`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { username: member.username },
+    });
+    const reinviteId = reinvite.json().data.id as string;
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/calendars/${calendar.id}/invites/${reinviteId}`,
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { action: 'accept' },
+    });
+    expect((await app.inject({ method: 'GET', url: `/api/v1/events/${event.id}`, headers: { authorization: `Bearer ${memberToken}` } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: `/api/v1/tasks/${taskId}`, headers: { authorization: `Bearer ${memberToken}` } })).statusCode).toBe(200);
   });
 });
