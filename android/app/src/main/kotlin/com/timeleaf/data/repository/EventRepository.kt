@@ -10,7 +10,10 @@ import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.util.RecurrenceRule
 import retrofit2.HttpException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.util.UUID
@@ -62,7 +65,7 @@ class EventRepository @Inject constructor(
                     }
                 }
             }
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     /**
@@ -86,6 +89,8 @@ class EventRepository @Inject constructor(
         for (calendarId in calendarIds) {
             val response = try {
                 api.getEvents(calendarId, fromStr, toStr)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("EventRepository", "Failed to fetch events for calendar $calendarId", e)
                 continue

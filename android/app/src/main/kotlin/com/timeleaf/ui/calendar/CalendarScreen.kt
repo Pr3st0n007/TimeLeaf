@@ -38,6 +38,7 @@ import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.eventDetailRoute
 import com.timeleaf.ui.tasks.TaskEditorDialog
 import com.timeleaf.ui.uiDeps
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -83,8 +84,8 @@ fun CalendarScreen(
 
     // Calendars observed from the local DB so events from every calendar can be
     // shown in their own colour. The DB is populated by the refresh effect below.
-    val calendars by deps.calendarDao().getAllCalendars()
-        .collectAsState(initial = emptyList())
+    val calendarFlow = remember(deps) { deps.calendarDao().getAllCalendars() }
+    val calendars by calendarFlow.collectAsState(initial = emptyList())
     val calendarsById = remember(calendars) { calendars.associateBy { it.id } }
 
     // Hidden calendar IDs (user-selected filter). Persisted across launches.
@@ -112,12 +113,12 @@ fun CalendarScreen(
     }
 
     var refreshTick by remember { mutableIntStateOf(0) }
-    val allEvents by deps.eventRepository()
-        .getEventsInRange(window.first, window.second)
-        .collectAsState(initial = emptyList())
-    val allTasks by deps.taskRepository()
-        .getAllTasks()
-        .collectAsState(initial = emptyList())
+    val eventFlow = remember(deps, window) {
+        deps.eventRepository().getEventsInRange(window.first, window.second)
+    }
+    val allEvents by eventFlow.collectAsState(initial = emptyList())
+    val taskFlow = remember(deps) { deps.taskRepository().getAllTasks() }
+    val allTasks by taskFlow.collectAsState(initial = emptyList())
 
     // Apply the user's calendar filter for display.
     val events = remember(allEvents, hiddenCalendarIds, selectedPeople, personEvents) {
@@ -125,15 +126,28 @@ fun CalendarScreen(
         else if (hiddenCalendarIds.isEmpty()) allEvents
         else allEvents.filter { it.calendarId !in hiddenCalendarIds }
     }
-    LaunchedEffect(window, refreshTick, selectedPeople, matchAllPeople, allEvents) {
+    LaunchedEffect(refreshTick) {
         try {
             val peopleResponse = deps.api().getPeople()
             check(peopleResponse.error == null) { peopleResponse.error?.message.orEmpty() }
             people = peopleResponse.data.orEmpty()
-            if (selectedPeople.isNotEmpty()) {
-                personEvents = deps.eventRepository().eventsForPeople(selectedPeople, window.first, window.second, if (matchAllPeople) "all" else "any")
-            }
             peopleError = null
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            peopleError = failure.message ?: "Could not load people"
+        }
+    }
+    LaunchedEffect(window, refreshTick, selectedPeople, matchAllPeople, allEvents) {
+        if (selectedPeople.isEmpty()) {
+            personEvents = emptyList()
+            return@LaunchedEffect
+        }
+        try {
+            personEvents = deps.eventRepository().eventsForPeople(selectedPeople, window.first, window.second, if (matchAllPeople) "all" else "any")
+            peopleError = null
+        } catch (failure: CancellationException) {
+            throw failure
         } catch (failure: Exception) {
             personEvents = emptyList()
             peopleError = failure.message ?: "Could not load people"
@@ -173,6 +187,8 @@ fun CalendarScreen(
                     deps.syncRepository().pullTasks(updatedAfter = null)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.e("CalendarScreen", "Failed to refresh events", e)
         }

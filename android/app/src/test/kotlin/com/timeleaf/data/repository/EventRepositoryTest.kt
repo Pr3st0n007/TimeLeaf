@@ -22,11 +22,15 @@ import com.timeleaf.domain.model.EventEditScope
 import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.util.RecurrenceRule
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -46,6 +50,49 @@ class EventRepositoryTest {
         api = FakeEventApi()
         scheduler = Mockito.mock(ReminderScheduler::class.java)
         repo = EventRepository(dao, api, scheduler)
+    }
+
+    @Test
+    fun `refresh propagates cancellation without fetching remaining calendars`() = runTest {
+        val cancellingApi = Mockito.mock(TimeLeafApi::class.java)
+        val from = Instant.parse("2026-05-01T00:00:00Z")
+        val to = Instant.parse("2026-06-01T00:00:00Z")
+        val cancellation = CancellationException("Calendar left composition")
+        Mockito.`when`(cancellingApi.getEvents("cal-1", from.toString(), to.toString()))
+            .thenThrow(cancellation)
+        val repository = EventRepository(dao, cancellingApi, scheduler)
+
+        val failure = runCatching {
+            repository.refresh(listOf("cal-1", "cal-2"), from, to)
+        }.exceptionOrNull()
+
+        assertSame(cancellation, failure)
+        Mockito.verify(cancellingApi).getEvents("cal-1", from.toString(), to.toString())
+        Mockito.verifyNoMoreInteractions(cancellingApi)
+        assertTrue(dao.storage.isEmpty())
+    }
+
+    @Test
+    fun `event flow expands recurring events away from the collector thread`() = runTest {
+        val from = Instant.parse("2026-05-14T00:00:00Z")
+        val to = Instant.parse("2026-05-17T00:00:00Z")
+        val collectorThread = Thread.currentThread()
+        var upstreamThread: Thread? = null
+        val eventDao = Mockito.mock(EventDao::class.java)
+        Mockito.`when`(eventDao.getEventsInRange(from, to)).thenReturn(flow {
+            upstreamThread = Thread.currentThread()
+            emit(listOf(entity("daily", recurrenceRule = "FREQ=DAILY;COUNT=3")))
+        })
+        val repository = EventRepository(eventDao, api, scheduler)
+
+        val events = repository.getEventsInRange(from, to).first()
+
+        assertEquals(listOf(
+            Instant.parse("2026-05-14T10:00:00Z"),
+            Instant.parse("2026-05-15T10:00:00Z"),
+            Instant.parse("2026-05-16T10:00:00Z"),
+        ), events.map { it.startAt })
+        assertTrue(upstreamThread != null && upstreamThread !== collectorThread)
     }
 
     @Test
