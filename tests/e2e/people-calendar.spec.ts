@@ -79,6 +79,119 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await selectedGroup.getByRole('combobox', { name: `Group role for ${profileName}`, exact: true }).selectOption('member');
     await expect(selectedGroup.getByRole('combobox', { name: `Group role for ${name}`, exact: true })).toBeDisabled();
 
+    await test.step('Grant and revoke profile management without removing independent group visibility', async () => {
+      const ownerLogin = await request.post('/api/v1/auth/login', { data: { username, password } });
+      expect(ownerLogin.status()).toBe(200);
+      const ownerAuth = (await ownerLogin.json()).data;
+      const ownerHeaders = { Authorization: `Bearer ${ownerAuth.access_token}` };
+      const guestLogin = await request.post('/api/v1/auth/login', { data: { username: guestUsername, password } });
+      expect(guestLogin.status()).toBe(200);
+      const guestAuth = (await guestLogin.json()).data;
+      const guestHeaders = { Authorization: `Bearer ${guestAuth.access_token}` };
+      const groupsResponse = await request.get('/api/v1/groups', { headers: ownerHeaders });
+      expect(groupsResponse.status()).toBe(200);
+      const group = (await groupsResponse.json()).data.find((item: { name: string }) => item.name === groupName);
+      expect(group).toBeDefined();
+      await selectedGroup.getByRole('textbox', { name: 'Invite username', exact: true }).fill(guestUsername);
+      await selectedGroup.getByRole('button', { name: 'Invite', exact: true }).click();
+      await expect(invitedMember.getByText('Invitation pending', { exact: true })).toBeVisible();
+      const accepted = await request.patch(`/api/v1/groups/${group.id}/invitation`, { headers: guestHeaders, data: { accept: true } });
+      expect(accepted.status()).toBe(200);
+      await page.reload();
+      const manageProfile = settings.getByRole('combobox', { name: 'Manage profile', exact: true });
+      await manageProfile.selectOption({ label: `${profileName} (no login)` });
+      const profileId = await manageProfile.inputValue();
+      const managersPath = `/api/v1/people/${profileId}/managers`;
+      const managers = settings.getByRole('region', { name: 'Profile managers', exact: true });
+      const managerList = managers.getByRole('list', { name: 'Current profile managers', exact: true });
+      const creatorRow = managerList.getByRole('listitem').filter({ hasText: `${name} (you)` });
+      const guestRow = managerList.getByRole('listitem').filter({ hasText: guestName });
+      const additionalManager = managers.getByRole('combobox', { name: 'Additional profile manager', exact: true });
+      const guestOption = additionalManager.getByRole('option', { name: guestName, exact: true });
+      await expect(creatorRow.getByText('Protected manager', { exact: true })).toBeVisible();
+      await expect(creatorRow.getByRole('button', { name: 'Revoke management', exact: true })).toHaveCount(0);
+      await expect(additionalManager.getByRole('option', { name, exact: true })).toHaveCount(0);
+      await expect(additionalManager).toBeEnabled();
+      await expect(guestOption).toHaveCount(1);
+      await additionalManager.selectOption({ label: guestName });
+      await managers.getByRole('button', { name: 'Grant management', exact: true }).click();
+      await expect(guestRow.getByRole('button', { name: 'Revoke management', exact: true })).toBeVisible();
+      await expect(guestOption).toHaveCount(0);
+      const grantedManagers = await request.get(managersPath, { headers: ownerHeaders });
+      expect(grantedManagers.status()).toBe(200);
+      expect((await grantedManagers.json()).data).toEqual(expect.arrayContaining([
+        { manager_id: ownerAuth.user.id, display_name: name, can_revoke: false },
+        { manager_id: guestAuth.user.id, display_name: guestName, can_revoke: true },
+      ]));
+      await managers.screenshot({ path: testInfo.outputPath('profile-managers-granted.png') });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+      page.once('dialog', (dialog) => dialog.dismiss());
+      await guestRow.getByRole('button', { name: 'Revoke management', exact: true }).click();
+      await expect(guestRow).toBeVisible();
+      await expect(guestOption).toHaveCount(0);
+      const retainedPeople = await request.get('/api/v1/people', { headers: guestHeaders });
+      expect(retainedPeople.status()).toBe(200);
+      expect((await retainedPeople.json()).data).toEqual(expect.arrayContaining([expect.objectContaining({ id: profileId, can_manage: true })]));
+
+      const revokedResponse = page.waitForResponse((response) => response.url().endsWith(`${managersPath}/${guestAuth.user.id}`) && response.request().method() === 'DELETE');
+      page.once('dialog', (dialog) => dialog.accept());
+      await guestRow.getByRole('button', { name: 'Revoke management', exact: true }).click();
+      const revoked = await revokedResponse;
+      expect(revoked.status()).toBe(200);
+      expect((await revoked.json()).data).toEqual({ deleted: true });
+      await expect(guestRow).toHaveCount(0);
+      await expect(guestOption).toHaveCount(1);
+      await expect(creatorRow.getByText('Protected manager', { exact: true })).toBeVisible();
+      const assertRevoked = async () => {
+        const visiblePeople = await request.get('/api/v1/people', { headers: guestHeaders });
+        expect(visiblePeople.status()).toBe(200);
+        expect((await visiblePeople.json()).data).toEqual(expect.arrayContaining([expect.objectContaining({ id: profileId, can_manage: false })]));
+        expect((await request.get(managersPath, { headers: guestHeaders })).status()).toBe(403);
+        expect((await request.post(managersPath, { headers: guestHeaders, data: { manager_id: guestAuth.user.id } })).status()).toBe(403);
+        expect((await request.delete(`${managersPath}/${ownerAuth.user.id}`, { headers: guestHeaders })).status()).toBe(403);
+      };
+      await assertRevoked();
+      await managers.screenshot({ path: testInfo.outputPath('profile-managers-revoked.png') });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+      await additionalManager.selectOption({ label: guestName });
+      await managers.getByRole('button', { name: 'Grant management', exact: true }).click();
+      await expect(guestRow).toBeVisible();
+      const guestContext = await browser.newContext({ baseURL, viewport });
+      try {
+        const guestPage = await guestContext.newPage();
+        await signIn(guestPage, guestUsername, password);
+        await guestPage.goto('/settings#people-settings');
+        const guestSettings = guestPage.getByRole('region', { name: 'People, groups and privacy', exact: true });
+        const guestProfile = guestSettings.getByRole('combobox', { name: 'Manage profile', exact: true });
+        await guestProfile.selectOption(profileId);
+        const guestManagers = guestSettings.getByRole('region', { name: 'Profile managers', exact: true });
+        const selfRow = guestManagers.getByRole('list', { name: 'Current profile managers', exact: true }).getByRole('listitem').filter({ hasText: `${guestName} (you)` });
+        await expect(selfRow).toBeVisible();
+        guestPage.once('dialog', (dialog) => dialog.accept());
+        await selfRow.getByRole('button', { name: 'Revoke management', exact: true }).click();
+        await expect(guestProfile.getByRole('option', { name: `${profileName} (no login)`, exact: true })).toHaveCount(0);
+        await expect(guestProfile).toHaveValue(guestAuth.user.id);
+        await expect(guestProfile).toBeEnabled();
+        await expect(guestSettings.getByRole('heading', { name: guestName, exact: true })).toBeVisible();
+        await expect(guestManagers.getByText('No additional managers.', { exact: true })).toBeVisible();
+        await expect(guestSettings.getByRole('button', { name: 'Delete profile', exact: true })).toBeHidden();
+        await expect(guestSettings.getByRole('alert')).toHaveCount(0);
+        await guestManagers.screenshot({ path: testInfo.outputPath('profile-managers-self-revoked.png') });
+        expect(await guestPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        await assertRevoked();
+        guestPage.once('dialog', (dialog) => dialog.accept());
+        await guestSettings.getByRole('region', { name: 'Selected group', exact: true }).getByRole('button', { name: 'Leave', exact: true }).click();
+        await expect(guestSettings.getByRole('button', { name: groupName, exact: true })).toHaveCount(0);
+      } finally {
+        await guestContext.close();
+      }
+      await page.reload();
+      await expect(invitedMember).toHaveCount(0);
+      await expect(selectedGroup.getByRole('list', { name: 'Group members', exact: true }).getByRole('listitem')).toHaveCount(2);
+    });
+
     const temporaryProfile = `Temporary ${suffix}`;
     await settings.getByRole('textbox', { name: 'New person name', exact: true }).fill(temporaryProfile);
     await settings.getByRole('button', { name: 'Create profile', exact: true }).click();

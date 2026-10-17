@@ -37,7 +37,7 @@ internal fun SettingChoice(label: String, value: String, choices: List<Pair<Stri
         Box {
             TextButton(enabled = enabled, onClick = { expanded = true }) { Text(choices.firstOrNull { it.first == value }?.second ?: "Select") }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                choices.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { expanded = false; onChange(id) }) }
+                choices.forEach { (id, name) -> DropdownMenuItem(enabled = enabled, text = { Text(name) }, onClick = { expanded = false; onChange(id) }) }
             }
         }
     }
@@ -53,6 +53,23 @@ internal fun selectedManagementGroup(groups: List<GroupDto>, selectedId: String)
     groups.firstOrNull { it.id == selectedId && it.accepted_at != null }?.id
         ?: groups.firstOrNull { it.accepted_at != null }?.id.orEmpty()
 
+internal fun selectedManagementProfile(people: List<PersonDto>, selectedId: String): String =
+    people.firstOrNull { it.id == selectedId && it.can_manage }?.id
+        ?: people.firstOrNull { it.can_manage }?.id
+        ?: people.firstOrNull { it.id == selectedId }?.id
+        ?: people.firstOrNull()?.id.orEmpty()
+
+internal fun availablePersonManagers(people: List<PersonDto>, profileId: String, managers: List<PersonManagerDto>): List<PersonDto> =
+    people.filter { person -> person.id != profileId && person.user_id != null && managers.none { it.manager_id == person.id } }
+
+internal data class PersonManagementDetails(val profileId: String, val shares: List<PersonShareDto>, val managers: List<PersonManagerDto>)
+
+internal suspend fun loadPersonManagementDetails(api: TimeLeafApi, person: PersonDto?): PersonManagementDetails {
+    if (person == null || !person.can_manage) return PersonManagementDetails(person?.id.orEmpty(), emptyList(), emptyList())
+    val managers = api.getPersonManagers(person.id).requiredData()
+    return PersonManagementDetails(person.id, api.getPersonShares(person.id).requiredData(), managers)
+}
+
 private data class ManagementConfirmation(val title: String, val message: String, val action: String, val submit: suspend () -> Unit)
 private data class ManagementRename(val title: String, val value: String, val limit: Int, val submit: suspend (String) -> Unit)
 
@@ -67,6 +84,7 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
     var groups by remember { mutableStateOf<List<GroupDto>>(emptyList()) }
     var members by remember { mutableStateOf<List<GroupMemberDto>>(emptyList()) }
     var shares by remember { mutableStateOf<List<PersonShareDto>>(emptyList()) }
+    var managers by remember { mutableStateOf<List<PersonManagerDto>>(emptyList()) }
     var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
     var profileId by remember { mutableStateOf("") }
     var groupId by remember { mutableStateOf(initialGroupId.orEmpty()) }
@@ -83,41 +101,46 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
     var error by remember { mutableStateOf<String?>(null) }
     var success by remember { mutableStateOf<String?>(null) }
     var detailsReady by remember { mutableStateOf(false) }
+    var requestVersion by remember { mutableIntStateOf(0) }
     var confirmation by remember { mutableStateOf<ManagementConfirmation?>(null) }
     var rename by remember { mutableStateOf<ManagementRename?>(null) }
     var renameDraft by remember { mutableStateOf("") }
 
-    suspend fun refresh() {
+    suspend fun refresh(version: Int) {
         detailsReady = false
+        val requestedProfileId = profileId
+        val requestedGroupId = groupId
         val nextPeople = api.getPeople().requiredData()
         val nextGroups = api.getGroups().requiredData()
-        val nextProfileId = nextPeople.firstOrNull { it.id == profileId }?.id
-            ?: nextPeople.firstOrNull { it.can_manage }?.id ?: nextPeople.firstOrNull()?.id.orEmpty()
-        val nextGroupId = selectedManagementGroup(nextGroups, groupId)
-        val nextShares = if (nextPeople.any { it.id == nextProfileId && it.can_manage }) api.getPersonShares(nextProfileId).requiredData() else emptyList()
+        val nextProfileId = selectedManagementProfile(nextPeople, requestedProfileId)
+        val nextGroupId = selectedManagementGroup(nextGroups, requestedGroupId)
+        val nextDetails = loadPersonManagementDetails(api, nextPeople.firstOrNull { it.id == nextProfileId })
         val nextMembers = if (nextGroupId.isNotBlank()) api.getGroupMembers(nextGroupId).requiredData() else emptyList()
         val nextCalendars = api.getCalendars().requiredData()
+        if (version != requestVersion || profileId != requestedProfileId || groupId != requestedGroupId) return
         people = nextPeople; groups = nextGroups; profileId = nextProfileId; groupId = nextGroupId
-        shares = nextShares; members = nextMembers; calendars = nextCalendars
+        shares = nextDetails.shares; managers = nextDetails.managers; members = nextMembers; calendars = nextCalendars
         val owners = nextPeople.filter { it.can_manage }.map { "person:${it.id}" } + nextGroups.filter { it.accepted_at != null && it.role == "admin" }.map { "group:${it.id}" }
         if (calendarOwner !in owners) calendarOwner = owners.firstOrNull().orEmpty()
         detailsReady = true
     }
     fun run(message: String? = null, reconcile: Boolean = true, operation: suspend () -> Unit) {
         busy = true; error = null; success = null
+        detailsReady = false; shares = emptyList(); managers = emptyList()
+        val version = ++requestVersion
         scope.launch {
             var completed = false
             try {
                 operation()
                 completed = true
                 if (reconcile) deps.syncRepository().pullAll(force = true)
-                refresh()
-                success = message
+                refresh(version)
+                if (version == requestVersion) success = message
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 val detail = if (failure is HttpException) failure.toApiError().message else failure.message ?: "Request failed"
-                error = if (completed && message != null) "$message. Refresh failed: $detail" else detail
-            } finally { busy = false }
+                if (version == requestVersion) error = if (completed && message != null) "$message. Refresh failed: $detail" else detail
+            } finally { if (version == requestVersion) busy = false }
         }
     }
     LaunchedEffect(Unit) { run(reconcile = false) {} }
@@ -176,7 +199,22 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
                                             run("Privacy updated") { api.setPersonShare(person.id, mapOf("recipient_id" to recipient.id, "visibility" to visibility)).requiredData() }
                                         }
                                     }
-                                    SettingChoice("Additional manager", "", people.filter { it.id != person.id && it.user_id != null }.map { it.id to it.display_name }, !busy) { id ->
+                                    Text("Managers", style = MaterialTheme.typography.titleSmall)
+                                    if (managers.isEmpty()) Text("No managers")
+                                    managers.forEach { manager ->
+                                        ListItem(
+                                            headlineContent = { Text(manager.display_name + if (manager.manager_id == selfPersonId) " (You)" else "") },
+                                            supportingContent = { Text(if (manager.can_revoke) "Manager" else "Protected manager") },
+                                            trailingContent = {
+                                                if (manager.can_revoke) IconButton(enabled = !busy, onClick = {
+                                                    confirmation = ManagementConfirmation("Revoke management for ${manager.display_name}?", "${manager.display_name} will lose management-derived access to ${person.display_name} and its personal calendar. Independent sharing access will be retained.", "Revoke management") {
+                                                        check(api.removePersonManager(person.id, manager.manager_id).requiredData()["deleted"] == true)
+                                                    }
+                                                }) { Icon(Icons.Default.Delete, contentDescription = "Revoke management for ${manager.display_name}") }
+                                            },
+                                        )
+                                    }
+                                    SettingChoice("Additional manager", "", availablePersonManagers(people, person.id, managers).map { it.id to it.display_name }, !busy) { id ->
                                         val managerName = people.first { it.id == id }.display_name
                                         confirmation = ManagementConfirmation("Add $managerName as manager?", "They will be able to manage ${person.display_name} and its personal calendar.", "Add manager") {
                                             api.addPersonManager(person.id, mapOf("manager_id" to id)).requiredData()

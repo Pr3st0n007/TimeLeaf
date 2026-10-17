@@ -20,6 +20,8 @@ abstract class TimeLeafApiStub : TimeLeafApi {
     override suspend fun setPersonShare(id: String, body: Map<String, String>): ApiResponse<PersonShareDto> = error("Unexpected share update")
     override suspend fun activatePerson(id: String, body: Map<String, String>): ApiResponse<Map<String, String>> = error("Unexpected activation")
     override suspend fun addPersonManager(id: String, body: Map<String, String>): ApiResponse<Map<String, String>> = error("Unexpected manager grant")
+    override suspend fun getPersonManagers(id: String): ApiResponse<List<PersonManagerDto>> = error("Unexpected managers request")
+    override suspend fun removePersonManager(id: String, managerId: String): ApiResponse<Map<String, Boolean>> = error("Unexpected manager revocation")
     override suspend fun getPeopleEvents(personIds: String, start: String, end: String, match: String): ApiResponse<List<EventDto>> = error("Unexpected people events request")
     override suspend fun getEvent(id: String): ApiResponse<EventDto> = error("Unexpected event request")
     override suspend fun getEventAttendees(id: String): ApiResponse<List<EventAttendeeDto>> = error("Unexpected attendees request")

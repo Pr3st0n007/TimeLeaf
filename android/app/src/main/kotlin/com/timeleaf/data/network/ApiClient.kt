@@ -23,6 +23,7 @@ data class PersonDto(val id: String, val user_id: String?, val display_name: Str
 data class GroupDto(val id: String, val name: String, val role: String, val accepted_at: String?)
 data class GroupMemberDto(val id: String, val person_id: String, val display_name: String, val role: String, val accepted_at: String?)
 data class PersonShareDto(val recipient_id: String, val visibility: String)
+data class PersonManagerDto(val manager_id: String, val display_name: String, val can_revoke: Boolean)
 data class EventAttendeeDto(val id: String, val event_id: String, val user_id: String, val response_status: String)
 data class EventPermissionDto(val person_id: String, val visibility: String?, val can_edit: Boolean)
 
@@ -378,6 +379,12 @@ interface TimeLeafApi {
 
     @POST("api/v1/people/{id}/managers")
     suspend fun addPersonManager(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<Map<String, String>>
+
+    @GET("api/v1/people/{id}/managers")
+    suspend fun getPersonManagers(@Path("id") id: String): ApiResponse<List<PersonManagerDto>>
+
+    @DELETE("api/v1/people/{id}/managers/{managerId}")
+    suspend fun removePersonManager(@Path("id") id: String, @Path("managerId") managerId: String): ApiResponse<Map<String, Boolean>>
 
     @GET("api/v1/events/people")
     suspend fun getPeopleEvents(@Query("person_ids") personIds: String, @Query("start") start: String,

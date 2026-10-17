@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { CalendarDays, Check, KeyRound, LogOut, Pencil, Plus, ShieldCheck, Trash2, UserMinus, UserPlus, UserRound, UsersRound, X } from 'lucide-react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ApiResponse, Calendar, Group, GroupMember, Person, Visibility } from '@timeleaf/shared';
+import type { ApiResponse, Calendar, Group, GroupMember, Person, PersonManager, Visibility } from '@timeleaf/shared';
 import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 
@@ -63,6 +63,10 @@ export function PeopleSettings() {
   const shares = useQuery({
     queryKey: ['people', person?.id, 'shares'], enabled: Boolean(person),
     queryFn: async () => dataOrThrow(await getApiClient().get<{ recipient_id: string; visibility: Visibility }[]>(`/api/v1/people/${person!.id}/shares`)),
+  });
+  const managers = useQuery({
+    queryKey: ['people', person?.id, 'managers'], enabled: Boolean(person),
+    queryFn: async () => dataOrThrow(await getApiClient().get<PersonManager[]>(`/api/v1/people/${person!.id}/managers`)),
   });
   const acceptedGroupCount = groups.data?.filter((item) => item.accepted_at).length ?? 0;
   const activeMemberCount = members.data?.filter((member) => member.accepted_at).length ?? 0;
@@ -202,15 +206,35 @@ export function PeopleSettings() {
                 </select>
               </label>
             ))}</div>
+            <div role="region" aria-label="Profile managers" className="space-y-3">
             <h4 className="text-sm font-medium">Profile managers</h4>
+            {managers.isPending && <p role="status" className="text-sm text-gray-500">Loading profile managers...</p>}
+            {managers.error && <p role="alert" className="text-sm text-red-700">{managers.error.message}</p>}
+            {managers.isError && <button type="button" className={secondaryClass} onClick={() => void managers.refetch()}>Retry profile managers</button>}
+            {managers.data?.length === 0 && <p className="text-sm text-gray-500">No additional managers.</p>}
+            <ul aria-label="Current profile managers" className="divide-y divide-gray-100 text-sm">
+              {managers.data?.map((manager) => <li key={manager.manager_id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <span className="min-w-0 break-words font-medium text-gray-800">{manager.display_name}{manager.manager_id === currentUserId ? ' (you)' : ''}</span>
+                {manager.can_revoke ? <button type="button" className={dangerClass} onClick={() => {
+                  if (window.confirm(`Revoke management for ${manager.display_name} on ${person.display_name}? Management-derived access to this profile and its personal calendars will be removed. Independent sharing will remain.`)) run(async () => {
+                    dataOrThrow(await getApiClient().delete<{ deleted: true }>(`/api/v1/people/${person.id}/managers/${manager.manager_id}`));
+                    if (manager.manager_id === currentUserId && person.user_id !== currentUserId) {
+                      client.setQueryData<Person[]>(['people'], (current) => current?.map((item) => item.id === person.id ? { ...item, can_manage: false, can_release: false } : item));
+                      setSelectedPerson(''); setManagerId(''); setUsername(''); setPassword('');
+                    }
+                  });
+                }}><UserMinus aria-hidden="true" className="size-4 shrink-0" />Revoke management</button> : <span className="text-xs text-gray-500">Protected manager</span>}
+              </li>)}
+            </ul>
             <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); run(async () => {
               dataOrThrow(await getApiClient().post(`/api/v1/people/${person.id}/managers`, { manager_id: managerId })); setManagerId('');
             }); }}>
-              <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium text-gray-700">Additional profile manager<select required value={managerId} onChange={(event) => setManagerId(event.target.value)} className={inputClass}>
-                <option value="">Additional manager</option>{(people.data ?? []).filter((item) => item.id !== person.id && item.user_id).map((item) => <option key={item.id} value={item.id}>{item.display_name}</option>)}
+              <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium text-gray-700">Additional profile manager<select required disabled={!managers.data} value={managerId} onChange={(event) => setManagerId(event.target.value)} className={inputClass}>
+                <option value="">Additional manager</option>{(people.data ?? []).filter((item) => item.id !== person.id && item.user_id && !managers.data?.some((manager) => manager.manager_id === item.id)).map((item) => <option key={item.id} value={item.id}>{item.display_name}</option>)}
               </select></label>
-              <button disabled={mutation.isPending || !managerId} className={`${actionClass} self-end`}><ShieldCheck aria-hidden="true" className="size-4 shrink-0" />Grant management</button>
+              <button disabled={mutation.isPending || !managerId || !managers.data} className={`${actionClass} self-end`}><ShieldCheck aria-hidden="true" className="size-4 shrink-0" />Grant management</button>
             </form>
+            </div>
             {!person.user_id && <form className="space-y-2 border-t border-gray-200 pt-3" onSubmit={(event) => { event.preventDefault(); run(async () => {
               dataOrThrow(await getApiClient().post(`/api/v1/people/${person.id}/activate`, { username, password })); setPassword(''); setUsername('');
             }); }}>

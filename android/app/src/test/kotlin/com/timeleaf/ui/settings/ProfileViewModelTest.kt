@@ -45,6 +45,30 @@ class ProfileViewModelTest {
     }
 
     @Test
+    fun `revoked profile selection prefers remaining management and removes absent profiles`() {
+        val revoked = com.timeleaf.data.network.PersonDto("revoked", null, "Revoked", false)
+        val managed = revoked.copy(id = "managed", can_manage = true)
+        assertEquals("managed", selectedManagementProfile(listOf(revoked, managed), "revoked"))
+        assertEquals("revoked", selectedManagementProfile(listOf(revoked), "revoked"))
+        assertEquals("managed", selectedManagementProfile(listOf(managed), "revoked"))
+        assertEquals("managed", selectedManagementProfile(listOf(managed, managed.copy(id = "other")), "managed"))
+        assertEquals("", selectedManagementProfile(emptyList(), "revoked"))
+    }
+
+    @Test
+    fun `manager picker excludes the profile no-login people and all existing managers`() {
+        val profile = com.timeleaf.data.network.PersonDto("profile", null, "Profile", true)
+        val creator = profile.copy(id = "creator", user_id = "creator-login")
+        val delegate = creator.copy(id = "delegate")
+        val candidate = creator.copy(id = "candidate")
+        val managers = listOf(
+            com.timeleaf.data.network.PersonManagerDto(creator.id, "Creator", false),
+            com.timeleaf.data.network.PersonManagerDto(delegate.id, "Delegate", true),
+        )
+        assertEquals(listOf(candidate), availablePersonManagers(listOf(profile, creator, delegate, candidate, profile.copy(id = "child")), profile.id, managers))
+    }
+
+    @Test
     fun `only managed profiles without a login can be renamed or deleted`() {
         assertTrue(canEditManagedProfile(com.timeleaf.data.network.PersonDto("child", null, "Child", true)))
         org.junit.Assert.assertFalse(canEditManagedProfile(com.timeleaf.data.network.PersonDto("other", null, "Other", false)))

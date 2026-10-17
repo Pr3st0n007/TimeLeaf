@@ -8,6 +8,58 @@ import org.junit.Test
 
 class BackendCompatibilityTest {
     @Test
+    fun `profile details use the selected profile and skip protected requests after self revocation`() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val api = createApiClient(server.url("/").toString()) { null }
+            val profile = PersonDto("selected", null, "Selected", true)
+            server.enqueue(MockResponse().setBody("""{"data":[{"manager_id":"delegate","display_name":"Delegate","can_revoke":true}],"error":null}"""))
+            server.enqueue(MockResponse().setBody("""{"data":[{"recipient_id":"recipient","visibility":"busy"}],"error":null}"""))
+            val details = com.timeleaf.ui.settings.loadPersonManagementDetails(api, profile)
+            org.junit.Assert.assertEquals("selected", details.profileId)
+            org.junit.Assert.assertEquals(listOf(PersonManagerDto("delegate", "Delegate", true)), details.managers)
+            org.junit.Assert.assertEquals(listOf(PersonShareDto("recipient", "busy")), details.shares)
+            org.junit.Assert.assertEquals("/api/v1/people/selected/managers", server.takeRequest().path)
+            org.junit.Assert.assertEquals("/api/v1/people/selected/shares", server.takeRequest().path)
+            val revoked = com.timeleaf.ui.settings.loadPersonManagementDetails(api, profile.copy(can_manage = false))
+            org.junit.Assert.assertEquals("selected", revoked.profileId)
+            assertTrue(revoked.managers.isEmpty())
+            assertTrue(revoked.shares.isEmpty())
+            val removed = com.timeleaf.ui.settings.loadPersonManagementDetails(api, null)
+            assertTrue(removed.managers.isEmpty())
+            assertTrue(removed.shares.isEmpty())
+            org.junit.Assert.assertEquals(2, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `manager list and revocation use wrapped profile scoped contracts`() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val api = createApiClient(server.url("/").toString()) { null }
+            server.enqueue(MockResponse().setBody("""{"data":[{"manager_id":"creator","display_name":"Creator","can_revoke":false},{"manager_id":"delegate","display_name":"Delegate","can_revoke":true}],"error":null}"""))
+            org.junit.Assert.assertEquals(
+                listOf(PersonManagerDto("creator", "Creator", false), PersonManagerDto("delegate", "Delegate", true)),
+                api.getPersonManagers("profile").data,
+            )
+            val listRequest = server.takeRequest()
+            org.junit.Assert.assertEquals("GET", listRequest.method)
+            org.junit.Assert.assertEquals("/api/v1/people/profile/managers", listRequest.path)
+            server.enqueue(MockResponse().setBody("""{"data":{"deleted":true},"error":null}"""))
+            org.junit.Assert.assertEquals(true, api.removePersonManager("profile", "delegate").data?.get("deleted"))
+            val deleteRequest = server.takeRequest()
+            org.junit.Assert.assertEquals("DELETE", deleteRequest.method)
+            org.junit.Assert.assertEquals("/api/v1/people/profile/managers/delegate", deleteRequest.path)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun `profile and group mutations use wrapped modern contracts`() = runTest {
         val server = MockWebServer()
         server.start()
