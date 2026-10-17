@@ -13,9 +13,10 @@ interface AccessRow {
   private_note: string | null;
   response_status: string | null;
   reminder_offsets: number[];
+  managed_participants: string[];
 }
 
-export async function eventAccess(userId: string, events: DbEvent[]) {
+export async function eventAccess(userId: string, events: DbEvent[], includeManaged = true) {
   const sql = getDb();
   if (events.length === 0) return new Map<string, ReturnType<typeof resolveEventAccess> & { private_note: string; response_status: string | null; reminder_offsets: number[] }>();
   const rows = await sql<AccessRow[]>`
@@ -23,10 +24,7 @@ export async function eventAccess(userId: string, events: DbEvent[]) {
       COALESCE(ep.can_edit, FALSE) AS editor,
       (c.owner_id = ${userId} OR EXISTS (
         SELECT 1 FROM person_managers pm WHERE pm.manager_id = ${userId}
-          AND (pm.person_id = c.owner_id OR pm.person_id = e.created_by OR EXISTS (
-            SELECT 1 FROM event_attendees ea WHERE ea.event_id = COALESCE(e.parent_event_id, e.id)
-              AND ea.user_id = pm.person_id AND ea.response_status <> 'declined'
-          ))
+          AND (pm.person_id = c.owner_id OR pm.person_id = e.created_by)
       )) IS TRUE AS profile_manager,
       ea.id IS NOT NULL AS participant, ea.response_status,
       ARRAY_REMOVE(ARRAY[
@@ -40,7 +38,9 @@ export async function eventAccess(userId: string, events: DbEvent[]) {
           ))
       ), NULL) AS grants,
       ep.visibility AS ceiling, ep.private_note,
-      ARRAY(SELECT er.offset_min FROM event_reminders er WHERE er.event_id = e.id AND er.user_id = ${userId} ORDER BY er.offset_min) AS reminder_offsets
+      ARRAY(SELECT er.offset_min FROM event_reminders er WHERE er.event_id = e.id AND er.user_id = ${userId} ORDER BY er.offset_min) AS reminder_offsets,
+      ARRAY(SELECT managed.user_id FROM event_attendees managed JOIN person_managers pm ON pm.person_id = managed.user_id
+        WHERE managed.event_id = COALESCE(e.parent_event_id, e.id) AND pm.manager_id = ${userId}) AS managed_participants
     FROM events e JOIN calendars c ON c.id = e.calendar_id AND c.deleted_at IS NULL
     LEFT JOIN calendar_members cm ON cm.calendar_id = c.id AND cm.user_id = ${userId} AND cm.accepted_at IS NOT NULL
     LEFT JOIN group_members gm ON gm.group_id = c.group_id AND gm.person_id = ${userId} AND gm.accepted_at IS NOT NULL
@@ -48,16 +48,23 @@ export async function eventAccess(userId: string, events: DbEvent[]) {
     LEFT JOIN event_attendees ea ON ea.event_id = COALESCE(e.parent_event_id, e.id) AND ea.user_id = ${userId}
     WHERE e.id = ANY(${events.map((event) => event.id)}::uuid[])
   `;
+  const managedAccess = new Map<string, Map<string, { visibility: Visibility; canEdit: boolean }>>();
+  if (includeManaged) {
+    const managedIds = new Set(rows.flatMap((row) => row.managed_participants));
+    for (const personId of managedIds) managedAccess.set(personId, await eventAccess(personId, events, false));
+  }
   return new Map(rows.map((row) => [row.id, {
     ...resolveEventAccess({
       organizer: row.organizer, editor: row.editor, profileManager: row.profile_manager,
-      participant: row.participant, grants: row.grants, ceiling: row.ceiling ?? undefined,
+      participant: row.participant,
+      grants: [...row.grants, ...row.managed_participants.map((personId) => managedAccess.get(personId)?.get(row.id)?.visibility ?? 'none')],
+      ceiling: row.ceiling ?? undefined,
     }),
     private_note: row.private_note ?? '', response_status: row.response_status, reminder_offsets: row.reminder_offsets,
   }]));
 }
 
-export async function candidateEventsForPeople(personIds: string[], start: Date, end: Date, match: 'any' | 'all'): Promise<DbEvent[]> {
+export async function candidateEventsForPeople(userId: string, personIds: string[], start: Date, end: Date, match: 'any' | 'all'): Promise<DbEvent[]> {
   const sql = getDb();
   const required = match === 'all' ? new Set(personIds).size : 1;
   return sql<DbEvent[]>`
@@ -67,7 +74,21 @@ export async function candidateEventsForPeople(personIds: string[], start: Date,
         OR (e.recurrence_rule IS NOT NULL AND e.start_at < ${end} AND (e.recurrence_until IS NULL OR e.recurrence_until >= ${start})))
       AND (SELECT COUNT(DISTINCT ea.user_id) FROM event_attendees ea
         WHERE ea.event_id = COALESCE(e.parent_event_id, e.id)
-          AND ea.user_id = ANY(${personIds}::uuid[]) AND ea.response_status <> 'declined') >= ${required}
+          AND ea.user_id = ANY(${personIds}::uuid[]) AND ea.response_status <> 'declined'
+          AND (
+            ea.user_id = ${userId} OR e.created_by = ${userId} OR c.owner_id = ${userId}
+            OR EXISTS (SELECT 1 FROM person_managers pm WHERE pm.manager_id = ${userId}
+              AND pm.person_id IN (ea.user_id, e.created_by, c.owner_id))
+            OR EXISTS (SELECT 1 FROM person_shares ps WHERE ps.person_id = ea.user_id AND ps.recipient_id = ${userId} AND ps.visibility <> 'none')
+            OR EXISTS (SELECT 1 FROM event_permissions ep WHERE ep.event_id = COALESCE(e.parent_event_id, e.id) AND ep.person_id = ${userId} AND ep.can_edit)
+            OR (e.participants_visible AND (
+              EXISTS (SELECT 1 FROM event_permissions ep WHERE ep.event_id = COALESCE(e.parent_event_id, e.id) AND ep.person_id = ${userId} AND ep.visibility = 'full')
+              OR (c.default_visibility = 'full' AND (
+                EXISTS (SELECT 1 FROM calendar_members cm WHERE cm.calendar_id = c.id AND cm.user_id = ${userId} AND cm.accepted_at IS NOT NULL)
+                OR EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = c.group_id AND gm.person_id = ${userId} AND gm.accepted_at IS NOT NULL)
+              ))
+            ))
+          )) >= ${required}
     ORDER BY e.start_at, e.id
   `;
 }

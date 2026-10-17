@@ -35,16 +35,18 @@ export function aggregate(rows: repo.DbReaction[], viewerId: string): EventReact
 
 async function broadcastReactionChange(
   calendarId: string,
-  _eventId: string,
+  eventId: string,
   _rows: repo.DbReaction[],
 ) {
   try {
     const members = await listCalendarMembers(calendarId);
     for (const m of members) {
       if (!m.accepted_at) continue;
+      const canRead = await assertEventDetails(eventId, m.user_id).then(() => true).catch(() => false);
+      if (!canRead) continue;
       broadcastToUser(m.user_id, {
         type: 'reaction.changed',
-        payload: { action: 'invalidate' },
+        payload: { action: 'invalidate', event_id: eventId },
       });
     }
   } catch {

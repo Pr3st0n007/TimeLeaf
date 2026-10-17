@@ -130,7 +130,7 @@ async function expandAndProject(events: repo.DbEvent[], userId: string, start: s
 export async function listPeopleEvents(userId: string, personIds: string[], start: string, end: string, match: 'any' | 'all') {
   const visible = new Set((await listPeople(userId)).map((person) => person.id));
   if (personIds.some((id) => !visible.has(id))) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
-  const events = await accessRepo.candidateEventsForPeople(personIds, new Date(start), new Date(end), match);
+  const events = await accessRepo.candidateEventsForPeople(userId, personIds, new Date(start), new Date(end), match);
   return expandAndProject(events, userId, start, end);
 }
 
@@ -145,10 +145,12 @@ export async function getEvent(id: string, userId: string) {
 export async function listEventAttendees(eventId: string, userId: string) {
   const event = await getEvent(eventId, userId);
   const attendees = await repo.listAttendeesByEvent(event.parent_event_id ?? eventId);
+  const people = await listPeople(userId);
   if (!event.can_edit && (!event.participants_visible || event.visibility !== 'full')) {
-    return attendees.filter((attendee) => attendee.user_id === userId);
+    const managedIds = new Set(people.filter((person) => person.can_manage).map((person) => person.id));
+    return attendees.filter((attendee) => attendee.user_id === userId || managedIds.has(attendee.user_id));
   }
-  const visible = new Set((await listPeople(userId)).map((person) => person.id));
+  const visible = new Set(people.map((person) => person.id));
   return attendees.filter((attendee) => visible.has(attendee.user_id));
 }
 

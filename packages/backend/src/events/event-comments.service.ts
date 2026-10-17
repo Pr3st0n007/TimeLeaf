@@ -20,11 +20,13 @@ async function broadcastCommentEvent(
   payload: unknown,
 ) {
   try {
+    const eventId = (payload as { event_id?: string }).event_id;
+    if (!eventId) return;
     const members = await listCalendarMembers(calendarId);
     for (const m of members) {
       if (m.accepted_at) {
-        void payload;
-        broadcastToUser(m.user_id, { type, payload: { action: 'invalidate' } });
+        const canRead = await assertEventDetails(eventId, m.user_id).then(() => true).catch(() => false);
+        if (canRead) broadcastToUser(m.user_id, { type, payload: { action: 'invalidate', event_id: eventId } });
       }
     }
   } catch {
