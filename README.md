@@ -228,7 +228,7 @@ than unfiltered event/discussion content.
 
 Paths above are relative to `/api/v1`. Create-event requests accept
 `participant_ids` and `participants_visible`; responses expose `visibility` and
-`can_edit`. General instance-wide user search is not a member directory: partial
+`can_edit` and `can_manage_permissions`. General instance-wide user search is not a member directory: partial
 matches are limited to known people; exact usernames can be used for invitations.
 
 ### Development Database Reset
@@ -244,8 +244,9 @@ CREATE SCHEMA public;
 
 The canonical baseline is `infrastructure/postgres/init.sql`, executed by backend
 startup and integration tests. Historical files under `src/db/migrations` are not
-the bootstrap source. Android Room version 7 also rebuilds the old local cache
-destructively. Sync requests with `event_snapshot=true` return an authoritative
+the bootstrap source. Android Room version 7 rebuilt earlier local caches;
+version 8 adds offline participation fields while preserving version 7 records.
+Sync requests with `event_snapshot=true` return an authoritative
 visible event set, so Android can remove revoked records and replace redacted
 details, including previously dirty server-synced records. Unsynced local creates
 are preserved. Already downloaded information cannot be revoked while a device is
@@ -267,6 +268,38 @@ calendars, deduplication, delegated attendance and private participant views. It
 requires running development servers, Chromium (`pnpm exec playwright install
 --with-deps chromium`) and either an empty database or enabled self-registration.
 Integration tests reset the configured database; never point tests at production.
+
+### Android and Backend Compatibility
+
+The Android app and backend must both include the people/group architecture.
+A 404 on `/api/v1/people`, `/api/v1/groups` or `/api/v1/events/people` indicates
+an older backend or the wrong configured server address, not a missing Android
+screen. Starting a local dev server does not update an already-running Docker
+backend on the host's published port. Rebuild that backend without touching the
+database or its volumes:
+
+```bash
+docker compose -f infrastructure/docker-compose.yml up -d --build --no-deps backend
+```
+
+This assumes the database already uses the current baseline; do not reset a
+populated database just to replace an outdated backend image. An unauthenticated
+request to the new routes should return 401 rather than 404.
+
+Android surfaces an explicit compatibility message for these missing routes and
+rejects legacy sync responses without the authoritative snapshot flag. Gson does
+not apply Kotlin constructor defaults to omitted JSON fields: missing/null event
+visibility is treated as read-only occupied time, never as a grant to read details
+or edit. Event creation, refresh, SSE and detail loading share the same mapper.
+
+Native controls cover managed profiles and activation, group invitations and
+roles, personal shares, person filters, event participants, delegated attendance,
+private notes and organizer-controlled permissions. Personal calendar invitations
+use usernames. Group-calendar membership is managed through group endpoints.
+The event editor can add all currently accepted group members; the selected IDs
+are retained for offline replay. Replacing the APK preserves existing version 7
+offline records. No connected Android device is required for the unit suite, but
+on-device interaction and installation require an available emulator/device.
 
 ## API
 
