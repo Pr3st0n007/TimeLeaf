@@ -10,6 +10,12 @@ export const PersonSchema = z.object({
   can_release: z.boolean().optional(),
 });
 export type Person = z.infer<typeof PersonSchema>;
+export const PersonManagerSchema = z.object({
+  manager_id: z.string().uuid(),
+  display_name: z.string().min(1).max(120),
+  can_revoke: z.boolean(),
+});
+export type PersonManager = z.infer<typeof PersonManagerSchema>;
 export const CreatePersonSchema = z.object({ display_name: z.string().trim().min(1).max(120) }).strict();
 export const UpdatePersonSchema = CreatePersonSchema;
 export const GroupSchema = z.object({

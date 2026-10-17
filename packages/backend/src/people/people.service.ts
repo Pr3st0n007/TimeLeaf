@@ -99,10 +99,30 @@ export async function addManager(actorId: string, personId: string, managerId: s
   await assertManage(actorId, personId);
   await assertVisiblePerson(actorId, managerId);
   if (personId === managerId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Cannot manage self explicitly', 400);
-  if (!await repo.setManager(personId, managerId)) {
+  const result = await repo.setManager(personId, managerId, actorId);
+  if (result === 'forbidden') throw new AppError(ErrorCodes.FORBIDDEN, 'Person management required', 403);
+  if (result === 'invalid_manager') throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Manager must have a login', 400);
+  if (result === 'released') {
     throw new AppError(ErrorCodes.CONFLICT, 'The original creator was permanently released', 409);
   }
+  for (const userId of result.recipients) broadcastToUser(userId, { type: 'membership_changed', payload: {} });
   return { person_id: personId, manager_id: managerId };
+}
+
+export async function listManagers(actorId: string, personId: string) {
+  const result = await repo.listManagers(actorId, personId);
+  if (!result) throw new AppError(ErrorCodes.FORBIDDEN, 'Person management required', 403);
+  return result;
+}
+
+export async function removeManager(actorId: string, personId: string, managerId: string) {
+  const result = await repo.removeManager(actorId, personId, managerId);
+  if (result === 'forbidden') throw new AppError(ErrorCodes.FORBIDDEN, 'Person management required', 403);
+  if (result === 'not_found') throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Manager grant not found', 404);
+  if (result === 'creator') throw new AppError(ErrorCodes.CONFLICT, 'Use profile release to remove the original creator', 409);
+  if (result === 'last_manager') throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last manager of a profile without a login', 409);
+  for (const userId of result.recipients) broadcastToUser(userId, { type: 'membership_changed', payload: {} });
+  return { deleted: true };
 }
 
 export async function activatePerson(actorId: string, personId: string, username: string, password: string) {

@@ -32,6 +32,14 @@ export const peopleRoutes: FastifyPluginAsync = async (fastify) => {
     const body = PersonShareSchema.parse(request.body);
     return { data: await service.setShare(request.user.sub, id, body.recipient_id, body.visibility), error: null };
   });
+  fastify.get('/api/v1/people/:id/managers', async (request) => {
+    const { id } = IdSchema.parse(request.params);
+    return { data: await service.listManagers(request.user.sub, id), error: null };
+  });
+  fastify.delete('/api/v1/people/:id/managers/:managerId', async (request) => {
+    const { id, managerId } = z.object({ id: z.string().uuid(), managerId: z.string().uuid() }).parse(request.params);
+    return { data: await service.removeManager(request.user.sub, id, managerId), error: null };
+  });
   fastify.post('/api/v1/people/:id/managers', async (request) => {
     const { id } = IdSchema.parse(request.params);
     const body = z.object({ manager_id: z.string().uuid() }).strict().parse(request.body);

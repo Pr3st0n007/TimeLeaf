@@ -1,7 +1,10 @@
 import { getDb } from '../db/index.js';
 import { personalCalendarName } from '../calendars/personal-calendar.js';
+import { listCalendarsForUser } from '../calendars/calendars.repo.js';
+import { eventAccess } from '../events/event-access.repo.js';
+import type { DbEvent } from '../events/events.repo.js';
 import type postgres from 'postgres';
-import type { Person, Group, GroupMember, Visibility } from '@timeleaf/shared';
+import type { Person, PersonManager, Group, GroupMember, Visibility } from '@timeleaf/shared';
 
 async function updateGroupCalendarAccess(tx: postgres.TransactionSql, groupId: string, personId: string, restore: boolean) {
   const [person] = await tx<{ user_id: string | null }[]>`SELECT user_id FROM persons WHERE id = ${personId}`;
@@ -352,15 +355,96 @@ export async function setShare(personId: string, recipientId: string, visibility
   return row;
 }
 
-export async function setManager(personId: string, managerId: string) {
-  const sql = getDb();
-  return sql.begin(async (tx) => {
-    const [person] = await tx<{ created_by: string | null; creator_released_at: Date | null }[]>`
-      SELECT created_by, creator_released_at FROM persons WHERE id = ${personId} AND deleted_at IS NULL FOR UPDATE
+async function lockManagedPerson(tx: postgres.TransactionSql, actorId: string, personId: string) {
+  const [person] = await tx<{ user_id: string | null; created_by: string | null; creator_released_at: Date | null }[]>`
+    SELECT user_id, created_by, creator_released_at FROM persons
+    WHERE id = ${personId} AND deleted_at IS NULL FOR UPDATE
+  `;
+  if (!person) return null;
+  const [manager] = await tx`SELECT manager_id FROM person_managers WHERE person_id = ${personId} AND manager_id = ${actorId}`;
+  return personId === actorId || manager ? person : null;
+}
+
+export async function listManagers(actorId: string, personId: string): Promise<PersonManager[] | null> {
+  return getDb().begin(async (tx) => {
+    const person = await lockManagedPerson(tx, actorId, personId);
+    if (!person) return null;
+    return tx<PersonManager[]>`
+      SELECT pm.manager_id, u.display_name,
+        (pm.manager_id IS DISTINCT FROM ${person.created_by}::uuid
+          AND (${person.user_id}::uuid IS NOT NULL OR (SELECT COUNT(*) FROM person_managers other
+            JOIN users manager ON manager.id = other.manager_id WHERE other.person_id = ${personId}) > 1)) AS can_revoke
+      FROM person_managers pm JOIN users u ON u.id = pm.manager_id
+      WHERE pm.person_id = ${personId} ORDER BY u.display_name, pm.manager_id
     `;
-    if (person?.creator_released_at && person.created_by === managerId) return false;
+  });
+}
+
+export async function setManager(personId: string, managerId: string, actorId: string) {
+  return getDb().begin(async (tx) => {
+    const person = await lockManagedPerson(tx, actorId, personId);
+    if (!person) return 'forbidden' as const;
+    if (person.creator_released_at && person.created_by === managerId) return 'released' as const;
+    const [target] = await tx`SELECT p.id FROM persons p JOIN users u ON u.id = p.user_id
+      WHERE p.id = ${managerId} AND p.deleted_at IS NULL`;
+    if (!target) return 'invalid_manager' as const;
+    const recipients = await lifecycleRecipients(tx, personId, null);
     await tx`INSERT INTO person_managers (person_id, manager_id) VALUES (${personId}, ${managerId}) ON CONFLICT DO NOTHING`;
-    return true;
+    await tx`DELETE FROM calendar_access_revocations WHERE user_id = ${managerId}
+      AND calendar_id IN (SELECT id FROM calendars WHERE owner_id = ${personId} AND deleted_at IS NULL)`;
+    await tx`UPDATE events SET updated_at = now() WHERE created_by = ${personId}
+      OR calendar_id IN (SELECT id FROM calendars WHERE owner_id = ${personId})
+      OR COALESCE(parent_event_id, id) IN (SELECT event_id FROM event_attendees WHERE user_id = ${personId})`;
+    return { recipients: [...new Set([...recipients, managerId])] };
+  });
+}
+
+export async function removeManager(actorId: string, personId: string, managerId: string) {
+  return getDb().begin(async (tx) => {
+    const person = await lockManagedPerson(tx, actorId, personId);
+    if (!person) return 'forbidden' as const;
+    const managers = await tx<{ manager_id: string; login_backed: boolean }[]>`
+      SELECT pm.manager_id, EXISTS (SELECT 1 FROM users u WHERE u.id = pm.manager_id) AS login_backed
+      FROM person_managers pm WHERE pm.person_id = ${personId}`;
+    if (!managers.some((manager) => manager.manager_id === managerId)) return 'not_found' as const;
+    if (managerId === person.created_by) return 'creator' as const;
+    if (!person.user_id && managers.some((manager) => manager.manager_id === managerId && manager.login_backed)
+      && managers.filter((manager) => manager.login_backed).length <= 1) return 'last_manager' as const;
+    const recipients = await lifecycleRecipients(tx, personId, null);
+    const events = await tx<DbEvent[]>`SELECT e.* FROM events e JOIN calendars c ON c.id = e.calendar_id
+      WHERE c.deleted_at IS NULL AND e.deleted_at IS NULL AND (c.owner_id = ${personId} OR e.created_by = ${personId}
+        OR COALESCE(e.parent_event_id, e.id) IN (SELECT event_id FROM event_attendees WHERE user_id = ${personId}))`;
+    const before = await eventAccess(managerId, events, true, tx);
+    await tx`DELETE FROM person_managers WHERE person_id = ${personId} AND manager_id = ${managerId}`;
+    const after = await eventAccess(managerId, events, true, tx);
+    const lostEvents = events.filter((event) => before.get(event.id)?.visibility !== 'none' && after.get(event.id)?.visibility === 'none').map((event) => event.id);
+    const lostDetails = events.filter((event) => before.get(event.id)?.visibility === 'full' && after.get(event.id)?.visibility !== 'full').map((event) => event.id);
+    const staleEvents = [...new Set([...lostEvents, ...lostDetails])];
+    const calendars = await tx<{ id: string; shared: boolean }[]>`
+      SELECT c.id, EXISTS (SELECT 1 FROM person_shares ps WHERE ps.person_id = c.owner_id
+        AND ps.recipient_id = ${managerId} AND ps.visibility <> 'none') AS shared
+      FROM calendars c WHERE c.owner_id = ${personId} AND c.deleted_at IS NULL`;
+    const retained = new Set((await listCalendarsForUser(managerId, tx)).map((calendar) => calendar.id));
+    const lostCalendars = calendars.filter((calendar) => !retained.has(calendar.id)).map((calendar) => calendar.id);
+    const revokedCalendars = calendars.filter((calendar) => !retained.has(calendar.id) && !calendar.shared
+      && !events.some((event) => event.calendar_id === calendar.id && after.get(event.id)?.visibility !== 'none')).map((calendar) => calendar.id);
+    if (revokedCalendars.length) await tx`
+      INSERT INTO calendar_access_revocations (calendar_id, user_id, revoked_at)
+      SELECT id, ${managerId}, now() FROM calendars WHERE id = ANY(${revokedCalendars}::uuid[])
+      ON CONFLICT (calendar_id, user_id) DO UPDATE SET revoked_at = now()`;
+    await tx`UPDATE users u SET
+      default_event_calendar_id = CASE WHEN u.default_event_calendar_id = ANY(${lostCalendars}::uuid[]) THEN personal.id ELSE u.default_event_calendar_id END,
+      default_task_calendar_id = CASE WHEN u.default_task_calendar_id = ANY(${lostCalendars}::uuid[]) THEN personal.id ELSE u.default_task_calendar_id END,
+      default_memo_calendar_id = CASE WHEN u.default_memo_calendar_id = ANY(${lostCalendars}::uuid[]) THEN personal.id ELSE u.default_memo_calendar_id END,
+      updated_at = now()
+      FROM calendars personal WHERE personal.personal_user_id = u.id AND personal.deleted_at IS NULL AND u.id = ${managerId}`;
+    await tx`DELETE FROM event_reminders WHERE user_id = ${managerId} AND event_id = ANY(${staleEvents}::uuid[])`;
+    await tx`DELETE FROM notifications WHERE user_id = ${managerId} AND (
+      (reference_type = 'event' AND reference_id = ANY(${staleEvents}::uuid[]))
+      OR (reference_type = 'calendar' AND reference_id = ANY(${lostCalendars}::uuid[]))
+      OR (reference_type = 'task' AND reference_id IN (SELECT id FROM tasks WHERE calendar_id = ANY(${lostCalendars}::uuid[]))))`;
+    await tx`UPDATE events SET updated_at = now() WHERE id = ANY(${events.map((event) => event.id)}::uuid[])`;
+    return { recipients: [...new Set([...recipients, managerId])] };
   });
 }
 

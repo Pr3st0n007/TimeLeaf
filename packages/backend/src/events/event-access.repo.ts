@@ -1,6 +1,7 @@
 import { getDb } from '../db/index.js';
 import { resolveEventAccess, type Visibility } from './event-policy.js';
 import type { DbEvent } from './events.repo.js';
+import type postgres from 'postgres';
 
 interface AccessRow {
   id: string;
@@ -17,8 +18,7 @@ interface AccessRow {
   revoked: boolean;
 }
 
-export async function eventAccess(userId: string, events: DbEvent[], includeManaged = true) {
-  const sql = getDb();
+export async function eventAccess(userId: string, events: DbEvent[], includeManaged = true, sql: postgres.Sql | postgres.TransactionSql = getDb()) {
   if (events.length === 0) return new Map<string, ReturnType<typeof resolveEventAccess> & { private_note: string; response_status: string | null; reminder_offsets: number[]; canManagePermissions: boolean }>();
   const rows = await sql<AccessRow[]>`
     SELECT e.id, e.created_by = ${userId} AS organizer,
@@ -53,7 +53,7 @@ export async function eventAccess(userId: string, events: DbEvent[], includeMana
   const managedAccess = new Map<string, Map<string, { visibility: Visibility; canEdit: boolean }>>();
   if (includeManaged) {
     const managedIds = new Set(rows.flatMap((row) => row.managed_participants));
-    for (const personId of managedIds) managedAccess.set(personId, await eventAccess(personId, events, false));
+    for (const personId of managedIds) managedAccess.set(personId, await eventAccess(personId, events, false, sql));
   }
   return new Map(rows.map((row) => {
     const access = resolveEventAccess({

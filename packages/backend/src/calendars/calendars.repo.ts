@@ -1,4 +1,5 @@
 import { getDb } from '../db/index.js';
+import type postgres from 'postgres';
 
 export interface DbCalendar {
   id: string;
@@ -30,8 +31,7 @@ export interface DbCalendarMember {
   updated_at: Date;
 }
 
-export async function listCalendarsForUser(userId: string): Promise<DbCalendar[]> {
-  const sql = getDb();
+export async function listCalendarsForUser(userId: string, sql: postgres.Sql | postgres.TransactionSql = getDb()): Promise<DbCalendar[]> {
   return sql<DbCalendar[]>`
     SELECT c.*, CASE WHEN cm.role = 'owner' OR c.owner_id = ${userId}
       OR pm.manager_id IS NOT NULL OR gm.role = 'admin' THEN 'owner' ELSE 'member' END AS role
