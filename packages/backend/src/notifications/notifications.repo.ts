@@ -202,10 +202,6 @@ export async function listEventRemindersForDispatch(): Promise<DbDueEventReminde
       e.recurrence_exceptions
     FROM event_reminders er
     JOIN events e ON e.id = er.event_id AND e.deleted_at IS NULL
-    JOIN calendar_members cm
-      ON cm.calendar_id = e.calendar_id
-      AND cm.user_id = er.user_id
-      AND cm.accepted_at IS NOT NULL
     WHERE er.sent_at IS NULL OR e.recurrence_rule IS NOT NULL
   `;
 }

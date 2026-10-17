@@ -3,6 +3,8 @@ import * as repo from './calendars.repo.js';
 import { findUserByUsername } from '../auth/auth.repo.js';
 import { normalizeUsername } from '../auth/auth.service.js';
 import { createAndDispatch } from '../notifications/notifications.service.js';
+import { assertGroup, assertManage } from '../people/people.service.js';
+import { getDb } from '../db/index.js';
 
 export async function listCalendars(userId: string) {
   return repo.listCalendarsForUser(userId);
@@ -17,6 +19,9 @@ export async function getCalendar(id: string, userId: string) {
 }
 
 export async function createCalendar(userId: string, params: {
+  owner_id?: string;
+  group_id?: string;
+  default_visibility?: string;
   name: string;
   color?: string;
   description?: string | null;
@@ -24,8 +29,12 @@ export async function createCalendar(userId: string, params: {
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
 }) {
+  if (params.group_id) await assertGroup(userId, params.group_id, true);
+  else await assertManage(userId, params.owner_id ?? userId);
   const calendar = await repo.createCalendar({
-    owner_id: userId,
+    owner_id: params.group_id ? null : params.owner_id ?? userId,
+    group_id: params.group_id,
+    default_visibility: params.default_visibility,
     name: params.name,
     color: params.color ?? '#2E6F40',
     description: params.description ?? null,
@@ -33,7 +42,7 @@ export async function createCalendar(userId: string, params: {
     default_event_duration_minutes: params.default_event_duration_minutes ?? 60,
     default_event_start_hour: params.default_event_start_hour ?? 12,
   });
-  await repo.addCalendarMember({
+  if (!params.group_id && (!params.owner_id || params.owner_id === userId)) await repo.addCalendarMember({
     calendar_id: calendar.id,
     user_id: userId,
     role: 'owner',
@@ -43,6 +52,7 @@ export async function createCalendar(userId: string, params: {
 }
 
 export async function updateCalendar(id: string, params: {
+  default_visibility?: string;
   name?: string;
   color?: string;
   description?: string | null;
@@ -51,6 +61,7 @@ export async function updateCalendar(id: string, params: {
 }) {
   const updated = await repo.updateCalendar(id, params);
   if (!updated) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
+  if (params.default_visibility !== undefined) await getDb()`UPDATE events SET updated_at = now() WHERE calendar_id = ${id}`;
   return updated;
 }
 
@@ -59,6 +70,8 @@ export async function deleteCalendar(id: string) {
 }
 
 export async function inviteUser(calendarId: string, username: string, role: 'owner' | 'member' = 'member') {
+  const calendar = await repo.findCalendarById(calendarId);
+  if (calendar?.group_id) throw new AppError(ErrorCodes.FORBIDDEN, 'Manage membership through the calendar group', 403);
   const user = await findUserByUsername(normalizeUsername(username));
   if (!user) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'User not found', 404);
   const existing = await repo.findMemberByCalendarAndUser(calendarId, user.id);
@@ -85,7 +98,7 @@ export async function listMembers(calendarId: string, requestingUserId: string) 
   const calendar = await repo.findCalendarById(calendarId);
   if (!calendar) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
   const members = await repo.listCalendarMembers(calendarId);
-  return { calendar, members };
+  return { calendar: { ...calendar, role: member.role }, members };
 }
 
 export async function updateMemberRole(calendarId: string, memberId: string, role: 'owner' | 'member', requestingUserId: string) {

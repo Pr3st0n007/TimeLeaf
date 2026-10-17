@@ -1,6 +1,20 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import * as repo from './notifications.repo.js';
 import { dispatchPushToUser } from './ntfy.js';
+import { getEvent } from '../events/events.service.js';
+
+export async function projectNotifications(notifications: repo.DbNotification[], userId: string) {
+  const projected = [];
+  for (const notification of notifications) {
+    if (notification.reference_type !== 'event') {
+      projected.push(notification);
+      continue;
+    }
+    const event = await getEvent(notification.reference_id, userId).catch(() => null);
+    if (event) projected.push({ ...notification, payload: { title: event.title } });
+  }
+  return projected;
+}
 
 const NOTIFICATION_MESSAGES: Record<string, { title: string; message: string }> = {
   invite: { title: 'Calendar Invite', message: 'You have been invited to a shared calendar' },
@@ -11,13 +25,15 @@ const NOTIFICATION_MESSAGES: Record<string, { title: string; message: string }> 
 const DEFAULT_NOTIFICATION_MESSAGE = { title: 'TimeLeaf', message: 'You have a new notification' };
 
 export async function listNotifications(userId: string) {
-  return repo.listNotifications(userId);
+  return projectNotifications(await repo.listNotifications(userId), userId);
 }
 
 export async function markRead(id: string, userId: string) {
   const notification = await repo.markNotificationRead(id, userId);
   if (!notification) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Notification not found', 404);
-  return notification;
+  const [projected] = await projectNotifications([notification], userId);
+  if (!projected) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Notification not found', 404);
+  return projected;
 }
 
 export async function createAndDispatch(params: Parameters<typeof repo.createNotification>[0]): Promise<Awaited<ReturnType<typeof repo.createNotification>>> {

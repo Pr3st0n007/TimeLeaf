@@ -25,6 +25,12 @@ export async function listPeople(actorId: string): Promise<Person[]> {
       OR EXISTS (SELECT 1 FROM person_managers pm WHERE pm.person_id = p.id AND pm.manager_id = ${actorId})
       OR EXISTS (SELECT 1 FROM person_shares ps WHERE ps.person_id = p.id AND ps.recipient_id = ${actorId} AND ps.visibility <> 'none')
       OR EXISTS (
+        SELECT 1 FROM calendar_members mine JOIN calendar_members theirs ON theirs.calendar_id = mine.calendar_id
+        JOIN calendars c ON c.id = mine.calendar_id AND c.deleted_at IS NULL
+        WHERE mine.user_id = ${actorId} AND theirs.user_id = p.id
+          AND mine.accepted_at IS NOT NULL AND theirs.accepted_at IS NOT NULL
+      )
+      OR EXISTS (
         SELECT 1 FROM group_members mine
         JOIN group_members theirs ON theirs.group_id = mine.group_id
         JOIN groups g ON g.id = mine.group_id AND g.deleted_at IS NULL
@@ -131,4 +137,27 @@ export async function activatePerson(personId: string, username: string, passwor
       VALUES (${personId}, ${username}, ${passwordHash}, ${person.display_name}) RETURNING id, username`;
     return user;
   });
+}
+
+export async function changeGroupMember(groupId: string, memberId: string, role: 'admin' | 'member' | null, actorId: string) {
+  const sql = getDb();
+  return sql.begin(async (tx) => {
+    await tx`SELECT id FROM groups WHERE id = ${groupId} AND deleted_at IS NULL FOR UPDATE`;
+    const [actor] = await tx`SELECT role FROM group_members WHERE group_id = ${groupId} AND person_id = ${actorId} AND accepted_at IS NOT NULL`;
+    const [target] = await tx`SELECT id, person_id, role, accepted_at FROM group_members WHERE group_id = ${groupId} AND id = ${memberId}`;
+    if (!actor || !target || (actor.role !== 'admin' && !(role === null && target.person_id === actorId))) return 'not_found';
+    if (target.role === 'admin' && target.accepted_at && role !== 'admin') {
+      const [count] = await tx`SELECT COUNT(*)::int AS total FROM group_members WHERE group_id = ${groupId} AND role = 'admin' AND accepted_at IS NOT NULL`;
+      if (count.total <= 1) return 'last_admin';
+    }
+    if (role === null) await tx`DELETE FROM group_members WHERE id = ${memberId}`;
+    else await tx`UPDATE group_members SET role = ${role}, updated_at = now() WHERE id = ${memberId}`;
+    return 'ok';
+  });
+}
+
+export async function touchPersonEvents(personId: string) {
+  const sql = getDb();
+  await sql`UPDATE events SET updated_at = now() WHERE calendar_id IN (SELECT id FROM calendars WHERE owner_id = ${personId})
+    OR id IN (SELECT event_id FROM event_attendees WHERE user_id = ${personId})`;
 }

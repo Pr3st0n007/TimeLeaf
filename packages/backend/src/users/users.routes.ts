@@ -34,7 +34,7 @@ export const usersRoutes: FastifyPluginAsync = async (fastify) => {
   // GET /api/v1/users/search?query=...
   fastify.get<{ Querystring: { query?: string } }>('/api/v1/users/search', async (request, reply) => {
     try {
-      const users = await service.searchUsers(request.query.query ?? '');
+      const users = await service.searchUsers(request.user.sub, request.query.query ?? '');
       return reply.send({ data: { items: users }, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });

@@ -25,6 +25,11 @@ describe('Event access policy', () => {
       .toEqual({ visibility: 'title', canEdit: false });
   });
 
+  it('allows an explicit event exception without a general sharing grant', () => {
+    expect(resolveEventAccess({ ...base, ceiling: 'title' }))
+      .toEqual({ visibility: 'title', canEdit: false });
+  });
+
   it.each(['organizer', 'editor', 'profileManager'] as const)('preserves explicit %s rights', (role) => {
     expect(resolveEventAccess({ ...base, [role]: true, ceiling: 'none' }))
       .toEqual({ visibility: 'full', canEdit: true });

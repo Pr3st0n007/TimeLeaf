@@ -35,6 +35,11 @@ export const EventSchema = z.object({
   parent_event_id: z.string().uuid().nullable(),
   status: EventStatusSchema.default("confirmed"),
   pinned: z.boolean().default(false),
+  participants_visible: z.boolean().default(false),
+  can_edit: z.boolean().optional(),
+  visibility: z.enum(['busy', 'title', 'full']).optional(),
+  response_status: z.enum(['accepted', 'declined', 'tentative', 'pending']).nullable().optional(),
+  private_note: z.string().optional(),
   reminder_offsets: ReminderOffsetsSchema.default([]),
   version: z.number().int().positive(),
   created_at: z.string().datetime(),
@@ -43,6 +48,8 @@ export const EventSchema = z.object({
 });
 
 export const CreateEventSchema = z.object({
+  participant_ids: z.array(z.string().uuid()).max(100).optional(),
+  participants_visible: z.boolean().optional(),
   calendar_id: z.string().uuid(),
   title: z.string().min(1).max(200),
   description: z.string().optional().nullable(),
@@ -60,6 +67,7 @@ export const CreateEventSchema = z.object({
 }).superRefine(addEndAfterStartIssue);
 
 export const UpdateEventSchema = z.object({
+  participants_visible: z.boolean().optional(),
   /** When provided and different from the current value, moves the event
    *  to a different calendar. The user must be an accepted member of both
    *  the source and the target calendar. */

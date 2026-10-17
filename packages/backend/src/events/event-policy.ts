@@ -13,7 +13,8 @@ export interface EventAccess {
 export function resolveEventAccess(access: EventAccess) {
   const canEdit = access.organizer || access.editor || access.profileManager;
   if (canEdit) return { visibility: 'full' as Visibility, canEdit };
-  const granted = Math.max(0, ...access.grants.map((grant) => VISIBILITY_LEVELS.indexOf(grant)));
+  const granted = Math.max(0, ...access.grants.map((grant) => VISIBILITY_LEVELS.indexOf(grant)),
+    access.ceiling === undefined ? 0 : VISIBILITY_LEVELS.indexOf(access.ceiling));
   const capped = access.ceiling === undefined
     ? granted
     : Math.min(granted, VISIBILITY_LEVELS.indexOf(access.ceiling));

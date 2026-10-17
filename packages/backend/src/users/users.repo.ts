@@ -68,14 +68,14 @@ export async function updateUser(
   return rows[0] ?? null;
 }
 
-export async function searchUsers(query: string, limit = 10): Promise<DbUserPublic[]> {
+export async function searchUsers(query: string, visibleIds: string[], limit = 10): Promise<DbUserPublic[]> {
   const sql = getDb();
   const needle = query.toLowerCase();
   return sql<DbUserPublic[]>`
     SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
         language, date_format, time_format, week_start, created_at, updated_at
     FROM users
-    WHERE (
+    WHERE (id = ANY(${visibleIds}::uuid[]) OR lower(username) = ${needle}) AND (
       strpos(lower(display_name), ${needle}) > 0
       OR strpos(lower(username), ${needle}) > 0
     )

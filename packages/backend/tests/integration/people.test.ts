@@ -15,7 +15,7 @@ async function actor() {
   return { ...user, token: await loginAndGetToken(app, user.username, user.password) };
 }
 
-function call(token: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, payload?: object) {
+function call(token: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, payload?: object) {
   return app.inject({ method, url: `/api/v1${url}`, headers: { authorization: `Bearer ${token}` }, payload });
 }
 
@@ -57,5 +57,12 @@ describe('People and group boundaries', () => {
     expect((await call(owner.token, 'GET', `/people/${member.id}/shares`)).statusCode).toBe(403);
     expect((await call(member.token, 'POST', `/groups/${group.id}/members`, { person_id: owner.id })).statusCode).toBe(404);
     expect((await call(member.token, 'POST', '/groups', { name: '' })).statusCode).toBe(400);
+    const members = (await call(owner.token, 'GET', `/groups/${group.id}/members`)).json().data;
+    const ownerMembership = members.find((entry: { person_id: string }) => entry.person_id === owner.id);
+    const memberMembership = members.find((entry: { person_id: string }) => entry.person_id === member.id);
+    expect((await call(owner.token, 'DELETE', `/groups/${group.id}/members/${ownerMembership.id}`)).statusCode).toBe(409);
+    expect((await call(owner.token, 'PATCH', `/groups/${group.id}/members/${memberMembership.id}`, { role: 'admin' })).statusCode).toBe(200);
+    expect((await call(owner.token, 'DELETE', `/groups/${group.id}/members/${ownerMembership.id}`)).statusCode).toBe(200);
+    expect((await call(owner.token, 'GET', `/groups/${group.id}/members`)).statusCode).toBe(404);
   });
 });

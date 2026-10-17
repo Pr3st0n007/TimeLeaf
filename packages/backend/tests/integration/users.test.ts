@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
-import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
 import { createAndLoginTestUser, loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
@@ -155,6 +155,7 @@ describe('GET /api/v1/users/search', () => {
   it("treats percent, underscore, and the escape character as literal search input", async () => {
     const searcher = await createTestUser({ display_name: "Search User" });
     const matching = await createTestUser({ display_name: "literal%_\\name" });
+    await getTestDb()`INSERT INTO person_shares (person_id, recipient_id, visibility) VALUES (${matching.id}, ${searcher.id}, 'title')`;
     await createTestUser({ display_name: "literalZZname" });
     const token = await loginAndGetToken(app, searcher.username, searcher.password);
 

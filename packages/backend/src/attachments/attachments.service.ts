@@ -6,8 +6,8 @@ import type { Readable } from 'node:stream';
 
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import { config } from '../config.js';
-import { findEventById } from '../events/events.repo.js';
 import { findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
+import { assertEventDetails } from '../events/events.service.js';
 import * as repo from './attachments.repo.js';
 import type { DbEventAttachment } from './attachments.repo.js';
 
@@ -100,15 +100,7 @@ function resolveStoragePath(storageKey: string): string {
 }
 
 async function assertCalendarMember(eventId: string, userId: string) {
-  const event = await findEventById(eventId);
-  if (!event) {
-    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
-  }
-  const member = await findMemberByCalendarAndUser(event.calendar_id, userId);
-  if (!member || !member.accepted_at) {
-    throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
-  }
-  return event;
+  return assertEventDetails(eventId, userId);
 }
 
 export interface UploadInput {

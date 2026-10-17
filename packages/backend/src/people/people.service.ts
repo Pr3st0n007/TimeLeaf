@@ -2,6 +2,7 @@ import argon2 from 'argon2';
 import { AppError, ErrorCodes, type Visibility } from '@timeleaf/shared';
 import * as repo from './people.repo.js';
 import { findUserByUsername } from '../auth/auth.repo.js';
+import { broadcastToUser } from '../sync/sse.js';
 
 export const listPeople = repo.listPeople;
 export const listGroups = repo.listGroups;
@@ -56,7 +57,10 @@ export async function setShare(actorId: string, personId: string, recipientId: s
   await assertManage(actorId, personId);
   await assertVisiblePerson(actorId, recipientId);
   if (personId === recipientId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Cannot share with self', 400);
-  return repo.setShare(personId, recipientId, visibility);
+  const result = await repo.setShare(personId, recipientId, visibility);
+  await repo.touchPersonEvents(personId);
+  broadcastToUser(recipientId, { type: 'calendar_event_updated', payload: { action: 'invalidate' } });
+  return result;
 }
 
 export async function addManager(actorId: string, personId: string, managerId: string) {
@@ -80,4 +84,13 @@ export async function activatePerson(actorId: string, personId: string, username
     if ((error as { code?: string }).code === '23505') throw new AppError(ErrorCodes.CONFLICT, 'Username already exists', 409);
     throw error;
   }
+}
+
+export async function changeGroupMember(actorId: string, groupId: string, memberId: string, role: 'admin' | 'member' | null) {
+  const members = await groupMembers(actorId, groupId);
+  const result = await repo.changeGroupMember(groupId, memberId, role, actorId);
+  if (result === 'last_admin') throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last group admin', 409);
+  if (result === 'not_found') throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Member not found', 404);
+  for (const member of members) broadcastToUser(member.person_id, { type: 'membership_changed', payload: {} });
+  return { message: 'Membership updated' };
 }

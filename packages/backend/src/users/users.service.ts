@@ -1,6 +1,7 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import type { DateFormat, Language, TimeFormat, WeekStart } from '@timeleaf/shared';
 import * as repo from './users.repo.js';
+import { listPeople } from '../people/people.repo.js';
 
 export async function getMe(userId: string) {
   const user = await repo.findUserById(userId);
@@ -26,9 +27,12 @@ export async function updateMe(
   return updated;
 }
 
-export async function searchUsers(query: string) {
+export async function searchUsers(userId: string, query: string) {
   if (!query || query.trim().length < 2) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Query must be at least 2 characters', 422);
   }
-  return repo.searchUsers(query.trim(), 10);
+  const visibleIds = (await listPeople(userId)).map((person) => person.id);
+  const users = await repo.searchUsers(query.trim(), visibleIds, 10);
+  return users.map((user) => ({ id: user.id, username: user.username, display_name: user.display_name,
+    email: user.id === userId ? user.email : null, avatar_url: user.avatar_url }));
 }

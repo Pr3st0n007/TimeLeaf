@@ -1,8 +1,9 @@
 import { AppError, ErrorCodes, type EventReactionAggregate } from '@timeleaf/shared';
 import * as repo from './event-reactions.repo.js';
 import * as eventRepo from './events.repo.js';
-import { findMemberByCalendarAndUser, listCalendarMembers } from '../calendars/calendars.repo.js';
+import { listCalendarMembers } from '../calendars/calendars.repo.js';
 import { broadcastToUser } from '../sync/sse.js';
+import { assertEventDetails } from './events.service.js';
 
 const MAX_USERS_PER_AGGREGATE = 20;
 
@@ -10,14 +11,6 @@ async function loadEventOrThrow(eventId: string) {
   const event = await eventRepo.findEventById(eventId);
   if (!event) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
   return event;
-}
-
-async function assertCalendarMember(calendarId: string, userId: string) {
-  const member = await findMemberByCalendarAndUser(calendarId, userId);
-  if (!member || !member.accepted_at) {
-    throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
-  }
-  return member;
 }
 
 /**
@@ -42,8 +35,8 @@ export function aggregate(rows: repo.DbReaction[], viewerId: string): EventReact
 
 async function broadcastReactionChange(
   calendarId: string,
-  eventId: string,
-  rows: repo.DbReaction[],
+  _eventId: string,
+  _rows: repo.DbReaction[],
 ) {
   try {
     const members = await listCalendarMembers(calendarId);
@@ -51,7 +44,7 @@ async function broadcastReactionChange(
       if (!m.accepted_at) continue;
       broadcastToUser(m.user_id, {
         type: 'reaction.changed',
-        payload: { eventId, aggregate: aggregate(rows, m.user_id) },
+        payload: { action: 'invalidate' },
       });
     }
   } catch {
@@ -60,15 +53,14 @@ async function broadcastReactionChange(
 }
 
 export async function listReactions(eventId: string, userId: string): Promise<EventReactionAggregate[]> {
-  const event = await loadEventOrThrow(eventId);
-  await assertCalendarMember(event.calendar_id, userId);
+  await assertEventDetails(eventId, userId);
   const rows = await repo.listReactionsForEvent(eventId);
   return aggregate(rows, userId);
 }
 
 export async function addReaction(eventId: string, userId: string, emoji: string): Promise<EventReactionAggregate[]> {
   const event = await loadEventOrThrow(eventId);
-  await assertCalendarMember(event.calendar_id, userId);
+  await assertEventDetails(eventId, userId);
   await repo.addReaction(eventId, userId, emoji);
   const rows = await repo.listReactionsForEvent(eventId);
   void broadcastReactionChange(event.calendar_id, eventId, rows);
@@ -77,7 +69,7 @@ export async function addReaction(eventId: string, userId: string, emoji: string
 
 export async function removeReaction(eventId: string, userId: string, emoji: string): Promise<EventReactionAggregate[]> {
   const event = await loadEventOrThrow(eventId);
-  await assertCalendarMember(event.calendar_id, userId);
+  await assertEventDetails(eventId, userId);
   await repo.removeReaction(eventId, userId, emoji);
   const rows = await repo.listReactionsForEvent(eventId);
   void broadcastReactionChange(event.calendar_id, eventId, rows);

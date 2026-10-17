@@ -285,9 +285,10 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
       headers: { authorization: ["Bearer", ownerToken].join(" ") },
     });
     expect(list.statusCode).toBe(200);
-    expect(JSON.parse(list.body).data).toEqual([
+    expect(JSON.parse(list.body).data).toEqual(expect.arrayContaining([
       expect.objectContaining({ user_id: member.id, response_status: "pending" }),
-    ]);
+      expect.objectContaining({ user_id: owner.id, response_status: "accepted" }),
+    ]));
 
     const ownResponse = await app.inject({
       method: "PATCH",
@@ -302,7 +303,7 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
       url: `/api/v1/events/${eventId}/attendees`,
       headers: { authorization: ["Bearer", outsiderToken].join(" ") },
     });
-    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.statusCode).toBe(404);
   });
 
   it("returns a conflict for a stale scoped recurring event edit", async () => {
