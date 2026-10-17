@@ -1,4 +1,7 @@
 import { getDb } from '../db/index.js';
+import type postgres from 'postgres';
+
+type TaskDatabase = ReturnType<typeof getDb> | postgres.TransactionSql;
 
 export interface DbTask {
   id: string;
@@ -100,8 +103,7 @@ export async function createTask(params: {
   recurrence_exceptions?: string[];
   parent_task_id?: string | null;
   reminder_offsets?: number[];
-}): Promise<DbTask> {
-  const sql = getDb();
+}, sql: TaskDatabase = getDb()): Promise<DbTask> {
   const rows = await sql<DbTask[]>`
     INSERT INTO tasks (
       calendar_id, created_by, assigned_to, title, description, priority,
@@ -143,8 +145,8 @@ export async function updateTaskWithVersionCheck(
     parent_task_id?: string | null;
     reminder_offsets?: number[];
   },
+  sql: TaskDatabase = getDb(),
 ): Promise<DbTask | null> {
-  const sql = getDb();
   const rows = await sql<DbTask[]>`
     UPDATE tasks SET
       assigned_to = CASE WHEN ${params.assigned_to !== undefined}::boolean THEN ${params.assigned_to ?? null} ELSE assigned_to END,
@@ -166,6 +168,43 @@ export async function updateTaskWithVersionCheck(
     RETURNING *
   `;
   return rows[0] ?? null;
+}
+
+export async function completeRecurringTask(
+  existing: DbTask,
+  version: number,
+  changes: Parameters<typeof updateTaskWithVersionCheck>[2],
+  next: { dueDate: string; rule: string } | null,
+): Promise<{ completed: DbTask; next: DbTask | null } | null> {
+  return getDb().begin(async (sql) => {
+    const completed = await updateTaskWithVersionCheck(existing.id, version, {
+      ...changes,
+      status: 'done',
+      recurrence_rule: null,
+      recurrence_until: null,
+      recurrence_exceptions: [],
+    }, sql);
+    if (!completed) return null;
+    if (!next) return { completed, next: null };
+    const following = await createTask({
+      ...completed,
+      status: 'open',
+      due_date: next.dueDate,
+      recurrence_rule: next.rule,
+      recurrence_until: existing.recurrence_until?.toISOString() ?? null,
+      recurrence_exceptions: existing.recurrence_exceptions.map((date) => new Date(date).toISOString()),
+      parent_task_id: null,
+    }, sql);
+    await sql`
+      INSERT INTO task_subtasks (task_id, created_by, title, position)
+      SELECT ${following.id}, created_by, title, position FROM task_subtasks WHERE task_id = ${existing.id}
+    `;
+    await sql`
+      UPDATE tasks SET parent_task_id = ${following.id}, updated_at = now(), version = version + 1
+      WHERE parent_task_id = ${existing.id} AND due_date >= ${next.dueDate} AND deleted_at IS NULL
+    `;
+    return { completed, next: following };
+  });
 }
 
 export async function updateTaskExceptions(id: string, exceptions: Date[]): Promise<void> {

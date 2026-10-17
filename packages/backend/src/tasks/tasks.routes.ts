@@ -94,6 +94,10 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
         occurrence_due_date ?? request.query.occurrence_due_date,
       );
       void broadcastTaskUpdate(updated.calendar_id, updated.created_by, updated.assigned_to, { action: 'updated', task: updated });
+      if (updated.next_task) {
+        const next = updated.next_task;
+        void broadcastTaskUpdate(next.calendar_id, next.created_by, next.assigned_to, { action: 'created', task: next });
+      }
       return reply.send({ data: updated, error: null });
     } catch (err) {
       if (err instanceof ConflictError) {

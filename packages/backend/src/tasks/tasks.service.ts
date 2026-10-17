@@ -6,7 +6,27 @@ import { scheduleTaskReminders, cancelTaskReminders } from '../notifications/tas
 
 function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
   const opts = RRule.parseString(ruleString);
-  return new RRule({ ...opts, dtstart });
+  return new RRule({ ...opts, dtstart: opts.dtstart ?? dtstart });
+}
+
+export function nextTaskOccurrence(
+  ruleString: string,
+  dueDate: string,
+  until: Date | null,
+  occurrenceDate: string,
+  now: Date = new Date(),
+  exceptions: Date[] = [],
+): { dueDate: string; rule: string } | null {
+  const rule = parseRuleWithDtstart(ruleString, new Date(dueDate));
+  const cutoff = new Date(Math.max(
+    new Date(now.toISOString().slice(0, 10)).getTime(),
+    new Date(occurrenceDate).getTime(),
+  ));
+  const excluded = new Set(exceptions.map((exception) => new Date(exception).getTime()));
+  let next = rule.after(cutoff, false);
+  while (next && excluded.has(next.getTime())) next = rule.after(next, false);
+  if (!next || (until && next > until)) return null;
+  return { dueDate: next.toISOString().slice(0, 10), rule: rule.toString() };
 }
 
 export async function listTasks(userId: string, query: {
@@ -49,14 +69,15 @@ export async function listTasks(userId: string, query: {
   for (const task of tasks) {
     if (!task.recurrence_rule || !task.due_date) {
       // Non-recurring or no due date — include as-is if in range or no range filter.
-      expanded.push(task);
+      if (!task.due_date || (new Date(task.due_date) >= rangeStart && new Date(task.due_date) <= rangeEnd)) expanded.push(task);
       continue;
     }
     try {
       const dtstart = new Date(task.due_date);
       const rule = parseRuleWithDtstart(task.recurrence_rule, dtstart);
       const until = task.recurrence_until ?? rangeEnd;
-      const occurrences = rule.between(rangeStart, until < rangeEnd ? until : rangeEnd, true);
+      const occurrenceStart = dtstart > rangeStart ? dtstart : rangeStart;
+      const occurrences = rule.between(occurrenceStart, until < rangeEnd ? until : rangeEnd, true);
       const overrides = overridesByParent.get(task.id);
       const exceptions = new Set<number>(
         (task.recurrence_exceptions ?? []).map((d) => new Date(d).getTime()),
@@ -124,7 +145,7 @@ export async function updateTask(
   params: Record<string, unknown>,
   scope: string = "all",
   occurrenceDueDate?: string,
-) {
+): Promise<repo.DbTask & { next_task?: repo.DbTask | null }> {
   const existing = await repo.findTaskById(id);
   if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Task not found", 404);
 
@@ -139,7 +160,8 @@ export async function updateTask(
     throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
   }
 
-  if (existing.recurrence_rule && scope !== "all") {
+  const completingSeries = Boolean(existing.recurrence_rule && params.status === 'done' && existing.status !== 'done');
+  if (existing.recurrence_rule && scope !== "all" && !completingSeries) {
     const originalDueDate = occurrenceDueDate ?? (params.due_date as string | undefined) ?? existing.due_date;
     if (!originalDueDate) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, "occurrence_due_date is required for scoped recurring task edits", 400);
@@ -247,6 +269,31 @@ export async function updateTask(
   if (params.recurrence_exceptions !== undefined) updateParams.recurrence_exceptions = params.recurrence_exceptions as string[];
   if (params.parent_task_id !== undefined) updateParams.parent_task_id = params.parent_task_id as string | null;
   if (params.reminder_offsets !== undefined) updateParams.reminder_offsets = params.reminder_offsets as number[];
+
+  if (completingSeries) {
+    const occurrenceDate = occurrenceDueDate ?? existing.due_date;
+    if (!occurrenceDate || Number.isNaN(new Date(occurrenceDate).getTime())) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'A recurring task needs a valid due date', 400);
+    }
+    let next: ReturnType<typeof nextTaskOccurrence>;
+    try {
+      next = nextTaskOccurrence(existing.recurrence_rule!, existing.due_date!, existing.recurrence_until, occurrenceDate, new Date(), existing.recurrence_exceptions);
+    } catch {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Invalid task recurrence rule', 400);
+    }
+    const result = await repo.completeRecurringTask(existing, version, { ...updateParams, due_date: occurrenceDate }, next);
+    if (!result) {
+      throw new ConflictError('Version conflict', {
+        your_changes: params,
+        current_server_state: await repo.findTaskById(id) as unknown as Record<string, unknown>,
+      });
+    }
+    await cancelTaskReminders(id);
+    if (result.next && result.next.reminder_offsets.length > 0) {
+      await scheduleTaskReminders(result.next, userId);
+    }
+    return { ...result.completed, next_task: result.next };
+  }
 
   const updated = await repo.updateTaskWithVersionCheck(id, version, updateParams);
   if (!updated) {
