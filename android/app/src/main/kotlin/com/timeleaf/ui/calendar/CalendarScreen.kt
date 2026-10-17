@@ -50,6 +50,7 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as DateTextStyle
 import java.time.temporal.ChronoUnit
+import java.time.temporal.WeekFields
 import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -669,6 +670,18 @@ fun MonthView(
     Column(modifier = modifier.fillMaxSize()) {
         // Weekday headers (locale-aware, starting Monday).
         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text(
+                "Wk",
+                modifier = Modifier.width(28.dp),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            VerticalDivider(
+                thickness = 0.5.dp,
+                color = gridLine,
+                modifier = Modifier.height(16.dp),
+            )
             (0..6).forEach { offset ->
                 val dayOfWeek = DayOfWeek.MONDAY.plus(offset.toLong())
                 Text(
@@ -690,6 +703,23 @@ fun MonthView(
 
         for (week in 0 until weekCount) {
             Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                val weekStart = gridStart.plusDays((week * 7).toLong())
+                Box(
+                    modifier = Modifier.width(28.dp).fillMaxHeight(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Text(
+                        weekStart.get(WeekFields.ISO.weekOfWeekBasedYear()).toString(),
+                        modifier = Modifier.padding(top = 5.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                VerticalDivider(
+                    thickness = 0.5.dp,
+                    color = gridLine,
+                    modifier = Modifier.fillMaxHeight(),
+                )
                 for (dayIndex in 0..6) {
                     val date = gridStart.plusDays((week * 7 + dayIndex).toLong())
                     val dayStart = date.atStartOfDay(zone).toInstant()
@@ -735,69 +765,82 @@ private fun MonthDayCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val maxVisibleEvents = 4
-    val visibleEvents = events.take(maxVisibleEvents)
-    val visibleTasks = tasks.take((maxVisibleEvents - visibleEvents.size).coerceAtLeast(0))
-    val hiddenCount = (events.size + tasks.size - visibleEvents.size - visibleTasks.size)
-        .coerceAtLeast(0)
     val accent = weekdayAccent(date.dayOfWeek, MaterialTheme.colorScheme.onSurface)
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .clickable(onClick = onClick)
             .padding(horizontal = 1.5.dp, vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(
-                    if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                date.dayOfMonth.toString(),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                color = when {
-                    isToday -> MaterialTheme.colorScheme.onPrimary
-                    !inMonth -> accent.copy(alpha = 0.35f)
-                    else -> accent
-                },
-            )
+        val itemCount = events.size + tasks.size
+        val visibleCount = (itemCount.coerceAtMost(3) downTo 0).first { count ->
+            val hiddenCount = itemCount - count
+            val chipHeight = 18.dp * count.toFloat()
+            val chipSpacing = 1.5.dp * (count - 1).coerceAtLeast(0).toFloat()
+            val overflowHeight = if (hiddenCount > 0) {
+                14.dp + (if (count > 0) 1.5.dp else 0.dp)
+            } else {
+                0.dp
+            }
+            val contentHeight = if (itemCount > 0) 22.dp else 20.dp
+            contentHeight + chipHeight + chipSpacing + overflowHeight <= maxHeight
         }
-        if (visibleEvents.isNotEmpty() || visibleTasks.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(2.dp))
-            Column(
-                verticalArrangement = Arrangement.spacedBy(1.5.dp),
-                modifier = Modifier.fillMaxWidth(),
+        val visibleEvents = events.take(visibleCount)
+        val visibleTasks = tasks.take((visibleCount - visibleEvents.size).coerceAtLeast(0))
+        val hiddenCount = itemCount - visibleCount
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
-                visibleEvents.forEach { event ->
-                    val eventColor = parseHexColor(
-                        calendarsById[event.calendarId]?.color,
-                        fallbackColor,
-                    )
-                    MonthEventBar(
-                        title = if (event.pinned) "\uD83D\uDCCC ${event.title}" else event.title,
-                        backgroundColor = if (inMonth) eventColor else eventColor.copy(alpha = 0.45f),
-                    )
-                }
-                visibleTasks.forEach { task ->
-                    MonthEventBar(
-                        title = "\u2611 ${task.title}",
-                        backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
-                    )
-                }
-                if (hiddenCount > 0) {
-                    Text(
-                        text = "+$hiddenCount",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 2.dp),
-                    )
+                Text(
+                    date.dayOfMonth.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                    color = when {
+                        isToday -> MaterialTheme.colorScheme.onPrimary
+                        !inMonth -> accent.copy(alpha = 0.35f)
+                        else -> accent
+                    },
+                )
+            }
+            if (itemCount > 0) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(1.5.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    visibleEvents.forEach { event ->
+                        val eventColor = parseHexColor(
+                            calendarsById[event.calendarId]?.color,
+                            fallbackColor,
+                        )
+                        MonthEventBar(
+                            title = if (event.pinned) "\uD83D\uDCCC ${event.title}" else event.title,
+                            backgroundColor = if (inMonth) eventColor else eventColor.copy(alpha = 0.45f),
+                        )
+                    }
+                    visibleTasks.forEach { task ->
+                        MonthEventBar(
+                            title = "\u2611 ${task.title}",
+                            backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
+                        )
+                    }
+                    if (hiddenCount > 0) {
+                        Text(
+                            text = "+$hiddenCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 2.dp),
+                        )
+                    }
                 }
             }
         }
@@ -903,9 +946,11 @@ private fun MonthEventBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .height(18.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(backgroundColor)
             .padding(horizontal = 5.dp, vertical = 1.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             text = title,
