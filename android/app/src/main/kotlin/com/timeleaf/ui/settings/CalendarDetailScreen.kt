@@ -115,21 +115,21 @@ class CalendarDetailViewModel @Inject constructor(
 
     fun updateMemberRole(memberId: String, role: String) {
         viewModelScope.launch {
-            val result = membersRepository.updateRole(calendarId, memberId, role)
+            val result = membersRepository.updateRole(calendarId, memberId, role, _state.value.calendar?.group_id)
             if (result is MemberMutationResult.Failure) {
                 _state.update { it.copy(error = result.message) }
             }
-            refresh()
+            if (result !is MemberMutationResult.Failure) refresh()
         }
     }
 
     fun removeMember(memberId: String) {
         viewModelScope.launch {
-            val result = membersRepository.removeMember(calendarId, memberId)
+            val result = membersRepository.removeMember(calendarId, memberId, _state.value.calendar?.group_id)
             if (result is MemberMutationResult.Failure) {
                 _state.update { it.copy(error = result.message) }
             }
-            refresh()
+            if (result !is MemberMutationResult.Failure) refresh()
         }
     }
 
@@ -138,9 +138,9 @@ class CalendarDetailViewModel @Inject constructor(
     fun openEditDialog() = _state.update { it.copy(showEditDialog = true) }
     fun closeEditDialog() = _state.update { it.copy(showEditDialog = false) }
 
-    fun sendInvite(email: String, onResult: (InviteSendResult) -> Unit) {
+    fun sendInvite(username: String, onResult: (InviteSendResult) -> Unit) {
         viewModelScope.launch {
-            val result = invitesRepository.sendInvite(calendarId, email)
+            val result = invitesRepository.sendInvite(calendarId, username)
             if (result is InviteSendResult.Success) refresh()
             onResult(result)
         }
@@ -150,10 +150,11 @@ class CalendarDetailViewModel @Inject constructor(
         description: String?,
         durationMinutes: Int?,
         startHour: Int?,
+        defaultVisibility: String,
         onResult: (CalendarUpdateResult) -> Unit,
     ) {
         viewModelScope.launch {
-            val result = membersRepository.updateCalendar(calendarId, description, durationMinutes, startHour)
+            val result = membersRepository.updateCalendar(calendarId, description, durationMinutes, startHour, defaultVisibility)
             if (result is CalendarUpdateResult.Success) refresh()
             onResult(result)
         }
@@ -163,19 +164,23 @@ class CalendarDetailViewModel @Inject constructor(
         val me = currentUserId ?: return
         val myMember = _state.value.members.firstOrNull { it.user_id == me } ?: return
         viewModelScope.launch {
-            membersRepository.removeMember(calendarId, myMember.id)
-            onDone()
+            val groupId = _state.value.calendar?.group_id
+            val result = if (groupId != null) membersRepository.removeMember(calendarId, myMember.id, groupId)
+            else membersRepository.leaveCalendar(calendarId)
+            if (result is MemberMutationResult.Failure) _state.update { it.copy(error = result.message) }
+            else onDone()
         }
     }
 
     fun deleteCalendar(onDone: () -> Unit) {
         viewModelScope.launch {
-            membersRepository.deleteCalendar(calendarId)
-            onDone()
+            val result = membersRepository.deleteCalendar(calendarId)
+            if (result is MemberMutationResult.Failure) _state.update { it.copy(error = result.message) }
+            else onDone()
         }
     }
 
-    fun isEmailValid(email: String) = invitesRepository.isValidEmail(email)
+    fun isUsernameValid(username: String) = invitesRepository.isValidUsername(username)
 }
 
 /**
@@ -188,8 +193,11 @@ fun inferCurrentUserRole(
     members: List<CalendarMemberDto>,
     userId: String?,
 ): String? {
-    val uid = userId ?: return if (members.size == 1) members.first().role else null
-    members.firstOrNull { it.user_id == uid }?.let { return it.role }
+    val uid = userId ?: return null
+    members.firstOrNull { it.user_id == uid }?.let {
+        return if (it.accepted_at == null) null else calendar.role ?: it.role
+    }
+    calendar.role?.takeIf { it in setOf("owner", "member") }?.let { return it }
     return if (calendar.owner_id == uid) "owner" else null
 }
 
@@ -200,6 +208,10 @@ fun CalendarDetailScreen(navController: NavController) {
     val state by vm.state.collectAsState()
     val cal = state.calendar
     val isOwner = state.currentUserRole == "owner"
+    val isPersonal = cal?.personal_user_id != null
+    var pendingMemberRemoval by remember { mutableStateOf<CalendarMemberDto?>(null) }
+    var showGroupManagement by remember { mutableStateOf(false) }
+    if (showGroupManagement) PeopleManagementDialog(initialGroupId = cal?.group_id, onOpenCalendar = { id -> showGroupManagement = false; navController.navigate("calendar_detail/$id") }, onDismiss = { showGroupManagement = false; vm.refresh() })
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -233,7 +245,7 @@ fun CalendarDetailScreen(navController: NavController) {
         floatingActionButton = {
             if (isOwner && cal != null) {
                 FloatingActionButton(
-                    onClick = { vm.openInviteDialog() },
+                    onClick = { if (cal.group_id != null) showGroupManagement = true else vm.openInviteDialog() },
                     containerColor = TimeTreeGreen,
                     contentColor = Color.White,
                 ) {
@@ -274,6 +286,8 @@ fun CalendarDetailScreen(navController: NavController) {
                 return@Column
             }
 
+            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
+
             // Description card (clickable for owner)
             Card(
                 modifier = Modifier
@@ -309,8 +323,10 @@ fun CalendarDetailScreen(navController: NavController) {
                     MemberRow(
                         member = m,
                         showOwnerActions = isOwner,
+                        canTransferOwnership = !isPersonal,
+                        canRemoveMember = !isPersonal || m.user_id != cal.personal_user_id,
                         onRoleChange = { newRole -> vm.updateMemberRole(m.id, newRole) },
-                        onRemove = { vm.removeMember(m.id) },
+                        onRemove = { pendingMemberRemoval = m },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -318,7 +334,7 @@ fun CalendarDetailScreen(navController: NavController) {
 
             // Footer: leave / delete
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            if (isOwner) {
+            if (isOwner && !isPersonal) {
                 TextButton(
                     onClick = { vm.deleteCalendar { navController.popBackStack() } },
                     modifier = Modifier
@@ -330,7 +346,7 @@ fun CalendarDetailScreen(navController: NavController) {
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-            } else {
+            } else if (!isOwner) {
                 TextButton(
                     onClick = { vm.leaveCalendar { navController.popBackStack() } },
                     modifier = Modifier
@@ -349,16 +365,36 @@ fun CalendarDetailScreen(navController: NavController) {
     if (state.showInviteDialog) {
         InviteDialog(
             onDismiss = { vm.closeInviteDialog() },
-            onSubmit = { email, onResult -> vm.sendInvite(email) { result -> onResult(result) } },
-            validateEmail = { vm.isEmailValid(it) },
+            onSubmit = { username, onResult -> vm.sendInvite(username) { result -> onResult(result) } },
+            validateUsername = { vm.isUsernameValid(it) },
+        )
+    }
+    pendingMemberRemoval?.let { member ->
+        AlertDialog(
+            onDismissRequest = { pendingMemberRemoval = null },
+            title = { Text(stringResource(R.string.member_remove_confirm_title)) },
+            text = { Text(stringResource(R.string.member_remove_confirm_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.removeMember(member.id)
+                    pendingMemberRemoval = null
+                }) {
+                    Text(stringResource(R.string.member_action_remove), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingMemberRemoval = null }) {
+                    Text(stringResource(R.string.tasks_cancel))
+                }
+            },
         )
     }
     if (state.showEditDialog && cal != null) {
         EditCalendarDialog(
             calendar = cal,
             onDismiss = { vm.closeEditDialog() },
-            onSubmit = { desc, dur, hour, onResult ->
-                vm.saveCalendar(desc, dur, hour) { r ->
+            onSubmit = { desc, dur, hour, visibility, onResult ->
+                vm.saveCalendar(desc, dur, hour, visibility) { r ->
                     onResult(r)
                     if (r is CalendarUpdateResult.Success) vm.closeEditDialog()
                 }
@@ -371,6 +407,8 @@ fun CalendarDetailScreen(navController: NavController) {
 private fun MemberRow(
     member: CalendarMemberDto,
     showOwnerActions: Boolean,
+    canTransferOwnership: Boolean,
+    canRemoveMember: Boolean,
     onRoleChange: (String) -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -404,7 +442,7 @@ private fun MemberRow(
             }
         }
         RoleChip(member.role)
-        if (showOwnerActions) {
+        if (showOwnerActions && (canTransferOwnership || canRemoveMember)) {
             Box {
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
@@ -417,21 +455,23 @@ private fun MemberRow(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
                 ) {
-                    if (member.role == "member") {
+                    if (canTransferOwnership && member.role == "member") {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.member_action_make_owner)) },
                             onClick = { menuOpen = false; onRoleChange("owner") },
                         )
-                    } else {
+                    } else if (canTransferOwnership) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.member_action_make_member)) },
                             onClick = { menuOpen = false; onRoleChange("member") },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.member_action_remove)) },
-                        onClick = { menuOpen = false; onRemove() },
-                    )
+                    if (canRemoveMember) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.member_action_remove)) },
+                            onClick = { menuOpen = false; onRemove() },
+                        )
+                    }
                 }
             }
         }
@@ -462,12 +502,12 @@ private fun RoleChip(role: String) {
 private fun InviteDialog(
     onDismiss: () -> Unit,
     onSubmit: (String, (InviteSendResult) -> Unit) -> Unit,
-    validateEmail: (String) -> Boolean,
+    validateUsername: (String) -> Boolean,
 ) {
-    var email by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
-    val invalidEmail = stringResource(R.string.invite_dialog_email_invalid)
+    val invalidUsername = stringResource(R.string.invite_dialog_username_invalid)
     val userNotFound = stringResource(R.string.invite_dialog_user_not_found)
     val alreadyMember = stringResource(R.string.invite_dialog_already_member)
 
@@ -480,9 +520,9 @@ private fun InviteDialog(
         text = {
             Column {
                 OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it; error = null },
-                    label = { Text(stringResource(R.string.invite_dialog_email)) },
+                    value = username,
+                    onValueChange = { username = it; error = null },
+                    label = { Text(stringResource(R.string.invite_dialog_username)) },
                     singleLine = true,
                     isError = error != null,
                     modifier = Modifier.fillMaxWidth(),
@@ -496,16 +536,16 @@ private fun InviteDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (!validateEmail(email)) {
-                        error = invalidEmail
+                    if (!validateUsername(username)) {
+                        error = invalidUsername
                         return@Button
                     }
                     sending = true
-                    onSubmit(email) { result ->
+                    onSubmit(username) { result ->
                         sending = false
                         when (result) {
                             is InviteSendResult.Success -> onDismiss()
-                            InviteSendResult.InvalidEmail -> error = invalidEmail
+                            InviteSendResult.InvalidUsername -> error = invalidUsername
                             is InviteSendResult.Failure -> error = when (result.code) {
                                 "RESOURCE_NOT_FOUND" -> userNotFound
                                 "CONFLICT" -> alreadyMember
@@ -530,11 +570,12 @@ private fun InviteDialog(
 private fun EditCalendarDialog(
     calendar: CalendarDto,
     onDismiss: () -> Unit,
-    onSubmit: (String?, Int?, Int?, (CalendarUpdateResult) -> Unit) -> Unit,
+    onSubmit: (String?, Int?, Int?, String, (CalendarUpdateResult) -> Unit) -> Unit,
 ) {
     var description by remember { mutableStateOf(calendar.description ?: "") }
     var duration by remember { mutableStateOf((calendar.default_event_duration_minutes ?: 60).toString()) }
     var startHour by remember { mutableStateOf((calendar.default_event_start_hour ?: 12).toString()) }
+    var visibility by remember { mutableStateOf(calendar.default_visibility ?: "full") }
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -571,6 +612,7 @@ private fun EditCalendarDialog(
                     Spacer(Modifier.height(6.dp))
                     Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
+                SettingChoice("Default visibility", visibility, visibilityChoices) { visibility = it }
             }
         },
         confirmButton = {
@@ -584,7 +626,7 @@ private fun EditCalendarDialog(
                     if (hour == null || hour !in 0..23) {
                         error = "Stunde muss 0–23 sein"; return@Button
                     }
-                    onSubmit(description.ifBlank { null }, dur, hour) { result ->
+                    onSubmit(description, dur, hour, visibility) { result ->
                         if (result is CalendarUpdateResult.Failure) error = result.message
                     }
                 },

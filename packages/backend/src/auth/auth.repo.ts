@@ -10,6 +10,9 @@ export interface DbUser {
   avatar_url: string | null;
   timezone: string;
   language: 'en' | 'de' | 'es';
+  default_event_calendar_id: string | null;
+  default_task_calendar_id: string | null;
+  default_memo_calendar_id: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -63,14 +66,35 @@ export async function createUser(params: {
   timezone: string;
   language: 'en' | 'de' | 'es';
   is_admin?: boolean;
+  personal_calendar_name: string;
 }): Promise<DbUser> {
   const sql = getDb();
-  const rows = await sql<DbUser[]>`
-    INSERT INTO users (username, email, password_hash, display_name, timezone, language, is_admin)
-    VALUES (${params.username}, ${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone}, ${params.language}, ${params.is_admin ?? false})
-    RETURNING *
-  `;
-  return rows[0];
+  return sql.begin(async (tx) => {
+    const [user] = await tx<DbUser[]>`
+      INSERT INTO users (username, email, password_hash, display_name, timezone, language, is_admin)
+      VALUES (${params.username}, ${params.email}, ${params.password_hash}, ${params.display_name}, ${params.timezone}, ${params.language}, ${params.is_admin ?? false})
+      RETURNING *
+    `;
+    const [calendar] = await tx<{ id: string }[]>`
+      INSERT INTO calendars (owner_id, personal_user_id, name, color, is_default)
+      VALUES (${user.id}, ${user.id}, ${params.personal_calendar_name}, '#2E6F40', TRUE)
+      RETURNING id
+    `;
+    await tx`
+      INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+      VALUES (${calendar.id}, ${user.id}, 'owner', now())
+    `;
+    const [createdUser] = await tx<DbUser[]>`
+      UPDATE users SET
+        default_event_calendar_id = ${calendar.id},
+        default_task_calendar_id = ${calendar.id},
+        default_memo_calendar_id = ${calendar.id},
+        updated_at = now()
+      WHERE id = ${user.id}
+      RETURNING *
+    `;
+    return createdUser;
+  });
 }
 
 export async function createRefreshToken(params: {

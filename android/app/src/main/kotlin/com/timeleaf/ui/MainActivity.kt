@@ -187,11 +187,15 @@ class MainActivity : FragmentActivity() {
 
                 // Deep link routes
                 composable(
-                    "calendar?date={date}",
-                    arguments = listOf(navArgument("date") { type = NavType.StringType; nullable = true }),
+                    "calendar?date={date}&create={create}",
+                    arguments = listOf(
+                        navArgument("date") { type = NavType.StringType; nullable = true },
+                        navArgument("create") { type = NavType.BoolType; defaultValue = false },
+                    ),
                 ) { backStackEntry ->
                     val date = backStackEntry.arguments?.getString("date")
-                    CalendarScreen(navController, initialDate = date)
+                    CalendarScreen(navController, initialDate = date,
+                        createEvent = backStackEntry.arguments?.getBoolean("create") == true)
                 }
                 composable(
                     "event/{eventId}",
@@ -262,13 +266,15 @@ class MainActivity : FragmentActivity() {
         navController ?: return
         val uri: Uri = intent?.data ?: return
         if (uri.scheme != "timeleaf") return
+        if (!SessionStore.hasSession(this)) return
 
         when (uri.host) {
             "calendar" -> {
                 val rawDate = uri.getQueryParameter("date")
                 val safeDate = rawDate?.takeIf(::isIsoDate)
                 if (safeDate != null) {
-                    navController.navigate("calendar?date=$safeDate")
+                    val create = uri.getQueryParameter("create") == "true"
+                    navController.navigate("calendar?date=$safeDate&create=$create")
                 } else {
                     navController.navigate(Screen.Calendar.route)
                 }
@@ -277,7 +283,7 @@ class MainActivity : FragmentActivity() {
                 val raw = uri.pathSegments.firstOrNull()
                 val safeId = raw?.takeIf(::isSafeEventId)
                 if (safeId != null) {
-                    navController.navigate("event/$safeId")
+                    navController.navigate(if (uri.getQueryParameter("details") == "true") eventDetailRoute(safeId) else "event/$safeId")
                 }
             }
         }

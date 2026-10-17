@@ -29,6 +29,9 @@ export const UserSchema = z.object({
   date_format: DateFormatSchema.default('auto'),
   time_format: TimeFormatSchema.default('auto'),
   week_start: WeekStartSchema.default(1),
+  default_event_calendar_id: z.string().uuid(),
+  default_task_calendar_id: z.string().uuid(),
+  default_memo_calendar_id: z.string().uuid(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
@@ -56,4 +59,7 @@ export const UpdateUserSchema = z.object({
   date_format: DateFormatSchema.optional(),
   time_format: TimeFormatSchema.optional(),
   week_start: WeekStartSchema.optional(),
+  default_event_calendar_id: z.string().uuid().optional(),
+  default_task_calendar_id: z.string().uuid().optional(),
+  default_memo_calendar_id: z.string().uuid().optional(),
 });

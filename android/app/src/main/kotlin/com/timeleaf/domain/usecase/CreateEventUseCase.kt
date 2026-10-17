@@ -6,6 +6,7 @@ import com.timeleaf.data.network.TimeLeafApi
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
+import com.timeleaf.data.repository.toEntity
 
 data class CreateEventParams(
     val calendarId: String,
@@ -19,6 +20,8 @@ data class CreateEventParams(
     val labelColor: String? = null,
     val recurrenceRule: String? = null,
     val pinned: Boolean = false,
+    val participantIds: List<String> = emptyList(),
+    val participantsVisible: Boolean = false,
 )
 
 class CreateEventUseCase @Inject constructor(
@@ -49,6 +52,9 @@ class CreateEventUseCase @Inject constructor(
             isDirty = true,
             createdAt = now,
             updatedAt = now,
+            canEdit = true,
+            participantIds = params.participantIds.distinct(),
+            participantsVisible = params.participantsVisible,
         )
         eventDao.upsert(entity)
 
@@ -66,6 +72,8 @@ class CreateEventUseCase @Inject constructor(
                     "label_color" to params.labelColor,
                     "recurrence_rule" to params.recurrenceRule,
                     "pinned" to params.pinned,
+                    "participant_ids" to params.participantIds.distinct(),
+                    "participants_visible" to params.participantsVisible,
                 )
             )
         } catch (e: Exception) {
@@ -76,13 +84,7 @@ class CreateEventUseCase @Inject constructor(
 
         if (response.data != null) {
             eventDao.delete(tempId)
-            eventDao.upsert(entity.copy(
-                id = response.data.id,
-                createdBy = response.data.created_by,
-                version = response.data.version,
-                isDirty = false,
-                syncedAt = now,
-            ))
+            eventDao.upsert(response.data.toEntity())
             return response.data.id
         } else if (response.error != null) {
             throw IllegalStateException("API error: ${response.error.code} ${response.error.message}")

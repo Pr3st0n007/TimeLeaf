@@ -84,6 +84,21 @@ class MonthWidgetPrefsSelectionTest {
     }
 
     @Test
+    fun `people selection is isolated per widget and invalidates stale data`() {
+        MonthWidgetPrefs.setCache(context, widgetId, 0, "old data")
+        val previousVersion = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("self", "child"))
+
+        assertEquals(setOf("self", "child"), MonthWidgetPrefs.getPeople(context, widgetId))
+        assertEquals(null, MonthWidgetPrefs.getPeople(context, widgetId + 1))
+        assertEquals(null, MonthWidgetPrefs.getCachePayload(context, widgetId))
+        assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) > previousVersion)
+        MonthWidgetPrefs.clear(context, widgetId)
+        assertEquals(null, MonthWidgetPrefs.getPeople(context, widgetId))
+    }
+
+    @Test
     fun `clear resets selection and version`() {
         MonthWidgetPrefs.setSelection(context, widgetId, 5, 19_500L)
         MonthWidgetPrefs.clear(context, widgetId)

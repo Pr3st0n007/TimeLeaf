@@ -3,6 +3,7 @@ import * as repo from './event-comments.repo.js';
 import * as eventRepo from './events.repo.js';
 import { findMemberByCalendarAndUser, listCalendarMembers } from '../calendars/calendars.repo.js';
 import { broadcastToUser } from '../sync/sse.js';
+import { assertEventDetails } from './events.service.js';
 
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 100;
@@ -13,24 +14,19 @@ async function loadEventOrThrow(eventId: string) {
   return event;
 }
 
-async function assertCalendarMember(calendarId: string, userId: string) {
-  const member = await findMemberByCalendarAndUser(calendarId, userId);
-  if (!member || !member.accepted_at) {
-    throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
-  }
-  return member;
-}
-
 async function broadcastCommentEvent(
   calendarId: string,
   type: 'comment.upserted' | 'comment.deleted',
   payload: unknown,
 ) {
   try {
+    const eventId = (payload as { event_id?: string }).event_id;
+    if (!eventId) return;
     const members = await listCalendarMembers(calendarId);
     for (const m of members) {
       if (m.accepted_at) {
-        broadcastToUser(m.user_id, { type, payload });
+        const canRead = await assertEventDetails(eventId, m.user_id).then(() => true).catch(() => false);
+        if (canRead) broadcastToUser(m.user_id, { type, payload: { action: 'invalidate', event_id: eventId } });
       }
     }
   } catch {
@@ -44,8 +40,7 @@ export async function listEventComments(
   cursor: string | null,
   limit: number,
 ) {
-  const event = await loadEventOrThrow(eventId);
-  await assertCalendarMember(event.calendar_id, userId);
+  await assertEventDetails(eventId, userId);
   const cap = Math.min(Math.max(1, Math.floor(limit)), MAX_LIMIT);
   const cursorDate = cursor ? new Date(cursor) : null;
   if (cursor && Number.isNaN(cursorDate!.getTime())) {
@@ -61,7 +56,7 @@ export async function listEventComments(
 
 export async function createEventComment(eventId: string, userId: string, body: string) {
   const event = await loadEventOrThrow(eventId);
-  await assertCalendarMember(event.calendar_id, userId);
+  await assertEventDetails(eventId, userId);
   const comment = await repo.insertComment({ event_id: eventId, author_id: userId, body });
   void broadcastCommentEvent(event.calendar_id, 'comment.upserted', {
     action: 'created',
@@ -78,7 +73,7 @@ export async function updateEventComment(
   body: string,
 ) {
   const event = await loadEventOrThrow(eventId);
-  await assertCalendarMember(event.calendar_id, userId);
+  await assertEventDetails(eventId, userId);
   const existing = await repo.findCommentById(commentId);
   if (!existing || existing.event_id !== eventId) {
     throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Comment not found', 404);
@@ -102,7 +97,7 @@ export async function deleteEventComment(
   userId: string,
 ) {
   const event = await loadEventOrThrow(eventId);
-  await assertCalendarMember(event.calendar_id, userId);
+  await assertEventDetails(eventId, userId);
   const existing = await repo.findCommentById(commentId);
   if (!existing || existing.event_id !== eventId) {
     throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Comment not found', 404);

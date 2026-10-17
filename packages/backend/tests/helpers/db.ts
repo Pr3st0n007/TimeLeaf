@@ -6,12 +6,7 @@ let testSql: ReturnType<typeof postgres> | null = null;
 let schemaBootstrapped = false;
 
 function resolveMigrationsDir(): string {
-  return path.resolve(process.cwd(), 'src', 'db', 'migrations');
-}
-
-function extractUpSql(fileContents: string): string {
-  const downMarker = fileContents.search(/^\s*--\s*down:/im);
-  return downMarker >= 0 ? fileContents.slice(0, downMarker) : fileContents;
+  return path.resolve(process.cwd(), '../../infrastructure/postgres/init.sql');
 }
 
 export async function bootstrapTestDbSchema(): Promise<void> {
@@ -20,20 +15,7 @@ export async function bootstrapTestDbSchema(): Promise<void> {
   }
 
   const sql = getTestDb();
-  const migrationsDir = resolveMigrationsDir();
-  const files = fs
-    .readdirSync(migrationsDir)
-    .filter((file) => file.endsWith('.sql'))
-    .sort((a, b) => a.localeCompare(b));
-
-  for (const file of files) {
-    const fullPath = path.join(migrationsDir, file);
-    const upSql = extractUpSql(fs.readFileSync(fullPath, 'utf8')).trim();
-    if (!upSql) {
-      continue;
-    }
-    await sql.unsafe(upSql);
-  }
+  await sql.unsafe(fs.readFileSync(resolveMigrationsDir(), 'utf8'));
 
   await sql`
     INSERT INTO app_settings (id)

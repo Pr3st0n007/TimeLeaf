@@ -32,6 +32,11 @@ describe('Tasks', () => {
       payload: { title: 'Fix bug', priority: 'high' },
     });
     expect(create.statusCode).toBe(201);
+    const profile = await app.inject({
+      method: 'GET', url: '/api/v1/users/me',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(create.json().data.calendar_id).toBe(profile.json().data.default_task_calendar_id);
 
     const list = await app.inject({
       method: 'GET', url: '/api/v1/tasks',
@@ -40,6 +45,74 @@ describe('Tasks', () => {
     expect(list.statusCode).toBe(200);
     const body = JSON.parse(list.body);
     expect(body.data.length).toBeGreaterThan(0);
+  });
+
+  it('completes an overdue recurrence once and keeps the next task open', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const created = await app.inject({
+      method: 'POST', url: '/api/v1/tasks', headers,
+      payload: { title: 'Daily routine', due_date: '2020-01-01', due_time: '09:30', recurrence_rule: 'FREQ=DAILY' },
+    });
+    expect(created.statusCode).toBe(201);
+    const original = created.json().data;
+    const subtask = await app.inject({
+      method: 'POST', url: `/api/v1/tasks/${original.id}/subtasks`, headers,
+      payload: { title: 'First step' },
+    });
+    expect(subtask.statusCode).toBe(201);
+    await app.inject({
+      method: 'PATCH', url: `/api/v1/tasks/${original.id}/subtasks/${subtask.json().data.id}`, headers,
+      payload: { is_done: true },
+    });
+    const completed = await app.inject({
+      method: 'PATCH', url: `/api/v1/tasks/${original.id}`, headers,
+      payload: { status: 'done', version: original.version, scope: 'this', occurrence_due_date: original.due_date },
+    });
+    expect(completed.statusCode).toBe(200);
+    expect(completed.json().data).toMatchObject({ id: original.id, status: 'done', due_date: original.due_date, recurrence_rule: null });
+    const tasks = (await app.inject({ method: 'GET', url: '/api/v1/tasks', headers })).json().data;
+    expect(tasks).toHaveLength(2);
+    const next = tasks.find((task: { status: string }) => task.status === 'open');
+    const tomorrow = new Date();
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    expect(next).toMatchObject({ title: 'Daily routine', due_time: original.due_time });
+    expect(new Date(next.due_date).toISOString().slice(0, 10)).toBe(tomorrow.toISOString().slice(0, 10));
+    expect(next.recurrence_rule).toContain('DTSTART:20200101T000000Z');
+    expect(completed.json().data.next_task.id).toBe(next.id);
+    const steps = await app.inject({ method: 'GET', url: `/api/v1/tasks/${next.id}/subtasks`, headers });
+    expect(steps.json().data).toMatchObject([{ title: 'First step', is_done: false }]);
+    const oldRange = await app.inject({
+      method: 'GET', url: '/api/v1/tasks?status=open&due_from=2020-01-01&due_to=2020-01-07', headers,
+    });
+    expect(oldRange.json().data).toHaveLength(0);
+
+    const retry = await app.inject({
+      method: 'PATCH', url: `/api/v1/tasks/${original.id}`, headers,
+      payload: { status: 'done', version: original.version },
+    });
+    expect(retry.statusCode).toBe(409);
+    expect((await app.inject({ method: 'GET', url: '/api/v1/tasks', headers })).json().data).toHaveLength(2);
+  });
+
+  it('does not create another task after the last occurrence', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const created = await app.inject({
+      method: 'POST', url: '/api/v1/tasks', headers,
+      payload: { title: 'Once', due_date: '2020-01-01', recurrence_rule: 'FREQ=DAILY;COUNT=1' },
+    });
+    const task = created.json().data;
+    const completed = await app.inject({
+      method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { status: 'done', version: task.version },
+    });
+    expect(completed.statusCode).toBe(200);
+    const tasks = (await app.inject({ method: 'GET', url: '/api/v1/tasks', headers })).json().data;
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].status).toBe('done');
   });
 
   it("enforces versions for scoped recurring edits and reparents future overrides on split", async () => {

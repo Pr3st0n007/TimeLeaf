@@ -17,6 +17,7 @@ export interface DbEvent {
   parent_event_id: string | null;
   status: string;
   pinned: boolean;
+  participants_visible: boolean;
   version: number;
   created_at: Date;
   updated_at: Date;
@@ -64,6 +65,7 @@ export async function findEventById(id: string): Promise<DbEvent | null> {
  * across the given calendars, excluding soft-deleted events.
  */
 export async function searchEvents(params: {
+  userId: string;
   calendarIds: string[];
   query: string;
   limit: number;
@@ -72,7 +74,13 @@ export async function searchEvents(params: {
   const needle = params.query.toLowerCase();
   return sql<DbEvent[]>`
     SELECT * FROM events
-    WHERE calendar_id = ANY(${params.calendarIds}::uuid[])
+    WHERE (calendar_id = ANY(${params.calendarIds}::uuid[])
+      OR EXISTS (SELECT 1 FROM event_attendees ea WHERE ea.event_id = COALESCE(events.parent_event_id, events.id) AND ea.user_id = ${params.userId})
+      OR EXISTS (SELECT 1 FROM person_shares ps WHERE ps.recipient_id = ${params.userId} AND (
+        ps.person_id = (SELECT c.owner_id FROM calendars c WHERE c.id = events.calendar_id)
+        OR EXISTS (SELECT 1 FROM event_attendees ea WHERE ea.event_id = COALESCE(events.parent_event_id, events.id) AND ea.user_id = ps.person_id)
+      ))
+      OR EXISTS (SELECT 1 FROM event_permissions ep WHERE ep.event_id = COALESCE(events.parent_event_id, events.id) AND ep.person_id = ${params.userId}))
       AND deleted_at IS NULL
       AND (
         strpos(lower(title), ${needle}) > 0
@@ -100,15 +108,16 @@ export async function createEvent(params: {
   recurrence_until?: Date | null;
   status?: string;
   pinned?: boolean;
+  participants_visible?: boolean;
 }): Promise<DbEvent> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`
-    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, pinned)
+    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, pinned, participants_visible)
     VALUES (
       ${params.calendar_id}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
       ${params.start_at}, ${params.end_at}, ${params.all_day ?? false},
       ${params.location ?? null}, ${params.label_color ?? null}, ${params.url ?? null}, ${params.recurrence_rule ?? null}, ${params.recurrence_until ?? null},
-      ${params.status ?? 'confirmed'}, ${params.pinned ?? false}
+      ${params.status ?? 'confirmed'}, ${params.pinned ?? false}, ${params.participants_visible ?? false}
     )
     RETURNING *
   `;
@@ -132,6 +141,7 @@ export async function updateEventWithVersionCheck(
     recurrence_until?: Date | null;
     status?: string;
     pinned?: boolean;
+    participants_visible?: boolean;
   },
 ): Promise<DbEvent | null> {
   const sql = getDb();
@@ -150,6 +160,7 @@ export async function updateEventWithVersionCheck(
       recurrence_until = CASE WHEN ${params.recurrence_until !== undefined}::boolean THEN ${params.recurrence_until ?? null} ELSE recurrence_until END,
       status = COALESCE(${params.status ?? null}, status),
       pinned = CASE WHEN ${params.pinned !== undefined}::boolean THEN ${params.pinned ?? false} ELSE pinned END,
+      participants_visible = COALESCE(${params.participants_visible ?? null}, participants_visible),
       version = version + 1,
       updated_at = now()
     WHERE id = ${id} AND version = ${version} AND deleted_at IS NULL

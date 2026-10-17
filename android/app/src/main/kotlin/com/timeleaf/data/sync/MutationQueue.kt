@@ -5,6 +5,7 @@ import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.repository.toEntity
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -162,6 +163,8 @@ class MutationQueue @Inject constructor(
                             "label_color" to event.labelColor,
                             "recurrence_rule" to event.recurrenceRule,
                             "pinned" to event.pinned,
+                            "participant_ids" to event.participantIds,
+                            "participants_visible" to event.participantsVisible,
                         )
                     )
                     val created = response.data
@@ -271,6 +274,8 @@ class MutationQueue @Inject constructor(
                             occurrenceDueDate = task.pendingOccurrenceDueDate,
                             changes = mapOf(
                                 "title" to task.title,
+                                "scope" to task.pendingScope,
+                                "occurrence_due_date" to task.pendingOccurrenceDueDate,
                                 "description" to task.description,
                                 "priority" to task.priority,
                                 "status" to task.status,
@@ -285,6 +290,19 @@ class MutationQueue @Inject constructor(
                         )
                         if (response.error?.code == "CONFLICT") {
                             val serverDetails = response.error.details
+                            // The backend nests the winning row under
+                            // `current_server_state`; the version we must adopt for
+                            // a client-wins retry lives inside that map.
+                            @Suppress("UNCHECKED_CAST")
+                            val currentServerState =
+                                serverDetails?.get("current_server_state") as? Map<String, Any?>
+                            if (currentServerState == null) {
+                                android.util.Log.w(
+                                    "MutationQueue",
+                                    "Task CONFLICT payload missing current_server_state; falling back to raw details",
+                                )
+                            }
+                            val serverState = currentServerState ?: serverDetails ?: emptyMap()
                             conflictEventBus.emitTaskConflict(
                                 TaskConflictEvent(
                                     localChanges = mapOf(
@@ -295,21 +313,36 @@ class MutationQueue @Inject constructor(
                                         "assigned_to" to task.assignedTo,
                                         "description" to task.description,
                                     ),
-                                    serverState = serverDetails ?: emptyMap(),
+                                    serverState = serverState,
                                     taskId = task.id,
-                                    serverVersion = (serverDetails?.get("version") as? Double)?.toInt()
-                                        ?: (serverDetails?.get("version") as? Int)
+                                    serverVersion = (serverState["version"] as? Double)?.toInt()
+                                        ?: (serverState["version"] as? Int)
                                         ?: task.version,
                                 )
                             )
                             // Keep task dirty — user resolves via ConflictDialog
                         } else if (response.data != null) {
+                            val saved = response.data
+                            if (saved.id != task.id) taskDao.delete(task.id)
                             taskDao.upsert(task.copy(
+                                id = saved.id,
+                                title = saved.title,
+                                description = saved.description,
+                                priority = saved.priority,
+                                status = saved.status,
+                                dueDate = com.timeleaf.util.normalizeApiLocalDate(saved.due_date),
+                                assignedTo = saved.assigned_to,
+                                recurrenceRule = saved.recurrence_rule,
+                                recurrenceUntil = saved.recurrence_until?.let { java.time.Instant.parse(it) },
+                                parentTaskId = saved.parent_task_id,
+                                reminderOffsets = saved.reminder_offsets ?: emptyList(),
+                                syncedAt = java.time.Instant.now(),
                                 isDirty = false,
                                 pendingScope = "this",
                                 pendingOccurrenceDueDate = null,
-                                version = response.data.version,
+                                version = saved.version,
                             ))
+                            saved.next_task?.let { taskDao.upsert(it.toEntity()) }
                         }
                     }
                 }

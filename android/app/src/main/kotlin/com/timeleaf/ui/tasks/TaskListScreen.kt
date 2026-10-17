@@ -194,7 +194,7 @@ fun TaskBoardScreen(
         TaskEditorDialog(
             existingTask = task,
             onDismiss = { showEditor = false },
-            onSave = { title, description, priority, status, dueDate, assignedTo, calendarId ->
+            onSave = { title, description, priority, status, dueDate, assignedTo, calendarId, recurrenceRule, editScope ->
                 if (task == null) {
                     // Use cached userId from SessionStore instead of API call
                     val createdBy = SessionStore.userId(context)
@@ -208,6 +208,7 @@ fun TaskBoardScreen(
                             dueDate = dueDate,
                             assignedTo = assignedTo,
                             createdBy = createdBy,
+                            recurrenceRule = recurrenceRule,
                         )
                         showEditor = false
                     } else {
@@ -225,6 +226,9 @@ fun TaskBoardScreen(
                         dueDate = dueDate,
                         assignedTo = assignedTo,
                         calendarId = calendarId,
+                        recurrenceRule = recurrenceRule,
+                        editScope = editScope,
+                        occurrenceDueDate = task.dueDate?.toString(),
                     )
                     showEditor = false
                 }

@@ -143,19 +143,29 @@ export async function bootstrapInitialSetup(params: {
     const insertedCalendars = await tx<{ id: string }[]>`
       INSERT INTO calendars (
         owner_id,
+        personal_user_id,
         name,
         color,
         is_default,
         default_event_duration_minutes,
         default_event_start_hour
       )
-      VALUES (${user.id}, ${params.calendar_name}, ${params.calendar_color}, TRUE, 60, 12)
+      VALUES (${user.id}, ${user.id}, ${params.calendar_name}, ${params.calendar_color}, TRUE, 60, 12)
       RETURNING id
     `;
 
     await tx`
       INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
       VALUES (${insertedCalendars[0].id}, ${user.id}, 'owner', now())
+    `;
+
+    const [initializedUser] = await tx<DbUser[]>`
+      UPDATE users SET
+        default_event_calendar_id = ${insertedCalendars[0].id},
+        default_task_calendar_id = ${insertedCalendars[0].id},
+        default_memo_calendar_id = ${insertedCalendars[0].id}
+      WHERE id = ${user.id}
+      RETURNING *
     `;
 
     await tx`
@@ -168,7 +178,7 @@ export async function bootstrapInitialSetup(params: {
       WHERE id = 1
     `;
 
-    return { user };
+    return { user: initializedUser };
   });
 }
 

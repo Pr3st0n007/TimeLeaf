@@ -225,6 +225,9 @@ CREATE TABLE IF NOT EXISTS users (
   display_name  VARCHAR(120) NOT NULL,
   avatar_url    TEXT,
   timezone      VARCHAR(64) NOT NULL DEFAULT 'UTC',
+  default_event_calendar_id UUID,
+  default_task_calendar_id  UUID,
+  default_memo_calendar_id  UUID,
   last_seen_at  TIMESTAMPTZ,                                  -- NEW: "zuletzt online"
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -240,7 +243,8 @@ CREATE TABLE IF NOT EXISTS calendars (
   color        VARCHAR(16) NOT NULL DEFAULT '#2E6F40',
   description  TEXT,
   cover_image  TEXT,                                          -- NEW: Titelbild-URL
-  is_default   BOOLEAN NOT NULL DEFAULT FALSE,
+  personal_user_id UUID UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  is_default   BOOLEAN NOT NULL DEFAULT FALSE,                -- legacy marker; not a per-user creation preference
   sort_order   INTEGER NOT NULL DEFAULT 0,                   -- NEW: Kalender sortieren
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -262,6 +266,36 @@ CREATE TABLE IF NOT EXISTS calendar_members (
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (calendar_id, user_id)
 );
+
+-- Default calendars are per-user and per-object-type. All three point to an
+-- accessible calendar; new users initially point all of them at their personal
+-- calendar. After calendars exists, add FKs with ON DELETE SET NULL.
+ALTER TABLE users ADD CONSTRAINT users_default_event_calendar_fk
+  FOREIGN KEY (default_event_calendar_id) REFERENCES calendars(id) ON DELETE SET NULL;
+ALTER TABLE users ADD CONSTRAINT users_default_task_calendar_fk
+  FOREIGN KEY (default_task_calendar_id) REFERENCES calendars(id) ON DELETE SET NULL;
+ALTER TABLE users ADD CONSTRAINT users_default_memo_calendar_fk
+  FOREIGN KEY (default_memo_calendar_id) REFERENCES calendars(id) ON DELETE SET NULL;
+
+CREATE TABLE IF NOT EXISTS calendar_access_revocations (
+  calendar_id UUID NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  revoked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (calendar_id, user_id)
+);
+
+-- Every account gets one personal calendar named from display_name and the
+-- account language. Its name is not automatically changed if the profile name
+-- or language changes. It is shareable, but cannot be deleted or transferred.
+-- Account deletion deletes this calendar and its contents.
+-- New events, tasks, and memos use their respective defaults unless the user
+-- chooses another accessible calendar during creation. All three object types
+-- must always belong to a calendar.
+-- Removing a member revokes access without deleting event attendees, task
+-- assignments, authorship, comments, or other historical references. Defaults
+-- pointing at the removed calendar fall back to the personal calendar;
+-- pending reminders and content-bearing notifications are canceled. Accepting
+-- a later invitation restores access without rewriting history.
 
 -- ============================================================
 -- EVENTS
@@ -350,7 +384,7 @@ CREATE INDEX IF NOT EXISTS idx_event_comments_event_id
 -- ============================================================
 CREATE TABLE IF NOT EXISTS tasks (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  calendar_id     UUID REFERENCES calendars(id),
+  calendar_id     UUID NOT NULL REFERENCES calendars(id),
   created_by      UUID NOT NULL REFERENCES users(id),
   assigned_to     UUID REFERENCES users(id),
   title           VARCHAR(200) NOT NULL,

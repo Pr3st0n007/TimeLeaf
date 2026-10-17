@@ -19,6 +19,14 @@ data class ApiError(
     val details: Map<String, Any>?
 )
 
+data class PersonDto(val id: String, val user_id: String?, val display_name: String, val can_manage: Boolean, val can_release: Boolean = false)
+data class GroupDto(val id: String, val name: String, val role: String, val accepted_at: String?)
+data class GroupMemberDto(val id: String, val person_id: String, val display_name: String, val role: String, val accepted_at: String?)
+data class PersonShareDto(val recipient_id: String, val visibility: String)
+data class PersonManagerDto(val manager_id: String, val display_name: String, val can_revoke: Boolean)
+data class EventAttendeeDto(val id: String, val event_id: String, val user_id: String, val response_status: String)
+data class EventPermissionDto(val person_id: String, val visibility: String?, val can_edit: Boolean)
+
 data class LoginRequest(val username: String, val password: String)
 data class RegisterRequest(
     val username: String,
@@ -53,6 +61,9 @@ data class UserDto(
     val date_format: String = "auto",
     val time_format: String = "auto",
     val week_start: Int = 1,
+    val default_event_calendar_id: String? = null,
+    val default_task_calendar_id: String? = null,
+    val default_memo_calendar_id: String? = null,
     val created_at: String,
     val updated_at: String,
 )
@@ -65,6 +76,9 @@ data class UpdateUserRequest(
     val date_format: String? = null,
     val time_format: String? = null,
     val week_start: Int? = null,
+    val default_event_calendar_id: String? = null,
+    val default_task_calendar_id: String? = null,
+    val default_memo_calendar_id: String? = null,
 )
 
 data class EventDto(
@@ -89,6 +103,12 @@ data class EventDto(
     val created_at: String,
     val updated_at: String,
     val deleted_at: String? = null,
+    val can_edit: Boolean = false,
+    val can_manage_permissions: Boolean = false,
+    val visibility: String? = null,
+    val participants_visible: Boolean = false,
+    val response_status: String? = null,
+    val private_note: String? = null,
 )
 
 data class EventAttachmentDto(
@@ -120,6 +140,7 @@ data class TaskDto(
     val recurrence_until: String? = null,
     val parent_task_id: String? = null,
     val reminder_offsets: List<Int>? = null,
+    val next_task: TaskDto? = null,
 )
 
 // ---- Phase 4: task subtasks ------------------------------------------------
@@ -135,7 +156,7 @@ data class SubtaskDto(
     val updated_at: String,
 )
 
-data class SubtasksResponse(val items: List<SubtaskDto>)
+typealias SubtasksResponse = List<SubtaskDto>
 
 // ---- Phase 4: task comments ------------------------------------------------
 
@@ -155,7 +176,8 @@ data class TaskCommentsResponse(val comments: List<TaskCommentDto>, val total: I
 
 data class CalendarDto(
     val id: String,
-    val owner_id: String,
+    val owner_id: String?,
+    val personal_user_id: String? = null,
     val name: String,
     val color: String,
     val description: String?,
@@ -165,6 +187,9 @@ data class CalendarDto(
     val created_at: String,
     val updated_at: String,
     val deleted_at: String? = null,
+    val group_id: String? = null,
+    val default_visibility: String? = null,
+    val role: String? = null,
 )
 
 data class CalendarMemberDto(
@@ -301,6 +326,92 @@ interface TimeLeafApi {
     @GET("api/v1/calendars")
     suspend fun getCalendars(): ApiResponse<List<CalendarDto>>
 
+    @GET("api/v1/people")
+    suspend fun getPeople(): ApiResponse<List<PersonDto>>
+
+    @POST("api/v1/people")
+    suspend fun createPerson(@Body body: Map<String, String>): ApiResponse<PersonDto>
+
+    @PATCH("api/v1/people/{id}")
+    suspend fun renamePerson(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<PersonDto>
+
+    @DELETE("api/v1/people/{id}")
+    suspend fun deletePerson(@Path("id") id: String): ApiResponse<Map<String, Boolean>>
+
+    @GET("api/v1/groups")
+    suspend fun getGroups(): ApiResponse<List<GroupDto>>
+
+    @POST("api/v1/groups")
+    suspend fun createGroup(@Body body: Map<String, String>): ApiResponse<GroupDto>
+
+    @PATCH("api/v1/groups/{id}")
+    suspend fun renameGroup(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<GroupDto>
+
+    @DELETE("api/v1/groups/{id}")
+    suspend fun deleteGroup(@Path("id") id: String): ApiResponse<Map<String, Boolean>>
+
+    @GET("api/v1/groups/{id}/members")
+    suspend fun getGroupMembers(@Path("id") id: String): ApiResponse<List<GroupMemberDto>>
+
+    @POST("api/v1/groups/{id}/members")
+    suspend fun addGroupMember(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<GroupMemberDto>
+
+    @PATCH("api/v1/groups/{id}/members/{memberId}")
+    suspend fun changeGroupRole(@Path("id") id: String, @Path("memberId") memberId: String, @Body body: Map<String, String>): ApiResponse<Map<String, String>>
+
+    @DELETE("api/v1/groups/{id}/members/{memberId}")
+    suspend fun removeGroupMember(@Path("id") id: String, @Path("memberId") memberId: String): ApiResponse<Map<String, String>>
+
+    @PATCH("api/v1/groups/{id}/invitation")
+    suspend fun respondGroup(@Path("id") id: String, @Body body: Map<String, Boolean>): ApiResponse<Map<String, String>>
+
+    @GET("api/v1/people/{id}/shares")
+    suspend fun getPersonShares(@Path("id") id: String): ApiResponse<List<PersonShareDto>>
+
+    @PUT("api/v1/people/{id}/shares")
+    suspend fun setPersonShare(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<PersonShareDto>
+
+    @POST("api/v1/people/{id}/activate")
+    suspend fun activatePerson(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<Map<String, String>>
+
+    @POST("api/v1/people/{id}/release")
+    suspend fun releasePerson(@Path("id") id: String): ApiResponse<Map<String, Boolean>>
+
+    @POST("api/v1/people/{id}/managers")
+    suspend fun addPersonManager(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<Map<String, String>>
+
+    @GET("api/v1/people/{id}/managers")
+    suspend fun getPersonManagers(@Path("id") id: String): ApiResponse<List<PersonManagerDto>>
+
+    @DELETE("api/v1/people/{id}/managers/{managerId}")
+    suspend fun removePersonManager(@Path("id") id: String, @Path("managerId") managerId: String): ApiResponse<Map<String, Boolean>>
+
+    @GET("api/v1/events/people")
+    suspend fun getPeopleEvents(@Query("person_ids") personIds: String, @Query("start") start: String,
+        @Query("end") end: String, @Query("match") match: String = "any"): ApiResponse<List<EventDto>>
+
+    @GET("api/v1/events/{id}")
+    suspend fun getEvent(@Path("id") id: String): ApiResponse<EventDto>
+
+    @GET("api/v1/events/{id}/attendees")
+    suspend fun getEventAttendees(@Path("id") id: String): ApiResponse<List<EventAttendeeDto>>
+
+    @POST("api/v1/events/{id}/attendees")
+    suspend fun inviteEventPerson(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<EventAttendeeDto>
+
+    @PATCH("api/v1/events/{id}/attendees/{personId}")
+    suspend fun respondEvent(@Path("id") id: String, @Path("personId") personId: String,
+        @Body body: Map<String, String>): ApiResponse<EventAttendeeDto>
+
+    @GET("api/v1/events/{id}/permissions")
+    suspend fun getEventPermissions(@Path("id") id: String): ApiResponse<List<EventPermissionDto>>
+
+    @PUT("api/v1/events/{id}/permissions")
+    suspend fun setEventPermission(@Path("id") id: String, @Body body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<EventPermissionDto>
+
+    @PUT("api/v1/events/{id}/private-note")
+    suspend fun setEventNote(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<Map<String, String>>
+
     @POST("api/v1/calendars")
         suspend fun createCalendar(@Body calendar: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<CalendarDto>
 
@@ -428,7 +539,7 @@ interface TimeLeafApi {
     @DELETE("api/v1/tasks/{id}")
     suspend fun deleteTask(@Path("id") id: String): ApiResponse<Map<String, String>>
 
-    @GET("api/v1/sync/changes")
+    @GET("api/v1/sync/changes?event_snapshot=true")
     suspend fun getChanges(@Query("updated_after") updatedAfter: String): ApiResponse<SyncChanges>
 
     // Calendar members & invites (T-B2)
@@ -447,6 +558,9 @@ interface TimeLeafApi {
         @Path("id") id: String,
         @Path("memberId") memberId: String,
     ): retrofit2.Response<Unit>
+
+    @DELETE("api/v1/calendars/{id}/members/me")
+    suspend fun leaveCalendar(@Path("id") id: String): ApiResponse<Map<String, String>>
 
     @POST("api/v1/calendars/{id}/invites")
     suspend fun inviteUser(
@@ -555,6 +669,7 @@ data class SyncChanges(
     val events: List<EventDto>,
     val tasks: List<TaskDto>,
     val notifications: List<Any>,
+    val event_snapshot: Boolean = false,
 )
 
 fun createApiClient(baseUrl: String, tokenProvider: () -> String?): TimeLeafApi {
@@ -569,6 +684,7 @@ fun createApiClient(baseUrl: String, tokenProvider: () -> String?): TimeLeafApi 
     }
     val client = OkHttpClient.Builder()
         .addInterceptor(logging)
+        .addInterceptor(BackendCompatibilityInterceptor())
         .addInterceptor { chain ->
             val token = tokenProvider()
             val builder = chain.request().newBuilder()

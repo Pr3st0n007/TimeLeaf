@@ -1,15 +1,20 @@
 'use client';
 import { useState } from 'react';
+import { CalendarDays, Plus, Settings } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { CalendarAdminSheet } from '@/components/calendar/CalendarAdminSheet';
 import { useI18n } from '@/lib/useI18n';
+import type { Group, Person, Visibility } from '@timeleaf/shared';
+import { visibilityLabels } from './PeopleSettings';
 
 interface Calendar {
   id: string;
   name: string;
   color: string;
-  owner_id: string;
+  owner_id: string | null;
+  group_id?: string | null;
+  default_visibility?: Visibility;
   default_event_duration_minutes: number;
   default_event_start_hour: number;
 }
@@ -22,6 +27,10 @@ export function CalendarSettings() {
   const [newColor, setNewColor] = useState('#2E6F40');
   const [newDuration, setNewDuration] = useState(60);
   const [newStartHour, setNewStartHour] = useState(12);
+  const [ownership, setOwnership] = useState('self');
+  const [defaultVisibility, setDefaultVisibility] = useState<Visibility>('full');
+  const groups = useQuery({ queryKey: ['calendar-owner-groups'], queryFn: () => getApiClient().get<Group[]>('/api/v1/groups') });
+  const people = useQuery({ queryKey: ['calendar-owner-people'], queryFn: () => getApiClient().get<Person[]>('/api/v1/people') });
   const [selectedCalendarId, setSelectedCalendarId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,13 +43,18 @@ export function CalendarSettings() {
   const selectedCalendar = calendars.find((calendar) => calendar.id === selectedCalendarId) ?? null;
 
   const createMut = useMutation({
-    mutationFn: () =>
-      getApiClient().post('/api/v1/calendars', {
+    mutationFn: async () => {
+      const response = await getApiClient().post('/api/v1/calendars', {
         name: newName,
         color: newColor,
         default_event_duration_minutes: newDuration,
         default_event_start_hour: newStartHour,
-      }),
+        default_visibility: defaultVisibility,
+        ...(ownership.startsWith('group:') ? { group_id: ownership.slice(6) } : ownership.startsWith('person:') ? { owner_id: ownership.slice(7) } : {}),
+      });
+      if (response.error) throw new Error(response.error.message);
+      return response;
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['calendars'] });
       setNewName('');
@@ -50,8 +64,8 @@ export function CalendarSettings() {
   });
 
   return (
-    <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-      <h2 className="text-lg font-semibold text-gray-800 mb-4">{tr('calendarSettings.title')}</h2>
+    <section>
+      <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-gray-800"><CalendarDays aria-hidden="true" className="size-5 shrink-0" />{tr('calendarSettings.title')}</h2>
 
       {error && <p className="text-red-500 text-sm bg-red-50 p-2 rounded mb-3">{error}</p>}
 
@@ -67,8 +81,9 @@ export function CalendarSettings() {
             </div>
             <button
               onClick={() => setSelectedCalendarId(cal.id)}
-              className="text-xs text-green-700 hover:underline"
+              className="inline-flex items-center gap-2 text-xs text-green-700 hover:underline"
             >
+              <Settings aria-hidden="true" className="size-4 shrink-0" />
               {tr('calendarSettings.openSettings')}
             </button>
           </li>
@@ -88,14 +103,27 @@ export function CalendarSettings() {
         </div>
       )}
 
-      <div className="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-gray-200">
+      <div className="border-t border-gray-200 pt-6">
+        <div className="mb-4">
           <h3 className="font-semibold text-gray-800">{tr('calendarSettings.createTitle')}</h3>
         </div>
-        <div className="p-4 space-y-4">
+        <div className="space-y-4">
+          <label className="flex flex-col gap-1 text-xs text-gray-600">Owner
+            <select value={ownership} onChange={(event) => setOwnership(event.target.value)} className="rounded border border-gray-300 px-3 py-2 text-sm">
+              <option value="self">My profile</option>
+              {(people.data?.data ?? []).filter((person) => person.can_manage).map((person) => <option key={person.id} value={`person:${person.id}`}>{person.display_name}</option>)}
+              {(groups.data?.data ?? []).filter((group) => group.accepted_at && group.role === 'admin').map((group) => <option key={group.id} value={`group:${group.id}`}>{group.name}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-gray-600">Default visibility for members
+            <select value={defaultVisibility} onChange={(event) => setDefaultVisibility(event.target.value as Visibility)} className="rounded border border-gray-300 px-3 py-2 text-sm">
+              {Object.entries(visibilityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">{tr('calendarAdmin.calendarName')}</label>
+            <label htmlFor="new-calendar-name" className="block text-xs font-medium text-gray-600 mb-1">{tr('calendarAdmin.calendarName')}</label>
             <input
+              id="new-calendar-name"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder={tr('calendarSettings.calendarNamePlaceholder')}
@@ -138,8 +166,9 @@ export function CalendarSettings() {
           <button
             onClick={() => { setError(null); createMut.mutate(); }}
             disabled={!newName || createMut.isPending}
-            className="w-full bg-green-600 text-white py-2 rounded text-sm hover:bg-green-700 disabled:opacity-50"
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded bg-green-700 px-3 py-2 text-sm text-white hover:bg-green-800 disabled:opacity-50"
           >
+            <Plus aria-hidden="true" className="size-4 shrink-0" />
             {createMut.isPending ? tr('calendarSettings.creating') : tr('calendarSettings.createCalendar')}
           </button>
         </div>

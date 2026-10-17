@@ -35,4 +35,7 @@ interface NotificationDao {
 
     @Query("UPDATE notifications SET isDirty = 0 WHERE id = :id")
     suspend fun clearDirty(id: String)
+
+    @Query("DELETE FROM notifications WHERE eventId IS NOT NULL AND id NOT IN (:visibleIds)")
+    suspend fun removeHiddenEventNotifications(visibleIds: List<String>)
 }

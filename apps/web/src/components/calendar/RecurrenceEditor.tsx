@@ -89,7 +89,7 @@ function parseValue(value: string | null | undefined, start: Date): { spec: Spec
   const spec = defaultSpec(start);
   if (!value) return { spec, ok: true };
   try {
-    const rrule = RRule.fromString(value.startsWith('RRULE:') ? value : `RRULE:${value}`);
+    const rrule = RRule.fromString(value.startsWith('RRULE:') || value.startsWith('DTSTART:') ? value : `RRULE:${value}`);
     const o = rrule.origOptions;
     spec.interval = o.interval && o.interval > 0 ? o.interval : 1;
 
@@ -273,7 +273,9 @@ export function RecurrenceEditor({ value, onChange, startAt, prefs }: Props) {
   const [parseFailed] = useState(!initial.ok);
   // Track whether the user has explicitly customized weekly days so we don't
   // overwrite their selection when start date changes.
-  const weeklyTouchedRef = useRef(false);
+  const weeklyTouchedRef = useRef(!!value);
+  const initialRuleRef = useRef(buildRRule(initial.spec, start));
+  const initialStartRef = useRef(startAt);
 
   // Keep weekly default in sync with start weekday until the user changes it.
   useEffect(() => {
@@ -286,6 +288,7 @@ export function RecurrenceEditor({ value, onChange, startAt, prefs }: Props) {
   const lastEmittedRef = useRef<string | null | undefined>(value ?? null);
   useEffect(() => {
     const next = buildRRule(spec, start);
+    if (next === initialRuleRef.current && startAt === initialStartRef.current) return;
     if (next !== lastEmittedRef.current) {
       lastEmittedRef.current = next;
       onChange(next);

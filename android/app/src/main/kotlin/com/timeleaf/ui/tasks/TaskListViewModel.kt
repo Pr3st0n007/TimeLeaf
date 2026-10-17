@@ -142,7 +142,7 @@ class TaskListViewModel @Inject constructor(
                 } else {
                     ConflictResolver.ConflictStrategy.CLIENT_WINS
                 }
-                conflictResolver.resolveTaskConflict(task, emptyMap(), strategy)
+                conflictResolver.resolveTaskConflict(task, emptyMap(), strategy, serverVersion)
             }
             _pendingConflict.value = null
         }
@@ -168,7 +168,10 @@ class TaskListViewModel @Inject constructor(
     fun updateStatus(id: String, status: TaskStatus) {
         viewModelScope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { taskRepository.updateStatus(id, status) }
+                withContext(Dispatchers.IO) {
+                    taskRepository.updateStatus(id, status)
+                    syncRepository.pullTasks()
+                }
             }.onFailure { e ->
                 error.value = e.message ?: "Failed to update task"
             }
@@ -236,6 +239,7 @@ class TaskListViewModel @Inject constructor(
                         editScope = editScope,
                         occurrenceDueDate = occurrenceDueDate,
                     )
+                    syncRepository.pullTasks()
                 }
             }.onFailure { e ->
                 error.value = e.message ?: "Failed to update task"

@@ -50,6 +50,9 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE isDirty = 1")
     suspend fun getDirtyTasks(): List<TaskEntity>
 
+    @Query("SELECT * FROM tasks WHERE calendarId = :calendarId")
+    suspend fun getTasksForCalendar(calendarId: String): List<TaskEntity>
+
     @Query("SELECT * FROM tasks WHERE isDeleted = 0 AND dueDate >= :startDate AND dueDate <= :endDate")
     suspend fun getTasksByDueDateRange(startDate: String, endDate: String): List<TaskEntity>
 

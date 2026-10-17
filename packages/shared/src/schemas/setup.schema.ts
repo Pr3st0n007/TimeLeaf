@@ -7,7 +7,6 @@ export const SetupStatusSchema = z.object({
 });
 
 export const BootstrapSetupSchema = CreateUserSchema.extend({
-  calendar_name: z.string().min(1).max(120),
   calendar_color: z
     .string()
     .regex(/^#[0-9A-Fa-f]{6}$/)

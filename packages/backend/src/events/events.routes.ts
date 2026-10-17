@@ -4,15 +4,30 @@ import { authenticate } from '../middleware/authenticate.js';
 import * as service from './events.service.js';
 import { AppError, ConflictError } from '@timeleaf/shared';
 import { broadcastToUser } from '../sync/sse.js';
-import { listCalendarMembers } from '../calendars/calendars.repo.js';
+import { PeopleEventsQuerySchema, EventPermissionSchema } from '@timeleaf/shared';
+import { z } from 'zod';
+import { getDb } from '../db/index.js';
 
 async function broadcastEventUpdate(calendarId: string, payload: unknown) {
   try {
-    const members = await listCalendarMembers(calendarId);
-    for (const m of members) {
-      if (m.accepted_at) {
-        broadcastToUser(m.user_id, { type: 'calendar_event_updated', payload });
-      }
+    void payload;
+    const sql = getDb();
+    const members = await sql<{ user_id: string }[]>`
+      SELECT DISTINCT p.user_id FROM persons p WHERE p.user_id IS NOT NULL AND (
+        EXISTS (SELECT 1 FROM calendar_members cm WHERE cm.calendar_id = ${calendarId} AND cm.user_id = p.id AND cm.accepted_at IS NOT NULL)
+        OR EXISTS (SELECT 1 FROM calendars c JOIN group_members gm ON gm.group_id = c.group_id
+          WHERE c.id = ${calendarId} AND gm.person_id = p.id AND gm.accepted_at IS NOT NULL)
+        OR EXISTS (SELECT 1 FROM events e JOIN event_attendees ea ON ea.event_id = COALESCE(e.parent_event_id, e.id)
+          WHERE e.calendar_id = ${calendarId} AND ea.user_id = p.id)
+        OR EXISTS (SELECT 1 FROM calendars c WHERE c.id = ${calendarId} AND c.owner_id = p.id)
+        OR EXISTS (SELECT 1 FROM person_shares ps WHERE ps.recipient_id = p.id)
+        OR EXISTS (SELECT 1 FROM person_managers pm WHERE pm.manager_id = p.id)
+      ) AND NOT EXISTS (
+        SELECT 1 FROM calendar_access_revocations car WHERE car.calendar_id = ${calendarId} AND car.user_id = p.user_id
+      )
+    `;
+    for (const member of members) {
+      broadcastToUser(member.user_id, { type: 'calendar_event_updated', payload: { action: 'invalidate' } });
     }
   } catch {
     // broadcast failure must not crash the request
@@ -21,6 +36,39 @@ async function broadcastEventUpdate(calendarId: string, payload: unknown) {
 
 export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', authenticate);
+
+  fastify.get('/api/v1/events/people', async (request) => {
+    const query = PeopleEventsQuerySchema.parse(request.query);
+    return { data: await service.listPeopleEvents(request.user.sub, query.person_ids, query.start, query.end, query.match), error: null };
+  });
+
+  fastify.get('/api/v1/events/:id/permissions', async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    return { data: await service.listEventPermissions(id, request.user.sub), error: null };
+  });
+  fastify.put('/api/v1/events/:id/permissions', async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = EventPermissionSchema.parse(request.body);
+    const data = await service.setEventPermission(id, request.user.sub, body.person_id, body.visibility, body.can_edit);
+    const event = await service.getEvent(id, request.user.sub);
+    void broadcastEventUpdate(event.calendar_id, null);
+    return { data, error: null };
+  });
+  fastify.put('/api/v1/events/:id/private-note', async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z.object({ private_note: z.string().max(4000) }).strict().parse(request.body);
+    return { data: await service.setEventPrivateNote(id, request.user.sub, body.private_note), error: null };
+  });
+  fastify.patch('/api/v1/events/:id/attendees/:personId', async (request) => {
+    const { id, personId } = z.object({ id: z.string().uuid(), personId: z.string().uuid() }).parse(request.params);
+    const body = UpdateAttendeeResponseSchema.parse(request.body);
+    const data = personId === request.user.sub
+      ? await service.updateOwnEventAttendance(id, request.user.sub, body.response_status)
+      : await service.updateManagedAttendance(id, request.user.sub, personId, body.response_status);
+    const event = await service.getEvent(id, request.user.sub);
+    void broadcastEventUpdate(event.calendar_id, null);
+    return { data, error: null };
+  });
 
   fastify.get<{ Querystring: { calendar_id: string; start: string; end: string } }>('/api/v1/events', async (request, reply) => {
     const { calendar_id, start, end } = request.query;

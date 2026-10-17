@@ -143,6 +143,16 @@ class SseSyncClientTest {
         assertEquals("cal-1", received.id)
     }
 
+    @Test
+    fun `privacy-safe discussion invalidation reloads through authenticated APIs`() {
+        server.enqueue(sseResponse("data: {\"type\":\"comment.upserted\",\"payload\":{\"action\":\"invalidate\",\"event_id\":\"evt-private\"}}\n\n"))
+        client = newClient { 0L }
+        client.configure(server.url("/").toString().trimEnd('/'), accessToken = "tok")
+        client.start()
+        val eventId = runBlocking { withTimeout(5_000L) { sink.discussions.receive() } }
+        assertEquals("evt-private", eventId)
+    }
+
     private fun newClient(backoff: (Int) -> Long): SseSyncClient =
         SseSyncClient.forTest(sink, http, scope, backoff)
 
@@ -170,6 +180,7 @@ class SseSyncClientTest {
         val events = Channel<EventDto>(capacity = Channel.UNLIMITED)
         val calendars = Channel<CalendarDto>(capacity = Channel.UNLIMITED)
         val pullCount = AtomicInteger(0)
+        val discussions = Channel<String>(capacity = Channel.UNLIMITED)
 
         override suspend fun applyRemoteEvent(dto: EventDto) {
             events.send(dto)
@@ -193,5 +204,6 @@ class SseSyncClientTest {
         override suspend fun pullAll(force: Boolean) {
             pullCount.incrementAndGet()
         }
+        override suspend fun reloadEventDiscussion(eventId: String) { discussions.send(eventId) }
     }
 }

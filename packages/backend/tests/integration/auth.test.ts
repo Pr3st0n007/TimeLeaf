@@ -118,8 +118,19 @@ describe('POST /api/v1/setup/bootstrap', () => {
     expect(body.data.user.username).toBe('admin');
     expect(body.data.user.email).toBe('admin@example.com');
     expect(body.data.user.is_admin).toBe(true);
+    expect(body.data.user.default_event_calendar_id).toBeTruthy();
+    expect(body.data.user.default_task_calendar_id).toBe(body.data.user.default_event_calendar_id);
+    expect(body.data.user.default_memo_calendar_id).toBe(body.data.user.default_event_calendar_id);
     expect(body.data.access_token).toBeTruthy();
     expect(String(res.headers['set-cookie'])).toContain('refresh_token=');
+    const calendars = await app.inject({
+      method: 'GET',
+      url: '/api/v1/calendars',
+      headers: { authorization: `Bearer ${body.data.access_token}` },
+    });
+    expect(calendars.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: body.data.user.default_event_calendar_id, personal_user_id: body.data.user.id }),
+    ]));
   });
 
   it('can only run once', async () => {
@@ -261,6 +272,9 @@ describe('Admin registration controls', () => {
     const oldestOwner = await createTestUser({ username: 'oldest_owner', display_name: 'Oldest Owner' });
     const secondOwner = await createTestUser({ username: 'second_owner', display_name: 'Second Owner' });
     const target = await createTestUser({ username: 'delete_target', display_name: 'Delete Target' });
+    const [targetPersonalCalendar] = await sql<{ id: string }[]>`
+      SELECT id FROM calendars WHERE personal_user_id = ${target.id}
+    `;
 
     const [sharedCalendar] = await sql<{ id: string }[]>`
       INSERT INTO calendars (owner_id, name, color, is_default, default_event_duration_minutes, default_event_start_hour)
@@ -318,6 +332,10 @@ describe('Admin registration controls', () => {
 
     const targetRows = await sql<{ id: string }[]>`SELECT id FROM users WHERE id = ${target.id}`;
     expect(targetRows).toHaveLength(0);
+    const deletedPersonalCalendar = await sql<{ id: string }[]>`
+      SELECT id FROM calendars WHERE id = ${targetPersonalCalendar.id}
+    `;
+    expect(deletedPersonalCalendar).toHaveLength(0);
 
     const sharedEventRows = await sql<{ created_by: string }[]>`
       SELECT created_by FROM events WHERE id = ${sharedEvent.id}

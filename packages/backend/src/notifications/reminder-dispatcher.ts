@@ -1,6 +1,7 @@
 import { RRule } from "rrule";
 import * as repo from "./notifications.repo.js";
 import { dispatchPushToUser } from "./ntfy.js";
+import { getEvent } from '../events/events.service.js';
 
 const DISPATCH_INTERVAL_MS = 30_000;
 const EVENT_REMINDER_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -57,7 +58,14 @@ export async function dispatchDueNotifications(): Promise<void> {
       const notification = await repo.claimNotificationDelivery(candidate.id);
       if (!notification) continue;
       try {
-        const message = reminderMessage(notificationTitle(notification));
+        const visibleEvent = notification.reference_type === 'event'
+          ? await getEvent(notification.reference_id, notification.user_id).catch(() => null)
+          : null;
+        if (notification.reference_type === 'event' && !visibleEvent) {
+          await repo.markNotificationSent(notification.id);
+          continue;
+        }
+        const message = reminderMessage(visibleEvent?.title ?? notificationTitle(notification));
         if (!await dispatchPushToUser(notification.user_id, message)) {
           throw new Error("Push delivery was not accepted by any registered device");
         }
@@ -70,6 +78,9 @@ export async function dispatchDueNotifications(): Promise<void> {
     const now = new Date();
     const reminders = await repo.listEventRemindersForDispatch();
     for (const reminder of reminders) {
+      const visibleEvent = await getEvent(reminder.event_id, reminder.user_id).catch(() => null);
+      if (!visibleEvent) continue;
+      reminder.title = visibleEvent.title;
       for (const occurrence of dueOccurrences(reminder, now)) {
         const triggerAt = new Date(occurrence.getTime() - reminder.offset_min * 60_000);
         const delivery = await repo.claimEventReminderDelivery({

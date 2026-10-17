@@ -5,6 +5,7 @@ import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.TokenRefreshCoordinator
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.network.BackendCompatibilityInterceptor
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -53,7 +54,6 @@ object NetworkModule {
             redactHeader("Set-Cookie")
         }
         val client = OkHttpClient.Builder()
-            .addInterceptor(logging)
             // Rewrite scheme/host/port to the user-configured server on every request,
             // so changing the server URL at runtime (after login) takes effect without
             // recreating the singleton Retrofit instance.
@@ -74,6 +74,7 @@ object NetworkModule {
                 }
                 chain.proceed(request)
             }
+            .addInterceptor(logging)
             .addInterceptor { chain ->
                 val token = SessionStore.accessToken(context)
                 val builder = chain.request().newBuilder()
@@ -85,6 +86,7 @@ object NetworkModule {
                 chain.proceed(builder.build())
             }
             // On 401, refresh the token pair once and retry with the new access token.
+            .addInterceptor(BackendCompatibilityInterceptor())
             .authenticator { _, response ->
                 val path = response.request.url.encodedPath
                 if (AUTH_ENDPOINT_SUFFIXES.any { path.endsWith(it) }) return@authenticator null

@@ -10,6 +10,8 @@ import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import { usePreferences } from '@/lib/usePreferences';
 import { formatDate, formatDateTime } from '@/lib/formatting';
+import { EventAccessPanel } from './EventAccessPanel';
+import type { Person } from '@timeleaf/shared';
 import type {
   Event,
    EventAttendee,
@@ -27,16 +29,6 @@ interface CalendarInfo {
   id: string;
   name: string;
   color: string;
-}
-
-interface Member {
-  id: string;
-  user_id: string;
-  display_name: string;
-  username: string;
-  email: string | null;
-  role: string;
-  accepted_at: string | null;
 }
 
 interface Props {
@@ -59,10 +51,17 @@ function isSafeHttpUrl(url: string): boolean {
   }
 }
 
-export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose }: Props) {
+export function EventDetailDialog({ event: initialEvent, calendars, displayTz, onEdit, onClose }: Props) {
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const prefs = usePreferences();
+  const eventQuery = useQuery({ queryKey: ['event', initialEvent.id], queryFn: async () => {
+    const response = await getApiClient().get<Event>(`/api/v1/events/${initialEvent.id}`);
+    if (response.error || !response.data) throw new Error(response.error?.message ?? 'Event not found');
+    return { ...response.data, start_at: initialEvent.start_at, end_at: initialEvent.end_at };
+  } });
+  const event = eventQuery.data ?? initialEvent;
+  const fullDetails = eventQuery.data?.visibility === 'full';
   const fmtOpts = { tz: displayTz, dateFormat: prefs.dateFormat, timeFormat: prefs.timeFormat, locale: prefs.locale };
 
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
@@ -75,19 +74,17 @@ export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose
 
   // --- Members (used for the attendees row and comment author names) ---
   const membersQuery = useQuery({
-    queryKey: ['calendars', event.calendar_id, 'members'],
+    queryKey: ['people'],
     queryFn: async () => {
-      const res = await getApiClient().get<{ members: Member[] }>(
-        `/api/v1/calendars/${event.calendar_id}/members`,
-      );
+      const res = await getApiClient().get<Person[]>('/api/v1/people');
       if (res.error) throw new Error(res.error.message);
-      return res.data?.members ?? [];
+      return res.data ?? [];
     },
   });
   const memberNameById = useMemo(() => {
     const map: Record<string, string> = {};
     for (const m of membersQuery.data ?? []) {
-      map[m.user_id] = m.display_name;
+      map[m.id] = m.display_name;
     }
     return map;
   }, [membersQuery.data]);
@@ -103,6 +100,7 @@ export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose
 
   // --- Reactions ---
   const reactionsQuery = useQuery({
+    enabled: fullDetails,
     queryKey: ['event-reactions', event.id],
     queryFn: async () => {
       const res = await getApiClient().get<EventReactionAggregate[]>(
@@ -144,6 +142,7 @@ export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose
 
   // --- Comments (cursor pagination, newest first from the server) ---
   const commentsQuery = useInfiniteQuery({
+    enabled: fullDetails,
     queryKey: ['event-comments', event.id],
     queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams({ limit: String(COMMENTS_PAGE_SIZE) });
@@ -230,6 +229,8 @@ export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose
     ? `${formatDate(event.start_at, fmtOpts)} – ${formatDate(event.end_at, fmtOpts)} (all day)`
     : `${formatDateTime(event.start_at, fmtOpts)} – ${formatDateTime(event.end_at, fmtOpts)}`;
 
+  if (eventQuery.isPending || eventQuery.isError) return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"><div role="dialog" aria-label="Event details" className="w-full max-w-lg rounded-lg bg-white p-6"><p role={eventQuery.isError ? 'alert' : 'status'}>{eventQuery.error?.message ?? 'Loading event...'}</p><button type="button" onClick={onClose} className="mt-3 text-green-700">Close</button></div></div>;
+
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/40" onClick={onClose}>
       <div className="flex min-h-full items-center justify-center p-4">
@@ -258,6 +259,7 @@ export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose
               <button
                 type="button"
                 onClick={onEdit}
+                hidden={!event.can_edit}
                 className="rounded border border-gray-300 px-3 py-1 text-sm text-gray-700 hover:bg-gray-50"
               >
                 Edit
@@ -358,8 +360,10 @@ export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose
               )}
             </dl>
 
+            <EventAccessPanel key={event.id} event={event} />
+
             {/* Reactions */}
-            <div>
+            {fullDetails && <div>
               <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-gray-400">Reactions</h3>
               <div className="relative flex flex-wrap items-center gap-1.5" role="group" aria-label="Emoji reactions">
                 {reactions.map((r) => (
@@ -410,10 +414,10 @@ export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose
                   </div>
                 )}
               </div>
-            </div>
+            </div>}
 
             {/* Comments thread */}
-            <div>
+            {fullDetails && <div>
               <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-gray-400">Comments</h3>
 
               {commentsQuery.hasNextPage && (
@@ -540,11 +544,11 @@ export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose
                   );
                 })}
               </ul>
-            </div>
+            </div>}
           </div>
 
           {/* Comment input bar */}
-          <form
+          {fullDetails && <form
             onSubmit={handleCommentSubmit}
             className="flex items-end gap-2 border-t border-gray-100 p-3"
           >
@@ -570,7 +574,7 @@ export function EventDetailDialog({ event, calendars, displayTz, onEdit, onClose
             >
               {createCommentMut.isPending ? '…' : 'Send'}
             </button>
-          </form>
+          </form>}
         </div>
       </div>
     </div>

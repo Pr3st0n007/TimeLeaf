@@ -8,19 +8,21 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.os.Build
+import android.util.TypedValue
 import android.util.Log
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.Color
 import androidx.glance.unit.ColorProvider
 import com.timeleaf.R
-import com.timeleaf.data.db.entity.EventEntity
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.ui.MainActivity
-import com.timeleaf.util.RecurrenceRule
-import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -37,16 +39,21 @@ class MonthCalendarWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        appWidgetIds.forEach { appWidgetId ->
-            ensureDefaults(context, appWidgetId)
-            val state = MonthWidgetDataSource.resolveWidgetState(context, appWidgetId)
-            updateWidget(context, appWidgetManager, appWidgetId, state)
+        runOffMainThread {
+            appWidgetIds.forEach { appWidgetId ->
+                ensureDefaults(context, appWidgetId)
+                refreshSingle(context, appWidgetId)
+            }
         }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
-        appWidgetIds.forEach { MonthWidgetPrefs.clear(context, it) }
+        appWidgetIds.forEach {
+            MonthWidgetPrefs.clear(context, it)
+            MonthWidgetStore.clear(context, it)
+            androidx.work.WorkManager.getInstance(context).cancelUniqueWork("month-widget-$it")
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -56,44 +63,51 @@ class MonthCalendarWidget : AppWidgetProvider() {
         newOptions: android.os.Bundle,
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        refreshSingle(context, appWidgetId)
+        runOffMainThread { refreshSingle(context, appWidgetId) }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
+        if (intent.action in listOf(Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED)) {
+            runOffMainThread { refreshAll(context) }
+            return
+        }
         val appWidgetId = intent.getIntExtra(
             AppWidgetManager.EXTRA_APPWIDGET_ID,
             AppWidgetManager.INVALID_APPWIDGET_ID,
         )
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        if (AppWidgetManager.getInstance(context).getAppWidgetInfo(appWidgetId)?.provider !=
+            ComponentName(context, MonthCalendarWidget::class.java)) return
 
         when (intent.action) {
             ACTION_PREV_MONTH -> {
-                val current = MonthWidgetPrefs.getMonthOffset(context, appWidgetId)
+                val current = MonthWidgetDataSource.resolveWidgetState(context, appWidgetId).monthOffset
                 val next = current - 1
                 val monthStart = LocalDate.now().withDayOfMonth(1).plusMonths(next.toLong())
                 MonthWidgetPrefs.setSelection(context, appWidgetId, next, monthStart.toEpochDay())
-                refreshSingle(context, appWidgetId)
+                runOffMainThread { refreshSingle(context, appWidgetId) }
             }
 
             ACTION_NEXT_MONTH -> {
-                val current = MonthWidgetPrefs.getMonthOffset(context, appWidgetId)
+                val current = MonthWidgetDataSource.resolveWidgetState(context, appWidgetId).monthOffset
                 val next = current + 1
                 val monthStart = LocalDate.now().withDayOfMonth(1).plusMonths(next.toLong())
                 MonthWidgetPrefs.setSelection(context, appWidgetId, next, monthStart.toEpochDay())
-                refreshSingle(context, appWidgetId)
+                runOffMainThread { refreshSingle(context, appWidgetId) }
             }
 
             ACTION_GO_TODAY -> {
                 val today = LocalDate.now()
                 MonthWidgetPrefs.setSelection(context, appWidgetId, 0, today.toEpochDay())
-                refreshSingle(context, appWidgetId)
+                runOffMainThread { refreshSingle(context, appWidgetId) }
             }
 
             ACTION_SELECT_DATE -> {
                 val selectedEpochDay = intent.getLongExtra(EXTRA_SELECTED_EPOCH_DAY, Long.MIN_VALUE)
                 if (selectedEpochDay == Long.MIN_VALUE) return
-                val selected = LocalDate.ofEpochDay(selectedEpochDay)
+                val selected = runCatching { LocalDate.ofEpochDay(selectedEpochDay) }.getOrNull() ?: return
+                if (selected.year !in 1..9999) return
                 val todayMonth = LocalDate.now().withDayOfMonth(1)
                 val selectedMonth = selected.withDayOfMonth(1)
                 val monthOffset = ChronoUnit.MONTHS.between(todayMonth, selectedMonth).toInt()
@@ -108,13 +122,35 @@ class MonthCalendarWidget : AppWidgetProvider() {
 
                 MonthWidgetPrefs.setSelection(context, appWidgetId, monthOffset, selectedEpochDay)
                 Log.d(WIDGET_ACTION_TAG, "SelectDateAction: requesting widget refresh")
-                refreshSingle(context, appWidgetId)
+                runOffMainThread { refreshSingle(context, appWidgetId) }
                 Log.d(WIDGET_ACTION_TAG, "SelectDateAction: widget refresh requested")
             }
         }
     }
 
+    /**
+     * Runs [block] on a background dispatcher while keeping the broadcast alive
+     * via [goAsync]. AppWidgetProvider callbacks arrive on the main thread, and
+     * rendering reads the Room database, so it must not run inline.
+     */
+    private fun runOffMainThread(block: suspend () -> Unit) {
+        val pendingResult = goAsync()
+        widgetScope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                Log.e(WIDGET_ACTION_TAG, "Widget background work failed", e)
+            } finally {
+                pendingResult?.finish()
+            }
+        }
+    }
+
     companion object {
+        // Shared process-wide scope for widget broadcast work; receiver instances
+        // are short-lived, and each job is bounded by goAsync's broadcast window.
+        private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
         internal const val ACTION_PREV_MONTH = "com.timeleaf.widget.month.PREV"
         internal const val ACTION_NEXT_MONTH = "com.timeleaf.widget.month.NEXT"
         internal const val ACTION_GO_TODAY = "com.timeleaf.widget.month.TODAY"
@@ -127,33 +163,49 @@ class MonthCalendarWidget : AppWidgetProvider() {
         private const val REQUEST_BASE_PREV = 0x4D10
         private const val REQUEST_BASE_NEXT = 0x4D20
         private const val REQUEST_BASE_TODAY = 0x4D30
-        private const val REQUEST_BASE_TEMPLATE_DAY = 0x4D40
         private const val REQUEST_BASE_ADD = 0x4D50
         private const val REQUEST_BASE_MONTH_TITLE = 0x4D60
-        private const val REQUEST_BASE_TEMPLATE_EVENT = 0x4D70
-        // Per-cell click PendingIntents for the inline grid/event rows. Combined with a unique data
-        // Uri per item, these request-code bases keep every cell's PendingIntent distinct.
         private const val REQUEST_BASE_DAY_CLICK = 0x4E00
-        private const val REQUEST_BASE_EVENT_CLICK = 0x4F00
 
-        fun refreshAll(context: Context) {
+        suspend fun refreshAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, MonthCalendarWidget::class.java))
-            ids.forEach { refreshSingle(context, it) }
+            ids.forEach {
+                refreshSingle(context, it, fetch = false)
+                MonthWidgetSyncWorker.enqueue(context, it)
+            }
         }
 
-        fun refreshSingle(context: Context, appWidgetId: Int) {
+        fun clearSession(context: Context) {
+            MonthWidgetStore.clearAll(context)
             val manager = AppWidgetManager.getInstance(context)
+            manager.getAppWidgetIds(ComponentName(context, MonthCalendarWidget::class.java)).forEach { widgetId ->
+                MonthWidgetPrefs.clear(context, widgetId)
+                runCatching { androidx.work.WorkManager.getInstance(context).cancelUniqueWork("month-widget-$widgetId") }
+                val views = RemoteViews(context.packageName, R.layout.widget_month_calendar)
+                views.setViewVisibility(R.id.widget_month_events, android.view.View.GONE)
+                views.setViewVisibility(R.id.widget_month_empty, android.view.View.VISIBLE)
+                views.setTextViewText(R.id.widget_month_empty, context.getString(R.string.widget_sign_in))
+                manager.updateAppWidget(widgetId, views)
+            }
+        }
+
+        suspend fun refreshSingle(context: Context, appWidgetId: Int, fetch: Boolean = true) {
+            val manager = AppWidgetManager.getInstance(context)
+            if (manager.getAppWidgetInfo(appWidgetId)?.provider != ComponentName(context, MonthCalendarWidget::class.java)) return
             // Snapshot the selection version before doing any work. If a newer selection lands
             // while we prepare/render (e.g. a user tap racing with a background sync refresh),
             // the version-gated push in updateWidget drops this now-stale render so it cannot
             // revert the user's selection.
             val versionAtStart = MonthWidgetPrefs.getSelectionVersion(context, appWidgetId)
             val state = MonthWidgetDataSource.resolveWidgetState(context, appWidgetId)
-            MonthWidgetPrefs.clearCache(context, appWidgetId)
             // One atomic push renders the label, the day grid and the event list together, so the
             // three surfaces can never display different selection generations.
             updateWidget(context, manager, appWidgetId, state, versionAtStart)
+            val snapshot = MonthWidgetStore.read(context, appWidgetId, LocalDate.ofEpochDay(state.selectedEpochDay).withDayOfMonth(1))
+            if (fetch && (snapshot == null || System.currentTimeMillis() - snapshot.syncedAt > 60_000)) {
+                MonthWidgetSyncWorker.enqueue(context, appWidgetId)
+            }
         }
 
         private fun ensureDefaults(context: Context, appWidgetId: Int) {
@@ -170,7 +222,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
          * final push is gated on the persisted selection version still matching, so a stale render
          * (older selection) cannot overwrite a newer one. Returns true if the views were pushed.
          */
-        private fun updateWidget(
+        private suspend fun updateWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
@@ -178,6 +230,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
             expectedVersion: Long? = null,
         ): Boolean {
             val startedAt = SystemClock.elapsedRealtime()
+            val ownerAtStart = MonthWidgetStore.owner(context)
             val model = try {
                 MonthWidgetDataSource.getModel(context, appWidgetId, state)
             } catch (e: Exception) {
@@ -185,39 +238,61 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 return false
             }
 
+            val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 320)
+            val views = createViews(context, appWidgetId, model, height)
+            synchronized(MonthWidgetStore) {
+                synchronized(MonthWidgetPrefs) {
+                    if (MonthWidgetStore.owner(context) != ownerAtStart || (expectedVersion != null &&
+                        MonthWidgetPrefs.getSelectionVersion(context, appWidgetId) != expectedVersion)) return false
+                    appWidgetManager.updateAppWidget(appWidgetId, views)
+                }
+            }
+            if (Build.VERSION.SDK_INT < 31) appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_month_events)
+            Log.d(WIDGET_ACTION_TAG, "Widget rendered in ${SystemClock.elapsedRealtime() - startedAt}ms")
+            return true
+        }
+
+        internal fun createViews(context: Context, appWidgetId: Int, model: MonthWidgetModel, height: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_month_calendar)
 
             views.setTextViewText(
                 R.id.widget_month_title,
                 model.currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())),
             )
-            views.setTextViewText(
-                R.id.widget_month_selected_date,
-                model.selectedDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.getDefault())),
-            )
-            views.setTextViewText(R.id.widget_month_empty, context.getString(R.string.widget_month_no_events))
-
-            applyWeekdayHeader(views)
-            bindHeaderActions(context, views, appWidgetId)
-            renderGrid(context, views, appWidgetId, model)
-            renderEvents(context, views, appWidgetId, model)
-
-            if (expectedVersion != null &&
-                MonthWidgetPrefs.getSelectionVersion(context, appWidgetId) != expectedVersion
-            ) {
-                Log.d(
-                    WIDGET_ACTION_TAG,
-                    "updateWidget($appWidgetId): skipping stale render (selection version changed)"
-                )
-                return false
+            views.setTextViewText(R.id.widget_month_selected_date,
+                model.selectedDate.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.getDefault())))
+            val snapshot = model.snapshot
+            val emptyMessage = when {
+                !SessionStore.hasSession(context) -> R.string.widget_sign_in
+                snapshot == null -> R.string.widget_sync_pending
+                snapshot.selectedPeople.isEmpty() -> R.string.widget_choose_people
+                else -> R.string.widget_month_no_events
+            }
+            views.setTextViewText(R.id.widget_month_empty, context.getString(emptyMessage))
+            val people = snapshot?.people.orEmpty()
+            views.setTextViewText(R.id.widget_month_people, if (people.isEmpty()) context.getString(R.string.widget_choose_people)
+                else people.take(2).joinToString(" · ") { it.name } + if (people.size > 2) " +${people.size - 2}" else "")
+            views.setTextViewText(R.id.widget_month_sync, snapshot?.let {
+                context.getString(R.string.widget_sync_time, android.text.format.DateFormat.getDateFormat(context).format(it.syncedAt) + " " +
+                    android.text.format.DateFormat.getTimeFormat(context).format(it.syncedAt))
+            } ?: "")
+            views.setViewVisibility(R.id.widget_month_sync, if (height < 380) android.view.View.GONE else android.view.View.VISIBLE)
+            if (Build.VERSION.SDK_INT >= 31) {
+                val gridHeight = (height * 0.32f).coerceIn(144f, 216f)
+                views.setViewLayoutHeight(R.id.widget_month_grid, gridHeight, TypedValue.COMPLEX_UNIT_DIP)
+                if (height >= 480) {
+                    views.setViewLayoutHeight(R.id.widget_month_header, 48f, TypedValue.COMPLEX_UNIT_DIP)
+                    views.setTextViewTextSize(R.id.widget_month_title, TypedValue.COMPLEX_UNIT_SP, 16f)
+                }
             }
 
-            appWidgetManager.updateAppWidget(appWidgetId, views)
-            Log.d(
-                WIDGET_ACTION_TAG,
-                "updateWidget($appWidgetId): model ready in ${SystemClock.elapsedRealtime() - startedAt}ms (occ=${model.occurrences.size})"
-            )
-            return true
+            applyWeekdayHeader(views)
+            bindHeaderActions(context, views, appWidgetId, model.selectedDate)
+            renderGrid(context, views, appWidgetId, model, height >= 480)
+            renderEvents(context, views, appWidgetId, model)
+
+            return views
         }
 
         private fun applyWeekdayHeader(views: RemoteViews) {
@@ -239,7 +314,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
             }
         }
 
-        private fun bindHeaderActions(context: Context, views: RemoteViews, appWidgetId: Int) {
+        private fun bindHeaderActions(context: Context, views: RemoteViews, appWidgetId: Int, selectedDate: LocalDate) {
             views.setOnClickPendingIntent(
                 R.id.widget_month_prev,
                 widgetBroadcastPendingIntent(context, appWidgetId, ACTION_PREV_MONTH, REQUEST_BASE_PREV),
@@ -253,7 +328,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 widgetBroadcastPendingIntent(context, appWidgetId, ACTION_GO_TODAY, REQUEST_BASE_TODAY),
             )
 
-            val openCalendar = Intent(Intent.ACTION_VIEW, Uri.parse("timeleaf://calendar")).apply {
+            val openCalendar = Intent(Intent.ACTION_VIEW, Uri.parse("timeleaf://calendar?date=$selectedDate")).apply {
                 setPackage(context.packageName)
             }
             views.setOnClickPendingIntent(
@@ -267,7 +342,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
             )
 
             val quickAddIntent = Intent(context, MainActivity::class.java).apply {
-                action = QuickAddWidget.ACTION_QUICK_ADD
+                action = Intent.ACTION_VIEW
+                data = Uri.parse("timeleaf://calendar?date=$selectedDate&create=true")
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -281,6 +357,12 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
             )
+            val configure = Intent(context, MonthWidgetConfigureActivity::class.java).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                data = Uri.parse("timeleaf://widget/month/$appWidgetId/configure")
+            }
+            views.setOnClickPendingIntent(R.id.widget_month_people, PendingIntent.getActivity(context,
+                appWidgetId, configure, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         }
 
         /**
@@ -290,28 +372,38 @@ class MonthCalendarWidget : AppWidgetProvider() {
          * updateAppWidget call, so they are atomically consistent. A collection refreshes through a
          * separate async channel and could display a different selection generation than the label.
          */
-        private fun renderGrid(context: Context, views: RemoteViews, appWidgetId: Int, model: MonthWidgetModel) {
+        private fun renderGrid(context: Context, views: RemoteViews, appWidgetId: Int, model: MonthWidgetModel, spacious: Boolean) {
             views.removeAllViews(R.id.widget_month_grid)
             model.dayCells.chunked(7).forEachIndexed { weekIndex, week ->
                 val row = RemoteViews(context.packageName, R.layout.widget_month_week_row)
                 week.forEachIndexed { dayIndex, day ->
                     val cell = RemoteViews(context.packageName, R.layout.widget_month_day_cell)
                     cell.setTextViewText(R.id.widget_day_number, day.date.dayOfMonth.toString())
-                    cell.setInt(
-                        R.id.widget_day_root,
-                        "setBackgroundColor",
-                        if (day.isSelected) 0xFFCCE8D3.toInt() else 0x00000000,
-                    )
+                    if (Build.VERSION.SDK_INT >= 31 && spacious) {
+                        cell.setViewLayoutWidth(R.id.widget_day_number, 28f, TypedValue.COMPLEX_UNIT_DIP)
+                        cell.setViewLayoutHeight(R.id.widget_day_number, 28f, TypedValue.COMPLEX_UNIT_DIP)
+                        cell.setTextViewTextSize(R.id.widget_day_number, TypedValue.COMPLEX_UNIT_SP, 13f)
+                    }
+                    cell.setInt(R.id.widget_day_number, "setBackgroundResource", when {
+                        day.isSelected -> R.drawable.widget_day_selected
+                        day.isToday -> R.drawable.widget_day_today
+                        else -> 0
+                    })
                     val textColor = when {
-                        day.isSelected || day.isToday -> 0xFF3B8752.toInt()
-                        !day.isCurrentMonth -> 0xFF9CA3AF.toInt()
-                        day.date.dayOfWeek == DayOfWeek.SUNDAY -> 0xFFC84B43.toInt()
-                        else -> 0xFF1A1C1E.toInt()
+                        day.isSelected -> context.getColor(R.color.widget_on_primary)
+                        day.isToday -> context.getColor(R.color.widget_primary)
+                        !day.isCurrentMonth -> context.getColor(R.color.widget_muted)
+                        else -> context.getColor(R.color.widget_text)
                     }
                     cell.setTextColor(R.id.widget_day_number, textColor)
-                    setDot(cell, R.id.widget_day_dot_1, day.dotColors.getOrNull(0))
-                    setDot(cell, R.id.widget_day_dot_2, day.dotColors.getOrNull(1))
-                    setDot(cell, R.id.widget_day_dot_3, day.dotColors.getOrNull(2))
+                    setDot(cell, R.id.widget_day_dot_1, day.dotColors.getOrNull(0), day.pendingDots.getOrNull(0) == true)
+                    setDot(cell, R.id.widget_day_dot_2, day.dotColors.getOrNull(1), day.pendingDots.getOrNull(1) == true)
+                    setDot(cell, R.id.widget_day_dot_3, day.dotColors.getOrNull(2), day.pendingDots.getOrNull(2) == true)
+                    cell.setViewVisibility(R.id.widget_day_more, if (day.hasMore) android.view.View.VISIBLE else android.view.View.GONE)
+                    cell.setContentDescription(R.id.widget_day_click_target,
+                        day.date.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.getDefault())) +
+                            (if (day.isSelected) ", ausgewählt" else if (day.isToday) ", heute" else "") +
+                            if (day.hasMore) ", weitere Termine" else "")
 
                     val epochDay = day.date.toEpochDay()
                     val selectIntent = Intent(context, MonthCalendarWidget::class.java).apply {
@@ -339,7 +431,23 @@ class MonthCalendarWidget : AppWidgetProvider() {
 
         /** Renders the selected day's events inline (see [renderGrid] for why inline). */
         private fun renderEvents(context: Context, views: RemoteViews, appWidgetId: Int, model: MonthWidgetModel) {
-            views.removeAllViews(R.id.widget_month_events)
+            val template = Intent(context, MainActivity::class.java).apply { action = Intent.ACTION_VIEW }
+            views.setPendingIntentTemplate(R.id.widget_month_events, PendingIntent.getActivity(context, appWidgetId,
+                template, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE))
+            if (Build.VERSION.SDK_INT >= 31) {
+                val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
+                model.selectedEvents.forEachIndexed { index, event -> items.addItem(index.toLong(), eventRow(context, event, model.selectedDate)) }
+                views.setRemoteAdapter(R.id.widget_month_events, items.build())
+            } else {
+                val service = Intent(context, MonthWidgetListService::class.java).apply {
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                    putExtra("selected_date", model.selectedDate.toString())
+                    putExtra("selection_version", MonthWidgetPrefs.getSelectionVersion(context, appWidgetId))
+                    data = Uri.parse("timeleaf://widget/month/$appWidgetId/list/${model.selectedDate}/" +
+                        "${MonthWidgetPrefs.getSelectionVersion(context, appWidgetId)}/${model.snapshot?.owner?.hashCode()}")
+                }
+                views.setRemoteAdapter(R.id.widget_month_events, service)
+            }
             if (model.selectedEvents.isEmpty()) {
                 views.setViewVisibility(R.id.widget_month_events, android.view.View.GONE)
                 views.setViewVisibility(R.id.widget_month_empty, android.view.View.VISIBLE)
@@ -347,33 +455,29 @@ class MonthCalendarWidget : AppWidgetProvider() {
             }
             views.setViewVisibility(R.id.widget_month_empty, android.view.View.GONE)
             views.setViewVisibility(R.id.widget_month_events, android.view.View.VISIBLE)
-            model.selectedEvents.forEachIndexed { index, event ->
-                val row = RemoteViews(context.packageName, R.layout.widget_month_event_item)
-                row.setTextViewText(R.id.widget_event_time, event.timeLabel)
-                row.setTextViewText(R.id.widget_event_title, event.title)
-                row.setInt(R.id.widget_event_color, "setBackgroundColor", event.colorInt)
-                val openEvent = Intent(Intent.ACTION_VIEW, Uri.parse("timeleaf://event/${event.id}")).apply {
-                    setPackage(context.packageName)
-                }
-                row.setOnClickPendingIntent(
-                    R.id.widget_event_root,
-                    PendingIntent.getActivity(
-                        context,
-                        REQUEST_BASE_EVENT_CLICK + appWidgetId * 16 + index,
-                        openEvent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    ),
-                )
-                views.addView(R.id.widget_month_events, row)
-            }
         }
 
-        private fun setDot(views: RemoteViews, viewId: Int, color: Int?) {
+        internal fun eventRow(context: Context, event: WidgetDayEvent, date: LocalDate): RemoteViews {
+            val row = RemoteViews(context.packageName, R.layout.widget_month_event_item)
+            row.setTextViewText(R.id.widget_event_time, event.timeLabel)
+            row.setTextViewText(R.id.widget_event_title, event.title)
+            row.setInt(R.id.widget_event_color, "setBackgroundColor", if (event.busy) context.getColor(R.color.widget_muted) else event.colorInt)
+            val subtitle = event.people.ifBlank { if (event.pending) "Offen" else "" }
+            row.setTextViewText(R.id.widget_event_people, subtitle)
+            row.setViewVisibility(R.id.widget_event_people, if (subtitle.isBlank()) android.view.View.GONE else android.view.View.VISIBLE)
+            val uri = if (event.busy) Uri.parse("timeleaf://calendar?date=$date")
+                else Uri.Builder().scheme("timeleaf").authority("event").appendPath(event.id).appendQueryParameter("details", "true").build()
+            row.setOnClickFillInIntent(R.id.widget_event_root, Intent(Intent.ACTION_VIEW, uri))
+            return row
+        }
+
+        private fun setDot(views: RemoteViews, viewId: Int, color: Int?, pending: Boolean) {
             if (color == null) {
                 views.setViewVisibility(viewId, android.view.View.INVISIBLE)
             } else {
                 views.setViewVisibility(viewId, android.view.View.VISIBLE)
                 views.setTextColor(viewId, color)
+                views.setTextViewText(viewId, if (pending) "○" else "●")
             }
         }
 
@@ -410,6 +514,26 @@ internal object MonthWidgetPrefs {
     private fun cacheMonthOffsetKey(widgetId: Int) = "cache_month_offset_$widgetId"
     private fun cachePayloadKey(widgetId: Int) = "cache_payload_$widgetId"
     private fun cacheWrittenAtKey(widgetId: Int) = "cache_written_$widgetId"
+    private fun peopleKey(widgetId: Int) = "people_$widgetId"
+
+    fun getPeople(context: Context, widgetId: Int): Set<String>? =
+        prefs(context).getStringSet(peopleKey(widgetId), null)?.toSet()
+
+    fun setPeople(context: Context, widgetId: Int, people: Set<String>) {
+        synchronized(MonthWidgetStore) {
+            synchronized(this) {
+                val preferences = prefs(context)
+                preferences.edit()
+                    .putStringSet(peopleKey(widgetId), people.toSet())
+                    .putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
+                    .remove(cacheMonthOffsetKey(widgetId))
+                    .remove(cachePayloadKey(widgetId))
+                    .remove(cacheWrittenAtKey(widgetId))
+                    .commit()
+                MonthWidgetStore.clear(context, widgetId)
+            }
+        }
+    }
 
     fun hasMonthOffset(context: Context, widgetId: Int): Boolean =
         prefs(context).contains(monthOffsetKey(widgetId))
@@ -461,6 +585,7 @@ internal object MonthWidgetPrefs {
      * Synchronous + atomic so an immediate read-back during refresh always sees a consistent,
      * up-to-date selection and a strictly increasing version for last-write-wins gating.
      */
+    @Synchronized
     fun setSelection(context: Context, widgetId: Int, monthOffset: Int, selectedEpochDay: Long): Long {
         val sp = prefs(context)
         val nextVersion = sp.getLong(selectionVersionKey(widgetId), 0L) + 1
@@ -497,6 +622,7 @@ internal object MonthWidgetPrefs {
 
     fun clear(context: Context, widgetId: Int) {
         prefs(context).edit()
+            .remove(peopleKey(widgetId))
             .remove(monthOffsetKey(widgetId))
             .remove(selectedEpochDayKey(widgetId))
             .remove(selectionVersionKey(widgetId))
@@ -517,13 +643,12 @@ internal object MonthWidgetPrefs {
     }
 }
 
-private object MonthWidgetDataSource {
-    private const val MONTH_CACHE_TTL_MS = 15_000L
-    fun getModel(
+internal object MonthWidgetDataSource {
+    suspend fun getModel(
         context: Context,
         appWidgetId: Int,
         state: MonthWidgetState = resolveWidgetState(context, appWidgetId),
-    ): MonthWidgetModel = runBlocking {
+    ): MonthWidgetModel = withContext(Dispatchers.IO) {
         val today = LocalDate.now()
         val zone = ZoneId.systemDefault()
 
@@ -535,48 +660,45 @@ private object MonthWidgetDataSource {
             today,
         )
 
-        val (gridStart, gridEnd) = monthGrid(currentMonth)
+        val gridStart = currentMonth.minusDays((currentMonth.dayOfWeek.value - 1).toLong())
 
-        val cacheUsable =
-            MonthWidgetPrefs.getCacheMonthOffset(context, appWidgetId) == monthOffset &&
-                !MonthWidgetPrefs.getCachePayload(context, appWidgetId).isNullOrBlank() &&
-                !isCacheExpired(MonthWidgetPrefs.getCacheWrittenAtEpochMs(context, appWidgetId))
-
-        val occurrences = if (cacheUsable) {
-            deserializeOccurrences(MonthWidgetPrefs.getCachePayload(context, appWidgetId)!!)
-        } else {
-            val computed = computeOccurrences(context, zone, gridStart, gridEnd)
-            MonthWidgetPrefs.setCache(context, appWidgetId, monthOffset, serializeOccurrences(computed))
-            computed
+        val snapshot = MonthWidgetStore.read(context, appWidgetId, currentMonth)
+        val occurrences = snapshot?.entries.orEmpty().map { entry ->
+            WidgetOccurrence(entry.id, entry.title, Instant.parse(entry.start), Instant.parse(entry.end),
+                entry.allDay, entry.color ?: "#777777", entry.busy, entry.people, entry.pending)
         }
-
-        val dayColors = buildDayColors(occurrences, zone, gridStart, gridEnd)
 
         val weeks = (0..5).flatMap { week ->
             (0..6).map { day -> gridStart.plusDays((week * 7 + day).toLong()) }
         }
 
         val dayCells = weeks.map { date ->
+            val daily = occurrences.filter { it.overlaps(date, zone) }
+                .sortedWith(compareBy<WidgetOccurrence> { !it.allDay }.thenBy { it.start })
             WidgetDayCell(
                 date = date,
                 isCurrentMonth = date.month == currentMonth.month,
                 isToday = date == today,
                 isSelected = date == selectedDate,
-                dotColors = dayColors[date].orEmpty().map { parseCalendarColorInt(it) }.take(3),
+                dotColors = daily.take(3).map { parseCalendarColorInt(it.colorHex) },
+                pendingDots = daily.take(3).map { it.pending },
+                hasMore = daily.size > 3,
             )
         }
 
         val selectedEvents = occurrences
             .asSequence()
             .filter { it.overlaps(selectedDate, zone) }
-            .sortedBy { it.start }
-            .take(6)
+            .sortedWith(compareBy<WidgetOccurrence> { !it.allDay }.thenBy { it.start })
             .map {
                 WidgetDayEvent(
                     id = it.id,
                     title = it.title,
                     timeLabel = it.toTimeLabel(selectedDate, zone),
                     colorInt = parseCalendarColorInt(it.colorHex),
+                    busy = it.busy,
+                    people = it.people,
+                    pending = it.pending,
                 )
             }
             .toList()
@@ -587,35 +709,15 @@ private object MonthWidgetDataSource {
             occurrences = occurrences,
             dayCells = dayCells,
             selectedEvents = selectedEvents,
+            snapshot = snapshot,
         )
     }
 
     internal fun resolveWidgetState(context: Context, appWidgetId: Int): MonthWidgetState {
-        val monthOffset = MonthWidgetPrefs.getMonthOffset(context, appWidgetId)
         val selectedEpochDay = MonthWidgetPrefs.getSelectedEpochDay(context, appWidgetId) ?: LocalDate.now().toEpochDay()
+        val monthOffset = ChronoUnit.MONTHS.between(LocalDate.now().withDayOfMonth(1),
+            LocalDate.ofEpochDay(selectedEpochDay).withDayOfMonth(1)).toInt()
         return MonthWidgetState(monthOffset = monthOffset, selectedEpochDay = selectedEpochDay)
-    }
-
-    private suspend fun computeOccurrences(
-        context: Context,
-        zone: ZoneId,
-        gridStart: LocalDate,
-        gridEnd: LocalDate,
-    ): List<WidgetOccurrence> {
-        val deps = context.widgetDeps()
-        val events = runCatching {
-            deps.eventDao().getEventsBetween(
-                from = gridStart.atStartOfDay(zone).toInstant(),
-                to = gridEnd.plusDays(1).atStartOfDay(zone).toInstant(),
-                limit = 300,
-            )
-        }.getOrDefault(emptyList())
-
-        val calendars = runCatching { deps.calendarDao().getAllCalendarsOnce() }
-            .getOrDefault(emptyList())
-            .associateBy({ it.id }, { it.color })
-
-        return expandOccurrences(events, calendars, zone, gridStart, gridEnd)
     }
 
     private fun resolveSelectedDate(
@@ -632,117 +734,6 @@ private object MonthWidgetDataSource {
         }
     }
 
-    private fun monthGrid(currentMonth: LocalDate): Pair<LocalDate, LocalDate> {
-        val firstDayOfMonth = currentMonth.withDayOfMonth(1)
-        val gridStart = firstDayOfMonth.minusDays((firstDayOfMonth.dayOfWeek.value - 1).toLong())
-        return gridStart to gridStart.plusDays(41)
-    }
-
-    private fun isCacheExpired(cacheWrittenAtEpochMs: Long?): Boolean {
-        if (cacheWrittenAtEpochMs == null) return true
-        return System.currentTimeMillis() - cacheWrittenAtEpochMs > MONTH_CACHE_TTL_MS
-    }
-
-    private fun expandOccurrences(
-        events: List<EventEntity>,
-        calendars: Map<String, String>,
-        zone: ZoneId,
-        gridStart: LocalDate,
-        gridEnd: LocalDate,
-    ): List<WidgetOccurrence> {
-        val from = gridStart.atStartOfDay(zone).toInstant()
-        val to = gridEnd.plusDays(1).atStartOfDay(zone).toInstant().minusMillis(1)
-
-        return events.flatMap { event ->
-            val color = event.labelColor ?: calendars[event.calendarId] ?: "#3B8752"
-            val duration = Duration.between(event.startAt, event.endAt)
-            val rule = RecurrenceRule.parseOrNull(event.recurrenceRule)
-
-            if (rule == null) {
-                listOf(
-                    WidgetOccurrence(
-                        id = event.id,
-                        title = event.title,
-                        start = event.startAt,
-                        end = event.endAt,
-                        allDay = event.allDay,
-                        colorHex = color,
-                    )
-                )
-            } else {
-                rule.expand(event.startAt, from, to, zone)
-                    .map { occurrenceStart ->
-                        WidgetOccurrence(
-                            id = event.id,
-                            title = event.title,
-                            start = occurrenceStart,
-                            end = occurrenceStart.plus(duration),
-                            allDay = event.allDay,
-                            colorHex = color,
-                        )
-                    }
-            }
-        }
-    }
-
-    private fun buildDayColors(
-        occurrences: List<WidgetOccurrence>,
-        zone: ZoneId,
-        gridStart: LocalDate,
-        gridEnd: LocalDate,
-    ): Map<LocalDate, List<String>> = buildMap {
-        occurrences.forEach { occurrence ->
-            val rawStart = occurrence.start.atZone(zone).toLocalDate()
-            val rawEnd = occurrence.inclusiveEndDate(zone)
-            val start = if (rawStart.isBefore(gridStart)) gridStart else rawStart
-            val end = if (rawEnd.isAfter(gridEnd)) gridEnd else rawEnd
-            if (end.isBefore(start)) return@forEach
-
-            var day = start
-            while (!day.isAfter(end)) {
-                val list = (this[day] ?: emptyList()).toMutableList()
-                if (occurrence.colorHex !in list && list.size < 3) list += occurrence.colorHex
-                this[day] = list
-                day = day.plusDays(1)
-            }
-        }
-    }
-
-    private fun serializeOccurrences(occurrences: List<WidgetOccurrence>): String {
-        val array = JSONArray()
-        occurrences.forEach { occurrence ->
-            array.put(
-                JSONObject().apply {
-                    put("i", occurrence.id)
-                    put("t", occurrence.title)
-                    put("s", occurrence.start.toEpochMilli())
-                    put("e", occurrence.end.toEpochMilli())
-                    put("a", occurrence.allDay)
-                    put("c", occurrence.colorHex)
-                }
-            )
-        }
-        return array.toString()
-    }
-
-    private fun deserializeOccurrences(payload: String): List<WidgetOccurrence> = runCatching {
-        val array = JSONArray(payload)
-        buildList(array.length()) {
-            for (index in 0 until array.length()) {
-                val obj = array.getJSONObject(index)
-                add(
-                    WidgetOccurrence(
-                        id = obj.getString("i"),
-                        title = obj.getString("t"),
-                        start = Instant.ofEpochMilli(obj.getLong("s")),
-                        end = Instant.ofEpochMilli(obj.getLong("e")),
-                        allDay = obj.getBoolean("a"),
-                        colorHex = obj.getString("c"),
-                    )
-                )
-            }
-        }
-    }.getOrDefault(emptyList())
 }
 
 internal data class MonthWidgetState(
@@ -750,29 +741,35 @@ internal data class MonthWidgetState(
     val selectedEpochDay: Long,
 )
 
-private data class MonthWidgetModel(
+internal data class MonthWidgetModel(
     val currentMonth: LocalDate,
     val selectedDate: LocalDate,
     val occurrences: List<WidgetOccurrence>,
     val dayCells: List<WidgetDayCell>,
     val selectedEvents: List<WidgetDayEvent>,
+    val snapshot: MonthWidgetSnapshot?,
 )
 
-private data class WidgetDayCell(
+internal data class WidgetDayCell(
     val date: LocalDate,
     val isCurrentMonth: Boolean,
     val isToday: Boolean,
     val isSelected: Boolean,
     val dotColors: List<Int>,
+    val pendingDots: List<Boolean>,
+    val hasMore: Boolean,
 )
 
-private data class WidgetOccurrence(
+internal data class WidgetOccurrence(
     val id: String,
     val title: String,
     val start: Instant,
     val end: Instant,
     val allDay: Boolean,
     val colorHex: String,
+    val busy: Boolean,
+    val people: String,
+    val pending: Boolean,
 )
 
 private fun WidgetOccurrence.overlaps(day: LocalDate, zone: ZoneId): Boolean {
@@ -800,18 +797,21 @@ private fun WidgetOccurrence.toTimeLabel(day: LocalDate, zone: ZoneId): String {
     val endsToday = endLocal.toLocalDate() == day
 
     return when {
-        startsToday && endsToday -> "${startLocal.format(timeFormatter)} - ${endLocal.format(timeFormatter)}"
+        startsToday && endsToday -> "${startLocal.format(timeFormatter)}\n${endLocal.format(timeFormatter)}"
         startsToday -> "ab ${startLocal.format(timeFormatter)}"
         endsToday -> "bis ${endLocal.format(timeFormatter)}"
         else -> "Mehrtägig (${startLocal.format(dateFormatter)} - ${endLocal.format(dateFormatter)})"
     }
 }
 
-private data class WidgetDayEvent(
+internal data class WidgetDayEvent(
     val id: String,
     val title: String,
     val timeLabel: String,
     val colorInt: Int,
+    val busy: Boolean,
+    val people: String,
+    val pending: Boolean,
 )
 
 private const val WIDGET_ACTION_TAG = "MonthCalendarWidgetAction"

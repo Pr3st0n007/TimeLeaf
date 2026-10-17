@@ -26,6 +26,9 @@ import androidx.navigation.NavController
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.domain.model.Memo
 import com.timeleaf.ui.calendar.parseHexColor
+import com.timeleaf.ui.uiDeps
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -49,6 +52,22 @@ fun KeepScreen(
     var composerText by remember { mutableStateOf("") }
     var editingMemo by remember { mutableStateOf<Memo?>(null) }
     var deletingMemo by remember { mutableStateOf<Memo?>(null) }
+    var defaultApplied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(calendars, uiState.selectedCalendarId) {
+        val selectionUnavailable = uiState.selectedCalendarId != null && calendars.none { it.id == uiState.selectedCalendarId }
+        if ((!defaultApplied || selectionUnavailable) && calendars.isNotEmpty()) {
+            val profile = runCatching {
+                withContext(Dispatchers.IO) { context.uiDeps().api().getMe().data }
+            }.getOrNull()
+            val preferredId = profile?.default_memo_calendar_id
+                ?: calendars.firstOrNull { it.isDefault && it.ownerId == currentUserId }?.id
+                ?: calendars.firstOrNull { it.isDefault }?.id
+                ?: calendars.first().id
+            viewModel.selectCalendar(preferredId)
+            defaultApplied = true
+        }
+    }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("Keep") }) },

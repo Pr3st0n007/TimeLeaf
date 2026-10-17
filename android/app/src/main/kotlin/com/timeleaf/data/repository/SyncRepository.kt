@@ -18,6 +18,7 @@ import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.NotificationDto
 import com.timeleaf.data.network.TaskDto
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.network.requireEventSnapshot
 import com.timeleaf.data.sync.SseRemoteSink
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.notifications.ReminderScheduler
@@ -48,6 +49,7 @@ class SyncRepository @Inject constructor(
     private val reminderScheduler: ReminderScheduler,
     private val commentsRepository: CommentsRepository,
     private val reactionsRepository: ReactionsRepository,
+    private val notificationRepository: NotificationRepository,
 ) : SseRemoteSink {
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -135,11 +137,24 @@ class SyncRepository @Inject constructor(
     override suspend fun pullAll(force: Boolean) {
         val cursor = if (force) EPOCH else (prefs.getString(KEY_CURSOR, null) ?: EPOCH)
         val response = api.getChanges(cursor)
-        val changes = response.data ?: return
+        check(response.error == null) { response.error?.message.orEmpty() }
+        val changes = response.data ?: throw IllegalStateException(response.error?.message ?: "Sync returned no data")
+        changes.requireEventSnapshot()
+        val calendarResponse = api.getCalendars()
+        check(calendarResponse.error == null) { calendarResponse.error?.message.orEmpty() }
+        val calendarSnapshot = calendarResponse.data
+            ?: throw IllegalStateException(calendarResponse.error?.message ?: "Calendar refresh returned no data")
 
+        if (changes.event_snapshot) {
+            val visibleIds = changes.events.filter { it.deleted_at == null }.map { it.id }.toSet()
+            eventDao.getSyncedEvents().filter { it.id !in visibleIds }.forEach {
+                reminderScheduler.cancel(it.id, it.reminderOffsets)
+                eventDao.delete(it.id)
+            }
+        }
+
+        reconcileCalendarSnapshot(calendarSnapshot, changes.events.filter { it.deleted_at == null }.map { it.id }.toSet())
         applyCalendarChanges(changes.calendars)
-        runCatching { api.getCalendars().data ?: emptyList() }
-            .onSuccess { reconcileCalendarSnapshot(it) }
 
         // The /sync/changes endpoint returns soft-deleted rows too (deleted_at
         // set, updated_at bumped). Partition them so deletions are applied
@@ -149,7 +164,10 @@ class SyncRepository @Inject constructor(
         deletedEvents
             .filter { it.id !in dirtyEventIds }
             .forEach { eventDao.delete(it.id) }
-        val activeEntities = activeEvents.filter { it.id !in dirtyEventIds }.map { it.toEntity() }
+        val activeEntities = activeEvents.filter { !it.can_edit || it.id !in dirtyEventIds }.map { it.toEntity() }
+        activeEntities.filter { it.visibility != "full" }.forEach { redacted ->
+            eventDao.getEventById(redacted.id)?.let { previous -> reminderScheduler.cancel(previous.id, previous.reminderOffsets) }
+        }
         if (activeEntities.isNotEmpty()) {
             eventDao.upsertAll(activeEntities)
         }
@@ -188,12 +206,14 @@ class SyncRepository @Inject constructor(
             reminderScheduler.scheduleTaskReminders(activeTaskEntities)
         }
 
+        notificationRepository.sync()
         prefs.edit().putString(KEY_CURSOR, Instant.now().toString()).apply()
 
         // After every pull the upcoming-7-day window is re-armed so newly
         // synced events/tasks get their reminders even if the app was offline.
         reminderScheduler.rescheduleNext7Days()
         reminderScheduler.rescheduleTaskRemindersNext7Days()
+        com.timeleaf.ui.widgets.MonthCalendarWidget.refreshAll(context)
     }
 
     private suspend fun applyCalendarChanges(calendars: List<CalendarDto>) {
@@ -212,16 +232,28 @@ class SyncRepository @Inject constructor(
         }
     }
 
-    private suspend fun reconcileCalendarSnapshot(calendars: List<CalendarDto>) {
+    internal suspend fun reconcileCalendarSnapshot(calendars: List<CalendarDto>, visibleEventIds: Set<String>) {
         val dirtyIds = calendarDao.getDirtyCalendars().map { it.id }.toSet()
-        val authoritativeIds = calendars.map { it.id }.toSet()
+        val authoritativeIds = calendars.filter { it.deleted_at == null }.map { it.id }.toSet()
 
         calendarDao.getAllCalendarsOnce()
             .filter { !it.isDirty && it.id !in authoritativeIds }
-            .forEach { calendarDao.delete(it.id) }
+            .forEach { calendar ->
+                eventDao.getEventsForCalendar(calendar.id).filter { it.id !in visibleEventIds }.forEach { event ->
+                    reminderScheduler.cancel(event.id, event.reminderOffsets)
+                    eventDao.delete(event.id)
+                }
+                taskDao.getTasksForCalendar(calendar.id).forEach { task ->
+                    reminderScheduler.cancelTaskReminders(task.id, task.reminderOffsets)
+                    taskDao.delete(task.id)
+                }
+                commentsRepository.clearAll()
+                reactionsRepository.clearAll()
+                calendarDao.delete(calendar.id)
+            }
 
         val activeEntities = calendars
-            .filter { it.id !in dirtyIds }
+            .filter { it.deleted_at == null && it.id !in dirtyIds }
             .map { it.toEntity() }
         if (activeEntities.isNotEmpty()) {
             calendarDao.upsertAll(activeEntities)
@@ -262,6 +294,11 @@ class SyncRepository @Inject constructor(
         pullAll(force = false)
     }
 
+    override suspend fun reloadEventDiscussion(eventId: String) {
+        commentsRepository.loadInitial(eventId)
+        reactionsRepository.loadInitial(eventId)
+    }
+
     override suspend fun applyRemoteCommentUpsert(
         eventId: String,
         dto: com.timeleaf.data.network.EventCommentDto,
@@ -287,20 +324,21 @@ class SyncRepository @Inject constructor(
     }
 }
 
-internal fun EventDto.toEntity(): EventEntity {
-    val now = Instant.now()
+internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolean = false): EventEntity {
+    val now = syncedAt
+    val disclosed = visibility?.takeIf { it in setOf("busy", "title", "full") } ?: "busy"
     return EventEntity(
         id = id,
         calendarId = calendar_id,
         createdBy = created_by,
-        title = title,
-        description = description,
+        title = if (disclosed == "busy") "Busy" else title,
+        description = if (disclosed == "full") description else null,
         startAt = parseInstant(start_at, now),
         endAt = parseInstant(end_at, now.plusSeconds(3600)),
         allDay = all_day,
-        location = location,
-        url = url,
-        labelColor = label_color,
+        location = if (disclosed == "full") location else null,
+        url = if (disclosed == "full") url else null,
+        labelColor = if (disclosed == "full") label_color else null,
         recurrenceRule = recurrence_rule,
         recurrenceUntil = recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it, now) }
             ?: RecurrenceRule.parseOrNull(recurrence_rule)?.until,
@@ -309,9 +347,13 @@ internal fun EventDto.toEntity(): EventEntity {
         pinned = pinned,
         status = status,
         version = version,
-        syncedAt = now,
+        syncedAt = syncedAt,
+        isDirty = isDirty,
         createdAt = parseInstant(created_at, now),
         updatedAt = parseInstant(updated_at, now),
+        canEdit = can_edit && disclosed == "full",
+        visibility = disclosed,
+        participantsVisible = participants_visible,
     )
 }
 
@@ -326,7 +368,7 @@ private fun parseInstant(value: String?, fallback: Instant): Instant {
         }
 }
 
-internal fun TaskDto.toEntity(): TaskEntity {
+internal fun TaskDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolean = false): TaskEntity {
     val now = Instant.now()
     return TaskEntity(
         id = id,
@@ -339,9 +381,14 @@ internal fun TaskDto.toEntity(): TaskEntity {
         dueDate = normalizeApiLocalDate(due_date),
         status = status,
         version = version,
-        syncedAt = now,
+        syncedAt = syncedAt,
+        isDirty = isDirty,
         createdAt = parseInstant(created_at, now),
         updatedAt = parseInstant(updated_at, now),
+        recurrenceRule = recurrence_rule,
+        recurrenceUntil = recurrence_until?.let { Instant.parse(it) },
+        parentTaskId = parent_task_id,
+        reminderOffsets = reminder_offsets ?: emptyList(),
     )
 }
 

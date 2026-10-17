@@ -1,6 +1,7 @@
 package com.timeleaf.data.db.entity
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.PrimaryKey
 import java.time.Instant
 
@@ -43,4 +44,8 @@ data class EventEntity(
     val pendingOccurrenceStart: Instant? = null,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val canEdit: Boolean = false,
+    val visibility: String = "full",
+    @ColumnInfo(defaultValue = "'[]'") val participantIds: List<String> = emptyList(),
+    @ColumnInfo(defaultValue = "0") val participantsVisible: Boolean = false,
 )

@@ -64,18 +64,7 @@ async function applyInitSql(sql: ReturnType<typeof postgres>): Promise<void> {
   }
 
   const fileContents = fs.readFileSync(initSqlPath, 'utf8');
-  // Remove line comments so comment-prefixed statements are still executed.
-  const normalizedSql = fileContents.replace(/^\s*--.*$/gm, '');
-  const statements = normalizedSql
-    .split(/;\s*\n/)
-    .map((statement) => statement.trim())
-    .filter(Boolean)
-    .filter((statement) => !statement.startsWith('--'));
-
-  for (const statement of statements) {
-    const query = statement.endsWith(';') ? statement : `${statement};`;
-    await sql.unsafe(query);
-  }
+  await sql.unsafe(fileContents);
 }
 
 async function assertBaseSchema(sql: ReturnType<typeof postgres>): Promise<void> {

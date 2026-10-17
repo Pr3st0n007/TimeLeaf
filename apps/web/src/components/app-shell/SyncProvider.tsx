@@ -5,6 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { SseClient } from "@/lib/sse-client";
 import { useAuthStore } from "@/store/auth.store";
 import { resolveInternalApiUrl } from "@/lib/internal-api-url";
+import { getApiClient } from "@/lib/api";
+import type { User } from "@timeleaf/shared";
 
 type SsePayload = Record<string, unknown>;
 
@@ -14,6 +16,7 @@ function resolveApiBase(): string {
 }
 
 function payloadString(payload: SsePayload, ...keys: string[]): string | undefined {
+  if (!payload) return undefined;
   for (const key of keys) {
     const value = payload[key];
     if (typeof value === "string") return value;
@@ -25,6 +28,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const accessToken = useAuthStore((state) => state.accessToken);
   const setAccessToken = useAuthStore((state) => state.setAccessToken);
+  const setUser = useAuthStore((state) => state.setUser);
   const sseRef = useRef<SseClient | null>(null);
 
   useEffect(() => {
@@ -69,6 +73,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       switch (type) {
         case "calendar_event_updated":
           queryClient.invalidateQueries({ queryKey: ["events"] });
+          queryClient.invalidateQueries({ queryKey: ["event"] });
+          queryClient.invalidateQueries({ queryKey: ["event-attendees"] });
+          queryClient.invalidateQueries({ queryKey: ["event-permissions"] });
+          invalidateEventComments();
+          invalidateReactions();
           break;
         case "task_updated":
           queryClient.invalidateQueries({ queryKey: ["tasks"] });
@@ -89,10 +98,18 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           break;
         case "calendar_deleted":
         case "membership_changed":
+          queryClient.invalidateQueries({ queryKey: ["people"] });
+          queryClient.invalidateQueries({ queryKey: ["groups"] });
+          queryClient.invalidateQueries({ queryKey: ["event"] });
           invalidateCalendars();
           queryClient.invalidateQueries({ queryKey: ["events"] });
           queryClient.invalidateQueries({ queryKey: ["tasks"] });
           invalidateMemos(calendarId);
+          if (type === "membership_changed") {
+            void getApiClient().get<User>("/api/v1/users/me").then((response) => {
+              if (response.data) setUser(response.data);
+            });
+          }
           break;
         case "notification_created":
           queryClient.invalidateQueries({ queryKey: ["notifications"] });
@@ -108,7 +125,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       client.disconnect();
       sseRef.current = null;
     };
-  }, [queryClient, setAccessToken]);
+  }, [queryClient, setAccessToken, setUser]);
 
   useEffect(() => {
     if (!sseRef.current || !accessToken) return;

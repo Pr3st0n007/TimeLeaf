@@ -1,0 +1,51 @@
+package com.timeleaf.domain.usecase
+
+import com.google.gson.Gson
+import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.db.entity.EventEntity
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.TimeLeafApi
+import io.mockk.coEvery
+import io.mockk.mockk
+import io.mockk.slot
+import java.io.IOException
+import java.time.Instant
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+
+class CreateEventUseCaseTest {
+    private val params = CreateEventParams("calendar", "Team game", null,
+        Instant.parse("2026-10-17T10:00:00Z"), Instant.parse("2026-10-17T11:00:00Z"),
+        participantIds = listOf("person", "person"), participantsVisible = true)
+
+    @Test
+    fun `offline draft retains participants and roster visibility for replay`() = runTest {
+        val dao = mockk<EventDao>()
+        val api = mockk<TimeLeafApi>()
+        val stored = slot<EventEntity>()
+        coEvery { dao.upsert(capture(stored)) } returns Unit
+        coEvery { api.createEvent(any()) } throws IOException("Offline")
+        assertTrue(runCatching { CreateEventUseCase(api, dao)(params) }.isFailure)
+        assertEquals(listOf("person"), stored.captured.participantIds)
+        assertTrue(stored.captured.participantsVisible)
+        assertTrue(stored.captured.isDirty)
+    }
+
+    @Test
+    fun `creation sends participants and retains server-confirmed permissions`() = runTest {
+        val dao = mockk<EventDao>(relaxed = true)
+        val api = mockk<TimeLeafApi>()
+        val payload = slot<Map<String, Any?>>()
+        val stored = mutableListOf<EventEntity>()
+        coEvery { dao.upsert(capture(stored)) } returns Unit
+        val dto = Gson().fromJson("""{"id":"server","calendar_id":"calendar","created_by":"organizer","title":"Team game","start_at":"2026-10-17T10:00:00Z","end_at":"2026-10-17T11:00:00Z","created_at":"2026-10-17T09:00:00Z","updated_at":"2026-10-17T09:00:00Z","status":"confirmed","version":1,"visibility":"full","can_edit":true,"participants_visible":true}""", EventDto::class.java)
+        coEvery { api.createEvent(capture(payload)) } returns ApiResponse(dto, null)
+        assertEquals("server", CreateEventUseCase(api, dao)(params))
+        assertEquals(listOf("person"), payload.captured["participant_ids"])
+        assertEquals(true, payload.captured["participants_visible"])
+        assertTrue(stored.last().canEdit)
+        assertFalse(stored.last().isDirty)
+    }
+}

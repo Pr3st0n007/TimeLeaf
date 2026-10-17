@@ -31,6 +31,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.PersonDto
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskStatus
@@ -53,7 +54,8 @@ import java.util.*
 fun CalendarScreen(
     navController: NavController,
     initialDate: String? = null,
-    openEventId: String? = null
+    openEventId: String? = null,
+    createEvent: Boolean = false,
 ) {
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var viewMode by remember { mutableStateOf(ViewMode.MONTH) }
@@ -73,6 +75,11 @@ fun CalendarScreen(
     val deps = remember(context) { context.uiDeps() }
     val scope = rememberCoroutineScope()
     val zone = remember { ZoneId.systemDefault() }
+    var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
+    var selectedPeople by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var matchAllPeople by remember { mutableStateOf(false) }
+    var personEvents by remember { mutableStateOf<List<Event>>(emptyList()) }
+    var peopleError by remember { mutableStateOf<String?>(null) }
 
     // Calendars observed from the local DB so events from every calendar can be
     // shown in their own colour. The DB is populated by the refresh effect below.
@@ -113,9 +120,24 @@ fun CalendarScreen(
         .collectAsState(initial = emptyList())
 
     // Apply the user's calendar filter for display.
-    val events = remember(allEvents, hiddenCalendarIds) {
-        if (hiddenCalendarIds.isEmpty()) allEvents
+    val events = remember(allEvents, hiddenCalendarIds, selectedPeople, personEvents) {
+        if (selectedPeople.isNotEmpty()) personEvents
+        else if (hiddenCalendarIds.isEmpty()) allEvents
         else allEvents.filter { it.calendarId !in hiddenCalendarIds }
+    }
+    LaunchedEffect(window, refreshTick, selectedPeople, matchAllPeople, allEvents) {
+        try {
+            val peopleResponse = deps.api().getPeople()
+            check(peopleResponse.error == null) { peopleResponse.error?.message.orEmpty() }
+            people = peopleResponse.data.orEmpty()
+            if (selectedPeople.isNotEmpty()) {
+                personEvents = deps.eventRepository().eventsForPeople(selectedPeople, window.first, window.second, if (matchAllPeople) "all" else "any")
+            }
+            peopleError = null
+        } catch (failure: Exception) {
+            personEvents = emptyList()
+            peopleError = failure.message ?: "Could not load people"
+        }
     }
     val tasks = remember(allTasks, hiddenCalendarIds, window) {
         calendarTasks(allTasks, hiddenCalendarIds, window.first, window.second, zone)
@@ -157,10 +179,14 @@ fun CalendarScreen(
     }
     
     // Handle deep link initial date
-    LaunchedEffect(initialDate) {
+    LaunchedEffect(initialDate, createEvent) {
         initialDate?.let {
             try {
                 selectedDate = LocalDate.parse(it)
+                if (createEvent) {
+                    editingEvent = null
+                    showEventEditor = true
+                }
             } catch (_: Exception) {
                 // Do not log the raw input — it comes from an external deep link.
                 android.util.Log.e("CalendarScreen", "Invalid date format from deep link")
@@ -174,8 +200,10 @@ fun CalendarScreen(
         val id = openEventId ?: return@LaunchedEffect
         val found = allEvents.firstOrNull { it.id == id }
         if (found != null && editingEvent == null && !showEventEditor) {
-            editingEvent = found
-            showEventEditor = true
+            if (found.canEdit) {
+                editingEvent = found
+                showEventEditor = true
+            } else navController.navigate(eventDetailRoute(found.id))
         }
     }
 
@@ -253,6 +281,20 @@ fun CalendarScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                people.forEach { person ->
+                    FilterChip(selected = person.id in selectedPeople, onClick = {
+                        personEvents = emptyList()
+                        selectedPeople = if (person.id in selectedPeople) selectedPeople - person.id else selectedPeople + person.id
+                    }, label = { Text(person.display_name) })
+                }
+            }
+            if (selectedPeople.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = matchAllPeople, onCheckedChange = { matchAllPeople = it; personEvents = emptyList() })
+                Text("All selected people")
+                TextButton(onClick = { selectedPeople = emptySet() }) { Text("Calendars") }
+            }
+            peopleError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             if (calendars.isNotEmpty()) {
                 CalendarFilterRow(
                     calendars = calendars,
@@ -341,8 +383,7 @@ fun CalendarScreen(
                         }
                     },
                     onEventClick = { event ->
-                        editingEvent = event
-                        showEventEditor = true
+                        navController.navigate(eventDetailRoute(event.id))
                     },
                     onTaskClick = { editingTask = it },
                     onCreateAt = { date, time ->
@@ -363,8 +404,10 @@ fun CalendarScreen(
                         navController.navigate(eventDetailRoute(event.id))
                     },
                     onEditEvent = { event ->
-                        editingEvent = event
-                        showEventEditor = true
+                        if (event.canEdit) {
+                            editingEvent = event
+                            showEventEditor = true
+                        } else navController.navigate(eventDetailRoute(event.id))
                     },
                     onTaskClick = { editingTask = it },
                 )
@@ -434,8 +477,10 @@ fun CalendarScreen(
             },
             onEditEvent = { event ->
                 daySheetDate = null
-                editingEvent = event
-                showEventEditor = true
+                if (event.canEdit) {
+                    editingEvent = event
+                    showEventEditor = true
+                } else navController.navigate(eventDetailRoute(event.id))
             },
             onTaskClick = { task ->
                 daySheetDate = null
@@ -490,7 +535,7 @@ fun CalendarScreen(
         TaskEditorDialog(
             existingTask = task,
             onDismiss = { editingTask = null },
-            onSave = { title, description, priority, status, dueDate, assignedTo, calendarId ->
+            onSave = { title, description, priority, status, dueDate, assignedTo, calendarId, recurrenceRule, editScope ->
                 scope.launch(Dispatchers.IO) {
                     deps.taskRepository().updateTask(
                         id = task.id,
@@ -501,8 +546,11 @@ fun CalendarScreen(
                         dueDate = dueDate,
                         assignedTo = assignedTo,
                         calendarId = calendarId,
-                        recurrenceRule = task.recurrenceRule,
+                        recurrenceRule = recurrenceRule,
+                        editScope = editScope,
+                        occurrenceDueDate = task.dueDate?.toString(),
                     )
+                    deps.syncRepository().pullTasks()
                 }
                 editingTask = null
             },
@@ -815,7 +863,7 @@ private fun DayEventsSheet(
                             ),
                             calendarName = calendarsById[event.calendarId]?.name,
                             onClick = { onEventClick(event) },
-                            onEdit = { onEditEvent(event) },
+                            onEdit = if (event.canEdit) ({ onEditEvent(event) }) else null,
                         )
                     }
                     items(tasks, key = { "task-${it.id}" }) { task ->
@@ -900,7 +948,7 @@ fun DayView(
                     accentColor = color,
                     calendarName = calendarsById[event.calendarId]?.name,
                     onClick = { onEventClick(event) },
-                    onEdit = onEditEvent?.let { edit -> { edit(event) } },
+                    onEdit = if (event.canEdit) onEditEvent?.let { edit -> { edit(event) } } else null,
                 )
             }
             items(dayTasks, key = { "task-${it.id}" }) { task ->

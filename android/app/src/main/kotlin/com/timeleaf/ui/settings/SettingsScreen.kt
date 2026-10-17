@@ -37,6 +37,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showPeopleManagement by remember { mutableStateOf(false) }
 
     val displayName = remember { SessionStore.displayName(context).ifBlank { "Unknown User" } }
     val userEmail = remember { SessionStore.email(context).ifBlank { "-" } }
@@ -94,6 +95,11 @@ fun SettingsScreen(
                     title = "Profile",
                     subtitle = "Display name, timezone",
                     onClick = { navController.navigate(Screen.Profile.route) },
+                )
+                SettingsItem(
+                    icon = Icons.Default.Groups,
+                    title = "People and groups",
+                    onClick = { showPeopleManagement = true },
                 )
             }
 
@@ -159,6 +165,10 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+
+    if (showPeopleManagement) {
+        PeopleManagementDialog(onOpenCalendar = { id -> showPeopleManagement = false; navController.navigate("calendar_detail/$id") }, onDismiss = { showPeopleManagement = false })
     }
 
     if (showThemeDialog) {

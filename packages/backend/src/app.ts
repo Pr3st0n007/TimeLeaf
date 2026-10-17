@@ -19,6 +19,9 @@ import { usersRoutes } from './users/users.routes.js';
 import { setupRoutes } from './setup/setup.routes.js';
 import { adminRoutes } from './admin/admin.routes.js';
 import { config } from './config.js';
+import { peopleRoutes } from './people/people.routes.js';
+import { AppError } from '@timeleaf/shared';
+import { ZodError } from 'zod';
 
 export async function buildApp() {
   const fastify = Fastify({
@@ -38,6 +41,17 @@ export async function buildApp() {
     },
   });
 
+  fastify.setErrorHandler((error, _request, reply) => {
+    if (error instanceof AppError) {
+      return reply.status(error.statusCode).send({ data: null, error: { code: error.code, message: error.message } });
+    }
+    if (error instanceof ZodError || (error instanceof Error && error.name === 'ZodError')) {
+      return reply.status(400).send({ data: null, error: { code: 'VALIDATION_ERROR', message: 'Validation failed' } });
+    }
+    fastify.log.error(error);
+    return reply.status(500).send({ data: null, error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' } });
+  });
+
   await fastify.register(cookie);
   await fastify.register(multipart, {
     limits: {
@@ -54,6 +68,7 @@ export async function buildApp() {
   await fastify.register(authRoutes);
   await fastify.register(adminRoutes);
   await fastify.register(calendarsRoutes);
+  await fastify.register(peopleRoutes);
   await fastify.register(eventsRoutes);
   await fastify.register(eventCommentsRoutes);
   await fastify.register(eventReactionsRoutes);
@@ -64,14 +79,6 @@ export async function buildApp() {
   await fastify.register(pushDevicesRoutes);
   await fastify.register(syncRoutes);
   await fastify.register(usersRoutes);
-
-  fastify.setErrorHandler((error, _request, reply) => {
-    fastify.log.error(error);
-    reply.status(500).send({
-      data: null,
-      error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' },
-    });
-  });
 
   return fastify;
 }

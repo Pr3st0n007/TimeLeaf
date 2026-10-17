@@ -45,6 +45,58 @@ class ProfileViewModelTest {
     }
 
     @Test
+    fun `revoked profile selection prefers remaining management and removes absent profiles`() {
+        val revoked = com.timeleaf.data.network.PersonDto("revoked", null, "Revoked", false)
+        val managed = revoked.copy(id = "managed", can_manage = true)
+        assertEquals("managed", selectedManagementProfile(listOf(revoked, managed), "revoked"))
+        assertEquals("revoked", selectedManagementProfile(listOf(revoked), "revoked"))
+        assertEquals("managed", selectedManagementProfile(listOf(managed), "revoked"))
+        assertEquals("managed", selectedManagementProfile(listOf(managed, managed.copy(id = "other")), "managed"))
+        assertEquals("", selectedManagementProfile(emptyList(), "revoked"))
+    }
+
+    @Test
+    fun `manager picker excludes the profile no-login people and all existing managers`() {
+        val profile = com.timeleaf.data.network.PersonDto("profile", null, "Profile", true)
+        val creator = profile.copy(id = "creator", user_id = "creator-login")
+        val delegate = creator.copy(id = "delegate")
+        val candidate = creator.copy(id = "candidate")
+        val managers = listOf(
+            com.timeleaf.data.network.PersonManagerDto(creator.id, "Creator", false),
+            com.timeleaf.data.network.PersonManagerDto(delegate.id, "Delegate", true),
+        )
+        assertEquals(listOf(candidate), availablePersonManagers(listOf(profile, creator, delegate, candidate, profile.copy(id = "child")), profile.id, managers))
+    }
+
+    @Test
+    fun `only managed profiles without a login can be renamed or deleted`() {
+        assertTrue(canEditManagedProfile(com.timeleaf.data.network.PersonDto("child", null, "Child", true)))
+        org.junit.Assert.assertFalse(canEditManagedProfile(com.timeleaf.data.network.PersonDto("other", null, "Other", false)))
+        org.junit.Assert.assertFalse(canEditManagedProfile(com.timeleaf.data.network.PersonDto("self", "user", "Self", true)))
+    }
+
+    @Test
+    fun `pending admin invitations cannot replace the last accepted admin`() {
+        val admin = com.timeleaf.data.network.GroupMemberDto("membership", "person", "Admin", "admin", "now")
+        val pending = admin.copy(id = "invitation", person_id = "invited", accepted_at = null)
+        assertTrue(isLastAcceptedAdmin(admin, listOf(admin, pending)))
+        org.junit.Assert.assertFalse(isLastAcceptedAdmin(pending, listOf(admin, pending)))
+        org.junit.Assert.assertFalse(isLastAcceptedAdmin(admin, listOf(admin, pending.copy(accepted_at = "now"))))
+        org.junit.Assert.assertFalse(isLastAcceptedAdmin(admin.copy(role = "member"), listOf(admin)))
+    }
+
+    @Test
+    fun `management selects a joined group by default and reconciles deletion`() {
+        val pending = com.timeleaf.data.network.GroupDto("invitation", "Pending", "member", null)
+        val joined = pending.copy(id = "joined", accepted_at = "now")
+        val other = joined.copy(id = "other")
+        assertEquals("joined", selectedManagementGroup(listOf(pending, joined, other), ""))
+        assertEquals("other", selectedManagementGroup(listOf(pending, joined, other), "other"))
+        assertEquals("joined", selectedManagementGroup(listOf(pending, joined), "other"))
+        assertEquals("", selectedManagementGroup(listOf(pending), "invitation"))
+    }
+
+    @Test
     fun `setDateFormat persists locally and calls api`() = runTest(dispatcher) {
         val (vm, repo, api, _) = setup()
 
@@ -196,7 +248,7 @@ class ProfileViewModelTest {
         }
     }
 
-    private class FakeApi : TimeLeafApi {
+    private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
         val calls = mutableListOf<UpdateUserRequest>()
         var shouldThrow = false
         var nextUser: UserDto? = null

@@ -49,8 +49,8 @@ pnpm install
 cp infrastructure/.env.example infrastructure/.env
 # Edit .env with your JWT keys and passwords
 
-# Start dev services (PostgreSQL, backend, ntfy)
-docker compose -f infrastructure/docker-compose.yml up -d
+# Start dependencies (run the backend locally below)
+docker compose -f infrastructure/docker-compose.yml up -d postgres ntfy
 
 # Build shared package
 pnpm --filter @timeleaf/shared build
@@ -67,6 +67,20 @@ docker compose down --volumes --remove-orphans
 # Open http://localhost:3001/setup for first-run bootstrap
 # (create first admin + initial calendar)
 ```
+
+When running inside the VS Code dev container, connect it to the Compose
+network after starting the dependencies:
+
+```bash
+docker network connect infrastructure_default "$(hostname)"
+```
+
+Skip this command if Docker reports that the container is already connected.
+In `infrastructure/.env`, change only the database URL's host and port from
+`localhost:5435` to `postgres:5432`, preserving the credentials and database name.
+Restart the local backend after changing the environment file. The web app can
+keep using `http://localhost:3000` when the backend runs in the same dev container.
+For development directly on the Docker host, keep `localhost:5435` instead.
 
 ### First-Run Setup and Registration Policy
 
@@ -124,11 +138,173 @@ For GitHub releases, store the base64-encoded keystore in the
 - **Shared Calendars** — Create and share calendars with family members
 - **Recurring Events** — Full RFC5545 RRULE support (daily/weekly/monthly/yearly, BYDAY, UNTIL, COUNT, EXDATE)
 - **Task Management** — Assign tasks with priorities and due dates
+- **Recurring Tasks**: Web and Android support daily, weekly, monthly and yearly
+  rules with intervals and end conditions. Completing a task keeps its history
+  and immediately creates the next future occurrence on the original schedule;
+  missed dates are skipped and copied subtasks start unchecked. Changes can apply
+  to one occurrence, this and future occurrences, or the entire series.
 - **Conflict Resolution** — Optimistic locking with visible conflict dialog when two users edit simultaneously
 - **Realtime Updates** — SSE push with polling fallback
 - **Offline Android** — Room DB caching, WorkManager sync, offline mutation queue
 - **Self-Hosted Push** — ntfy.sh notifications without Google Play Services
-- **Role-Based Access** — Owner and member roles per calendar
+- **People and Groups** — Independent profiles, private groups, managed profiles without logins, and later account activation
+- **Scoped Privacy** — Per-person and per-event visibility, separate organizer/editor/manager rights, and private notes
+- **Personal Views** — Select people, show shared events once, and filter by any or all selected participants
+
+## Calendar and Permission Model
+
+An account authenticates a person; it is not the person itself. A profile can exist
+without a login. Activating it preserves its ID, group memberships, calendars and
+participation. Existing explicit profile managers retain their management rights.
+For authenticated profiles, person IDs equal account IDs. The legacy attendee
+field `user_id` now references a person and can therefore identify a profile
+without a login.
+
+A person can join multiple private groups. Group members do not gain access to
+other groups or private personal appointments. Group invitations require
+acceptance, except when a profile manager adds a person they manage. Groups have
+`admin` and `member` roles; the last accepted admin cannot be removed or demoted.
+Instance administration, group administration, person management and event editing
+are separate capabilities. An instance admin has no automatic event-reading grant.
+As with any self-hosted system, infrastructure/database operators can access the
+underlying data; these rules are application-level authorization, not encryption
+against the host operator.
+
+Each calendar belongs to exactly one person (`owner_id`) or group (`group_id`).
+Group-calendar membership is derived from accepted group membership. Direct
+calendar invitations remain available for personal calendars. Calendar ownership
+and group management are not automatic editing grants for other organizers'
+group events.
+
+An event exists once in exactly one calendar. Participation is a relation to
+people, not a copied event in each calendar. Group membership alone does not
+create participation. Adding all current members snapshots that membership at
+creation time; later joiners are not added retroactively. Personal-calendar owners
+are automatically included. Other invitees start as pending and may accept,
+tentatively accept, or decline. Declined invitations remain accessible to the
+invitee but are excluded from the ordinary person-based view. Profile managers
+can answer for managed people.
+Managing an invitee inherits only that invitee's allowed event disclosure and
+does not grant editing rights to the shared event or access to the full roster.
+
+### Disclosure and Editing
+
+| Visibility | Disclosed information                                    |
+| ---------- | -------------------------------------------------------- |
+| `none`     | No event                                                 |
+| `busy`     | Occupied time without title or details                   |
+| `title`    | Title and occupied time, no description, location or URL |
+| `full`     | Full event details                                       |
+
+Calendar defaults apply only within that calendar's accepted membership context.
+Personal shares grant visibility to one recipient across that person's active
+participation. Ordinary grants combine using their highest visibility. An explicit
+event exception both grants its specified visibility and caps ordinary grants at
+that level. `null` restores inherited grants. Invitees always retain at least
+title and time; explicit organizers, editors and profile managers retain the
+details necessary to manage the event. Only the organizer or an applicable profile
+manager can change event permissions. Private notes are always scoped to their
+author, even when someone else manages the event.
+
+The participant list requires a separate event setting. It does not reveal other
+groups or unknown profiles. Person filters cannot be used to infer hidden
+participant associations: those require personal sharing, management rights, own
+participation, or an appropriately visible participant list. Missing events never
+imply that a person is free. Search, attachments, discussions, sync and notification
+delivery enforce the same event disclosure policy. SSE sends invalidations rather
+than unfiltered event/discussion content.
+
+### New API Surfaces
+
+| Endpoint                                                             | Purpose                                              |
+| -------------------------------------------------------------------- | ---------------------------------------------------- |
+| `GET/POST /people`                                                   | Discover authorized people; create a managed profile |
+| `GET/PUT /people/:id/shares`                                         | Read/update recipient-specific personal visibility   |
+| `POST /people/:id/managers`                                          | Explicitly grant profile management                  |
+| `POST /people/:id/activate`                                          | Create a login for the same managed identity         |
+| `GET/POST /groups`                                                   | List memberships/invitations; create a group         |
+| `GET/POST /groups/:id/members`                                       | List members; invite or add a managed profile        |
+| `PATCH /groups/:id/invitation`                                       | Accept or decline a group invitation                 |
+| `PATCH/DELETE /groups/:id/members/:memberId`                         | Change role, remove a member or leave                |
+| `GET /events/people?person_ids=...&start=...&end=...&match=any\|all` | Deduplicated, authorized personal view               |
+| `GET/PUT /events/:id/permissions`                                    | Organizer-controlled recipient exceptions/editors    |
+| `PATCH /events/:id/attendees/:personId`                              | Own or delegated participation response              |
+| `PUT /events/:id/private-note`                                       | Update the caller's private note                     |
+
+Paths above are relative to `/api/v1`. Create-event requests accept
+`participant_ids` and `participants_visible`; responses expose `visibility` and
+`can_edit` and `can_manage_permissions`. General instance-wide user search is not a member directory: partial
+matches are limited to known people; exact usernames can be used for invitations.
+
+### Development Database Reset
+
+This development architecture intentionally does not migrate the old calendar
+database. Stop the backend, clear the development database's `public` schema,
+then restart it. This destroys existing application data:
+
+```sql
+DROP SCHEMA public CASCADE;
+CREATE SCHEMA public;
+```
+
+The canonical baseline is `infrastructure/postgres/init.sql`, executed by backend
+startup and integration tests. Historical files under `src/db/migrations` are not
+the bootstrap source. Android Room version 7 rebuilt earlier local caches;
+version 8 adds offline participation fields while preserving version 7 records.
+Sync requests with `event_snapshot=true` return an authoritative
+visible event set, so Android can remove revoked records and replace redacted
+details, including previously dirty server-synced records. Unsynced local creates
+are preserved. Already downloaded information cannot be revoked while a device is
+offline.
+
+### Verification
+
+```bash
+pnpm --filter @timeleaf/backend test
+pnpm --filter @timeleaf/backend lint
+pnpm --filter @timeleaf/web exec eslint src
+pnpm --filter @timeleaf/web build
+pnpm exec playwright test tests/e2e/people-calendar.spec.ts
+android/gradlew -p android :app:testDebugUnitTest
+```
+
+The focused browser suite covers desktop and mobile profile activation, group
+calendars, deduplication, delegated attendance and private participant views. It
+requires running development servers, Chromium (`pnpm exec playwright install
+--with-deps chromium`) and either an empty database or enabled self-registration.
+Integration tests reset the configured database; never point tests at production.
+
+### Android and Backend Compatibility
+
+The Android app and backend must both include the people/group architecture.
+A 404 on `/api/v1/people`, `/api/v1/groups` or `/api/v1/events/people` indicates
+an older backend or the wrong configured server address, not a missing Android
+screen. Starting a local dev server does not update an already-running Docker
+backend on the host's published port. Rebuild that backend without touching the
+database or its volumes:
+
+```bash
+docker compose -f infrastructure/docker-compose.yml up -d --build --no-deps backend
+```
+
+This assumes the database already uses the current baseline; do not reset a
+populated database just to replace an outdated backend image. An unauthenticated
+request to the new routes should return 401 rather than 404.
+
+Android surfaces an explicit compatibility message for these missing routes and
+rejects legacy sync responses without the authoritative snapshot flag. Gson does
+not apply Kotlin constructor defaults to omitted JSON fields: missing/null event
+visibility is treated as read-only occupied time, never as a grant to read details
+or edit. Event creation, refresh, SSE and detail loading share the same mapper.
+
+Native controls cover managed profiles and activation, group invitations and
+roles, personal shares, person filters, event participants, delegated attendance,
+private notes and organizer-controlled permissions. Personal calendar invitations
+use usernames. Group-calendar membership is managed through group endpoints.
+The event editor can add all currently accepted group members; the selected IDs
+are retained for offline replay. Replacing the APK preserves existing version 7
+offline records. No connected Android device is required for the unit suite, but
+on-device interaction and installation require an available emulator/device.
 
 ## API
 

@@ -42,6 +42,7 @@ class NotificationRepository @Inject constructor(
     suspend fun sync(): Int {
         val response = api.getNotifications()
         val dtos = response.data ?: return 0
+        dao.removeHiddenEventNotifications(dtos.map { it.id })
         if (dtos.isNotEmpty()) {
             dao.upsertAll(dtos.map { it.toEntity() })
         }

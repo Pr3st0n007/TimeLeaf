@@ -1,11 +1,15 @@
 import { z } from 'zod';
+import { VisibilitySchema } from './people.schema.js';
 
 const DurationMinutesSchema = z.number().int().min(1).max(1440);
 const StartHourSchema = z.number().int().min(0).max(23);
 
 export const CalendarSchema = z.object({
   id: z.string().uuid(),
-  owner_id: z.string().uuid(),
+  owner_id: z.string().uuid().nullable(),
+  personal_user_id: z.string().uuid().nullable().default(null),
+  group_id: z.string().uuid().nullable().default(null),
+  default_visibility: VisibilitySchema.default('full'),
   name: z.string().min(1).max(120),
   color: z.string().max(16).default('#2E6F40'),
   description: z.string().nullable(),
@@ -18,15 +22,19 @@ export const CalendarSchema = z.object({
 });
 
 export const CreateCalendarSchema = z.object({
+  owner_id: z.string().uuid().optional(),
+  group_id: z.string().uuid().optional(),
+  default_visibility: VisibilitySchema.optional(),
   name: z.string().min(1).max(120),
   color: z.string().max(16).optional().default('#2E6F40'),
   description: z.string().optional().nullable(),
   is_default: z.boolean().optional().default(false),
   default_event_duration_minutes: DurationMinutesSchema.optional(),
   default_event_start_hour: StartHourSchema.optional(),
-});
+}).refine((value) => !(value.owner_id && value.group_id), 'A calendar belongs to a person or group, not both');
 
 export const UpdateCalendarSchema = z.object({
+  default_visibility: VisibilitySchema.optional(),
   name: z.string().min(1).max(120).optional(),
   color: z.string().max(16).optional(),
   description: z.string().nullable().optional(),

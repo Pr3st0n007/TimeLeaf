@@ -121,6 +121,16 @@ class NotificationRepositoryTest {
         assertNull(dao.storage["n1"]?.readAt)
     }
 
+    @Test
+    fun `sync removes cached event notifications when access is revoked`() = runTest {
+        dao.storage["private"] = entity("private", readAt = null).copy(eventId = "private-event")
+        dao.storage["group"] = entity("group", readAt = null)
+        api.notificationsResponse = ApiResponse(emptyList(), null)
+        repo.sync()
+        assertNull(dao.storage["private"])
+        assertNotNull(dao.storage["group"])
+    }
+
     // ---- helpers ----------------------------------------------------------
 
     private fun dto(id: String, type: String, title: String?, read: String?) = NotificationDto(
@@ -154,7 +164,7 @@ class NotificationRepositoryTest {
 
 private fun <T> Flow<T>.firstValueBlocking(): T = runBlocking { first() }
 
-private class FakeApi : TimeLeafApi {
+private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
     var notificationsResponse: ApiResponse<List<NotificationDto>> = ApiResponse(emptyList(), null)
     val markReadCalls = mutableListOf<String>()
     var markAllReadCalls = 0
@@ -287,5 +297,9 @@ private class FakeNotificationDao : NotificationDao {
 
     override suspend fun clearDirty(id: String) {
         storage[id]?.let { storage[id] = it.copy(isDirty = false); refreshFlows() }
+    }
+    override suspend fun removeHiddenEventNotifications(visibleIds: List<String>) {
+        storage.entries.removeAll { it.value.eventId != null && it.key !in visibleIds }
+        refreshFlows()
     }
 }

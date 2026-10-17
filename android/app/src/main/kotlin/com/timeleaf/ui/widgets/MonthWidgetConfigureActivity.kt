@@ -1,0 +1,129 @@
+package com.timeleaf.ui.widgets
+
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
+import com.timeleaf.R
+import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.network.PersonDto
+import com.timeleaf.ui.MainActivity
+import com.timeleaf.ui.auth.BiometricGate
+import com.timeleaf.ui.auth.BiometricLockController
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+
+@AndroidEntryPoint
+class MonthWidgetConfigureActivity : FragmentActivity() {
+    @Inject lateinit var biometricLockController: BiometricLockController
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setResult(RESULT_CANCELED)
+        val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider != ComponentName(this, MonthCalendarWidget::class.java)) {
+            finish()
+            return
+        }
+        setContent {
+            val colors = if (Build.VERSION.SDK_INT >= 31) {
+                if (isSystemInDarkTheme()) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
+            } else if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+            MaterialTheme(colorScheme = colors) {
+                BiometricGate(biometricLockController) {
+                    PeoplePicker(widgetId)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun PeoplePicker(widgetId: Int) {
+        var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
+        var selected by remember { mutableStateOf(MonthWidgetPrefs.getPeople(this, widgetId).orEmpty()) }
+        var loading by remember { mutableStateOf(true) }
+        var failed by remember { mutableStateOf(false) }
+        var attempt by remember { mutableIntStateOf(0) }
+        val owner = remember { MonthWidgetStore.owner(this) }
+        LaunchedEffect(attempt) {
+            loading = true
+            failed = false
+            try {
+                if (owner != null) {
+                    val response = widgetDeps().api().getPeople()
+                    check(response.error == null)
+                    people = checkNotNull(response.data)
+                    selected = MonthWidgetPrefs.getPeople(this@MonthWidgetConfigureActivity, widgetId)
+                        ?: people.filter { it.user_id == SessionStore.userId(this@MonthWidgetConfigureActivity) }.map { it.id }.toSet()
+                    selected = selected.intersect(people.map { it.id }.toSet())
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            } finally {
+                loading = false
+            }
+        }
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp)) {
+                Text(stringResource(R.string.widget_people_title), style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(16.dp))
+                when {
+                    owner == null -> Button(onClick = { startActivity(Intent(this@MonthWidgetConfigureActivity, MainActivity::class.java)); finish() }) {
+                        Text(stringResource(R.string.widget_sign_in))
+                    }
+                    loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    failed -> {
+                        Text(stringResource(R.string.widget_people_error), color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.widget_people_retry)) }
+                    }
+                }
+                LazyColumn(Modifier.weight(1f)) {
+                    items(people, key = { it.id }) { person ->
+                        Row(Modifier.fillMaxWidth().toggleable(value = person.id in selected, role = Role.Checkbox,
+                            onValueChange = { checked -> selected = if (checked) selected + person.id else selected - person.id }
+                        ).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = person.id in selected, onCheckedChange = null)
+                            Text(person.display_name, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+                Button(modifier = Modifier.fillMaxWidth(), enabled = !loading && !failed && selected.isNotEmpty() && owner != null,
+                    onClick = {
+                        if (owner != MonthWidgetStore.owner(this@MonthWidgetConfigureActivity)) { finish(); return@Button }
+                        loading = true
+                        lifecycleScope.launch {
+                            withContext(Dispatchers.IO) {
+                                MonthWidgetPrefs.setPeople(this@MonthWidgetConfigureActivity, widgetId, selected)
+                                MonthWidgetStore.clear(this@MonthWidgetConfigureActivity, widgetId)
+                            }
+                            MonthCalendarWidget.refreshSingle(this@MonthWidgetConfigureActivity, widgetId)
+                            setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+                            finish()
+                        }
+                    }) { Text(stringResource(R.string.widget_people_save)) }
+            }
+        }
+    }
+}

@@ -17,20 +17,18 @@ import { broadcastToUser } from '../sync/sse.js';
 import { listCalendarMembers } from '../calendars/calendars.repo.js';
 
 async function broadcastTaskUpdate(calendarId: string | null | undefined, createdBy: string, assignedTo: string | null | undefined, payload: unknown) {
-  const notified = new Set<string>();
   try {
     if (calendarId) {
       const members = await listCalendarMembers(calendarId);
       for (const m of members) {
         if (m.accepted_at) {
           broadcastToUser(m.user_id, { type: 'task_updated', payload });
-          notified.add(m.user_id);
         }
       }
+    } else {
+      broadcastToUser(createdBy, { type: 'task_updated', payload });
+      if (assignedTo && assignedTo !== createdBy) broadcastToUser(assignedTo, { type: 'task_updated', payload });
     }
-    // Also notify creator and assignee if not covered by calendar members
-    if (!notified.has(createdBy)) broadcastToUser(createdBy, { type: 'task_updated', payload });
-    if (assignedTo && !notified.has(assignedTo)) broadcastToUser(assignedTo, { type: 'task_updated', payload });
   } catch {
     // broadcast failure must not crash the request
   }
@@ -94,6 +92,10 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
         occurrence_due_date ?? request.query.occurrence_due_date,
       );
       void broadcastTaskUpdate(updated.calendar_id, updated.created_by, updated.assigned_to, { action: 'updated', task: updated });
+      if (updated.next_task) {
+        const next = updated.next_task;
+        void broadcastTaskUpdate(next.calendar_id, next.created_by, next.assigned_to, { action: 'created', task: next });
+      }
       return reply.send({ data: updated, error: null });
     } catch (err) {
       if (err instanceof ConflictError) {

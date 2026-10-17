@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
-import type { ApiResponse, ConflictDetails, EventAttachment, EventScope } from "@timeleaf/shared";
+import type { ApiResponse, ConflictDetails, EventAttachment, EventScope, Person, GroupMember } from "@timeleaf/shared";
 import { ConflictDialog } from "@/components/ConflictDialog";
 import { RecurrenceScopeDialog } from './RecurrenceScopeDialog';
 import { SeriesEditorDialog } from './SeriesEditorDialog';
@@ -62,6 +62,7 @@ import { RecurrenceEditor } from './RecurrenceEditor';
 
 
 interface Calendar {
+  group_id?: string | null;
   id: string;
   name: string;
   color: string;
@@ -70,6 +71,7 @@ interface Calendar {
 }
 
 interface EventData {
+  participants_visible?: boolean;
   id?: string;
   calendar_id: string;
   title: string;
@@ -196,6 +198,13 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [location, setLocation] = useState(event?.location ?? '');
   const [url, setUrl] = useState(event?.url ?? '');
   const [pinned, setPinned] = useState(event?.pinned ?? false);
+  const [participantIds, setParticipantIds] = useState<string[]>([]);
+  const [participantsVisible, setParticipantsVisible] = useState(event?.participants_visible ?? false);
+  const people = useQuery({ queryKey: ['people'], queryFn: async () => requireApiData(await getApiClient().get<Person[]>('/api/v1/people')) });
+  const groupId = calendars.find((calendar) => calendar.id === calendarId)?.group_id;
+  const groupMembers = useQuery({ queryKey: ['groups', groupId, 'members'], enabled: Boolean(groupId) && !isEdit,
+    queryFn: async () => requireApiData(await getApiClient().get<GroupMember[]>(`/api/v1/groups/${groupId}/members`)),
+  });
   const [useLabelColor, setUseLabelColor] = useState(Boolean(event?.label_color));
   const [labelColor, setLabelColor] = useState(event?.label_color ?? '#2E6F40');
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(event?.recurrence_rule ?? null);
@@ -302,6 +311,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           label_color: useLabelColor ? labelColor : null,
           recurrence_rule: recurrenceRule || null,
           pinned,
+          ...(participantsVisible !== event.participants_visible && { participants_visible: participantsVisible }),
           ...(reminderChanged && { reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [] }),
           version: versionOverride ?? event.version,
         });
@@ -310,6 +320,8 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
       const response = await getApiClient().post<EventData>("/api/v1/events", {
         calendar_id: calendarId,
+        participant_ids: participantIds,
+        participants_visible: participantsVisible,
         title,
         description: description || null,
         start_at: startIso,
@@ -662,6 +674,16 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               )}
             </div>
           )}
+
+          {!isEdit && <fieldset className="space-y-2 border-t border-gray-100 pt-3">
+            <legend className="text-sm font-medium text-gray-700">Participants</legend>
+            {groupId && <button type="button" disabled={groupMembers.isPending} onClick={() => setParticipantIds((current) => [...new Set([...current, ...(groupMembers.data ?? []).filter((member) => member.accepted_at).map((member) => member.person_id)])])} className="text-xs text-green-700">Add current group members</button>}
+            <div className="grid max-h-40 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">{people.data?.map((person) => <label key={person.id} className="flex min-w-0 items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={participantIds.includes(person.id)} onChange={(change) => setParticipantIds((current) => change.target.checked ? [...current, person.id] : current.filter((id) => id !== person.id))} /><span className="break-words">{person.display_name}</span>
+            </label>)}</div>
+            {people.error && <p role="alert" className="text-xs text-red-700">{people.error.message}</p>}
+          </fieldset>}
+          <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={participantsVisible} onChange={(change) => setParticipantsVisible(change.target.checked)} />Share participant list</label>
 
           <div className="flex items-center gap-2">
             <input

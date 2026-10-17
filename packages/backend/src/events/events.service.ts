@@ -1,7 +1,12 @@
 import { RRule } from 'rrule';
 import { AppError, ErrorCodes, ConflictError } from '@timeleaf/shared';
 import * as repo from './events.repo.js';
-import { findMemberByCalendarAndUser, listCalendarsForUser } from '../calendars/calendars.repo.js';
+import { findMemberByCalendarAndUser, listCalendarsForUser, findCalendarById } from '../calendars/calendars.repo.js';
+import * as accessRepo from './event-access.repo.js';
+import { assertVisiblePerson, assertManage, listPeople } from '../people/people.service.js';
+import type { Visibility } from './event-policy.js';
+import { canManage } from '../people/people.repo.js';
+import { getDb } from '../db/index.js';
 
 function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
   // RRule.fromString silently defaults dtstart to `new Date()` ("today") when the
@@ -14,7 +19,45 @@ function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
 type EventWithReminderOffsets = repo.DbEvent & { reminder_offsets: number[] };
 
 async function withReminderOffsets(event: repo.DbEvent, userId: string): Promise<EventWithReminderOffsets> {
-  return { ...event, reminder_offsets: await repo.listEventReminderOffsets(event.id, userId) };
+  const [projected] = await projectEvents([event], userId);
+  if (!projected) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
+  return projected;
+}
+
+export async function assertEventEdit(event: repo.DbEvent, userId: string) {
+  const access = (await accessRepo.eventAccess(userId, [event])).get(event.id);
+  if (!access?.canEdit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
+}
+
+export async function assertEventDetails(eventId: string, userId: string) {
+  const event = await repo.findEventById(eventId);
+  if (!event) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
+  const access = (await accessRepo.eventAccess(userId, [event])).get(event.id);
+  if (access?.visibility !== 'full') throw new AppError(ErrorCodes.FORBIDDEN, 'Full event details required', 403);
+  return event;
+}
+
+export async function projectEvents(events: repo.DbEvent[], userId: string) {
+  const permissions = await accessRepo.eventAccess(userId, events);
+  const result = [];
+  for (const event of events) {
+    const access = permissions.get(event.id);
+    if (!access || access.visibility === 'none') continue;
+    const projected = access.visibility === 'full' ? { ...event } : {
+      id: event.id, calendar_id: event.calendar_id, start_at: event.start_at, end_at: event.end_at,
+      all_day: event.all_day, title: access.visibility === 'busy' ? 'Busy' : event.title,
+      created_by: '00000000-0000-0000-0000-000000000000', description: null, location: null,
+      url: null, label_color: null, recurrence_rule: event.recurrence_rule, recurrence_until: event.recurrence_until, parent_event_id: event.parent_event_id,
+      recurrence_exceptions: event.recurrence_exceptions, status: event.status, pinned: false, participants_visible: false,
+      version: 1, created_at: event.start_at, updated_at: event.updated_at, deleted_at: event.deleted_at,
+    };
+    result.push({ ...projected, can_edit: access.canEdit, visibility: access.visibility,
+      can_manage_permissions: access.canManagePermissions,
+      private_note: access.private_note, response_status: access.response_status,
+      reminder_offsets: access.visibility === 'full' ? access.reminder_offsets : [],
+    });
+  }
+  return result;
 }
 
 function assertEndAfterStart(startAt: Date, endAt: Date): void {
@@ -35,9 +78,12 @@ export async function listEvents(userId: string, calendarId: string, start: stri
   if (!member || !member.accepted_at) {
     throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
   }
+  return expandAndProject(await repo.listEvents({ calendarIds: [calendarId], start: new Date(start), end: new Date(end) }), userId, start, end);
+}
+
+async function expandAndProject(events: repo.DbEvent[], userId: string, start: string, end: string) {
   const startDate = new Date(start);
   const endDate = new Date(end);
-  const events = await repo.listEvents({ calendarIds: [calendarId], start: startDate, end: endDate });
 
   // Build a set of overridden occurrences per parent, so we don't render both the
   // recurring occurrence AND its single-occurrence override on the same date.
@@ -82,29 +128,41 @@ export async function listEvents(userId: string, calendarId: string, start: stri
       expanded.push(event);
     }
   }
-  return Promise.all(expanded.map((event) => withReminderOffsets(event, userId)));
+  return projectEvents(expanded, userId);
+}
+
+export async function listPeopleEvents(userId: string, personIds: string[], start: string, end: string, match: 'any' | 'all') {
+  const visible = new Set((await listPeople(userId)).map((person) => person.id));
+  if (personIds.some((id) => !visible.has(id))) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
+  const events = await accessRepo.candidateEventsForPeople(userId, personIds, new Date(start), new Date(end), match);
+  return expandAndProject(events, userId, start, end);
 }
 
 export async function getEvent(id: string, userId: string) {
   const event = await repo.findEventById(id);
   if (!event) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
-  const member = await findMemberByCalendarAndUser(event.calendar_id, userId);
-  if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
-  return withReminderOffsets(event, userId);
+  const [projected] = await projectEvents([event], userId);
+  if (!projected) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
+  return projected;
 }
 
 export async function listEventAttendees(eventId: string, userId: string) {
-  await getEvent(eventId, userId);
-  return repo.listAttendeesByEvent(eventId);
+  const event = await getEvent(eventId, userId);
+  const attendees = await repo.listAttendeesByEvent(event.parent_event_id ?? eventId);
+  const people = await listPeople(userId);
+  if (!event.can_edit && (!event.participants_visible || event.visibility !== 'full')) {
+    const managedIds = new Set(people.filter((person) => person.can_manage).map((person) => person.id));
+    return attendees.filter((attendee) => attendee.user_id === userId || managedIds.has(attendee.user_id));
+  }
+  const visible = new Set(people.map((person) => person.id));
+  return attendees.filter((attendee) => visible.has(attendee.user_id));
 }
 
 export async function addEventAttendee(eventId: string, userId: string, attendeeUserId: string) {
   const event = await getEvent(eventId, userId);
-  const targetMember = await findMemberByCalendarAndUser(event.calendar_id, attendeeUserId);
-  if (!targetMember || !targetMember.accepted_at) {
-    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Calendar member not found", 404);
-  }
-  return repo.addAttendee({ event_id: event.id, user_id: attendeeUserId });
+  if (!event.can_edit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
+  await assertVisiblePerson(userId, attendeeUserId);
+  return repo.addAttendee({ event_id: event.parent_event_id ?? event.id, user_id: attendeeUserId });
 }
 
 export async function updateOwnEventAttendance(
@@ -113,9 +171,44 @@ export async function updateOwnEventAttendance(
   responseStatus: string,
 ) {
   await getEvent(eventId, userId);
-  const attendee = await repo.updateAttendeeResponse(eventId, userId, responseStatus);
+  const event = await repo.findEventById(eventId);
+  const attendee = await repo.updateAttendeeResponse(event?.parent_event_id ?? eventId, userId, responseStatus);
   if (!attendee) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Attendee not found", 404);
   return attendee;
+}
+
+export async function updateManagedAttendance(eventId: string, userId: string, personId: string, responseStatus: string) {
+  await assertManage(userId, personId);
+  const event = await getEvent(eventId, userId);
+  const attendee = await repo.updateAttendeeResponse(event.parent_event_id ?? eventId, personId, responseStatus);
+  if (!attendee) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Attendee not found', 404);
+  return attendee;
+}
+
+async function assertPolicyOwner(eventId: string, userId: string) {
+  const event = await repo.findEventById(eventId);
+  if (!event) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
+  const calendar = await findCalendarById(event.calendar_id);
+  if (!await canManage(userId, event.created_by) && !(calendar?.owner_id && await canManage(userId, calendar.owner_id))) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'Only the organizer or profile manager can set permissions', 403);
+  }
+  return event;
+}
+
+export async function listEventPermissions(eventId: string, userId: string) {
+  const event = await assertPolicyOwner(eventId, userId);
+  return accessRepo.listPermissions(event.parent_event_id ?? event.id);
+}
+
+export async function setEventPermission(eventId: string, userId: string, personId: string, visibility: Visibility | null, canEdit: boolean) {
+  const event = await assertPolicyOwner(eventId, userId);
+  await assertVisiblePerson(userId, personId);
+  return accessRepo.setPermission(event.parent_event_id ?? event.id, personId, visibility, canEdit);
+}
+
+export async function setEventPrivateNote(eventId: string, userId: string, note: string) {
+  const event = await getEvent(eventId, userId);
+  return accessRepo.setPrivateNote(event.parent_event_id ?? event.id, userId, note);
 }
 
 export const SEARCH_MAX_LIMIT = 50;
@@ -132,17 +225,19 @@ export async function searchEvents(userId: string, query: string, limit: number)
   }
   const cap = Math.min(Math.max(1, Math.floor(limit)), SEARCH_MAX_LIMIT);
   const calendars = await listCalendarsForUser(userId);
-  if (calendars.length === 0) return [];
   const events = await repo.searchEvents({
+    userId,
     calendarIds: calendars.map((c) => c.id),
     query: trimmed,
     limit: cap,
   });
-  return Promise.all(events.map((event) => withReminderOffsets(event, userId)));
+  const projected = await projectEvents(events, userId);
+  return projected.filter((event) => event.visibility !== 'busy' &&
+    [event.title, event.description, event.location].some((value) => value?.toLowerCase().includes(trimmed.toLowerCase())));
 }
 
 export async function createEvent(userId: string, params: {
-  calendar_id: string;
+  calendar_id?: string;
   title: string;
   description?: string | null;
   start_at: string;
@@ -156,12 +251,24 @@ export async function createEvent(userId: string, params: {
   status?: string;
   pinned?: boolean;
   reminder_offsets?: number[];
+  participant_ids?: string[];
+  participants_visible?: boolean;
 }) {
-  const member = await findMemberByCalendarAndUser(params.calendar_id, userId);
+  const sql = getDb();
+  const [userDefaults] = await sql<{ default_event_calendar_id: string | null }[]>`
+    SELECT default_event_calendar_id FROM users WHERE id = ${userId}
+  `;
+  const calendarId = params.calendar_id ?? userDefaults?.default_event_calendar_id;
+  if (!calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Default event calendar not found', 404);
+  const member = await findMemberByCalendarAndUser(calendarId, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
   assertEndAfterStart(new Date(params.start_at), new Date(params.end_at));
+  const calendar = await findCalendarById(calendarId);
+  const participantIds = new Set(params.participant_ids ?? []);
+  if (calendar?.owner_id) participantIds.add(calendar.owner_id);
+  for (const personId of participantIds) await assertVisiblePerson(userId, personId);
   const event = await repo.createEvent({
-    calendar_id: params.calendar_id,
+    calendar_id: calendarId,
     created_by: userId,
     title: params.title,
     description: params.description,
@@ -175,7 +282,14 @@ export async function createEvent(userId: string, params: {
     recurrence_until: params.recurrence_until ? new Date(params.recurrence_until) : null,
     status: params.status,
     pinned: params.pinned,
+    participants_visible: params.participants_visible,
   });
+  for (const personId of participantIds) {
+    await repo.addAttendee({ event_id: event.id, user_id: personId });
+    if (personId === userId || (calendar?.owner_id === personId && await canManage(userId, personId))) {
+      await repo.updateAttendeeResponse(event.id, personId, 'accepted');
+    }
+  }
   if (params.reminder_offsets && params.reminder_offsets.length > 0) {
     await repo.upsertEventReminders(event.id, userId, params.reminder_offsets);
   }
@@ -192,8 +306,8 @@ export async function updateEvent(
 ) {
   const existing = await repo.findEventById(id);
   if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Event not found", 404);
-  const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
-  if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
+  await assertEventEdit(existing, userId);
+  if (params.participants_visible !== undefined) await assertPolicyOwner(id, userId);
 
   const targetCalendarId = typeof params.calendar_id === "string" ? params.calendar_id : undefined;
   if (targetCalendarId && targetCalendarId !== existing.calendar_id) {
@@ -239,7 +353,7 @@ export async function updateEvent(
       if (!master) throwEventConflict(params, await repo.findEventById(id));
       const created = await repo.createEvent({
         calendar_id: existing.calendar_id,
-        created_by: userId,
+        created_by: existing.created_by,
         parent_event_id: id,
         title: (params.title as string | undefined) ?? existing.title,
         description: (params.description as string | null | undefined) ?? existing.description,
@@ -253,6 +367,7 @@ export async function updateEvent(
         recurrence_until: null,
         status: (params.status as string | undefined) ?? existing.status,
         pinned: (params.pinned as boolean | undefined) ?? existing.pinned,
+        participants_visible: (params.participants_visible as boolean | undefined) ?? existing.participants_visible,
       });
       const offsets = Array.isArray(params.reminder_offsets)
         ? params.reminder_offsets as number[]
@@ -267,7 +382,7 @@ export async function updateEvent(
       if (!master) throwEventConflict(params, await repo.findEventById(id));
       const created = await repo.createEvent({
         calendar_id: existing.calendar_id,
-        created_by: userId,
+        created_by: existing.created_by,
         parent_event_id: null,
         title: (params.title as string | undefined) ?? existing.title,
         description: (params.description as string | null | undefined) ?? existing.description,
@@ -283,7 +398,9 @@ export async function updateEvent(
           : existing.recurrence_until,
         status: (params.status as string | undefined) ?? existing.status,
         pinned: (params.pinned as boolean | undefined) ?? existing.pinned,
+        participants_visible: (params.participants_visible as boolean | undefined) ?? existing.participants_visible,
       });
+      await accessRepo.copyParticipation(existing.id, created.id);
       await repo.reparentOverrides(id, created.id, originalOccurrence);
       const offsets = Array.isArray(params.reminder_offsets)
         ? params.reminder_offsets as number[]
@@ -311,6 +428,7 @@ export async function updateEvent(
   if (params.recurrence_until !== undefined) updateParams.recurrence_until = params.recurrence_until ? new Date(params.recurrence_until as string) : null;
   if (params.status !== undefined) updateParams.status = params.status as string;
   if (params.pinned !== undefined) updateParams.pinned = params.pinned as boolean;
+  if (params.participants_visible !== undefined) updateParams.participants_visible = params.participants_visible as boolean;
 
   const updated = await repo.updateEventWithVersionCheck(id, version, updateParams);
   if (!updated) throwEventConflict(params, await repo.findEventById(id));
@@ -328,8 +446,7 @@ export async function deleteEvent(
 ) {
   const event = await repo.findEventById(id);
   if (!event) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
-  const member = await findMemberByCalendarAndUser(event.calendar_id, userId);
-  if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
+  await assertEventEdit(event, userId);
 
   // Recurring master event: scope decides what to do.
   if (event.recurrence_rule) {
@@ -407,8 +524,7 @@ export async function restoreOccurrences(
   if (!master.recurrence_rule) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Event is not a recurring series', 400);
   }
-  const member = await findMemberByCalendarAndUser(master.calendar_id, userId);
-  if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
+  await assertEventEdit(master, userId);
 
   const from = fromIso ? new Date(fromIso) : null;
   const to = toIso ? new Date(toIso) : null;
@@ -438,8 +554,7 @@ export async function restoreOccurrences(
 export async function duplicateEvent(id: string, userId: string): Promise<repo.DbEvent> {
   const source = await repo.findEventById(id);
   if (!source) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
-  const member = await findMemberByCalendarAndUser(source.calendar_id, userId);
-  if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
+  await assertEventEdit(source, userId);
 
   const titleCopy = `${source.title} (Kopie)`;
   const isSeriesMaster = Boolean(source.recurrence_rule);

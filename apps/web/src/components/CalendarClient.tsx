@@ -8,7 +8,7 @@ import luxon3Plugin from '@fullcalendar/luxon3';
 import type { DateSelectArg, EventClickArg, EventDropArg } from "@fullcalendar/core";
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import type { ConflictDetails, Event, Task } from "@timeleaf/shared";
+import type { ConflictDetails, Event, Task, Person } from "@timeleaf/shared";
 import { useAuthStore } from '@/store/auth.store';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
 import { EventDetailDialog } from './calendar/EventDetailDialog';
@@ -33,7 +33,7 @@ interface CalendarFC {
   id: string;
   name: string;
   color: string;
-  owner_id: string;
+  owner_id: string | null;
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
 }
@@ -109,6 +109,16 @@ export function CalendarClient() {
   const pendingEventMutation = useRef<PendingEventMutation | null>(null);
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [selectedPeople, setSelectedPeople] = useState<string[]>(user ? [user.id] : []);
+  const [peopleMatch, setPeopleMatch] = useState<'any' | 'all'>('any');
+  const peopleQuery = useQuery({
+    queryKey: ['people'],
+    queryFn: async () => {
+      const response = await getApiClient().get<Person[]>('/api/v1/people');
+      if (response.error) throw new Error(response.error.message);
+      return response.data ?? [];
+    },
+  });
   const [dateRange, setDateRange] = useState(() => {
     const now = new Date();
     return {
@@ -125,7 +135,9 @@ export function CalendarClient() {
   const calendars = calendarsRes?.data ?? [];
   const calendarColorMap = Object.fromEntries(calendars.map((c) => [c.id, c.color]));
   const isCalendarVisible = useCallback((calendarId: string) => visibility[calendarId] !== false, [visibility]);
-  const preferredCalendar = calendars.find((calendar) => isCalendarVisible(calendar.id)) ?? calendars[0];
+  const preferredCalendar = calendars.find((calendar) => calendar.id === user?.default_event_calendar_id)
+    ?? calendars.find((calendar) => isCalendarVisible(calendar.id))
+    ?? calendars[0];
 
   const buildEventsPath = useCallback((calendarId: string, start: string, end: string) => {
     const params = new URLSearchParams({
@@ -137,9 +149,15 @@ export function CalendarClient() {
   }, []);
 
   // Fetch events for all accessible calendars
-  const { data: eventsRes } = useQuery({
-    queryKey: ['events', 'all', dateRange.start, dateRange.end],
+  const { data: eventsRes, error: eventsError, isPending: eventsPending } = useQuery({
+    queryKey: ['events', 'all', dateRange.start, dateRange.end, calendars.map((calendar) => calendar.id), selectedPeople, peopleMatch],
     queryFn: async () => {
+      if (selectedPeople.length > 0) {
+        const params = new URLSearchParams({ person_ids: selectedPeople.join(','), start: dateRange.start, end: dateRange.end, match: peopleMatch });
+        const response = await getApiClient().get<Event[]>(`/api/v1/events/people?${params}`);
+        if (response.error) throw new Error(response.error.message);
+        return response.data ?? [];
+      }
       if (calendars.length === 0) return [];
       const results = await Promise.all(
         calendars.map((cal) =>
@@ -150,7 +168,7 @@ export function CalendarClient() {
       );
       return results.flat();
     },
-    enabled: calendars.length > 0,
+    enabled: selectedPeople.length > 0 || calendars.length > 0,
   });
 
   // Fetch tasks with due dates in the visible range (task chips in calendar)
@@ -182,7 +200,7 @@ export function CalendarClient() {
     }));
 
   const events: CalendarEvent[] = (eventsRes ?? [])
-    .filter((event) => isCalendarVisible(event.calendar_id))
+    .filter((event) => selectedPeople.length > 0 || isCalendarVisible(event.calendar_id))
     .map((e) => {
     const color = calendarColorMap[(e as Event & { _calendarId: string })._calendarId ?? e.calendar_id] ?? '#2E6F40';
     const eventColor = e.label_color ?? color;
@@ -196,7 +214,7 @@ export function CalendarClient() {
     const occurrenceKey = `${e.id}_${new Date(startStr).getTime()}`;
     return {
       id: occurrenceKey,
-      title: e.pinned ? `📌 ${e.title}` : e.title,
+      title: `${e.response_status === 'pending' || e.response_status === 'tentative' ? '? ' : ''}${e.pinned ? '📌 ' : ''}${e.title}`,
       start: startStr,
       end: endStr,
       allDay: e.all_day,
@@ -206,8 +224,8 @@ export function CalendarClient() {
       // pinnedSort feeds FullCalendar's eventOrder so pinned events sort
       // first within their day (0 = pinned, 1 = not pinned).
       extendedProps: { raw: e, calendarColor: color, pinnedSort: e.pinned ? 0 : 1 },
-      startEditable: !e.recurrence_rule && !e.parent_event_id,
-      durationEditable: !e.recurrence_rule && !e.parent_event_id,
+      startEditable: e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
+      durationEditable: e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
     };
   });
 
@@ -366,6 +384,28 @@ export function CalendarClient() {
 
   return (
     <div className="timetree-calendar bg-white rounded-lg shadow p-4">
+      <fieldset className="mb-4 border-b border-gray-200 pb-3">
+        <legend className="mb-2 text-sm font-semibold text-gray-800">People</legend>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {(peopleQuery.data ?? []).map((person) => (
+            <label key={person.id} className="flex min-w-0 items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={selectedPeople.includes(person.id)}
+                onChange={(event) => setSelectedPeople((current) => event.target.checked ? [...current, person.id] : current.filter((id) => id !== person.id))} />
+              <span className="break-words">{person.display_name}</span>
+            </label>
+          ))}
+          <label className="flex items-center gap-2 text-xs text-gray-600">
+            Match
+            <select aria-label="People match" value={peopleMatch} onChange={(event) => setPeopleMatch(event.target.value as 'any' | 'all')} className="rounded border border-gray-300 px-2 py-1">
+              <option value="any">Any selected person</option><option value="all">All selected people</option>
+            </select>
+          </label>
+          <button type="button" onClick={() => setSelectedPeople([])} className="text-xs text-green-700">Show calendars</button>
+        </div>
+        {peopleQuery.isError && <p role="alert" className="mt-2 text-sm text-red-700">{peopleQuery.error.message}</p>}
+      </fieldset>
+      {eventsError && <p role="alert" className="mb-2 text-sm text-red-700">{eventsError.message}</p>}
+      {eventsPending && <p role="status" className="text-sm text-gray-500">Loading events...</p>}
       {calendarError && (
         <p role="alert" className="mb-2 rounded bg-red-50 p-2 text-sm text-red-700">{calendarError}</p>
       )}

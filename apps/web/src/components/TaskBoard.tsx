@@ -92,7 +92,7 @@ function TaskCardContent({ task, prefs }: { task: Task; prefs: ReturnType<typeof
       {task.due_date && (
         <p className="text-xs text-gray-500 mt-1">
           {tr('task.due')} {formatDate(task.due_date, prefs)}
-          {task.due_time ? ` ${formatTime(`${task.due_date}T${task.due_time}`, prefs)}` : ''}
+          {task.due_time ? ` ${formatTime(`${task.due_date.slice(0, 10)}T${task.due_time}`, prefs)}` : ''}
         </p>
       )}
       <span className={`text-xs px-2 py-0.5 rounded-full mt-1 inline-block ${PRIORITY_CLASSES[task.priority] ?? 'bg-gray-100 text-gray-600'}`}>
@@ -236,7 +236,11 @@ export function TaskBoard() {
       // Cross-column move → update status via API
       updateMutation.mutate({
         id: activeId,
-        changes: { status: targetStatus, version: activeTask.version },
+        changes: {
+          status: targetStatus,
+          version: activeTask.version,
+          ...(activeTask.recurrence_rule ? { scope: 'this', occurrence_due_date: activeTask.due_date } : {}),
+        },
       });
     } else {
       // Same-column reorder → optimistic local reorder only (no position field on tasks)

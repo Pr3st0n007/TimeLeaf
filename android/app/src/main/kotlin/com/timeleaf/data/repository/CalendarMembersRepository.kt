@@ -98,8 +98,13 @@ class CalendarMembersRepository @Inject constructor(
         }
     }
 
-    suspend fun updateRole(calendarId: String, memberId: String, role: String): MemberMutationResult {
+    suspend fun updateRole(calendarId: String, memberId: String, role: String, groupId: String? = null): MemberMutationResult {
         return try {
+            if (groupId != null) {
+                val response = api.changeGroupRole(groupId, memberId, mapOf("role" to if (role == "owner") "admin" else "member"))
+                return if (response.error == null && response.data != null) MemberMutationResult.Success
+                else MemberMutationResult.Failure(response.error.code(), response.error.messageOrDefault())
+            }
             val response = api.updateMemberRole(calendarId, memberId, mapOf("role" to role))
             if (response.data != null) MemberMutationResult.Success
             else MemberMutationResult.Failure(response.error.code(), response.error.messageOrDefault())
@@ -111,8 +116,13 @@ class CalendarMembersRepository @Inject constructor(
         }
     }
 
-    suspend fun removeMember(calendarId: String, memberId: String): MemberMutationResult {
+    suspend fun removeMember(calendarId: String, memberId: String, groupId: String? = null): MemberMutationResult {
         return try {
+            if (groupId != null) {
+                val response = api.removeGroupMember(groupId, memberId)
+                return if (response.error == null && response.data != null) MemberMutationResult.Success
+                else MemberMutationResult.Failure(response.error.code(), response.error.messageOrDefault())
+            }
             val response = api.removeMember(calendarId, memberId)
             if (response.isSuccessful) MemberMutationResult.Success
             else {
@@ -129,11 +139,13 @@ class CalendarMembersRepository @Inject constructor(
         description: String?,
         defaultDurationMinutes: Int?,
         defaultStartHour: Int?,
+        defaultVisibility: String? = null,
     ): CalendarUpdateResult {
         val body = buildMap<String, Any?> {
             if (description != null) put("description", description)
             if (defaultDurationMinutes != null) put("default_event_duration_minutes", defaultDurationMinutes)
             if (defaultStartHour != null) put("default_event_start_hour", defaultStartHour)
+            if (defaultVisibility != null) put("default_visibility", defaultVisibility)
         }
         if (body.isEmpty()) {
             return CalendarUpdateResult.Failure("VALIDATION_ERROR", "Keine Änderungen")
@@ -161,6 +173,17 @@ class CalendarMembersRepository @Inject constructor(
         } catch (t: Throwable) {
             MemberMutationResult.Failure("NETWORK_ERROR", t.message ?: "Network error")
         }
+    }
+
+    suspend fun leaveCalendar(calendarId: String): MemberMutationResult = try {
+        val response = api.leaveCalendar(calendarId)
+        if (response.error == null && response.data != null) MemberMutationResult.Success
+        else MemberMutationResult.Failure(response.error.code(), response.error.messageOrDefault())
+    } catch (failure: HttpException) {
+        val error = failure.toApiError()
+        MemberMutationResult.Failure(error.code, error.message)
+    } catch (failure: Exception) {
+        MemberMutationResult.Failure("NETWORK_ERROR", failure.message ?: "Network error")
     }
 }
 
