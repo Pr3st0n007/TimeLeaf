@@ -21,6 +21,7 @@
     "@tanstack/react-query": "^5.0.0",
     "@tanstack/react-table": "^8.21.3",
     "@timeleaf/shared": "workspace:*",
+    "lucide-react": "^1.58.0",
     "luxon": "^3.7.2",
     "next": "^15.0.0",
     "react": "^19.0.0",
