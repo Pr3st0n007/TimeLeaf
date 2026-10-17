@@ -11,6 +11,7 @@ export const PersonSchema = z.object({
 });
 export type Person = z.infer<typeof PersonSchema>;
 export const CreatePersonSchema = z.object({ display_name: z.string().trim().min(1).max(120) }).strict();
+export const UpdatePersonSchema = CreatePersonSchema;
 export const GroupSchema = z.object({
   id: z.string().uuid(),
   name: z.string().min(1).max(120),
@@ -27,6 +28,7 @@ export const GroupMemberSchema = z.object({
 });
 export type GroupMember = z.infer<typeof GroupMemberSchema>;
 export const CreateGroupSchema = z.object({ name: z.string().trim().min(1).max(120) }).strict();
+export const UpdateGroupSchema = CreateGroupSchema;
 export const AddGroupMemberSchema = z.object({
   person_id: z.string().uuid().optional(),
   username: z.string().min(3).max(40).optional(),

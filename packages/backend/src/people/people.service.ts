@@ -9,6 +9,38 @@ export const listGroups = repo.listGroups;
 export const createGroup = repo.createGroup;
 export const createPerson = repo.createPerson;
 
+export async function renamePerson(actorId: string, personId: string, displayName: string) {
+  const result = await repo.mutateManagedPerson(actorId, personId, displayName);
+  if (result === 'forbidden') throw new AppError(ErrorCodes.FORBIDDEN, 'Person management required', 403);
+  if (result === 'login_backed') throw new AppError(ErrorCodes.CONFLICT, 'Login-backed profiles cannot be renamed or deleted here', 409);
+  if (result === 'last_admin') throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last group admin', 409);
+  broadcastToUser(actorId, { type: 'membership_changed', payload: {} });
+  return result;
+}
+
+export async function deletePerson(actorId: string, personId: string) {
+  const result = await repo.mutateManagedPerson(actorId, personId, null);
+  if (result === 'forbidden') throw new AppError(ErrorCodes.FORBIDDEN, 'Person management required', 403);
+  if (result === 'login_backed') throw new AppError(ErrorCodes.CONFLICT, 'Login-backed profiles cannot be renamed or deleted here', 409);
+  if (result === 'last_admin') throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last group admin', 409);
+  for (const userId of result.recipients) broadcastToUser(userId, { type: 'membership_changed', payload: {} });
+  return { deleted: true };
+}
+
+export async function renameGroup(actorId: string, groupId: string, name: string) {
+  const result = await repo.mutateGroup(actorId, groupId, name);
+  if (!result) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Group not found', 404);
+  for (const userId of result.recipients) broadcastToUser(userId, { type: 'membership_changed', payload: {} });
+  return result.group;
+}
+
+export async function deleteGroup(actorId: string, groupId: string) {
+  const result = await repo.mutateGroup(actorId, groupId, null);
+  if (!result) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Group not found', 404);
+  for (const userId of result.recipients) broadcastToUser(userId, { type: 'membership_changed', payload: {} });
+  return { deleted: true };
+}
+
 export async function assertManage(actorId: string, personId: string) {
   if (!await repo.canManage(actorId, personId)) throw new AppError(ErrorCodes.FORBIDDEN, 'Person management required', 403);
 }

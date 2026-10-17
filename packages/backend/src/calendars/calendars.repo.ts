@@ -154,7 +154,7 @@ export async function findMemberByCalendarAndUser(calendarId: string, userId: st
   if (revoked[0]?.exists) return null;
   const calendar = (await listCalendarsForUser(userId)).find((item) => item.id === calendarId);
   if (calendar) return {
-    id: rows[0]?.id ?? calendarId, calendar_id: calendarId, user_id: userId,
+    id: calendarId, calendar_id: calendarId, user_id: userId,
     role: calendar.role ?? 'member', accepted_at: new Date(), invited_at: calendar.created_at,
     created_at: calendar.created_at, updated_at: calendar.updated_at,
   };

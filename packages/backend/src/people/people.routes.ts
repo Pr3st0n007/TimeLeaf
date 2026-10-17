@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { CreatePersonSchema, CreateGroupSchema, AddGroupMemberSchema, PersonShareSchema, ActivatePersonSchema } from '@timeleaf/shared';
+import { CreatePersonSchema, UpdatePersonSchema, CreateGroupSchema, UpdateGroupSchema, AddGroupMemberSchema, PersonShareSchema, ActivatePersonSchema } from '@timeleaf/shared';
 import { authenticate } from '../middleware/authenticate.js';
 import * as service from './people.service.js';
 
@@ -13,6 +13,15 @@ export const peopleRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.post('/api/v1/people', async (request, reply) => {
     const body = CreatePersonSchema.parse(request.body);
     return reply.code(201).send({ data: await service.createPerson(request.user.sub, body.display_name), error: null });
+  });
+  fastify.patch('/api/v1/people/:id', async (request) => {
+    const { id } = IdSchema.parse(request.params);
+    const body = UpdatePersonSchema.parse(request.body);
+    return { data: await service.renamePerson(request.user.sub, id, body.display_name), error: null };
+  });
+  fastify.delete('/api/v1/people/:id', async (request) => {
+    const { id } = IdSchema.parse(request.params);
+    return { data: await service.deletePerson(request.user.sub, id), error: null };
   });
   fastify.get('/api/v1/people/:id/shares', async (request) => {
     const { id } = IdSchema.parse(request.params);
@@ -41,6 +50,15 @@ export const peopleRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.post('/api/v1/groups', async (request, reply) => {
     const body = CreateGroupSchema.parse(request.body);
     return reply.code(201).send({ data: await service.createGroup(request.user.sub, body.name), error: null });
+  });
+  fastify.patch('/api/v1/groups/:id', async (request) => {
+    const { id } = IdSchema.parse(request.params);
+    const body = UpdateGroupSchema.parse(request.body);
+    return { data: await service.renameGroup(request.user.sub, id, body.name), error: null };
+  });
+  fastify.delete('/api/v1/groups/:id', async (request) => {
+    const { id } = IdSchema.parse(request.params);
+    return { data: await service.deleteGroup(request.user.sub, id), error: null };
   });
   fastify.get('/api/v1/groups/:id/members', async (request) => {
     const { id } = IdSchema.parse(request.params);

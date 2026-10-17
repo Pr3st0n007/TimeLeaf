@@ -101,6 +101,121 @@ export async function createPerson(actorId: string, displayName: string) {
   });
 }
 
+async function archiveCalendars(tx: postgres.TransactionSql, calendarIds: string[]) {
+  if (!calendarIds.length) return;
+  await tx`
+    INSERT INTO calendar_access_revocations (calendar_id, user_id, revoked_at)
+    SELECT c.id, u.id, now() FROM calendars c JOIN users u ON (
+      c.owner_id = u.id
+      OR EXISTS (SELECT 1 FROM calendar_members cm WHERE cm.calendar_id = c.id AND cm.user_id = u.id)
+      OR EXISTS (SELECT 1 FROM person_managers pm WHERE pm.person_id = c.owner_id AND pm.manager_id = u.id)
+      OR EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = c.group_id AND gm.person_id = u.id)
+      OR u.default_event_calendar_id = c.id OR u.default_task_calendar_id = c.id OR u.default_memo_calendar_id = c.id
+    ) WHERE c.id = ANY(${calendarIds}::uuid[])
+    ON CONFLICT (calendar_id, user_id) DO UPDATE SET revoked_at = now()
+  `;
+  await tx`
+    UPDATE users u SET
+      default_event_calendar_id = CASE WHEN u.default_event_calendar_id = ANY(${calendarIds}::uuid[]) THEN personal.id ELSE u.default_event_calendar_id END,
+      default_task_calendar_id = CASE WHEN u.default_task_calendar_id = ANY(${calendarIds}::uuid[]) THEN personal.id ELSE u.default_task_calendar_id END,
+      default_memo_calendar_id = CASE WHEN u.default_memo_calendar_id = ANY(${calendarIds}::uuid[]) THEN personal.id ELSE u.default_memo_calendar_id END,
+      updated_at = now()
+    FROM calendars personal WHERE personal.personal_user_id = u.id AND personal.deleted_at IS NULL
+      AND (u.default_event_calendar_id = ANY(${calendarIds}::uuid[])
+        OR u.default_task_calendar_id = ANY(${calendarIds}::uuid[])
+        OR u.default_memo_calendar_id = ANY(${calendarIds}::uuid[]))
+  `;
+  await tx`DELETE FROM calendar_members WHERE calendar_id = ANY(${calendarIds}::uuid[])`;
+  await tx`DELETE FROM event_reminders WHERE event_id IN (SELECT id FROM events WHERE calendar_id = ANY(${calendarIds}::uuid[]))`;
+  await tx`DELETE FROM notifications WHERE
+    (reference_type = 'calendar' AND reference_id = ANY(${calendarIds}::uuid[]))
+    OR (reference_type = 'event' AND reference_id IN (SELECT id FROM events WHERE calendar_id = ANY(${calendarIds}::uuid[])))
+    OR (reference_type = 'task' AND reference_id IN (SELECT id FROM tasks WHERE calendar_id = ANY(${calendarIds}::uuid[])))`;
+  await tx`UPDATE calendars SET deleted_at = now(), updated_at = now() WHERE id = ANY(${calendarIds}::uuid[])`;
+}
+
+async function lifecycleRecipients(tx: postgres.TransactionSql, personId: string | null, groupId: string | null) {
+  const users = await tx<{ id: string }[]>`
+    SELECT u.id FROM users u WHERE u.id = ${personId}
+      OR EXISTS (SELECT 1 FROM person_managers pm WHERE pm.person_id = ${personId} AND pm.manager_id = u.id)
+      OR EXISTS (SELECT 1 FROM person_shares ps WHERE ps.person_id = ${personId} AND ps.recipient_id = u.id)
+      OR EXISTS (
+        SELECT 1 FROM group_members gm WHERE gm.person_id = u.id AND (
+          gm.group_id = ${groupId} OR gm.group_id IN (SELECT group_id FROM group_members WHERE person_id = ${personId})
+        )
+      )
+      OR EXISTS (
+        SELECT 1 FROM calendar_members cm JOIN calendars c ON c.id = cm.calendar_id
+        WHERE cm.user_id = u.id AND (c.owner_id = ${personId} OR c.group_id = ${groupId})
+      )
+  `;
+  return users.map((user) => user.id);
+}
+
+export function mutateManagedPerson(actorId: string, personId: string, displayName: string): Promise<Person | 'forbidden' | 'login_backed' | 'last_admin'>;
+export function mutateManagedPerson(actorId: string, personId: string, displayName: null): Promise<{ recipients: string[] } | 'forbidden' | 'login_backed' | 'last_admin'>;
+export async function mutateManagedPerson(actorId: string, personId: string, displayName: string | null): Promise<Person | { recipients: string[] } | 'forbidden' | 'login_backed' | 'last_admin'> {
+  return getDb().begin(async (tx) => {
+    const [person] = await tx<{ id: string; user_id: string | null; display_name: string }[]>`
+      SELECT id, user_id, display_name FROM persons WHERE id = ${personId} AND deleted_at IS NULL FOR UPDATE
+    `;
+    const managers = await tx<{ manager_id: string }[]>`SELECT manager_id FROM person_managers WHERE person_id = ${personId}`;
+    if (!person || (personId !== actorId && !managers.some((manager) => manager.manager_id === actorId))) return 'forbidden' as const;
+    if (person.user_id || personId === actorId) return 'login_backed' as const;
+    if (displayName !== null) {
+      await tx`UPDATE persons SET display_name = ${displayName}, updated_at = now() WHERE id = ${personId}`;
+      return { ...person, display_name: displayName, can_manage: true, can_release: false };
+    }
+    const groups = await tx<{ id: string }[]>`
+      SELECT id FROM groups WHERE deleted_at IS NULL AND id IN (
+        SELECT group_id FROM group_members WHERE person_id = ${personId}
+      ) ORDER BY id FOR UPDATE
+    `;
+    for (const group of groups) {
+      const [lastAdmin] = await tx`
+        SELECT id FROM group_members WHERE group_id = ${group.id} AND person_id = ${personId}
+          AND role = 'admin' AND accepted_at IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM group_members other JOIN persons p ON p.id = other.person_id AND p.deleted_at IS NULL
+            WHERE other.group_id = ${group.id} AND other.person_id <> ${personId}
+              AND other.role = 'admin' AND other.accepted_at IS NOT NULL
+          )
+      `;
+      if (lastAdmin) return 'last_admin' as const;
+    }
+    const recipients = await lifecycleRecipients(tx, personId, null);
+    const calendars = await tx<{ id: string }[]>`SELECT id FROM calendars WHERE owner_id = ${personId} AND deleted_at IS NULL FOR UPDATE`;
+    await archiveCalendars(tx, calendars.map((calendar) => calendar.id));
+    await tx`UPDATE events SET updated_at = now() WHERE id IN (SELECT event_id FROM event_attendees WHERE user_id = ${personId})`;
+    await tx`DELETE FROM group_members WHERE person_id = ${personId}`;
+    await tx`DELETE FROM person_shares WHERE person_id = ${personId} OR recipient_id = ${personId}`;
+    await tx`DELETE FROM person_managers WHERE person_id = ${personId} OR manager_id = ${personId}`;
+    await tx`DELETE FROM event_permissions WHERE person_id = ${personId}`;
+    await tx`UPDATE persons SET deleted_at = now(), updated_at = now() WHERE id = ${personId}`;
+    return { recipients };
+  });
+}
+
+export async function mutateGroup(actorId: string, groupId: string, name: string | null) {
+  return getDb().begin(async (tx) => {
+    const [group] = await tx<{ id: string; name: string }[]>`SELECT id, name FROM groups WHERE id = ${groupId} AND deleted_at IS NULL FOR UPDATE`;
+    const [member] = await tx<{ role: 'admin'; accepted_at: Date }[]>`
+      SELECT role, accepted_at FROM group_members WHERE group_id = ${groupId}
+        AND person_id = ${actorId} AND role = 'admin' AND accepted_at IS NOT NULL
+    `;
+    if (!group || !member) return null;
+    const recipients = await lifecycleRecipients(tx, null, groupId);
+    if (name !== null) {
+      await tx`UPDATE groups SET name = ${name}, updated_at = now() WHERE id = ${groupId}`;
+    } else {
+      const calendars = await tx<{ id: string }[]>`SELECT id FROM calendars WHERE group_id = ${groupId} AND deleted_at IS NULL FOR UPDATE`;
+      await archiveCalendars(tx, calendars.map((calendar) => calendar.id));
+      await tx`DELETE FROM group_members WHERE group_id = ${groupId}`;
+      await tx`UPDATE groups SET deleted_at = now(), updated_at = now() WHERE id = ${groupId}`;
+    }
+    return { group: { ...group, ...member, name: name ?? group.name }, recipients };
+  });
+}
+
 export async function releasePerson(actorId: string, personId: string) {
   const sql = getDb();
   return sql.begin(async (tx) => {
@@ -194,6 +309,9 @@ export async function groupMembers(groupId: string): Promise<GroupMember[]> {
 export async function addGroupMember(groupId: string, personId: string, role: string, accepted: boolean) {
   const sql = getDb();
   return sql.begin(async (tx) => {
+    const [person] = await tx`SELECT id FROM persons WHERE id = ${personId} AND deleted_at IS NULL FOR UPDATE`;
+    const [group] = await tx`SELECT id FROM groups WHERE id = ${groupId} AND deleted_at IS NULL FOR UPDATE`;
+    if (!person || !group) return null;
     const rows = await tx`
       INSERT INTO group_members (group_id, person_id, role, accepted_at)
       VALUES (${groupId}, ${personId}, ${role}, ${accepted ? new Date() : null})
@@ -208,6 +326,8 @@ export async function respondGroup(actorId: string, groupId: string, accept: boo
   const sql = getDb();
   if (accept) {
     return sql.begin(async (tx) => {
+      const [group] = await tx`SELECT id FROM groups WHERE id = ${groupId} AND deleted_at IS NULL FOR UPDATE`;
+      if (!group) return null;
       const rows = await tx`UPDATE group_members SET accepted_at = now(), updated_at = now()
         WHERE group_id = ${groupId} AND person_id = ${actorId} AND accepted_at IS NULL RETURNING id`;
       if (rows[0]) await updateGroupCalendarAccess(tx, groupId, actorId, true);
@@ -270,7 +390,8 @@ export async function activatePerson(personId: string, username: string, passwor
 export async function changeGroupMember(groupId: string, memberId: string, role: 'admin' | 'member' | null, actorId: string) {
   const sql = getDb();
   return sql.begin(async (tx) => {
-    await tx`SELECT id FROM groups WHERE id = ${groupId} AND deleted_at IS NULL FOR UPDATE`;
+    const [group] = await tx`SELECT id FROM groups WHERE id = ${groupId} AND deleted_at IS NULL FOR UPDATE`;
+    if (!group) return 'not_found';
     const [actor] = await tx`SELECT role FROM group_members WHERE group_id = ${groupId} AND person_id = ${actorId} AND accepted_at IS NOT NULL`;
     const [target] = await tx`SELECT id, person_id, role, accepted_at FROM group_members WHERE group_id = ${groupId} AND id = ${memberId}`;
     if (!actor || !target || (actor.role !== 'admin' && !(role === null && target.person_id === actorId))) return 'not_found';
