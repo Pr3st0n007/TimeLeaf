@@ -49,8 +49,8 @@ pnpm install
 cp infrastructure/.env.example infrastructure/.env
 # Edit .env with your JWT keys and passwords
 
-# Start dev services (PostgreSQL, backend, ntfy)
-docker compose -f infrastructure/docker-compose.yml up -d
+# Start dependencies (run the backend locally below)
+docker compose -f infrastructure/docker-compose.yml up -d postgres ntfy
 
 # Build shared package
 pnpm --filter @timeleaf/shared build
@@ -67,6 +67,20 @@ docker compose down --volumes --remove-orphans
 # Open http://localhost:3001/setup for first-run bootstrap
 # (create first admin + initial calendar)
 ```
+
+When running inside the VS Code dev container, connect it to the Compose
+network after starting the dependencies:
+
+```bash
+docker network connect infrastructure_default "$(hostname)"
+```
+
+Skip this command if Docker reports that the container is already connected.
+In `infrastructure/.env`, change only the database URL's host and port from
+`localhost:5435` to `postgres:5432`, preserving the credentials and database name.
+Restart the local backend after changing the environment file. The web app can
+keep using `http://localhost:3000` when the backend runs in the same dev container.
+For development directly on the Docker host, keep `localhost:5435` instead.
 
 ### First-Run Setup and Registration Policy
 
