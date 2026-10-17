@@ -138,6 +138,11 @@ For GitHub releases, store the base64-encoded keystore in the
 - **Shared Calendars** — Create and share calendars with family members
 - **Recurring Events** — Full RFC5545 RRULE support (daily/weekly/monthly/yearly, BYDAY, UNTIL, COUNT, EXDATE)
 - **Task Management** — Assign tasks with priorities and due dates
+- **Recurring Tasks**: Web and Android support daily, weekly, monthly and yearly
+  rules with intervals and end conditions. Completing a task keeps its history
+  and immediately creates the next future occurrence on the original schedule;
+  missed dates are skipped and copied subtasks start unchecked. Changes can apply
+  to one occurrence, this and future occurrences, or the entire series.
 - **Conflict Resolution** — Optimistic locking with visible conflict dialog when two users edit simultaneously
 - **Realtime Updates** — SSE push with polling fallback
 - **Offline Android** — Room DB caching, WorkManager sync, offline mutation queue
