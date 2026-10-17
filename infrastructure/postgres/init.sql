@@ -277,6 +277,39 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS url TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS recurrence_exceptions TIMESTAMPTZ[] NOT NULL DEFAULT '{}';
 
+CREATE TABLE IF NOT EXISTS calendar_reminder_settings (
+  calendar_id UUID PRIMARY KEY REFERENCES calendars(id) ON DELETE CASCADE,
+  days_before INTEGER CHECK (days_before BETWEEN 0 AND 365),
+  time_of_day VARCHAR(5) NOT NULL DEFAULT '09:00' CHECK (time_of_day ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  repeat_minutes INTEGER CHECK (repeat_minutes BETWEEN 15 AND 10080),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS calendar_reminder_subscriptions (
+  calendar_id UUID NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+  activated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  scanned_through TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (calendar_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS calendar_event_reminder_preferences (
+  event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mode VARCHAR(8) NOT NULL DEFAULT 'inherit' CHECK (mode IN ('inherit', 'off', 'custom')),
+  days_before INTEGER NOT NULL DEFAULT 1 CHECK (days_before BETWEEN 0 AND 365),
+  time_of_day VARCHAR(5) NOT NULL DEFAULT '09:00' CHECK (time_of_day ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  repeat_minutes INTEGER CHECK (repeat_minutes BETWEEN 15 AND 10080),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (event_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS event_comments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
@@ -417,6 +450,14 @@ CREATE TABLE IF NOT EXISTS notifications (
 
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS delivery_claimed_at TIMESTAMPTZ;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS delivery_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS calendar_reminder BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS occurrence_start TIMESTAMPTZ;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS next_reminder_at TIMESTAMPTZ;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_notifications_calendar_occurrence
+  ON notifications (user_id, reference_id, occurrence_start) WHERE calendar_reminder;
+CREATE INDEX IF NOT EXISTS idx_notifications_calendar_reminder_due
+  ON notifications (next_reminder_at) WHERE calendar_reminder AND confirmed_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_notifications_due_unclaimed
   ON notifications(trigger_at, delivery_claimed_at)
   WHERE sent_at IS NULL;

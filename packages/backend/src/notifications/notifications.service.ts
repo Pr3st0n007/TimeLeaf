@@ -11,7 +11,13 @@ export async function projectNotifications(notifications: repo.DbNotification[],
       continue;
     }
     const event = await getEvent(notification.reference_id, userId).catch(() => null);
-    if (event) projected.push({ ...notification, payload: { title: event.title } });
+    if (event) projected.push({ ...notification, payload: {
+      title: event.title,
+      ...(notification.calendar_reminder ? {
+        calendar_reminder: true, occurrence_start: notification.occurrence_start,
+        confirmed_at: notification.confirmed_at, next_reminder_at: notification.next_reminder_at,
+      } : {}),
+    } });
   }
   return projected;
 }

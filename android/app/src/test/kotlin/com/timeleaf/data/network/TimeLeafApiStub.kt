@@ -1,6 +1,13 @@
 package com.timeleaf.data.network
 
 abstract class TimeLeafApiStub : TimeLeafApi {
+    override suspend fun getCalendarReminders(id: String): ApiResponse<CalendarReminderSettingsDto> = error("Unexpected reminders request")
+    override suspend fun saveCalendarReminders(id: String, body: Map<String, Any?>): ApiResponse<CalendarReminderDefaultsDto> = error("Unexpected reminder defaults update")
+    override suspend fun subscribeCalendarReminders(id: String, body: ReminderSubscriptionDto): ApiResponse<ReminderSubscriptionDto> = error("Unexpected reminder subscription")
+    override suspend fun getEventCalendarReminder(id: String): ApiResponse<EventReminderPreferenceDto> = error("Unexpected event reminder request")
+    override suspend fun saveEventCalendarReminder(id: String, body: Map<String, Any?>): ApiResponse<EventReminderPreferenceDto> = error("Unexpected event reminder update")
+    override suspend fun confirmReminder(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected reminder confirmation")
+    override suspend fun snoozeReminder(id: String, body: Map<String, String>): ApiResponse<Map<String, Boolean>> = error("Unexpected reminder snooze")
     override suspend fun releasePerson(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected profile release")
     override suspend fun renamePerson(id: String, body: Map<String, String>): ApiResponse<PersonDto> = error("Unexpected profile rename")
     override suspend fun deletePerson(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected profile deletion")

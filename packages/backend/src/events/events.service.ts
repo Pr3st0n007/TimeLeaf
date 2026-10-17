@@ -265,7 +265,7 @@ export async function createEvent(userId: string, params: {
   assertEndAfterStart(new Date(params.start_at), new Date(params.end_at));
   const calendar = await findCalendarById(calendarId);
   const participantIds = new Set(params.participant_ids ?? []);
-  if (calendar?.owner_id) participantIds.add(calendar.owner_id);
+  if (calendar?.owner_id && params.participant_ids?.length !== 0) participantIds.add(calendar.owner_id);
   for (const personId of participantIds) await assertVisiblePerson(userId, personId);
   const event = await repo.createEvent({
     calendar_id: calendarId,

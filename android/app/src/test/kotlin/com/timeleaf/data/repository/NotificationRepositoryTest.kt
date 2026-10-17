@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import java.time.Instant
+import com.google.gson.JsonParser
+import com.timeleaf.data.network.ApiError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -132,6 +135,45 @@ class NotificationRepositoryTest {
     }
 
     // ---- helpers ----------------------------------------------------------
+    @Test
+    fun `calendar reminder state survives structured JSON cache roundtrip`() = runTest {
+        val title = "Birthday \"Alex\"\nTomorrow"
+        api.notificationsResponse = ApiResponse(listOf(dto("n1", "reminder", title, null).copy(payload = mapOf(
+            "title" to title, "calendar_reminder" to true, "confirmed_at" to null,
+            "next_reminder_at" to "2026-10-18T09:00:00Z", "occurrence_start" to "2026-10-19T00:00:00Z",
+        ))), null)
+        repo.sync()
+        val notification = repo.observeAll().first().single()
+        assertTrue(notification.calendarReminder)
+        assertNull(notification.confirmedAt)
+        assertEquals(Instant.parse("2026-10-18T09:00:00Z").toEpochMilli(), notification.nextReminderAt)
+        assertEquals(title, notification.title)
+        assertEquals(title, JsonParser.parseString(dao.storage["n1"]!!.payloadJson).asJsonObject.get("title").asString)
+    }
+
+    @Test
+    fun `confirm and snooze only update cache after server success`() = runTest {
+        api.notificationsResponse = ApiResponse(listOf(dto("n1", "reminder", "Birthday", null).copy(payload = mapOf(
+            "calendar_reminder" to true, "confirmed_at" to "2026-10-17T09:00:00Z",
+        ))), null)
+        repo.confirm("n1")
+        assertEquals(listOf("n1"), api.confirmCalls)
+        assertNotNull(repo.observeAll().first().single().confirmedAt)
+        val until = Instant.parse("2026-10-18T09:00:00Z")
+        repo.snooze("n1", until)
+        assertEquals(mapOf("until" to until.toString()), api.snoozeBody)
+    }
+
+    @Test
+    fun `failed confirmation preserves local reminder and reports failure`() = runTest {
+        dao.storage["n1"] = entity("n1", null).copy(payloadJson = "{\"calendar_reminder\":true}")
+        dao.refreshFlows()
+        api.failConfirm = true
+        val result = runCatching { repo.confirm("n1") }
+        assertTrue(result.isFailure)
+        assertNull(repo.observeAll().first().single().confirmedAt)
+        assertNull(dao.storage["n1"]?.readAt)
+    }
 
     private fun dto(id: String, type: String, title: String?, read: String?) = NotificationDto(
         id = id,
@@ -169,6 +211,20 @@ private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
     val markReadCalls = mutableListOf<String>()
     var markAllReadCalls = 0
     var failMarkRead = false
+    var failConfirm = false
+    val confirmCalls = mutableListOf<String>()
+    var snoozeBody: Map<String, String>? = null
+
+    override suspend fun confirmReminder(id: String): ApiResponse<Map<String, Boolean>> {
+        if (failConfirm) return ApiResponse(null, ApiError("FORBIDDEN", "Denied", null))
+        confirmCalls += id
+        return ApiResponse(mapOf("success" to true), null)
+    }
+
+    override suspend fun snoozeReminder(id: String, body: Map<String, String>): ApiResponse<Map<String, Boolean>> {
+        snoozeBody = body
+        return ApiResponse(mapOf("success" to true), null)
+    }
 
     override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = error("not used")
     override suspend fun login(request: com.timeleaf.data.network.LoginRequest) = error("not used")

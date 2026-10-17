@@ -78,6 +78,7 @@ import com.timeleaf.R
 import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.domain.model.EventComment
+import com.timeleaf.ui.settings.CalendarRemindersDialog
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -115,6 +116,8 @@ fun EventDetailScreen(
     val attachmentsLoading by viewModel.attachmentsLoading.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var showCollaboration by remember { mutableStateOf(false) }
+    var showReminderSettings by remember { mutableStateOf(false) }
+    if (showReminderSettings) CalendarRemindersDialog(eventId = eventId, onDismiss = { showReminderSettings = false })
     if (showCollaboration) EventCollaborationDialog(eventId = eventId, onDismiss = { showCollaboration = false })
 
     LaunchedEffect(state.error) {
@@ -174,6 +177,7 @@ fun EventDetailScreen(
             )
             HorizontalDivider(color = Divider)
             if (event != null) TextButton(onClick = { showCollaboration = true }) { Text("Participation and privacy") }
+            if (event != null) TextButton(onClick = { showReminderSettings = true }) { Text(stringResource(R.string.reminder_event_mode)) }
             if (event?.visibility == "full") {
             ReactionsBar(
                 aggregates = reactionsState.aggregates,

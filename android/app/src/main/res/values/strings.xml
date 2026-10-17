@@ -1,6 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TimeLeaf</string>
+    <string name="reminder_settings_title">Kalender-Erinnerungen</string>
+    <string name="reminder_default_enabled">Standard-Erinnerung aktivieren</string>
+    <string name="reminder_personal_enabled">Erinnerungen für mich aktivieren</string>
+    <string name="reminder_days_before">Tage vorher</string>
+    <string name="reminder_time">Uhrzeit für ganztägige Termine (HH:mm)</string>
+    <string name="reminder_repeat">Bis zur Bestätigung wiederholen</string>
+    <string name="reminder_once">Nur einmal</string>
+    <string name="reminder_hourly">Jede Stunde</string>
+    <string name="reminder_daily">Jeden Tag</string>
+    <string name="reminder_weekly">Jede Woche</string>
+    <string name="reminder_until_confirmed">Auch nach dem Anlass weiter erinnern, bis du bestätigst.</string>
+    <string name="reminder_event_mode">Meine Kalender-Erinnerung</string>
+    <string name="reminder_inherit">Kalenderstandard</string>
+    <string name="reminder_off">Keine Erinnerung</string>
+    <string name="reminder_custom">Eigene Erinnerung</string>
+    <string name="reminder_error">Erinnerungen konnten nicht geladen oder gespeichert werden. Bitte erneut versuchen.</string>
+    <string name="reminder_save">Speichern</string>
+    <string name="reminder_confirm">Bestätigen</string>
+    <string name="reminder_confirmed">Bestätigt</string>
+    <string name="reminder_snooze">Später erinnern</string>
+    <string name="reminder_in_hour">In einer Stunde</string>
+    <string name="reminder_in_day">In einem Tag</string>
+    <string name="reminder_in_week">In einer Woche</string>
+    <string name="reminder_next">Nächste Erinnerung: %1$s</string>
+    <string name="reminder_open_event">Termin öffnen</string>
+    <string name="reminder_notifications">Benachrichtigungen</string>
+    <string name="reminder_refresh">Aktualisieren</string>
+    <string name="reminder_read_all">Alle gelesen</string>
+    <string name="reminder_empty">Keine Benachrichtigungen</string>
     <string name="month_calendar_widget_description">Monthly calendar with event dots</string>
     <string name="widget_today">Heute</string>
     <string name="widget_previous_month">Vorheriger Monat</string>

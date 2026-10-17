@@ -59,6 +59,7 @@ import { usePreferences } from '@/lib/usePreferences';
 import { WallTimePicker } from './WallTimePicker';
 import { WallDatePicker } from './WallDatePicker';
 import { RecurrenceEditor } from './RecurrenceEditor';
+import { EventCalendarReminder } from './CalendarReminderSettings';
 
 
 interface Calendar {
@@ -1003,6 +1004,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           )}
 
           <div>
+            {event?.id && <EventCalendarReminder eventId={event.id} />}
             <label className="block text-xs font-medium text-gray-600 mb-1">Reminder</label>
             <select
               value={reminderOffset}

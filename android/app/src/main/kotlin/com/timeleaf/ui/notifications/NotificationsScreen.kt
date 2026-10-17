@@ -10,42 +10,53 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
+import com.timeleaf.R
+import com.timeleaf.data.repository.Notification
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-data class Notification(
-    val id: String,
-    val type: String,
-    val title: String,
-    val body: String,
-    val read: Boolean,
-    val createdAt: Instant
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationsScreen(navController: NavController) {
-    val notifications = remember {
-        mutableStateListOf<Notification>()
+    val viewModel: NotificationsViewModel = hiltViewModel()
+    val notifications by viewModel.items.collectAsState()
+    val state by viewModel.uiState.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(30_000)
+                viewModel.refresh()
+            }
+        }
     }
     
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Notifications") },
+                title = { Text(stringResource(R.string.reminder_notifications)) },
                 actions = {
-                    if (notifications.any { !it.read }) {
-                        TextButton(onClick = { /* TODO: Mark all as read */ }) {
-                            Text("Mark all read")
+                    IconButton(onClick = viewModel::refresh, enabled = !state.isRefreshing) {
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.reminder_refresh))
+                    }
+                    if (notifications.any { it.isUnread }) {
+                        TextButton(onClick = viewModel::markAllRead) {
+                            Text(stringResource(R.string.reminder_read_all))
                         }
                     }
                 }
             )
         }
     ) { paddingValues ->
-        if (notifications.isEmpty()) {
+        if (notifications.isEmpty() && state.errorMessage == null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -61,7 +72,7 @@ fun NotificationsScreen(navController: NavController) {
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        "No notifications",
+                        if (state.isRefreshing) stringResource(R.string.reminder_refresh) else stringResource(R.string.reminder_empty),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -75,8 +86,14 @@ fun NotificationsScreen(navController: NavController) {
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(notifications) { notification ->
-                    NotificationCard(notification)
+                if (state.isRefreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (state.errorMessage != null) item { Text(stringResource(R.string.reminder_error), color = MaterialTheme.colorScheme.error) }
+                items(notifications.sortedBy { if (it.calendarReminder && it.confirmedAt == null) 0 else 1 }, key = { it.id }) { notification ->
+                    NotificationCard(notification, state.actionPending,
+                        onRead = { viewModel.markRead(notification.id) },
+                        onConfirm = { viewModel.reminderAction(notification.id) },
+                        onSnooze = { viewModel.reminderAction(notification.id, it) },
+                        onOpen = { notification.eventId?.let { navController.navigate("event_detail/$it") } })
                 }
             }
         }
@@ -84,11 +101,13 @@ fun NotificationsScreen(navController: NavController) {
 }
 
 @Composable
-fun NotificationCard(notification: Notification) {
+private fun NotificationCard(notification: Notification, pending: Boolean, onRead: () -> Unit, onConfirm: () -> Unit, onSnooze: (Long) -> Unit, onOpen: () -> Unit) {
+    var snoozeOpen by remember { mutableStateOf(false) }
     Card(
+        onClick = onRead,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = if (notification.read)
+            containerColor = if (!notification.isUnread)
                 MaterialTheme.colorScheme.surface
             else
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -112,7 +131,7 @@ fun NotificationCard(notification: Notification) {
                 Text(
                     notification.title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (notification.read) null else androidx.compose.ui.text.font.FontWeight.Bold
+                    fontWeight = if (!notification.isUnread) null else androidx.compose.ui.text.font.FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -122,12 +141,34 @@ fun NotificationCard(notification: Notification) {
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    notification.createdAt
+                    Instant.ofEpochMilli(notification.occurrenceStart ?: notification.createdAt)
                         .atZone(ZoneId.systemDefault())
                         .format(DateTimeFormatter.ofPattern("MMM d, HH:mm")),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (notification.calendarReminder) {
+                    if (notification.confirmedAt != null) Text(stringResource(R.string.reminder_confirmed), color = MaterialTheme.colorScheme.primary)
+                    else {
+                        FilledTonalButton(onClick = onConfirm, enabled = !pending) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.reminder_confirm))
+                        }
+                        Box {
+                            OutlinedButton(onClick = { snoozeOpen = true }, enabled = !pending) { Text(stringResource(R.string.reminder_snooze)) }
+                            DropdownMenu(expanded = snoozeOpen, onDismissRequest = { snoozeOpen = false }) {
+                                listOf(60L to R.string.reminder_in_hour, 1440L to R.string.reminder_in_day, 10080L to R.string.reminder_in_week).forEach { (minutes, label) ->
+                                    DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { snoozeOpen = false; onSnooze(minutes) })
+                                }
+                            }
+                        }
+                        notification.nextReminderAt?.let {
+                            Text(stringResource(R.string.reminder_next, Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                if (notification.eventId != null) TextButton(onClick = onOpen) { Text(stringResource(R.string.reminder_open_event)) }
             }
         }
     }

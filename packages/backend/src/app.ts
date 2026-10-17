@@ -13,6 +13,7 @@ import { attachmentsRoutes } from './attachments/attachments.routes.js';
 import { memosRoutes } from './memos/memos.routes.js';
 import { tasksRoutes } from './tasks/tasks.routes.js';
 import { notificationsRoutes } from './notifications/notifications.routes.js';
+import { calendarRemindersRoutes } from './notifications/calendar-reminders.routes.js';
 import { pushDevicesRoutes } from './notifications/push-devices.routes.js';
 import { syncRoutes } from './sync/sync.routes.js';
 import { usersRoutes } from './users/users.routes.js';
@@ -76,6 +77,7 @@ export async function buildApp() {
   await fastify.register(memosRoutes);
   await fastify.register(tasksRoutes);
   await fastify.register(notificationsRoutes);
+  await fastify.register(calendarRemindersRoutes);
   await fastify.register(pushDevicesRoutes);
   await fastify.register(syncRoutes);
   await fastify.register(usersRoutes);

@@ -18,6 +18,8 @@
     "@timeleaf/shared": "workspace:*",
     "@types/dotenv": "^8.2.3",
     "argon2": "^0.31.0",
+    "date-fns": "^4.4.0",
+    "date-fns-tz": "^3.2.0",
     "dotenv": "^17.4.2",
     "fastify": "^5.0.0",
     "jsonwebtoken": "^9.0.0",

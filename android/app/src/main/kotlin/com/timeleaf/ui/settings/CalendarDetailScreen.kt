@@ -211,6 +211,8 @@ fun CalendarDetailScreen(navController: NavController) {
     val isPersonal = cal?.personal_user_id != null
     var pendingMemberRemoval by remember { mutableStateOf<CalendarMemberDto?>(null) }
     var showGroupManagement by remember { mutableStateOf(false) }
+    var showReminders by remember { mutableStateOf(false) }
+    if (showReminders) CalendarRemindersDialog(calendarId = cal?.id, isOwner = isOwner, onDismiss = { showReminders = false })
     if (showGroupManagement) PeopleManagementDialog(initialGroupId = cal?.group_id, onOpenCalendar = { id -> showGroupManagement = false; navController.navigate("calendar_detail/$id") }, onDismiss = { showGroupManagement = false; vm.refresh() })
 
     Scaffold(
@@ -319,6 +321,11 @@ fun CalendarDetailScreen(navController: NavController) {
             )
 
             LazyColumn(modifier = Modifier.weight(1f)) {
+                item {
+                    TextButton(onClick = { showReminders = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.reminder_settings_title))
+                    }
+                }
                 items(state.members, key = { it.id }) { m ->
                     MemberRow(
                         member = m,

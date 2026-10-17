@@ -15,6 +15,10 @@ export interface DbNotification {
   delivery_attempts: number;
   created_at: Date;
   updated_at: Date;
+  calendar_reminder?: boolean;
+  occurrence_start?: Date | null;
+  next_reminder_at?: Date | null;
+  confirmed_at?: Date | null;
 }
 
 export interface DbDueEventReminder {
@@ -47,12 +51,12 @@ export async function listNotifications(userId: string): Promise<DbNotification[
     SELECT
       id, user_id, reference_type, reference_id, type, channel, payload,
       trigger_at, sent_at, read_at, delivery_claimed_at, delivery_attempts,
-      created_at, updated_at
+      created_at, updated_at, calendar_reminder, occurrence_start, next_reminder_at, confirmed_at
     FROM notifications
     WHERE user_id = ${userId}
       AND created_at <= now()
       AND trigger_at <= now()
-    ORDER BY created_at DESC
+    ORDER BY (calendar_reminder AND confirmed_at IS NULL) DESC, created_at DESC
     LIMIT 100
   `;
 }
@@ -136,6 +140,7 @@ export async function listDueNotifications(limit = 100): Promise<DbNotification[
       created_at, updated_at
     FROM notifications n
     WHERE n.sent_at IS NULL
+      AND NOT n.calendar_reminder
       AND n.trigger_at <= now()
       AND NOT EXISTS (
         SELECT 1
