@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
@@ -229,6 +230,7 @@ fun CalendarScreen(
     val fallbackColor = MaterialTheme.colorScheme.primary
     
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = {
@@ -241,7 +243,11 @@ fun CalendarScreen(
                                 ViewMode.MONTH -> selectedDate.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
                                 ViewMode.WEEK -> "Week ${selectedDate.format(DateTimeFormatter.ofPattern("w, MMM yyyy"))}"
                                 ViewMode.DAY -> selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy"))
-                            }
+                            },
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Icon(
                             Icons.Default.ArrowDropDown,
@@ -280,7 +286,8 @@ fun CalendarScreen(
                     IconButton(onClick = { showViewModePicker = true }) {
                         Icon(Icons.Default.ViewWeek, contentDescription = "View mode")
                     }
-                }
+                },
+                windowInsets = WindowInsets(0, 0, 0, 0),
             )
         },
         floatingActionButton = {
