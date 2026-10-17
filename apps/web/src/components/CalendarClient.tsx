@@ -19,6 +19,7 @@ import {
   TIMEZONES,
   wallDateToUtc,
   utcToWallDate,
+  shiftWallDate,
   getBrowserTimezone,
   getEffectiveDisplayTz,
   getViewTimezoneOverride,
@@ -292,7 +293,7 @@ export function CalendarClient() {
       const inclusiveEnd = new Date(endExclusive.getTime() - 1);
       return {
         start_at: wallDateToUtc(utcToWallDate(start.toISOString(), displayTz), 0, 0, displayTz),
-        end_at: wallDateToUtc(utcToWallDate(inclusiveEnd.toISOString(), displayTz), 23, 59, displayTz),
+        end_at: wallDateToUtc(shiftWallDate(utcToWallDate(inclusiveEnd.toISOString(), displayTz), 1), 0, 0, displayTz),
         all_day: true,
         version: raw.version,
       };

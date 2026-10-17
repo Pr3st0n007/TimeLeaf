@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +38,7 @@ import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.eventDetailRoute
 import com.timeleaf.ui.tasks.TaskEditorDialog
+import com.timeleaf.R
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1040,7 +1042,7 @@ fun EventCard(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    "${event.startAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))} - ${event.endAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))}",
+                    eventTimeLabel(event, ZoneId.systemDefault(), stringResource(R.string.event_all_day)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1080,6 +1082,10 @@ fun EventCard(
         }
     }
 }
+
+internal fun eventTimeLabel(event: Event, zone: ZoneId, allDayLabel: String): String =
+    if (event.allDay) allDayLabel
+    else "${event.startAt.atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))} - ${event.endAt.atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))}"
 
 enum class ViewMode {
     MONTH, WEEK, DAY
