@@ -67,7 +67,9 @@ export async function addManager(actorId: string, personId: string, managerId: s
   await assertManage(actorId, personId);
   await assertVisiblePerson(actorId, managerId);
   if (personId === managerId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Cannot manage self explicitly', 400);
-  await repo.setManager(personId, managerId);
+  if (!await repo.setManager(personId, managerId)) {
+    throw new AppError(ErrorCodes.CONFLICT, 'The original creator was permanently released', 409);
+  }
   return { person_id: personId, manager_id: managerId };
 }
 
@@ -84,6 +86,15 @@ export async function activatePerson(actorId: string, personId: string, username
     if ((error as { code?: string }).code === '23505') throw new AppError(ErrorCodes.CONFLICT, 'Username already exists', 409);
     throw error;
   }
+}
+
+export async function releasePerson(actorId: string, personId: string) {
+  const result = await repo.releasePerson(actorId, personId);
+  if (result === 'not_found') throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Profile not found', 404);
+  if (result === 'forbidden') throw new AppError(ErrorCodes.FORBIDDEN, 'Only the profile creator can release it', 403);
+  if (result === 'no_login') throw new AppError(ErrorCodes.CONFLICT, 'Profile must have a login before release', 409);
+  if (result === 'already_released') throw new AppError(ErrorCodes.CONFLICT, 'Profile has already been released', 409);
+  return { released: true };
 }
 
 export async function changeGroupMember(actorId: string, groupId: string, memberId: string, role: 'admin' | 'member' | null) {

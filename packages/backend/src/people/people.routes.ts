@@ -33,6 +33,10 @@ export const peopleRoutes: FastifyPluginAsync = async (fastify) => {
     const body = ActivatePersonSchema.parse(request.body);
     return reply.code(201).send({ data: await service.activatePerson(request.user.sub, id, body.username, body.password), error: null });
   });
+  fastify.post('/api/v1/people/:id/release', async (request) => {
+    const { id } = IdSchema.parse(request.params);
+    return { data: await service.releasePerson(request.user.sub, id), error: null };
+  });
   fastify.get('/api/v1/groups', async (request) => ({ data: await service.listGroups(request.user.sub), error: null }));
   fastify.post('/api/v1/groups', async (request, reply) => {
     const body = CreateGroupSchema.parse(request.body);

@@ -66,11 +66,16 @@ ON CONFLICT (id) DO NOTHING;
 CREATE TABLE IF NOT EXISTS persons (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID UNIQUE REFERENCES users(id),
+  created_by UUID REFERENCES persons(id),
+  creator_released_at TIMESTAMPTZ,
   display_name VARCHAR(120) NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   deleted_at TIMESTAMPTZ
 );
+
+ALTER TABLE persons ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES persons(id);
+ALTER TABLE persons ADD COLUMN IF NOT EXISTS creator_released_at TIMESTAMPTZ;
 
 CREATE OR REPLACE FUNCTION create_login_person() RETURNS TRIGGER AS $$
 BEGIN
@@ -94,6 +99,16 @@ CREATE TABLE IF NOT EXISTS person_managers (
   CHECK (person_id <> manager_id)
 );
 CREATE INDEX IF NOT EXISTS idx_person_managers_manager ON person_managers(manager_id);
+
+UPDATE persons p SET created_by = (
+  SELECT pm.manager_id FROM person_managers pm
+  WHERE pm.person_id = p.id AND pm.created_at < u.created_at
+  ORDER BY pm.created_at, pm.manager_id LIMIT 1
+)
+FROM users u
+WHERE p.user_id = u.id AND p.created_by IS NULL
+  AND EXISTS (SELECT 1 FROM person_managers pm WHERE pm.person_id = p.id AND pm.created_at < u.created_at);
+CREATE INDEX IF NOT EXISTS idx_persons_created_by ON persons(created_by);
 
 CREATE TABLE IF NOT EXISTS groups (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

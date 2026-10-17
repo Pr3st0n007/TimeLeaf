@@ -160,6 +160,13 @@ export function PeopleSettings() {
               <input aria-label="Profile password" type="password" autoComplete="new-password" required minLength={12} maxLength={128} placeholder="Password" value={password} onChange={(event) => setPassword(event.target.value)} className={`${inputClass} w-full`} />
               <button disabled={mutation.isPending} className={actionClass}>Activate login</button>
             </form>}
+            {person.can_release && <div className="border-t border-gray-200 pt-3">
+              <button type="button" disabled={mutation.isPending} onClick={() => {
+                if (window.confirm(`Release ${person.display_name} and transfer its personal calendar to its login? You will lose access, and this cannot be undone.`)) {
+                  run(async () => dataOrThrow(await getApiClient().post(`/api/v1/people/${person.id}/release`)));
+                }
+              }} className="rounded border border-red-300 px-3 py-2 text-sm text-red-700 disabled:opacity-50">Release profile</button>
+            </div>}
           </>}
         </div>
       </div>

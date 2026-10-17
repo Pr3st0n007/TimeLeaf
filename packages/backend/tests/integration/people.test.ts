@@ -36,6 +36,38 @@ describe('People and group boundaries', () => {
     expect(shares.statusCode).toBe(200);
   });
 
+  it('releases an activated profile to its login without deleting its calendar', async () => {
+    const owner = await actor();
+    const created = await call(owner.token, 'POST', '/people', { display_name: 'Independent profile' });
+    const person = created.json().data;
+    await call(owner.token, 'POST', `/people/${person.id}/activate`, { username: 'independent', password: 'IndependentPassword123!' });
+    const profileToken = await loginAndGetToken(app, 'independent', 'IndependentPassword123!');
+    const calendarBefore = (await call(profileToken, 'GET', '/calendars')).json().data[0];
+    const otherManager = await actor();
+    await getTestDb()`INSERT INTO person_managers (person_id, manager_id) VALUES (${person.id}, ${otherManager.id})`;
+    await getTestDb()`INSERT INTO person_shares (person_id, recipient_id, visibility) VALUES (${owner.id}, ${otherManager.id}, 'full')`;
+
+    expect((await call(otherManager.token, 'POST', `/people/${person.id}/release`)).statusCode).toBe(403);
+
+    const released = await call(owner.token, 'POST', `/people/${person.id}/release`);
+
+    expect(released.statusCode).toBe(200);
+    expect((await call(owner.token, 'GET', '/people')).json().data).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: person.id })]),
+    );
+    expect((await call(owner.token, 'GET', '/calendars')).json().data).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: calendarBefore.id })]),
+    );
+    expect((await call(profileToken, 'GET', '/calendars')).json().data).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: calendarBefore.id, personal_user_id: person.id })]),
+    );
+    expect((await call(profileToken, 'GET', '/people')).json().data).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: person.id, can_manage: true })]),
+    );
+    expect((await call(owner.token, 'POST', `/people/${person.id}/release`)).statusCode).toBe(409);
+    expect((await call(otherManager.token, 'POST', `/people/${person.id}/managers`, { manager_id: owner.id })).statusCode).toBe(409);
+  });
+
   it('does not reveal unrelated people or groups, including to an instance admin', async () => {
     const owner = await actor();
     const stranger = await actor();

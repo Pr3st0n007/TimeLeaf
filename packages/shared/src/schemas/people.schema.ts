@@ -7,6 +7,7 @@ export const PersonSchema = z.object({
   user_id: z.string().uuid().nullable(),
   display_name: z.string().min(1).max(120),
   can_manage: z.boolean(),
+  can_release: z.boolean().optional(),
 });
 export type Person = z.infer<typeof PersonSchema>;
 export const CreatePersonSchema = z.object({ display_name: z.string().trim().min(1).max(120) }).strict();

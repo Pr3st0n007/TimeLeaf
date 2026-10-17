@@ -66,7 +66,10 @@ export async function listPeople(actorId: string): Promise<Person[]> {
     SELECT p.id, p.user_id, p.display_name,
       (p.id = ${actorId} OR EXISTS (
         SELECT 1 FROM person_managers pm WHERE pm.person_id = p.id AND pm.manager_id = ${actorId}
-      )) AS can_manage
+      )) AS can_manage,
+      (p.created_by = ${actorId} AND p.creator_released_at IS NULL AND p.user_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM person_managers pm WHERE pm.person_id = p.id AND pm.manager_id = ${actorId}
+      )) AS can_release
     FROM persons p
     WHERE p.deleted_at IS NULL AND (
       p.id = ${actorId}
@@ -92,9 +95,61 @@ export async function listPeople(actorId: string): Promise<Person[]> {
 export async function createPerson(actorId: string, displayName: string) {
   const sql = getDb();
   return sql.begin(async (tx) => {
-    const [person] = await tx`INSERT INTO persons (display_name) VALUES (${displayName}) RETURNING id, user_id, display_name`;
+    const [person] = await tx`INSERT INTO persons (display_name, created_by) VALUES (${displayName}, ${actorId}) RETURNING id, user_id, display_name`;
     await tx`INSERT INTO person_managers (person_id, manager_id) VALUES (${person.id}, ${actorId})`;
-    return { ...person, can_manage: true };
+    return { ...person, can_manage: true, can_release: false };
+  });
+}
+
+export async function releasePerson(actorId: string, personId: string) {
+  const sql = getDb();
+  return sql.begin(async (tx) => {
+    const [person] = await tx<{ user_id: string | null; created_by: string | null; creator_released_at: Date | null }[]>`
+      SELECT user_id, created_by, creator_released_at FROM persons WHERE id = ${personId} AND deleted_at IS NULL FOR UPDATE
+    `;
+    if (!person) return 'not_found' as const;
+    if (person.created_by !== actorId) return 'forbidden' as const;
+    if (person.creator_released_at) return 'already_released' as const;
+    if (!person.user_id) return 'no_login' as const;
+
+    await tx`UPDATE persons SET creator_released_at = now(), updated_at = now() WHERE id = ${personId}`;
+    const released = await tx`
+      DELETE FROM person_managers WHERE person_id = ${personId} AND manager_id = ${actorId} RETURNING person_id
+    `;
+    if (released.length === 0) return 'already_released' as const;
+
+    const calendars = await tx<{ id: string }[]>`
+      SELECT id FROM calendars WHERE personal_user_id = ${person.user_id} AND deleted_at IS NULL
+    `;
+    const [actorCalendar] = await tx<{ id: string }[]>`
+      SELECT id FROM calendars WHERE personal_user_id = ${actorId} AND deleted_at IS NULL
+    `;
+    for (const calendar of calendars) {
+      await tx`DELETE FROM calendar_members WHERE calendar_id = ${calendar.id} AND user_id = ${actorId}`;
+      await tx`
+        INSERT INTO calendar_access_revocations (calendar_id, user_id, revoked_at)
+        VALUES (${calendar.id}, ${actorId}, now())
+        ON CONFLICT (calendar_id, user_id) DO UPDATE SET revoked_at = now()
+      `;
+      if (actorCalendar) {
+        await tx`UPDATE users SET
+          default_event_calendar_id = CASE WHEN default_event_calendar_id = ${calendar.id} THEN ${actorCalendar.id} ELSE default_event_calendar_id END,
+          default_task_calendar_id = CASE WHEN default_task_calendar_id = ${calendar.id} THEN ${actorCalendar.id} ELSE default_task_calendar_id END,
+          default_memo_calendar_id = CASE WHEN default_memo_calendar_id = ${calendar.id} THEN ${actorCalendar.id} ELSE default_memo_calendar_id END,
+          updated_at = now()
+          WHERE id = ${actorId}
+        `;
+      }
+      await tx`DELETE FROM event_reminders
+        WHERE user_id = ${actorId} AND event_id IN (SELECT id FROM events WHERE calendar_id = ${calendar.id})`;
+      await tx`DELETE FROM notifications n
+        WHERE n.user_id = ${actorId} AND (
+          (n.reference_type = 'calendar' AND n.reference_id = ${calendar.id})
+          OR (n.reference_type = 'event' AND n.reference_id IN (SELECT id FROM events WHERE calendar_id = ${calendar.id}))
+          OR (n.reference_type = 'task' AND n.reference_id IN (SELECT id FROM tasks WHERE calendar_id = ${calendar.id}))
+        )`;
+    }
+    return 'released' as const;
   });
 }
 
@@ -179,7 +234,14 @@ export async function setShare(personId: string, recipientId: string, visibility
 
 export async function setManager(personId: string, managerId: string) {
   const sql = getDb();
-  await sql`INSERT INTO person_managers (person_id, manager_id) VALUES (${personId}, ${managerId}) ON CONFLICT DO NOTHING`;
+  return sql.begin(async (tx) => {
+    const [person] = await tx<{ created_by: string | null; creator_released_at: Date | null }[]>`
+      SELECT created_by, creator_released_at FROM persons WHERE id = ${personId} AND deleted_at IS NULL FOR UPDATE
+    `;
+    if (person?.creator_released_at && person.created_by === managerId) return false;
+    await tx`INSERT INTO person_managers (person_id, manager_id) VALUES (${personId}, ${managerId}) ON CONFLICT DO NOTHING`;
+    return true;
+  });
 }
 
 export async function activatePerson(personId: string, username: string, passwordHash: string) {
