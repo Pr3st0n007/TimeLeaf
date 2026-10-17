@@ -131,6 +131,9 @@ object SessionStore {
         prefs(context).getString(KEY_SERVER_BASE_URL, null) ?: defaultBaseUrl
 
     fun setServerBaseUrl(context: Context, baseUrl: String) {
+        if (serverBaseUrl(context, com.timeleaf.BuildConfig.API_BASE_URL) != baseUrl) {
+            com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
+        }
         prefs(context).edit()
             .putString(KEY_SERVER_BASE_URL, baseUrl)
             .apply()
@@ -153,6 +156,7 @@ object SessionStore {
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
             .apply()
+        com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
     }
 
     fun clear(context: Context) {
@@ -163,5 +167,6 @@ object SessionStore {
             .remove(KEY_USER_EMAIL)
             .remove(KEY_USER_ID)
             .apply()
+        com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
     }
 }

@@ -14,7 +14,6 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.ui.widgets.AgendaWidget
-import com.timeleaf.ui.widgets.MonthCalendarWidget
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.time.Instant
@@ -41,7 +40,6 @@ class SyncWorker @AssistedInject constructor(
 
             // Update widgets after a successful sync.
             try {
-                MonthCalendarWidget.refreshAll(applicationContext)
                 AgendaWidget().updateAll(applicationContext)
             } catch (e: Exception) {
                 android.util.Log.e("SyncWorker", "Failed to update widgets", e)

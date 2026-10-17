@@ -1,0 +1,185 @@
+package com.timeleaf.ui.widgets
+
+import android.content.Context
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.google.gson.Gson
+import com.timeleaf.BuildConfig
+import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.EventAttendeeDto
+import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.PersonDto
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+internal data class MonthWidgetPerson(val id: String, val name: String)
+
+internal data class MonthWidgetEntry(
+    val id: String,
+    val title: String,
+    val start: String,
+    val end: String,
+    val allDay: Boolean,
+    val color: String?,
+    val busy: Boolean,
+    val people: String,
+    val pending: Boolean,
+)
+
+internal data class MonthWidgetSnapshot(
+    val owner: String,
+    val month: String,
+    val zone: String,
+    val selectedPeople: List<String>,
+    val people: List<MonthWidgetPerson>,
+    val entries: List<MonthWidgetEntry>,
+    val syncedAt: Long,
+)
+
+internal object MonthWidgetStore {
+    private val gson = Gson()
+    private val mutex = Mutex()
+    private fun preferences(context: Context) =
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+
+    fun owner(context: Context): String? {
+        if (!SessionStore.hasSession(context)) return null
+        val userId = SessionStore.userId(context) ?: return null
+        return SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL) + "|" + userId + "|" +
+            preferences(context).getLong("generation", 0)
+    }
+
+    fun read(context: Context, widgetId: Int, month: LocalDate): MonthWidgetSnapshot? = runCatching {
+        val snapshot = gson.fromJson(preferences(context).getString("snapshot_$widgetId", null), MonthWidgetSnapshot::class.java)
+            ?: return null
+        snapshot.takeIf {
+            it.owner == owner(context) && it.month == month.toString() &&
+                it.zone == ZoneId.systemDefault().id &&
+                it.selectedPeople.toSet() == MonthWidgetPrefs.getPeople(context, widgetId)
+        }
+    }.getOrNull()
+
+    @Synchronized
+    fun clear(context: Context, widgetId: Int) {
+        preferences(context).edit().remove("snapshot_$widgetId").commit()
+    }
+
+    @Synchronized
+    fun clearAll(context: Context) {
+        val preferences = preferences(context)
+        val nextGeneration = preferences.getLong("generation", 0) + 1
+        preferences.edit().clear().putLong("generation", nextGeneration).commit()
+    }
+
+    suspend fun sync(context: Context, widgetId: Int): Boolean = mutex.withLock {
+        val ownerAtStart = owner(context) ?: return false
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        val month = LocalDate.ofEpochDay(MonthWidgetDataSource.resolveWidgetState(context, widgetId).selectedEpochDay).withDayOfMonth(1)
+        val zone = ZoneId.systemDefault()
+        val api = context.widgetDeps().api()
+        val people = api.getPeople().requireData()
+        val requested = MonthWidgetPrefs.getPeople(context, widgetId)
+            ?: people.filter { it.user_id == SessionStore.userId(context) }.map { it.id }.toSet()
+        val selected = people.filter { it.id in requested }
+        val gridStart = month.minusDays((month.dayOfWeek.value - 1).toLong())
+        val events = if (selected.isEmpty()) emptyList() else api.getPeopleEvents(
+            selected.joinToString(",") { it.id },
+            gridStart.atStartOfDay(zone).toInstant().toString(),
+            gridStart.plusDays(42).atStartOfDay(zone).toInstant().toString(),
+            "any",
+        ).requireData()
+        val calendars = if (events.any { it.visibility == "full" }) {
+            api.getCalendars().requireData().associate { it.id to it.color }
+        } else emptyMap()
+        val attendees = mutableMapOf<String, List<EventAttendeeDto>>()
+        for (event in events.filter { it.visibility == "full" || it.visibility == "title" }.distinctBy { it.id }) {
+            attendees[event.id] = api.getEventAttendees(event.id).requireData()
+        }
+        val entries = projectMonthWidgetEntries(events, selected, attendees, calendars)
+        val snapshot = MonthWidgetSnapshot(ownerAtStart, month.toString(), zone.id, selected.map { it.id },
+            selected.map { MonthWidgetPerson(it.id, it.display_name) }, entries, System.currentTimeMillis())
+        currentCoroutineContext().ensureActive()
+        synchronized(this) {
+            if (owner(context) != ownerAtStart || MonthWidgetPrefs.getSelectionVersion(context, widgetId) != version) return false
+            if (MonthWidgetPrefs.getPeople(context, widgetId) != selected.map { it.id }.toSet()) {
+                MonthWidgetPrefs.setPeople(context, widgetId, selected.map { it.id }.toSet())
+            }
+            preferences(context).edit().putString("snapshot_$widgetId", gson.toJson(snapshot)).commit()
+        }
+    }
+
+    private fun <Value> ApiResponse<Value>.requireData(): Value {
+        if (error != null) throw WidgetRequestException(error.code)
+        return checkNotNull(data) { "Widget response missing" }
+    }
+}
+
+internal fun projectMonthWidgetEntries(
+    events: List<EventDto>,
+    selected: List<PersonDto>,
+    attendees: Map<String, List<EventAttendeeDto>>,
+    calendarColors: Map<String, String>,
+): List<MonthWidgetEntry> = events.asSequence()
+    .filter { it.visibility in setOf("busy", "title", "full") && it.deleted_at == null && it.status != "cancelled" }
+    .distinctBy { it.id to it.start_at }
+    .map { event ->
+        val busy = event.visibility == "busy"
+        val visibleAttendees = if (busy) emptyList() else attendees[event.id].orEmpty()
+            .filter { attendee -> attendee.response_status != "declined" && selected.any { it.id == attendee.user_id } }
+        val names = if (selected.size > 1) visibleAttendees.mapNotNull { attendee ->
+            selected.firstOrNull { it.id == attendee.user_id }?.let { person ->
+                person.display_name + if (attendee.response_status == "pending") " (Offen)" else ""
+            }
+        }.joinToString(" · ") else ""
+        MonthWidgetEntry(event.id, if (busy) "Belegt" else event.title,
+            Instant.parse(event.start_at).toString(), Instant.parse(event.end_at).toString(), event.all_day,
+            if (busy || event.visibility != "full") null else calendarColors[event.calendar_id], busy, names,
+            !busy && visibleAttendees.isNotEmpty() && visibleAttendees.all { it.response_status == "pending" })
+    }.toList()
+
+class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        val widgetId = inputData.getInt("widget_id", -1)
+        if (widgetId < 0) return Result.failure()
+        val manager = android.appwidget.AppWidgetManager.getInstance(applicationContext)
+        val provider = android.content.ComponentName(applicationContext, MonthCalendarWidget::class.java)
+        if (manager.getAppWidgetInfo(widgetId)?.provider != provider) return Result.success()
+        return try {
+            MonthWidgetStore.sync(applicationContext, widgetId)
+            if (manager.getAppWidgetInfo(widgetId)?.provider != provider) {
+                MonthWidgetStore.clear(applicationContext, widgetId)
+                return Result.success()
+            }
+            MonthCalendarWidget.refreshSingle(applicationContext, widgetId, fetch = false)
+            Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if ((failure is retrofit2.HttpException && failure.code() in listOf(401, 403, 404)) || failure is WidgetRequestException) {
+                MonthWidgetStore.clear(applicationContext, widgetId)
+            }
+            MonthCalendarWidget.refreshSingle(applicationContext, widgetId, fetch = false)
+            Result.failure()
+        }
+    }
+
+    companion object {
+        internal fun enqueue(context: Context, widgetId: Int) {
+            WorkManager.getInstance(context).enqueueUniqueWork("month-widget-$widgetId", ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<MonthWidgetSyncWorker>().setInputData(workDataOf("widget_id" to widgetId)).build())
+        }
+    }
+}
+
+private class WidgetRequestException(val code: String) : IllegalStateException("Widget request rejected")

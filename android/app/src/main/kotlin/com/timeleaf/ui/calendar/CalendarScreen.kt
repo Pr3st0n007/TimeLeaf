@@ -54,7 +54,8 @@ import java.util.*
 fun CalendarScreen(
     navController: NavController,
     initialDate: String? = null,
-    openEventId: String? = null
+    openEventId: String? = null,
+    createEvent: Boolean = false,
 ) {
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var viewMode by remember { mutableStateOf(ViewMode.MONTH) }
@@ -178,10 +179,14 @@ fun CalendarScreen(
     }
     
     // Handle deep link initial date
-    LaunchedEffect(initialDate) {
+    LaunchedEffect(initialDate, createEvent) {
         initialDate?.let {
             try {
                 selectedDate = LocalDate.parse(it)
+                if (createEvent) {
+                    editingEvent = null
+                    showEventEditor = true
+                }
             } catch (_: Exception) {
                 // Do not log the raw input — it comes from an external deep link.
                 android.util.Log.e("CalendarScreen", "Invalid date format from deep link")

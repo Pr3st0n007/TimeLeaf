@@ -207,6 +207,7 @@ class SyncRepository @Inject constructor(
         // synced events/tasks get their reminders even if the app was offline.
         reminderScheduler.rescheduleNext7Days()
         reminderScheduler.rescheduleTaskRemindersNext7Days()
+        com.timeleaf.ui.widgets.MonthCalendarWidget.refreshAll(context)
     }
 
     private suspend fun applyCalendarChanges(calendars: List<CalendarDto>) {

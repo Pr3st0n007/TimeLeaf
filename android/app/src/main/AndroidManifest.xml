@@ -62,11 +62,26 @@
             </intent-filter>
         </activity>
         <!-- Month Calendar Widget -->
+        <activity
+            android:name=".ui.widgets.MonthWidgetConfigureActivity"
+            android:exported="true"
+            android:theme="@style/Theme.TimeLeaf">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".ui.widgets.MonthWidgetListService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver
             android:name=".ui.widgets.MonthCalendarWidget"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

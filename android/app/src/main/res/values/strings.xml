@@ -2,6 +2,18 @@
 <resources>
     <string name="app_name">TimeLeaf</string>
     <string name="month_calendar_widget_description">Monthly calendar with event dots</string>
+    <string name="widget_today">Heute</string>
+    <string name="widget_previous_month">Vorheriger Monat</string>
+    <string name="widget_next_month">Nächster Monat</string>
+    <string name="widget_add_event">Termin erstellen</string>
+    <string name="widget_choose_people">Personen auswählen</string>
+    <string name="widget_people_title">Personen für dieses Widget</string>
+    <string name="widget_people_save">Übernehmen</string>
+    <string name="widget_people_retry">Erneut versuchen</string>
+    <string name="widget_people_error">Personen konnten nicht geladen werden.</string>
+    <string name="widget_sign_in">Bitte in TimeLeaf anmelden</string>
+    <string name="widget_sync_pending">Noch nicht synchronisiert</string>
+    <string name="widget_sync_time">Stand: %1$s</string>
     <string name="agenda_widget_description">Upcoming events list</string>
 
     <!-- Tasks screen -->
