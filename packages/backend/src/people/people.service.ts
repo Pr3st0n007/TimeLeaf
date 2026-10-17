@@ -1,0 +1,83 @@
+import argon2 from 'argon2';
+import { AppError, ErrorCodes, type Visibility } from '@timeleaf/shared';
+import * as repo from './people.repo.js';
+import { findUserByUsername } from '../auth/auth.repo.js';
+
+export const listPeople = repo.listPeople;
+export const listGroups = repo.listGroups;
+export const createGroup = repo.createGroup;
+export const createPerson = repo.createPerson;
+
+export async function assertManage(actorId: string, personId: string) {
+  if (!await repo.canManage(actorId, personId)) throw new AppError(ErrorCodes.FORBIDDEN, 'Person management required', 403);
+}
+
+export async function assertGroup(actorId: string, groupId: string, admin = false) {
+  const member = await repo.groupMembership(actorId, groupId);
+  if (!member?.accepted_at || (admin && member.role !== 'admin')) {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Group not found', 404);
+  }
+  return member;
+}
+
+export async function groupMembers(actorId: string, groupId: string) {
+  await assertGroup(actorId, groupId);
+  return repo.groupMembers(groupId);
+}
+
+export async function assertVisiblePerson(actorId: string, personId: string) {
+  const people = await repo.listPeople(actorId);
+  if (!people.some((person) => person.id === personId)) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
+}
+
+export async function addGroupMember(actorId: string, groupId: string, params: { person_id?: string; username?: string; role: string }) {
+  await assertGroup(actorId, groupId, true);
+  let personId = params.person_id;
+  if (params.username) personId = (await findUserByUsername(params.username.toLowerCase()))?.id;
+  if (!personId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
+  if (params.person_id) await assertVisiblePerson(actorId, personId);
+  const result = await repo.addGroupMember(groupId, personId, params.role, await repo.canManage(actorId, personId));
+  if (!result) throw new AppError(ErrorCodes.CONFLICT, 'Person already invited or member', 409);
+  return result;
+}
+
+export async function respondGroup(actorId: string, groupId: string, accept: boolean) {
+  const result = await repo.respondGroup(actorId, groupId, accept);
+  if (!result) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Invitation not found', 404);
+  return result;
+}
+
+export async function listShares(actorId: string, personId: string) {
+  await assertManage(actorId, personId);
+  return repo.listShares(personId);
+}
+
+export async function setShare(actorId: string, personId: string, recipientId: string, visibility: Visibility) {
+  await assertManage(actorId, personId);
+  await assertVisiblePerson(actorId, recipientId);
+  if (personId === recipientId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Cannot share with self', 400);
+  return repo.setShare(personId, recipientId, visibility);
+}
+
+export async function addManager(actorId: string, personId: string, managerId: string) {
+  await assertManage(actorId, personId);
+  await assertVisiblePerson(actorId, managerId);
+  if (personId === managerId) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Cannot manage self explicitly', 400);
+  await repo.setManager(personId, managerId);
+  return { person_id: personId, manager_id: managerId };
+}
+
+export async function activatePerson(actorId: string, personId: string, username: string, password: string) {
+  await assertManage(actorId, personId);
+  const normalized = username.toLowerCase();
+  if (await findUserByUsername(normalized)) throw new AppError(ErrorCodes.CONFLICT, 'Username already exists', 409);
+  const hash = await argon2.hash(password, { type: argon2.argon2id, memoryCost: 65536, timeCost: 3 });
+  try {
+    const result = await repo.activatePerson(personId, normalized, hash);
+    if (!result) throw new AppError(ErrorCodes.CONFLICT, 'Profile already has a login', 409);
+    return result;
+  } catch (error) {
+    if ((error as { code?: string }).code === '23505') throw new AppError(ErrorCodes.CONFLICT, 'Username already exists', 409);
+    throw error;
+  }
+}

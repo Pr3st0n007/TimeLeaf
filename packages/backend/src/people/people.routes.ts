@@ -1,0 +1,55 @@
+import type { FastifyPluginAsync } from 'fastify';
+import { z } from 'zod';
+import { CreatePersonSchema, CreateGroupSchema, AddGroupMemberSchema, PersonShareSchema, ActivatePersonSchema } from '@timeleaf/shared';
+import { authenticate } from '../middleware/authenticate.js';
+import * as service from './people.service.js';
+
+const IdSchema = z.object({ id: z.string().uuid() });
+
+export const peopleRoutes: FastifyPluginAsync = async (fastify) => {
+  fastify.addHook('preHandler', authenticate);
+
+  fastify.get('/api/v1/people', async (request) => ({ data: await service.listPeople(request.user.sub), error: null }));
+  fastify.post('/api/v1/people', async (request, reply) => {
+    const body = CreatePersonSchema.parse(request.body);
+    return reply.code(201).send({ data: await service.createPerson(request.user.sub, body.display_name), error: null });
+  });
+  fastify.get('/api/v1/people/:id/shares', async (request) => {
+    const { id } = IdSchema.parse(request.params);
+    return { data: await service.listShares(request.user.sub, id), error: null };
+  });
+  fastify.put('/api/v1/people/:id/shares', async (request) => {
+    const { id } = IdSchema.parse(request.params);
+    const body = PersonShareSchema.parse(request.body);
+    return { data: await service.setShare(request.user.sub, id, body.recipient_id, body.visibility), error: null };
+  });
+  fastify.post('/api/v1/people/:id/managers', async (request) => {
+    const { id } = IdSchema.parse(request.params);
+    const body = z.object({ manager_id: z.string().uuid() }).strict().parse(request.body);
+    return { data: await service.addManager(request.user.sub, id, body.manager_id), error: null };
+  });
+  fastify.post('/api/v1/people/:id/activate', { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (request, reply) => {
+    const { id } = IdSchema.parse(request.params);
+    const body = ActivatePersonSchema.parse(request.body);
+    return reply.code(201).send({ data: await service.activatePerson(request.user.sub, id, body.username, body.password), error: null });
+  });
+  fastify.get('/api/v1/groups', async (request) => ({ data: await service.listGroups(request.user.sub), error: null }));
+  fastify.post('/api/v1/groups', async (request, reply) => {
+    const body = CreateGroupSchema.parse(request.body);
+    return reply.code(201).send({ data: await service.createGroup(request.user.sub, body.name), error: null });
+  });
+  fastify.get('/api/v1/groups/:id/members', async (request) => {
+    const { id } = IdSchema.parse(request.params);
+    return { data: await service.groupMembers(request.user.sub, id), error: null };
+  });
+  fastify.post('/api/v1/groups/:id/members', async (request, reply) => {
+    const { id } = IdSchema.parse(request.params);
+    const body = AddGroupMemberSchema.parse(request.body);
+    return reply.code(201).send({ data: await service.addGroupMember(request.user.sub, id, body), error: null });
+  });
+  fastify.patch('/api/v1/groups/:id/invitation', async (request) => {
+    const { id } = IdSchema.parse(request.params);
+    const body = z.object({ accept: z.boolean() }).strict().parse(request.body);
+    return { data: await service.respondGroup(request.user.sub, id, body.accept), error: null };
+  });
+};

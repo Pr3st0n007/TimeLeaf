@@ -1,0 +1,134 @@
+import { getDb } from '../db/index.js';
+import type { Person, Group, GroupMember, Visibility } from '@timeleaf/shared';
+
+export async function canManage(actorId: string, personId: string): Promise<boolean> {
+  const sql = getDb();
+  const rows = await sql`
+    SELECT id FROM persons WHERE id = ${personId} AND deleted_at IS NULL
+      AND (id = ${actorId} OR EXISTS (
+        SELECT 1 FROM person_managers WHERE person_id = ${personId} AND manager_id = ${actorId}
+      ))
+  `;
+  return rows.length > 0;
+}
+
+export async function listPeople(actorId: string): Promise<Person[]> {
+  const sql = getDb();
+  return sql<Person[]>`
+    SELECT p.id, p.user_id, p.display_name,
+      (p.id = ${actorId} OR EXISTS (
+        SELECT 1 FROM person_managers pm WHERE pm.person_id = p.id AND pm.manager_id = ${actorId}
+      )) AS can_manage
+    FROM persons p
+    WHERE p.deleted_at IS NULL AND (
+      p.id = ${actorId}
+      OR EXISTS (SELECT 1 FROM person_managers pm WHERE pm.person_id = p.id AND pm.manager_id = ${actorId})
+      OR EXISTS (SELECT 1 FROM person_shares ps WHERE ps.person_id = p.id AND ps.recipient_id = ${actorId} AND ps.visibility <> 'none')
+      OR EXISTS (
+        SELECT 1 FROM group_members mine
+        JOIN group_members theirs ON theirs.group_id = mine.group_id
+        JOIN groups g ON g.id = mine.group_id AND g.deleted_at IS NULL
+        WHERE mine.person_id = ${actorId} AND theirs.person_id = p.id
+          AND mine.accepted_at IS NOT NULL AND theirs.accepted_at IS NOT NULL
+      )
+    ) ORDER BY p.display_name, p.id
+  `;
+}
+
+export async function createPerson(actorId: string, displayName: string) {
+  const sql = getDb();
+  return sql.begin(async (tx) => {
+    const [person] = await tx`INSERT INTO persons (display_name) VALUES (${displayName}) RETURNING id, user_id, display_name`;
+    await tx`INSERT INTO person_managers (person_id, manager_id) VALUES (${person.id}, ${actorId})`;
+    return { ...person, can_manage: true };
+  });
+}
+
+export async function listGroups(actorId: string): Promise<Group[]> {
+  const sql = getDb();
+  return sql<Group[]>`
+    SELECT g.id, g.name, gm.role, gm.accepted_at FROM groups g
+    JOIN group_members gm ON gm.group_id = g.id
+    WHERE gm.person_id = ${actorId} AND g.deleted_at IS NULL ORDER BY g.name
+  `;
+}
+
+export async function createGroup(actorId: string, name: string) {
+  const sql = getDb();
+  return sql.begin(async (tx) => {
+    const [group] = await tx`INSERT INTO groups (name, created_by) VALUES (${name}, ${actorId}) RETURNING id, name`;
+    const [member] = await tx`INSERT INTO group_members (group_id, person_id, role, accepted_at)
+      VALUES (${group.id}, ${actorId}, 'admin', now()) RETURNING role, accepted_at`;
+    return { ...group, ...member };
+  });
+}
+
+export async function groupMembership(actorId: string, groupId: string) {
+  const sql = getDb();
+  const rows = await sql`
+    SELECT gm.id, gm.role, gm.accepted_at FROM group_members gm
+    JOIN groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+    WHERE gm.group_id = ${groupId} AND gm.person_id = ${actorId}
+  `;
+  return rows[0] ?? null;
+}
+
+export async function groupMembers(groupId: string): Promise<GroupMember[]> {
+  const sql = getDb();
+  return sql<GroupMember[]>`
+    SELECT gm.id, gm.person_id, p.display_name, gm.role, gm.accepted_at
+    FROM group_members gm JOIN persons p ON p.id = gm.person_id AND p.deleted_at IS NULL
+    WHERE gm.group_id = ${groupId} ORDER BY p.display_name
+  `;
+}
+
+export async function addGroupMember(groupId: string, personId: string, role: string, accepted: boolean) {
+  const sql = getDb();
+  const rows = await sql`
+    INSERT INTO group_members (group_id, person_id, role, accepted_at)
+    VALUES (${groupId}, ${personId}, ${role}, ${accepted ? new Date() : null})
+    ON CONFLICT (group_id, person_id) DO NOTHING RETURNING id, person_id, role, accepted_at
+  `;
+  return rows[0] ?? null;
+}
+
+export async function respondGroup(actorId: string, groupId: string, accept: boolean) {
+  const sql = getDb();
+  if (accept) {
+    const rows = await sql`UPDATE group_members SET accepted_at = now(), updated_at = now()
+      WHERE group_id = ${groupId} AND person_id = ${actorId} AND accepted_at IS NULL RETURNING id`;
+    return rows[0] ?? null;
+  }
+  const rows = await sql`DELETE FROM group_members WHERE group_id = ${groupId}
+    AND person_id = ${actorId} AND accepted_at IS NULL RETURNING id`;
+  return rows[0] ?? null;
+}
+
+export async function listShares(personId: string) {
+  const sql = getDb();
+  return sql`SELECT recipient_id, visibility FROM person_shares WHERE person_id = ${personId}`;
+}
+
+export async function setShare(personId: string, recipientId: string, visibility: Visibility) {
+  const sql = getDb();
+  const [row] = await sql`INSERT INTO person_shares (person_id, recipient_id, visibility)
+    VALUES (${personId}, ${recipientId}, ${visibility}) ON CONFLICT (person_id, recipient_id)
+    DO UPDATE SET visibility = EXCLUDED.visibility, updated_at = now() RETURNING recipient_id, visibility`;
+  return row;
+}
+
+export async function setManager(personId: string, managerId: string) {
+  const sql = getDb();
+  await sql`INSERT INTO person_managers (person_id, manager_id) VALUES (${personId}, ${managerId}) ON CONFLICT DO NOTHING`;
+}
+
+export async function activatePerson(personId: string, username: string, passwordHash: string) {
+  const sql = getDb();
+  return sql.begin(async (tx) => {
+    const [person] = await tx`SELECT id, display_name, user_id FROM persons WHERE id = ${personId} AND deleted_at IS NULL FOR UPDATE`;
+    if (!person || person.user_id) return null;
+    const [user] = await tx`INSERT INTO users (id, username, password_hash, display_name)
+      VALUES (${personId}, ${username}, ${passwordHash}, ${person.display_name}) RETURNING id, username`;
+    return user;
+  });
+}

@@ -220,6 +220,7 @@ export async function deleteUserWithOwnedData(userId: string): Promise<DeleteUse
     await tx`DELETE FROM notifications WHERE user_id = ${userId}`;
     await tx`DELETE FROM refresh_tokens WHERE user_id = ${userId}`;
     await tx`DELETE FROM calendar_members WHERE user_id = ${userId}`;
+    await tx`UPDATE persons SET user_id = NULL, updated_at = now() WHERE user_id = ${userId}`;
 
     const deleted = await tx<{ id: string }[]>`
       DELETE FROM users

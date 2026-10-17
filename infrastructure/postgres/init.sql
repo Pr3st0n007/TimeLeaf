@@ -63,9 +63,75 @@ INSERT INTO app_settings (id)
 VALUES (1)
 ON CONFLICT (id) DO NOTHING;
 
+CREATE TABLE IF NOT EXISTS persons (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID UNIQUE REFERENCES users(id),
+  display_name VARCHAR(120) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ
+);
+
+CREATE OR REPLACE FUNCTION create_login_person() RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO persons (id, user_id, display_name)
+  VALUES (NEW.id, NEW.id, NEW.display_name)
+  ON CONFLICT (id) DO UPDATE SET user_id = NEW.id, display_name = NEW.display_name, updated_at = now();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE TRIGGER users_person_profile
+AFTER INSERT OR UPDATE OF display_name ON users
+FOR EACH ROW EXECUTE FUNCTION create_login_person();
+
+CREATE TABLE IF NOT EXISTS person_managers (
+  person_id UUID NOT NULL REFERENCES persons(id),
+  manager_id UUID NOT NULL REFERENCES persons(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (person_id, manager_id),
+  CHECK (person_id <> manager_id)
+);
+CREATE INDEX IF NOT EXISTS idx_person_managers_manager ON person_managers(manager_id);
+
+CREATE TABLE IF NOT EXISTS groups (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name VARCHAR(120) NOT NULL,
+  created_by UUID NOT NULL REFERENCES persons(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS group_members (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  group_id UUID NOT NULL REFERENCES groups(id),
+  person_id UUID NOT NULL REFERENCES persons(id),
+  role VARCHAR(16) NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
+  accepted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (group_id, person_id)
+);
+CREATE INDEX IF NOT EXISTS idx_group_members_person ON group_members(person_id, group_id);
+
+CREATE TABLE IF NOT EXISTS person_shares (
+  person_id UUID NOT NULL REFERENCES persons(id),
+  recipient_id UUID NOT NULL REFERENCES persons(id),
+  visibility VARCHAR(8) NOT NULL CHECK (visibility IN ('none', 'busy', 'title', 'full')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (person_id, recipient_id),
+  CHECK (person_id <> recipient_id)
+);
+CREATE INDEX IF NOT EXISTS idx_person_shares_recipient ON person_shares(recipient_id);
+
 CREATE TABLE IF NOT EXISTS calendars (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  owner_id UUID NOT NULL REFERENCES users(id),
+  owner_id UUID REFERENCES persons(id),
+  group_id UUID REFERENCES groups(id),
+  default_visibility VARCHAR(8) NOT NULL DEFAULT 'full' CHECK (default_visibility IN ('none', 'busy', 'title', 'full')),
   name VARCHAR(120) NOT NULL,
   color VARCHAR(16) NOT NULL DEFAULT '#2E6F40',
   description TEXT,
@@ -74,7 +140,8 @@ CREATE TABLE IF NOT EXISTS calendars (
   default_event_start_hour INTEGER NOT NULL DEFAULT 12 CHECK (default_event_start_hour >= 0 AND default_event_start_hour <= 23),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  deleted_at TIMESTAMPTZ
+  deleted_at TIMESTAMPTZ,
+  CHECK ((owner_id IS NOT NULL) <> (group_id IS NOT NULL))
 );
 
 -- Idempotent additions for existing databases (safe to re-run on upgrades).
@@ -111,6 +178,7 @@ CREATE TABLE IF NOT EXISTS events (
   parent_event_id UUID REFERENCES events(id),
   status VARCHAR(16) NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'tentative', 'cancelled')),
   pinned BOOLEAN NOT NULL DEFAULT FALSE,
+  participants_visible BOOLEAN NOT NULL DEFAULT FALSE,
   version INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -165,12 +233,26 @@ CREATE INDEX IF NOT EXISTS idx_event_reminders_unsent ON event_reminders(sent_at
 CREATE TABLE IF NOT EXISTS event_attendees (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id UUID NOT NULL REFERENCES events(id),
-  user_id UUID NOT NULL REFERENCES users(id),
+  user_id UUID NOT NULL REFERENCES persons(id),
   response_status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (response_status IN ('accepted', 'declined', 'tentative', 'pending')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (event_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS event_permissions (
+  event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  person_id UUID NOT NULL REFERENCES persons(id),
+  visibility VARCHAR(8) CHECK (visibility IN ('none', 'busy', 'title', 'full')),
+  can_edit BOOLEAN NOT NULL DEFAULT FALSE,
+  private_note TEXT NOT NULL DEFAULT '' CHECK (length(private_note) <= 4000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (event_id, person_id)
+);
+CREATE INDEX IF NOT EXISTS idx_event_permissions_person ON event_permissions(person_id);
+CREATE INDEX IF NOT EXISTS idx_event_attendees_person ON event_attendees(user_id, event_id);
+CREATE INDEX IF NOT EXISTS idx_calendars_group ON calendars(group_id) WHERE deleted_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS tasks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -290,6 +372,16 @@ CREATE INDEX IF NOT EXISTS idx_tasks_parent_task_id ON tasks(parent_task_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_recurrence ON tasks(recurrence_rule) WHERE recurrence_rule IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id);
 CREATE INDEX IF NOT EXISTS idx_refresh_tokens_token_hash ON refresh_tokens(token_hash);
+
+CREATE TABLE IF NOT EXISTS push_devices (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL,
+  instance_id TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_push_devices_user_id ON push_devices(user_id);
 
 -- 010_memos: Keep/Memos — unscheduled notes attached to a calendar.
 CREATE TABLE IF NOT EXISTS memos (

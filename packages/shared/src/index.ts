@@ -1,4 +1,5 @@
 export * from './schemas/user.schema.js';
+export * from './schemas/people.schema.js';
 export * from './schemas/calendar.schema.js';
 export * from './schemas/event.schema.js';
 export * from './schemas/attachment.schema.js';
