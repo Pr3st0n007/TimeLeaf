@@ -352,7 +352,7 @@ private fun parseInstant(value: String?, fallback: Instant): Instant {
         }
 }
 
-internal fun TaskDto.toEntity(): TaskEntity {
+internal fun TaskDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolean = false): TaskEntity {
     val now = Instant.now()
     return TaskEntity(
         id = id,
@@ -365,9 +365,14 @@ internal fun TaskDto.toEntity(): TaskEntity {
         dueDate = normalizeApiLocalDate(due_date),
         status = status,
         version = version,
-        syncedAt = now,
+        syncedAt = syncedAt,
+        isDirty = isDirty,
         createdAt = parseInstant(created_at, now),
         updatedAt = parseInstant(updated_at, now),
+        recurrenceRule = recurrence_rule,
+        recurrenceUntil = recurrence_until?.let { Instant.parse(it) },
+        parentTaskId = parent_task_id,
+        reminderOffsets = reminder_offsets ?: emptyList(),
     )
 }
 

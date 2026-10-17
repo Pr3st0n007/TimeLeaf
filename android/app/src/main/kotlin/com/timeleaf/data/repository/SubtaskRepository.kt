@@ -25,7 +25,7 @@ class SubtaskRepository @Inject constructor(
     suspend fun fetchAndSync(taskId: String) {
         runCatching {
             val response = api.getSubtasks(taskId)
-            val dtos = response.data?.items ?: return
+            val dtos = response.data ?: return
             val entities = dtos.map { it.toEntity(taskId) }
             subtaskDao.upsertAll(entities)
         }.onFailure { e ->

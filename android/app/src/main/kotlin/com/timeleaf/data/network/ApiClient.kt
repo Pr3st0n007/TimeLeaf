@@ -133,6 +133,7 @@ data class TaskDto(
     val recurrence_until: String? = null,
     val parent_task_id: String? = null,
     val reminder_offsets: List<Int>? = null,
+    val next_task: TaskDto? = null,
 )
 
 // ---- Phase 4: task subtasks ------------------------------------------------
@@ -148,7 +149,7 @@ data class SubtaskDto(
     val updated_at: String,
 )
 
-data class SubtasksResponse(val items: List<SubtaskDto>)
+typealias SubtasksResponse = List<SubtaskDto>
 
 // ---- Phase 4: task comments ------------------------------------------------
 

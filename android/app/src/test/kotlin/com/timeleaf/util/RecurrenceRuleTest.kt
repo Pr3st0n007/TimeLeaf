@@ -14,6 +14,16 @@ import java.time.ZonedDateTime
 class RecurrenceRuleTest {
 
     @Test
+    fun `parses anchored backend task rules`() {
+        val parsed = RecurrenceRule.parseOrNull("DTSTART:20261001T000000Z\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=8")
+        assertNotNull(parsed)
+        assertEquals(Frequency.WEEKLY, parsed!!.frequency)
+        assertEquals(2, parsed.interval)
+        assertEquals(listOf(Weekday.MO, Weekday.WE), parsed.byDay)
+        assertEquals(8, parsed.count)
+    }
+
+    @Test
     fun `daily rule serializes without optional parts`() {
         val rule = RecurrenceRule(Frequency.DAILY)
         assertEquals("FREQ=DAILY", rule.toRRuleString())

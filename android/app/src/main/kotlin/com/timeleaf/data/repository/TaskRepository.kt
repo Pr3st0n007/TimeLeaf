@@ -148,6 +148,8 @@ class TaskRepository @Inject constructor(
         val existing = taskDao.getTaskById(id) ?: return
         val updated = existing.copy(
             status = status.toApi(),
+            pendingScope = "this",
+            pendingOccurrenceDueDate = existing.dueDate,
             isDirty = true,
             updatedAt = Instant.now(),
         )
@@ -183,24 +185,6 @@ class TaskRepository @Inject constructor(
         TaskStatus.CANCELLED -> "cancelled"
     }
 
-    private fun TaskDto.toEntity(syncedAt: Instant, isDirty: Boolean) = TaskEntity(
-        id = id,
-        calendarId = calendar_id,
-        createdBy = created_by,
-        assignedTo = assigned_to,
-        title = title,
-        description = description,
-        priority = priority,
-        dueDate = normalizeApiLocalDate(due_date),
-        status = status,
-        version = version,
-        syncedAt = syncedAt,
-        isDirty = isDirty,
-        isDeleted = false,
-        createdAt = Instant.parse(created_at),
-        updatedAt = Instant.parse(updated_at),
-    )
-
     private fun TaskEntity.toDomain() = Task(
         id = id,
         calendarId = calendarId,
@@ -222,6 +206,8 @@ class TaskRepository @Inject constructor(
             else -> TaskStatus.OPEN
         },
         version = version,
+        recurrenceRule = recurrenceRule,
+        parentTaskId = parentTaskId,
     )
 }
 

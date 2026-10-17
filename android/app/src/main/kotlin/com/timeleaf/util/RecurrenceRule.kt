@@ -238,7 +238,8 @@ data class RecurrenceRule(
          */
         fun parseOrNull(rule: String?): RecurrenceRule? {
             if (rule.isNullOrBlank()) return null
-            val parts = rule.removePrefix("RRULE:").split(";")
+            val ruleLine = rule.lineSequence().firstOrNull { it.startsWith("RRULE:") } ?: rule
+            val parts = ruleLine.removePrefix("RRULE:").split(";")
                 .mapNotNull { kv ->
                     val idx = kv.indexOf('=')
                     if (idx <= 0) null else kv.substring(0, idx).uppercase() to kv.substring(idx + 1)
