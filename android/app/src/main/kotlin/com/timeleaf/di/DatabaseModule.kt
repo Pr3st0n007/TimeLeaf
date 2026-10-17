@@ -3,6 +3,7 @@ package com.timeleaf.di
 import android.content.Context
 import androidx.room.Room
 import com.timeleaf.data.db.TimeLeafDatabase
+import com.timeleaf.data.db.MIGRATION_7_8
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.SubtaskDao
@@ -26,6 +27,7 @@ object DatabaseModule {
             TimeLeafDatabase::class.java,
             TimeLeafDatabase.DATABASE_NAME
         )
+            .addMigrations(MIGRATION_7_8)
             .fallbackToDestructiveMigration(true)
             .build()
 

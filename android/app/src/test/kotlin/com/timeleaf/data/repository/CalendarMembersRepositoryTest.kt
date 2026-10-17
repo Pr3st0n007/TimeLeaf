@@ -95,4 +95,31 @@ class CalendarMembersRepositoryTest {
         assertTrue(r is CalendarUpdateResult.Failure)
         assertEquals(0, server.requestCount)
     }
+
+    @Test
+    fun `group roles use group membership endpoints and admin vocabulary`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":{"message":"Membership updated"},"error":null}"""))
+        assertEquals(MemberMutationResult.Success, repository.updateRole("calendar", "member", "owner", "group"))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/groups/group/members/member", request.path)
+        assertEquals("PATCH", request.method)
+        assertEquals("""{"role":"admin"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `personal calendar leave does not call the owner-only removal route`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":{"message":"Left"},"error":null}"""))
+        assertEquals(MemberMutationResult.Success, repository.leaveCalendar("calendar"))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/calendars/calendar/members/me", request.path)
+        assertEquals("DELETE", request.method)
+    }
+
+    @Test
+    fun `calendar edits send the selected visibility default`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":{"id":"calendar"},"error":null}"""))
+        assertTrue(repository.updateCalendar("calendar", null, null, null, "busy") is CalendarUpdateResult.Success)
+        val body = com.google.gson.JsonParser.parseString(server.takeRequest().body.readUtf8()).asJsonObject
+        assertEquals("busy", body.get("default_visibility").asString)
+    }
 }

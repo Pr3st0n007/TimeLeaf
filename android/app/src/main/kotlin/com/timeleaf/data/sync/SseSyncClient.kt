@@ -204,7 +204,20 @@ class SseSyncClient internal constructor(
                 data: String,
             ) {
                 receivedData.set(true)
-                scope.launch { dispatch(data) }
+                scope.launch {
+                    try {
+                        dispatch(data)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        try {
+                            sink.pullAll(force = false)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
             }
 
             override fun onClosed(eventSource: EventSource) {

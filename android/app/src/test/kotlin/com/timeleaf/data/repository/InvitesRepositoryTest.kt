@@ -31,23 +31,23 @@ class InvitesRepositoryTest {
     }
 
     @Test
-    fun `isValidEmail accepts well-formed addresses`() {
-        assertTrue(repository.isValidEmail("alice@example.com"))
-        assertTrue(repository.isValidEmail("a.b+c@sub.example.de"))
+    fun `isValidUsername accepts backend-compatible account names`() {
+        assertTrue(repository.isValidUsername("alice"))
+        assertTrue(repository.isValidUsername("a.b_c-123"))
     }
 
     @Test
-    fun `isValidEmail rejects malformed strings`() {
-        assertFalse(repository.isValidEmail(""))
-        assertFalse(repository.isValidEmail("not-an-email"))
-        assertFalse(repository.isValidEmail("a@b"))
-        assertFalse(repository.isValidEmail("@b.de"))
+    fun `isValidUsername rejects email addresses and invalid lengths`() {
+        assertFalse(repository.isValidUsername(""))
+        assertFalse(repository.isValidUsername("ab"))
+        assertFalse(repository.isValidUsername("a@b.de"))
+        assertFalse(repository.isValidUsername("a".repeat(41)))
     }
 
     @Test
-    fun `sendInvite short-circuits on invalid email without network`() = runTest {
-        val r = repository.sendInvite("c1", "bogus")
-        assertEquals(InviteSendResult.InvalidEmail, r)
+    fun `sendInvite short-circuits on invalid username without network`() = runTest {
+        val r = repository.sendInvite("c1", "@")
+        assertEquals(InviteSendResult.InvalidUsername, r)
         assertEquals(0, server.requestCount)
     }
 
@@ -58,8 +58,11 @@ class InvitesRepositoryTest {
                 """{"data":{"id":"m9","calendar_id":"c1","user_id":"u9","role":"member","invited_at":"2026-01-01T00:00:00Z","accepted_at":null,"display_name":null,"email":"new@x.de","avatar_url":null},"error":null}"""
             )
         )
-        val r = repository.sendInvite("c1", "new@x.de")
+        val r = repository.sendInvite("c1", "new-user")
         assertTrue(r is InviteSendResult.Success)
+        val sent = com.google.gson.JsonParser.parseString(server.takeRequest().body.readUtf8()).asJsonObject
+        assertEquals("new-user", sent.get("username").asString)
+        assertFalse(sent.has("email"))
     }
 
     @Test
@@ -69,7 +72,7 @@ class InvitesRepositoryTest {
                 """{"data":null,"error":{"code":"CONFLICT","message":"User already invited or member"}}"""
             )
         )
-        val r = repository.sendInvite("c1", "dupe@x.de")
+        val r = repository.sendInvite("c1", "duplicate-user")
         assertTrue(r is InviteSendResult.Failure)
         assertEquals("CONFLICT", (r as InviteSendResult.Failure).code)
     }
@@ -81,7 +84,7 @@ class InvitesRepositoryTest {
                 """{"data":null,"error":{"code":"RESOURCE_NOT_FOUND","message":"User not found"}}"""
             )
         )
-        val r = repository.sendInvite("c1", "ghost@x.de")
+        val r = repository.sendInvite("c1", "unknown-user")
         assertTrue(r is InviteSendResult.Failure)
         assertEquals("RESOURCE_NOT_FOUND", (r as InviteSendResult.Failure).code)
     }

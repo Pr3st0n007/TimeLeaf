@@ -56,4 +56,15 @@ class CalendarDetailRoleInferenceTest {
         val role = inferCurrentUserRole(calendar, emptyList(), "u1")
         assertEquals("owner", role)
     }
+
+    @Test
+    fun `managed and group calendars use the effective server role without a personal owner`() {
+        assertEquals("owner", inferCurrentUserRole(calendar.copy(owner_id = null, group_id = "group", role = "owner"), emptyList(), "manager"))
+    }
+
+    @Test
+    fun `unknown users and pending memberships never inherit owner actions`() {
+        assertNull(inferCurrentUserRole(calendar, listOf(member("u1", "owner")), null))
+        assertNull(inferCurrentUserRole(calendar.copy(role = "owner"), listOf(member("u1", "owner").copy(accepted_at = null)), "u1"))
+    }
 }

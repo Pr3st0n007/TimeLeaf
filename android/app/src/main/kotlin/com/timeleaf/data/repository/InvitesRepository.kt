@@ -14,8 +14,7 @@ sealed class InvitesListResult {
 
 sealed class InviteSendResult {
     data class Success(val member: CalendarMemberDto) : InviteSendResult()
-    /** Email failed local regex validation; no network call was made. */
-    object InvalidEmail : InviteSendResult()
+    object InvalidUsername : InviteSendResult()
     data class Failure(val code: String, val message: String) : InviteSendResult()
 }
 
@@ -29,18 +28,16 @@ sealed class InviteRespondResult {
  *
  * Invites are membership-state operations that must round-trip to the server,
  * so this repository does no local caching — the UI re-fetches after every
- * mutation. Email is validated client-side before hitting the network to give
+ * mutation. The username is validated client-side before hitting the network to give
  * fast feedback in the invite dialog (server still enforces format).
  */
 @Singleton
 class InvitesRepository @Inject constructor(
     private val api: TimeLeafApi,
 ) {
-    /** RFC-5322-lite check matching what the backend's zod `.email()` accepts. */
-    private val emailRegex =
-        Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$")
+    private val usernameRegex = Regex("^[A-Za-z0-9._-]{3,40}$")
 
-    fun isValidEmail(email: String): Boolean = emailRegex.matches(email.trim())
+    fun isValidUsername(username: String): Boolean = usernameRegex.matches(username.trim())
 
     suspend fun listPending(): InvitesListResult {
         return try {
@@ -58,11 +55,11 @@ class InvitesRepository @Inject constructor(
         }
     }
 
-    suspend fun sendInvite(calendarId: String, email: String): InviteSendResult {
-        val trimmed = email.trim()
-        if (!isValidEmail(trimmed)) return InviteSendResult.InvalidEmail
+    suspend fun sendInvite(calendarId: String, username: String): InviteSendResult {
+        val trimmed = username.trim()
+        if (!isValidUsername(trimmed)) return InviteSendResult.InvalidUsername
         return try {
-            val response = api.inviteUser(calendarId, mapOf("email" to trimmed))
+            val response = api.inviteUser(calendarId, mapOf("username" to trimmed))
             response.data?.let { InviteSendResult.Success(it) }
                 ?: InviteSendResult.Failure(response.error.code(), response.error.messageOrDefault())
         } catch (e: HttpException) {

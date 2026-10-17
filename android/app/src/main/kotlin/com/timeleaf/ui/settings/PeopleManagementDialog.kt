@@ -16,6 +16,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.timeleaf.data.network.*
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.launch
+import com.timeleaf.data.repository.toApiError
+import retrofit2.HttpException
 
 internal val visibilityChoices = listOf("none" to "Nothing", "busy" to "Busy only", "title" to "Title and time", "full" to "All details")
 
@@ -39,7 +41,7 @@ internal fun SettingChoice(label: String, value: String, choices: List<Pair<Stri
 }
 
 @Composable
-fun PeopleManagementDialog(onDismiss: () -> Unit) {
+fun PeopleManagementDialog(initialGroupId: String? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val deps = remember(context) { context.uiDeps() }
     val api = deps.api()
@@ -49,7 +51,7 @@ fun PeopleManagementDialog(onDismiss: () -> Unit) {
     var members by remember { mutableStateOf<List<GroupMemberDto>>(emptyList()) }
     var shares by remember { mutableStateOf<List<PersonShareDto>>(emptyList()) }
     var profileId by remember { mutableStateOf("") }
-    var groupId by remember { mutableStateOf("") }
+    var groupId by remember { mutableStateOf(initialGroupId.orEmpty()) }
     var personName by remember { mutableStateOf("") }
     var groupName by remember { mutableStateOf("") }
     var inviteUsername by remember { mutableStateOf("") }
@@ -72,7 +74,11 @@ fun PeopleManagementDialog(onDismiss: () -> Unit) {
     fun run(operation: suspend () -> Unit) {
         scope.launch {
             busy = true; error = null
-            try { operation(); refresh() } catch (failure: Exception) { error = failure.message ?: "Request failed" } finally { busy = false }
+            try { operation(); refresh() }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: HttpException) { error = failure.toApiError().message }
+            catch (failure: Exception) { error = failure.message ?: "Request failed" }
+            finally { busy = false }
         }
     }
     LaunchedEffect(Unit) { run {} }
@@ -108,6 +114,8 @@ fun PeopleManagementDialog(onDismiss: () -> Unit) {
                             if (group.role == "admin") {
                                 SettingChoice("Role", member.role, listOf("member" to "Member", "admin" to "Admin"), !busy) { role -> run { api.changeGroupRole(group.id, member.id, mapOf("role" to role)).requiredData() } }
                                 TextButton(enabled = !busy, onClick = { pendingRemoval = member }) { Text("Remove member") }
+                            } else if (member.person_id == com.timeleaf.data.auth.SessionStore.userId(context)) {
+                                TextButton(enabled = !busy, onClick = { pendingRemoval = member }) { Text("Leave group") }
                             }
                         }
                         if (group.role == "admin") {

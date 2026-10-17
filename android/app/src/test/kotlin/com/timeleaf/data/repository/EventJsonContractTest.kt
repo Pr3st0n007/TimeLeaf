@@ -1,0 +1,49 @@
+package com.timeleaf.data.repository
+
+import com.google.gson.Gson
+import com.timeleaf.data.network.EventDto
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class EventJsonContractTest {
+    private val gson = Gson()
+    private val eventJson = """{
+      "id":"event", "calendar_id":"calendar", "created_by":"person",
+      "title":"Private appointment", "description":"Private details", "location":"Clinic",
+      "start_at":"2026-10-17T10:00:00Z", "end_at":"2026-10-17T11:00:00Z",
+      "all_day":false, "status":"confirmed", "version":1,
+      "created_at":"2026-10-17T09:00:00Z", "updated_at":"2026-10-17T09:00:00Z"
+    }"""
+
+    @Test
+    fun `missing permission metadata from legacy JSON never crashes or grants editing`() {
+        val dto = gson.fromJson(eventJson, EventDto::class.java)
+        val entity = dto.toEntity()
+        assertNull(dto.visibility)
+        assertEquals("busy", entity.visibility)
+        assertEquals("Busy", entity.title)
+        assertNull(entity.description)
+        assertFalse(entity.canEdit)
+    }
+
+    @Test
+    fun `explicit null and unknown visibility fail closed`() {
+        for (value in listOf("null", "\"unexpected\"")) {
+            val json = eventJson.dropLast(1) + ",\"visibility\":$value,\"can_edit\":true}"
+            val entity = gson.fromJson(json, EventDto::class.java).toEntity()
+            assertEquals("busy", entity.visibility)
+            assertFalse(entity.canEdit)
+        }
+    }
+
+    @Test
+    fun `explicit modern permissions preserve allowed event details`() {
+        val json = eventJson.dropLast(1) + ",\"visibility\":\"full\",\"can_edit\":false}"
+        val entity = gson.fromJson(json, EventDto::class.java).toEntity()
+        assertEquals("full", entity.visibility)
+        assertEquals("Private details", entity.description)
+        assertFalse(entity.canEdit)
+    }
+}

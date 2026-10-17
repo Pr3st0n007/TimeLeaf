@@ -95,36 +95,7 @@ class EventRepository @Inject constructor(
                 continue
             }
             val dtos = collapseExpandedRecurringRows(response.data.orEmpty(), now)
-            val entities = dtos.map { dto ->
-                EventEntity(
-                    id = dto.id,
-                    calendarId = dto.calendar_id,
-                    createdBy = dto.created_by,
-                    title = dto.title,
-                    description = dto.description,
-                    startAt = parseInstant(dto.start_at, now),
-                    endAt = parseInstant(dto.end_at, now.plusSeconds(3600)),
-                    allDay = dto.all_day,
-                    location = dto.location,
-                    url = dto.url,
-                    labelColor = dto.label_color,
-                    recurrenceRule = dto.recurrence_rule,
-                    recurrenceUntil = dto.recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it) }
-                        ?: RecurrenceRule.parseOrNull(dto.recurrence_rule)?.until,
-                    parentEventId = dto.parent_event_id,
-                    reminderOffsets = dto.reminder_offsets ?: emptyList(),
-                    pinned = dto.pinned,
-                    canEdit = dto.can_edit,
-                    visibility = dto.visibility,
-                    status = dto.status,
-                    version = dto.version,
-                    syncedAt = now,
-                    isDirty = false,
-                    isDeleted = false,
-                    createdAt = parseInstant(dto.created_at, now),
-                    updatedAt = parseInstant(dto.updated_at, now),
-                )
-            }
+            val entities = dtos.map { it.toEntity(syncedAt = now) }
             if (entities.isNotEmpty()) {
                 eventDao.upsertAll(entities)
             }
@@ -256,35 +227,6 @@ class EventRepository @Inject constructor(
             eventDao.delete(existing.id)
         }
     }
-
-    private fun com.timeleaf.data.network.EventDto.toEntity(syncedAt: Instant, isDirty: Boolean) = EventEntity(
-        id = id,
-        calendarId = calendar_id,
-        createdBy = created_by,
-        title = title,
-        description = description,
-        startAt = Instant.parse(start_at),
-        endAt = Instant.parse(end_at),
-        allDay = all_day,
-        location = location,
-        url = url,
-        labelColor = label_color,
-        recurrenceRule = recurrence_rule,
-        recurrenceUntil = recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it) }
-            ?: RecurrenceRule.parseOrNull(recurrence_rule)?.until,
-        parentEventId = parent_event_id,
-        reminderOffsets = reminder_offsets ?: emptyList(),
-        pinned = pinned,
-        status = status,
-        version = version,
-        syncedAt = syncedAt,
-        isDirty = isDirty,
-        isDeleted = false,
-        createdAt = Instant.parse(created_at),
-        updatedAt = Instant.parse(updated_at),
-        canEdit = can_edit,
-        visibility = visibility,
-    )
 
     suspend fun getEvent(id: String): Event? = eventDao.getEventById(id)?.toDomain()
 

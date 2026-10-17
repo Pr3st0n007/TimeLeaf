@@ -97,10 +97,11 @@ data class EventDto(
     val updated_at: String,
     val deleted_at: String? = null,
     val can_edit: Boolean = false,
-    val visibility: String = "full",
+    val can_manage_permissions: Boolean = false,
+    val visibility: String? = null,
     val participants_visible: Boolean = false,
     val response_status: String? = null,
-    val private_note: String = "",
+    val private_note: String? = null,
 )
 
 data class EventAttachmentDto(
@@ -178,7 +179,7 @@ data class CalendarDto(
     val updated_at: String,
     val deleted_at: String? = null,
     val group_id: String? = null,
-    val default_visibility: String = "full",
+    val default_visibility: String? = null,
     val role: String? = null,
 )
 
@@ -528,6 +529,9 @@ interface TimeLeafApi {
         @Path("memberId") memberId: String,
     ): retrofit2.Response<Unit>
 
+    @DELETE("api/v1/calendars/{id}/members/me")
+    suspend fun leaveCalendar(@Path("id") id: String): ApiResponse<Map<String, String>>
+
     @POST("api/v1/calendars/{id}/invites")
     suspend fun inviteUser(
         @Path("id") id: String,
@@ -650,6 +654,7 @@ fun createApiClient(baseUrl: String, tokenProvider: () -> String?): TimeLeafApi 
     }
     val client = OkHttpClient.Builder()
         .addInterceptor(logging)
+        .addInterceptor(BackendCompatibilityInterceptor())
         .addInterceptor { chain ->
             val token = tokenProvider()
             val builder = chain.request().newBuilder()

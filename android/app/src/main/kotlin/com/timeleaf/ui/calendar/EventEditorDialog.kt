@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.EventDraft
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventEditScope
@@ -212,6 +213,31 @@ fun EventEditorDialog(
     var calendarMenuOpen by remember { mutableStateOf(false) }
     var recurrenceMenuOpen by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
+    var participantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var participantsVisible by remember { mutableStateOf(false) }
+    var groupParticipantIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var participantError by remember { mutableStateOf<String?>(null) }
+    var loadingGroupMembers by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (!isEdit) try {
+            val response = context.uiDeps().api().getPeople()
+            check(response.error == null) { response.error?.message.orEmpty() }
+            people = response.data.orEmpty()
+        } catch (failure: Exception) { participantError = failure.message }
+    }
+    LaunchedEffect(selectedCalendar?.group_id) {
+        groupParticipantIds = emptyList()
+        val groupId = selectedCalendar?.group_id ?: return@LaunchedEffect
+        loadingGroupMembers = true
+        try {
+            val response = context.uiDeps().api().getGroupMembers(groupId)
+            check(response.error == null) { response.error?.message.orEmpty() }
+            groupParticipantIds = response.data.orEmpty().filter { it.accepted_at != null }.map { it.person_id }
+        } catch (failure: Exception) { participantError = failure.message }
+        finally { loadingGroupMembers = false }
+    }
 
     // Prefill from the existing event when editing; otherwise start blank.
     val initialStartDate: LocalDate
@@ -437,6 +463,8 @@ fun EventEditorDialog(
                         url = url.ifBlank { null },
                         recurrenceRule = recurrenceRule,
                         pinned = pinned,
+                        participantIds = participantIds.toList(),
+                        participantsVisible = participantsVisible,
                     )
                 )
             }
@@ -538,6 +566,26 @@ fun EventEditorDialog(
                                 },
                             )
                         }
+                    }
+                }
+
+                if (!isEdit) {
+                    Text("Participants", style = MaterialTheme.typography.labelMedium)
+                    participantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (selectedCalendar?.group_id != null) TextButton(enabled = !loadingGroupMembers, onClick = {
+                        participantIds = participantIds + groupParticipantIds
+                    }) { Text("Add current group members") }
+                    people.forEach { person ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = person.id in participantIds, onCheckedChange = { checked ->
+                                participantIds = if (checked) participantIds + person.id else participantIds - person.id
+                            })
+                            Text(person.display_name, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(checked = participantsVisible, onCheckedChange = { participantsVisible = it })
+                        Text("Share participant list", modifier = Modifier.weight(1f))
                     }
                 }
 

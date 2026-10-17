@@ -128,10 +128,10 @@
 
     <!-- Invite dialog -->
     <string name="invite_dialog_title">Mitglied einladen</string>
-    <string name="invite_dialog_email">E-Mail</string>
+    <string name="invite_dialog_username">Benutzername</string>
     <string name="invite_dialog_send">Senden</string>
     <string name="invite_dialog_cancel">Abbrechen</string>
-    <string name="invite_dialog_email_invalid">Bitte eine gültige E-Mail-Adresse eingeben</string>
+    <string name="invite_dialog_username_invalid">Bitte einen gültigen Benutzernamen eingeben (3–40 Zeichen)</string>
     <string name="invite_dialog_user_not_found">Benutzer nicht gefunden</string>
     <string name="invite_dialog_already_member">Bereits Mitglied oder eingeladen</string>
 

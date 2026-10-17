@@ -18,6 +18,7 @@ import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.NotificationDto
 import com.timeleaf.data.network.TaskDto
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.network.requireEventSnapshot
 import com.timeleaf.data.sync.SseRemoteSink
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.notifications.ReminderScheduler
@@ -137,6 +138,7 @@ class SyncRepository @Inject constructor(
         val cursor = if (force) EPOCH else (prefs.getString(KEY_CURSOR, null) ?: EPOCH)
         val response = api.getChanges(cursor)
         val changes = response.data ?: return
+        changes.requireEventSnapshot()
 
         if (changes.event_snapshot) {
             val visibleIds = changes.events.filter { it.deleted_at == null }.map { it.id }.toSet()
@@ -306,20 +308,21 @@ class SyncRepository @Inject constructor(
     }
 }
 
-internal fun EventDto.toEntity(): EventEntity {
-    val now = Instant.now()
+internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolean = false): EventEntity {
+    val now = syncedAt
+    val disclosed = visibility?.takeIf { it in setOf("busy", "title", "full") } ?: "busy"
     return EventEntity(
         id = id,
         calendarId = calendar_id,
         createdBy = created_by,
-        title = title,
-        description = description,
+        title = if (disclosed == "busy") "Busy" else title,
+        description = if (disclosed == "full") description else null,
         startAt = parseInstant(start_at, now),
         endAt = parseInstant(end_at, now.plusSeconds(3600)),
         allDay = all_day,
-        location = location,
-        url = url,
-        labelColor = label_color,
+        location = if (disclosed == "full") location else null,
+        url = if (disclosed == "full") url else null,
+        labelColor = if (disclosed == "full") label_color else null,
         recurrenceRule = recurrence_rule,
         recurrenceUntil = recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it, now) }
             ?: RecurrenceRule.parseOrNull(recurrence_rule)?.until,
@@ -328,11 +331,13 @@ internal fun EventDto.toEntity(): EventEntity {
         pinned = pinned,
         status = status,
         version = version,
-        syncedAt = now,
+        syncedAt = syncedAt,
+        isDirty = isDirty,
         createdAt = parseInstant(created_at, now),
         updatedAt = parseInstant(updated_at, now),
-        canEdit = can_edit,
-        visibility = visibility,
+        canEdit = can_edit && disclosed == "full",
+        visibility = disclosed,
+        participantsVisible = participants_visible,
     )
 }
 

@@ -14,6 +14,8 @@ import com.timeleaf.ui.settings.requiredData
 import com.timeleaf.ui.settings.visibilityChoices
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.launch
+import com.timeleaf.data.repository.toApiError
+import retrofit2.HttpException
 
 @Composable
 fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
@@ -35,18 +37,20 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
         people = api.getPeople().requiredData()
         attendees = api.getEventAttendees(eventId).requiredData()
         if (!noteInitialized) { note = event?.private_note.orEmpty(); noteInitialized = true }
-        permissions = if (people.any { it.id == event?.created_by && it.can_manage }) api.getEventPermissions(eventId).requiredData() else emptyList()
+        permissions = if (event?.can_manage_permissions == true) api.getEventPermissions(eventId).requiredData() else emptyList()
     }
     fun run(operation: suspend () -> Unit) {
         scope.launch {
             busy = true; error = null
             try { operation(); refresh(); deps.syncRepository().pullAll(force = false) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: HttpException) { error = failure.toApiError().message }
             catch (failure: Exception) { error = failure.message ?: "Request failed" }
             finally { busy = false }
         }
     }
     LaunchedEffect(eventId) { run {} }
-    val canSetPolicy = people.any { it.id == event?.created_by && it.can_manage }
+    val canSetPolicy = event?.can_manage_permissions == true
     val permission = permissions.firstOrNull { it.person_id == recipientId }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Participation and privacy") }, confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }, text = {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -860,7 +860,7 @@ private fun DayEventsSheet(
                             ),
                             calendarName = calendarsById[event.calendarId]?.name,
                             onClick = { onEventClick(event) },
-                            onEdit = { onEditEvent(event) },
+                            onEdit = if (event.canEdit) ({ onEditEvent(event) }) else null,
                         )
                     }
                     items(tasks, key = { "task-${it.id}" }) { task ->
@@ -945,7 +945,7 @@ fun DayView(
                     accentColor = color,
                     calendarName = calendarsById[event.calendarId]?.name,
                     onClick = { onEventClick(event) },
-                    onEdit = onEditEvent?.let { edit -> { edit(event) } },
+                    onEdit = if (event.canEdit) onEditEvent?.let { edit -> { edit(event) } } else null,
                 )
             }
             items(dayTasks, key = { "task-${it.id}" }) { task ->
