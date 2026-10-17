@@ -189,12 +189,12 @@ does not grant editing rights to the shared event or access to the full roster.
 
 ### Disclosure and Editing
 
-| Visibility | Disclosed information |
-| --- | --- |
-| `none` | No event |
-| `busy` | Occupied time without title or details |
-| `title` | Title and occupied time, no description, location or URL |
-| `full` | Full event details |
+| Visibility | Disclosed information                                    |
+| ---------- | -------------------------------------------------------- |
+| `none`     | No event                                                 |
+| `busy`     | Occupied time without title or details                   |
+| `title`    | Title and occupied time, no description, location or URL |
+| `full`     | Full event details                                       |
 
 Calendar defaults apply only within that calendar's accepted membership context.
 Personal shares grant visibility to one recipient across that person's active
@@ -216,20 +216,20 @@ than unfiltered event/discussion content.
 
 ### New API Surfaces
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET/POST /people` | Discover authorized people; create a managed profile |
-| `GET/PUT /people/:id/shares` | Read/update recipient-specific personal visibility |
-| `POST /people/:id/managers` | Explicitly grant profile management |
-| `POST /people/:id/activate` | Create a login for the same managed identity |
-| `GET/POST /groups` | List memberships/invitations; create a group |
-| `GET/POST /groups/:id/members` | List members; invite or add a managed profile |
-| `PATCH /groups/:id/invitation` | Accept or decline a group invitation |
-| `PATCH/DELETE /groups/:id/members/:memberId` | Change role, remove a member or leave |
-| `GET /events/people?person_ids=...&start=...&end=...&match=any\|all` | Deduplicated, authorized personal view |
-| `GET/PUT /events/:id/permissions` | Organizer-controlled recipient exceptions/editors |
-| `PATCH /events/:id/attendees/:personId` | Own or delegated participation response |
-| `PUT /events/:id/private-note` | Update the caller's private note |
+| Endpoint                                                             | Purpose                                              |
+| -------------------------------------------------------------------- | ---------------------------------------------------- |
+| `GET/POST /people`                                                   | Discover authorized people; create a managed profile |
+| `GET/PUT /people/:id/shares`                                         | Read/update recipient-specific personal visibility   |
+| `POST /people/:id/managers`                                          | Explicitly grant profile management                  |
+| `POST /people/:id/activate`                                          | Create a login for the same managed identity         |
+| `GET/POST /groups`                                                   | List memberships/invitations; create a group         |
+| `GET/POST /groups/:id/members`                                       | List members; invite or add a managed profile        |
+| `PATCH /groups/:id/invitation`                                       | Accept or decline a group invitation                 |
+| `PATCH/DELETE /groups/:id/members/:memberId`                         | Change role, remove a member or leave                |
+| `GET /events/people?person_ids=...&start=...&end=...&match=any\|all` | Deduplicated, authorized personal view               |
+| `GET/PUT /events/:id/permissions`                                    | Organizer-controlled recipient exceptions/editors    |
+| `PATCH /events/:id/attendees/:personId`                              | Own or delegated participation response              |
+| `PUT /events/:id/private-note`                                       | Update the caller's private note                     |
 
 Paths above are relative to `/api/v1`. Create-event requests accept
 `participant_ids` and `participants_visible`; responses expose `visibility` and
