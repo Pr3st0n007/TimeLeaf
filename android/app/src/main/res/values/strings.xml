@@ -37,6 +37,7 @@
     <string name="widget_add_event">Termin erstellen</string>
     <string name="widget_choose_people">Personen auswählen</string>
     <string name="widget_people_title">Personen für dieses Widget</string>
+    <string name="widget_calendars_title">Kalender</string>
     <string name="widget_people_save">Übernehmen</string>
     <string name="widget_people_retry">Erneut versuchen</string>
     <string name="widget_people_error">Personen konnten nicht geladen werden.</string>

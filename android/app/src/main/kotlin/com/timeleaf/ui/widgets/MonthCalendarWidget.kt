@@ -266,13 +266,13 @@ class MonthCalendarWidget : AppWidgetProvider() {
             val emptyMessage = when {
                 !SessionStore.hasSession(context) -> R.string.widget_sign_in
                 snapshot == null -> R.string.widget_sync_pending
-                snapshot.selectedPeople.isEmpty() -> R.string.widget_choose_people
+                snapshot.selectedPeople.isEmpty() && snapshot.selectedCalendars.orEmpty().isEmpty() -> R.string.widget_choose_people
                 else -> R.string.widget_month_no_events
             }
             views.setTextViewText(R.id.widget_month_empty, context.getString(emptyMessage))
-            val people = snapshot?.people.orEmpty()
+            val people = snapshot?.people.orEmpty().map { it.name } + snapshot?.calendarNames.orEmpty()
             views.setTextViewText(R.id.widget_month_people, if (people.isEmpty()) context.getString(R.string.widget_choose_people)
-                else people.take(2).joinToString(" · ") { it.name } + if (people.size > 2) " +${people.size - 2}" else "")
+                else people.take(2).joinToString(" · ") + if (people.size > 2) " +${people.size - 2}" else "")
             views.setTextViewText(R.id.widget_month_sync, snapshot?.let {
                 context.getString(R.string.widget_sync_time, android.text.format.DateFormat.getDateFormat(context).format(it.syncedAt) + " " +
                     android.text.format.DateFormat.getTimeFormat(context).format(it.syncedAt))
@@ -519,12 +519,19 @@ internal object MonthWidgetPrefs {
     fun getPeople(context: Context, widgetId: Int): Set<String>? =
         prefs(context).getStringSet(peopleKey(widgetId), null)?.toSet()
 
-    fun setPeople(context: Context, widgetId: Int, people: Set<String>) {
+    private fun calendarsKey(widgetId: Int) = "calendars_$widgetId"
+
+    fun getCalendars(context: Context, widgetId: Int): Set<String> =
+        prefs(context).getStringSet(calendarsKey(widgetId), null)?.toSet().orEmpty()
+
+    // calendars == null keeps the stored calendar selection.
+    fun setPeople(context: Context, widgetId: Int, people: Set<String>, calendars: Set<String>? = null) {
         synchronized(MonthWidgetStore) {
             synchronized(this) {
                 val preferences = prefs(context)
                 preferences.edit()
                     .putStringSet(peopleKey(widgetId), people.toSet())
+                    .apply { if (calendars != null) putStringSet(calendarsKey(widgetId), calendars.toSet()) }
                     .putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
                     .remove(cacheMonthOffsetKey(widgetId))
                     .remove(cachePayloadKey(widgetId))

@@ -45,6 +45,9 @@ internal data class MonthWidgetSnapshot(
     val people: List<MonthWidgetPerson>,
     val entries: List<MonthWidgetEntry>,
     val syncedAt: Long,
+    // Nullable: snapshots persisted by older versions lack these fields.
+    val selectedCalendars: List<String>? = emptyList(),
+    val calendarNames: List<String>? = emptyList(),
 )
 
 internal object MonthWidgetStore {
@@ -66,7 +69,8 @@ internal object MonthWidgetStore {
         snapshot.takeIf {
             it.owner == owner(context) && it.month == month.toString() &&
                 it.zone == ZoneId.systemDefault().id &&
-                it.selectedPeople.toSet() == MonthWidgetPrefs.getPeople(context, widgetId)
+                it.selectedPeople.toSet() == MonthWidgetPrefs.getPeople(context, widgetId) &&
+                it.selectedCalendars.orEmpty().toSet() == MonthWidgetPrefs.getCalendars(context, widgetId)
         }
     }.getOrNull()
 
@@ -106,14 +110,28 @@ internal object MonthWidgetStore {
         for (event in events.filter { it.visibility == "full" || it.visibility == "title" }.distinctBy { it.id }) {
             attendees[event.id] = api.getEventAttendees(event.id).requireData()
         }
-        val entries = projectMonthWidgetEntries(events, selected, attendees, calendars)
+        val personEntries = projectMonthWidgetEntries(events, selected, attendees, calendars)
+        val requestedCalendars = MonthWidgetPrefs.getCalendars(context, widgetId)
+        val allCalendars = if (requestedCalendars.isEmpty()) emptyList() else api.getCalendars().requireData()
+        val chosenCalendars = allCalendars.filter { it.id in requestedCalendars && it.deleted_at == null }
+        val calendarEntries = chosenCalendars.flatMap { calendar ->
+            api.getEvents(calendar.id, gridStart.atStartOfDay(zone).toInstant().toString(),
+                gridStart.plusDays(42).atStartOfDay(zone).toInstant().toString()).requireData()
+                .filter { it.deleted_at == null && it.status != "cancelled" }
+                .map { MonthWidgetEntry(it.id, it.title, Instant.parse(it.start_at).toString(), Instant.parse(it.end_at).toString(),
+                    it.all_day, calendar.color, false, "", false) }
+        }
+        val seen = personEntries.mapTo(mutableSetOf()) { it.id to it.start }
+        val entries = personEntries + calendarEntries.filter { seen.add(it.id to it.start) }
         val snapshot = MonthWidgetSnapshot(ownerAtStart, month.toString(), zone.id, selected.map { it.id },
-            selected.map { MonthWidgetPerson(it.id, it.display_name) }, entries, System.currentTimeMillis())
+            selected.map { MonthWidgetPerson(it.id, it.display_name) }, entries, System.currentTimeMillis(),
+            chosenCalendars.map { it.id }, chosenCalendars.map { it.name })
         currentCoroutineContext().ensureActive()
         synchronized(this) {
             if (owner(context) != ownerAtStart || MonthWidgetPrefs.getSelectionVersion(context, widgetId) != version) return false
-            if (MonthWidgetPrefs.getPeople(context, widgetId) != selected.map { it.id }.toSet()) {
-                MonthWidgetPrefs.setPeople(context, widgetId, selected.map { it.id }.toSet())
+            if (MonthWidgetPrefs.getPeople(context, widgetId) != selected.map { it.id }.toSet() ||
+                MonthWidgetPrefs.getCalendars(context, widgetId) != chosenCalendars.map { it.id }.toSet()) {
+                MonthWidgetPrefs.setPeople(context, widgetId, selected.map { it.id }.toSet(), chosenCalendars.map { it.id }.toSet())
             }
             preferences(context).edit().putString("snapshot_$widgetId", gson.toJson(snapshot)).commit()
         }
