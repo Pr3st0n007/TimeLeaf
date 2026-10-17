@@ -18,7 +18,9 @@ function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
 type EventWithReminderOffsets = repo.DbEvent & { reminder_offsets: number[] };
 
 async function withReminderOffsets(event: repo.DbEvent, userId: string): Promise<EventWithReminderOffsets> {
-  return { ...event, reminder_offsets: await repo.listEventReminderOffsets(event.id, userId) };
+  const [projected] = await projectEvents([event], userId);
+  if (!projected) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
+  return projected;
 }
 
 export async function assertEventEdit(event: repo.DbEvent, userId: string) {
@@ -49,6 +51,7 @@ export async function projectEvents(events: repo.DbEvent[], userId: string) {
       version: 1, created_at: event.start_at, updated_at: event.updated_at, deleted_at: event.deleted_at,
     };
     result.push({ ...projected, can_edit: access.canEdit, visibility: access.visibility,
+      can_manage_permissions: access.canManagePermissions,
       private_note: access.private_note, response_status: access.response_status,
       reminder_offsets: access.visibility === 'full' ? access.reminder_offsets : [],
     });

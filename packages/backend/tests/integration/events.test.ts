@@ -50,6 +50,10 @@ describe('Events', () => {
     });
     expect(create.statusCode).toBe(201);
     const createdEvent = JSON.parse(create.body).data;
+    expect(createdEvent.visibility).toBe('full');
+    expect(createdEvent.can_edit).toBe(true);
+    expect(createdEvent.can_manage_permissions).toBe(true);
+    expect(createdEvent.private_note).toBe('');
     expect(createdEvent.label_color).toBe('#FF6B6B');
     expect(createdEvent.url).toBe('https://example.com/meeting');
 
@@ -65,6 +69,8 @@ describe('Events', () => {
     });
     expect(update.statusCode).toBe(200);
     const updatedEvent = JSON.parse(update.body).data;
+    expect(updatedEvent.visibility).toBe('full');
+    expect(updatedEvent.can_edit).toBe(true);
     expect(updatedEvent.label_color).toBe('#1188EE');
     expect(updatedEvent.url).toBe('https://example.com/updated');
   });

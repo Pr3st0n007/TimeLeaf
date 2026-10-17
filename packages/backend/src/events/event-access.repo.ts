@@ -18,7 +18,7 @@ interface AccessRow {
 
 export async function eventAccess(userId: string, events: DbEvent[], includeManaged = true) {
   const sql = getDb();
-  if (events.length === 0) return new Map<string, ReturnType<typeof resolveEventAccess> & { private_note: string; response_status: string | null; reminder_offsets: number[] }>();
+  if (events.length === 0) return new Map<string, ReturnType<typeof resolveEventAccess> & { private_note: string; response_status: string | null; reminder_offsets: number[]; canManagePermissions: boolean }>();
   const rows = await sql<AccessRow[]>`
     SELECT e.id, e.created_by = ${userId} AS organizer,
       COALESCE(ep.can_edit, FALSE) AS editor,
@@ -61,6 +61,7 @@ export async function eventAccess(userId: string, events: DbEvent[], includeMana
       ceiling: row.ceiling ?? undefined,
     }),
     private_note: row.private_note ?? '', response_status: row.response_status, reminder_offsets: row.reminder_offsets,
+    canManagePermissions: row.organizer || row.profile_manager,
   }]));
 }
 

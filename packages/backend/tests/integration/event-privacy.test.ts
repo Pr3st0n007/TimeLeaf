@@ -40,7 +40,7 @@ describe('Event privacy and personal views', () => {
     expect((await call(participant.token, 'POST', `/people/${participant.id}/managers`, { manager_id: guardian.id })).statusCode).toBe(200);
     const calendar = (await call(organizer.token, 'POST', '/calendars', { name: 'Team', group_id: team.id })).json().data;
     const created = await event(organizer.token, calendar.id, [participant.id]);
-    expect((await call(guardian.token, 'GET', `/events/${created.id}`)).json().data).toMatchObject({ visibility: 'full', can_edit: false });
+    expect((await call(guardian.token, 'GET', `/events/${created.id}`)).json().data).toMatchObject({ visibility: 'full', can_edit: false, can_manage_permissions: false });
     expect((await call(guardian.token, 'PATCH', `/events/${created.id}`, { version: 1, title: 'Hijack' })).statusCode).toBe(403);
     expect((await call(guardian.token, 'PATCH', `/events/${created.id}/attendees/${participant.id}`, { response_status: 'accepted' })).statusCode).toBe(200);
     expect((await call(guardian.token, 'GET', `/events/${created.id}/attendees`)).json().data).toEqual([

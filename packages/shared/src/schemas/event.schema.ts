@@ -37,6 +37,7 @@ export const EventSchema = z.object({
   pinned: z.boolean().default(false),
   participants_visible: z.boolean().default(false),
   can_edit: z.boolean().optional(),
+  can_manage_permissions: z.boolean().optional(),
   visibility: z.enum(['busy', 'title', 'full']).optional(),
   response_status: z.enum(['accepted', 'declined', 'tentative', 'pending']).nullable().optional(),
   private_note: z.string().optional(),
