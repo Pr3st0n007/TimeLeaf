@@ -14,6 +14,7 @@ function resolveApiBase(): string {
 }
 
 function payloadString(payload: SsePayload, ...keys: string[]): string | undefined {
+  if (!payload) return undefined;
   for (const key of keys) {
     const value = payload[key];
     if (typeof value === "string") return value;
@@ -69,6 +70,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       switch (type) {
         case "calendar_event_updated":
           queryClient.invalidateQueries({ queryKey: ["events"] });
+          queryClient.invalidateQueries({ queryKey: ["event"] });
+          queryClient.invalidateQueries({ queryKey: ["event-attendees"] });
+          queryClient.invalidateQueries({ queryKey: ["event-permissions"] });
+          invalidateEventComments();
+          invalidateReactions();
           break;
         case "task_updated":
           queryClient.invalidateQueries({ queryKey: ["tasks"] });
@@ -89,6 +95,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           break;
         case "calendar_deleted":
         case "membership_changed":
+          queryClient.invalidateQueries({ queryKey: ["people"] });
+          queryClient.invalidateQueries({ queryKey: ["groups"] });
+          queryClient.invalidateQueries({ queryKey: ["event"] });
           invalidateCalendars();
           queryClient.invalidateQueries({ queryKey: ["events"] });
           queryClient.invalidateQueries({ queryKey: ["tasks"] });

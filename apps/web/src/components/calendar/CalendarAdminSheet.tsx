@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import { useI18n } from '@/lib/useI18n';
+import type { Visibility } from '@timeleaf/shared';
+import { visibilityLabels } from '../settings/PeopleSettings';
 
 const USER_SEARCH_DEBOUNCE_MS = 250;
 
@@ -18,7 +20,9 @@ interface Calendar {
   id: string;
   name: string;
   color: string;
-  owner_id: string;
+  owner_id: string | null;
+  group_id?: string | null;
+  default_visibility?: Visibility;
   role?: 'owner' | 'member';
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
@@ -46,6 +50,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   const currentUserId = useAuthStore((state) => state.user?.id ?? null);
   const [name, setName] = useState(calendar.name);
   const [color, setColor] = useState(calendar.color);
+  const [defaultVisibility, setDefaultVisibility] = useState<Visibility>(calendar.default_visibility ?? 'full');
   const [defaultDuration, setDefaultDuration] = useState(calendar.default_event_duration_minutes ?? 60);
   const [defaultStartHour, setDefaultStartHour] = useState(calendar.default_event_start_hour ?? 12);
   const [inviteQuery, setInviteQuery] = useState('');
@@ -71,7 +76,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
     () => (currentUserId ? members.find((member) => member.user_id === currentUserId) : undefined),
     [currentUserId, members],
   );
-  const isOwner = currentMember?.role === 'owner' && !!currentMember.accepted_at;
+  const isOwner = calendar.role === 'owner' || (currentMember?.role === 'owner' && !!currentMember.accepted_at);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedInviteQuery(inviteQuery.trim()), USER_SEARCH_DEBOUNCE_MS);
@@ -124,8 +129,11 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   }, [inviteOpen, inviteCandidates]);
 
   const updateMut = useMutation({
-    mutationFn: (data: { name: string; color: string; default_event_duration_minutes: number; default_event_start_hour: number }) =>
-      getApiClient().patch(`/api/v1/calendars/${calendar.id}`, data),
+    mutationFn: async (data: { name: string; color: string; default_event_duration_minutes: number; default_event_start_hour: number }) => {
+      const response = await getApiClient().patch(`/api/v1/calendars/${calendar.id}`, { ...data, default_visibility: defaultVisibility });
+      if (response.error) throw new Error(response.error.message);
+      return response;
+    },
     onSuccess: () => {
       setSuccess(tr('calendarAdmin.saveChanges'));
       queryClient.invalidateQueries({ queryKey: ['calendars'] });
@@ -454,6 +462,11 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
             </div>
           </div>
 
+          <label className="flex flex-col gap-1 text-xs text-gray-600">Default visibility for members
+            <select aria-label="Calendar default visibility" disabled={!isOwner} value={defaultVisibility} onChange={(event) => setDefaultVisibility(event.target.value as Visibility)} className="rounded border border-gray-300 px-3 py-2 text-sm">
+              {Object.entries(visibilityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
           {!isOwner && currentMember?.accepted_at && (
             <div className="pt-4 border-t border-gray-200">
               <button
