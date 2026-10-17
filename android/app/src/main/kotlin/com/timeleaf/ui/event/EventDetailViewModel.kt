@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.timeleaf.data.repository.toEntity
+import retrofit2.HttpException
 
 /**
  * State + actions for [EventDetailScreen]. Loads the event from local Room
@@ -62,15 +64,30 @@ class EventDetailViewModel @Inject constructor(
 
     init {
         if (eventId.isNotBlank()) {
-            viewModelScope.launch { loadEvent() }
+            viewModelScope.launch {
+                loadEvent()
+                if (_event.value?.visibility == "full") {
+                    loadAttachments()
+                    commentsRepository.loadInitial(eventId)
+                    reactionsRepository.loadInitial(eventId)
+                }
+            }
+            viewModelScope.launch { eventDao.observeEvent(eventId).collect { _event.value = it?.toDomain() } }
             viewModelScope.launch { loadMe() }
-            viewModelScope.launch { loadAttachments() }
-            viewModelScope.launch { commentsRepository.loadInitial(eventId) }
-            viewModelScope.launch { reactionsRepository.loadInitial(eventId) }
         }
     }
 
     private suspend fun loadEvent() {
+        try {
+            api.getEvent(eventId).data?.let { eventDao.upsert(it.toEntity()) }
+        } catch (failure: HttpException) {
+            if (failure.code() == 404 || failure.code() == 403) {
+                eventDao.delete(eventId)
+                _event.value = null
+                return
+            }
+        } catch (_: java.io.IOException) {
+        }
         runCatching { eventDao.getEventById(eventId) }.getOrNull()?.let { entity ->
             _event.value = entity.toDomain()
         }
@@ -107,6 +124,7 @@ class EventDetailViewModel @Inject constructor(
     }
 
     fun send(body: String) {
+        if (_event.value?.visibility != "full") return
         val author = _currentUserId.value ?: return
         val trimmed = body.trim()
         if (trimmed.isEmpty()) return
@@ -114,6 +132,7 @@ class EventDetailViewModel @Inject constructor(
     }
 
     fun edit(commentId: String, body: String) {
+        if (_event.value?.visibility != "full") return
         val trimmed = body.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch { commentsRepository.update(eventId, commentId, trimmed) }
@@ -130,6 +149,7 @@ class EventDetailViewModel @Inject constructor(
      * issue a request without an author.
      */
     fun toggleReaction(emoji: String) {
+        if (_event.value?.visibility != "full") return
         val viewer = _currentUserId.value ?: return
         val trimmed = emoji.trim()
         if (trimmed.isEmpty() || trimmed.length > 16) return
@@ -166,4 +186,6 @@ private fun com.timeleaf.data.db.entity.EventEntity.toDomain(): Event = Event(
     syncedAt = syncedAt,
     isDirty = isDirty,
     occurrenceStartAt = null,
+    canEdit = canEdit,
+    visibility = visibility,
 )

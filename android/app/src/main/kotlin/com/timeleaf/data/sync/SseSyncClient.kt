@@ -66,6 +66,7 @@ interface SseRemoteSink {
     suspend fun applyRemoteCommentDelete(eventId: String, commentId: String)
     suspend fun applyRemoteReactionChanged(eventId: String, aggregates: List<EventReactionAggregateDto>)
     suspend fun pullAll(force: Boolean)
+    suspend fun reloadEventDiscussion(eventId: String) { pullAll(force = false) }
 }
 
 /**
@@ -248,6 +249,11 @@ class SseSyncClient internal constructor(
             return
         }
         val type = payload.get("type")?.asString ?: return
+        val invalidation = payload.getAsJsonObject("payload")
+        if (invalidation?.get("action")?.asString == "invalidate" && type in listOf(TYPE_COMMENT_UPSERTED, TYPE_COMMENT_DELETED, TYPE_REACTION_CHANGED)) {
+            invalidation.get("event_id")?.asString?.let { sink.reloadEventDiscussion(it) }
+            return
+        }
         when (type) {
             TYPE_CONNECTED -> return
             TYPE_CALENDAR_EVENT_UPDATED ->
@@ -274,6 +280,10 @@ class SseSyncClient internal constructor(
 
     private suspend fun handleEventPayload(payload: JsonObject?) {
         if (payload == null) return
+        if (payload.get("action")?.asString == "invalidate") {
+            sink.pullAll(force = false)
+            return
+        }
         if (payload.get("action")?.asString == "deleted") {
             val id = payload.get("event_id")?.asString ?: return
             sink.applyRemoteEventDelete(id)

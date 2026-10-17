@@ -29,6 +29,8 @@ data class Event(
      * Matches the server's `occurrence_start` query param.
      */
     val occurrenceStartAt: Instant? = null,
+    val canEdit: Boolean = false,
+    val visibility: String = "full",
 )
 
 enum class EventStatus { CONFIRMED, TENTATIVE, CANCELLED }

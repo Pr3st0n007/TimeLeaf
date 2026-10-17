@@ -114,6 +114,8 @@ class EventRepository @Inject constructor(
                     parentEventId = dto.parent_event_id,
                     reminderOffsets = dto.reminder_offsets ?: emptyList(),
                     pinned = dto.pinned,
+                    canEdit = dto.can_edit,
+                    visibility = dto.visibility,
                     status = dto.status,
                     version = dto.version,
                     syncedAt = now,
@@ -187,6 +189,7 @@ class EventRepository @Inject constructor(
         url: String?,
         recurrenceRule: String?,
     ) {
+        check(existing.canEdit || existing.syncedAt == null) { "Event is read-only" }
         if (existing.syncedAt == null && existing.isDirty) {
             val response = api.createEvent(
                 mapOf(
@@ -241,6 +244,7 @@ class EventRepository @Inject constructor(
     }
 
     suspend fun deleteEvent(existing: Event) {
+        check(existing.canEdit || existing.syncedAt == null) { "Event is read-only" }
         if (existing.syncedAt == null && existing.isDirty) {
             eventDao.delete(existing.id)
             return
@@ -278,9 +282,17 @@ class EventRepository @Inject constructor(
         isDeleted = false,
         createdAt = Instant.parse(created_at),
         updatedAt = Instant.parse(updated_at),
+        canEdit = can_edit,
+        visibility = visibility,
     )
 
     suspend fun getEvent(id: String): Event? = eventDao.getEventById(id)?.toDomain()
+
+    suspend fun eventsForPeople(personIds: Set<String>, from: Instant, to: Instant, match: String): List<Event> {
+        val response = api.getPeopleEvents(personIds.sorted().joinToString(","), from.toString(), to.toString(), match)
+        check(response.error == null) { response.error?.message ?: "Could not load events" }
+        return response.data.orEmpty().map { it.toEntity(Instant.now(), false).toDomain() }
+    }
 
     /**
      * Offline-first create. Writes the event with `isDirty=true` locally,
@@ -314,6 +326,7 @@ class EventRepository @Inject constructor(
             isDirty = true,
             createdAt = now,
             updatedAt = now,
+            canEdit = true,
         )
         eventDao.upsert(entity)
         reminderScheduler.schedule(entity, now)
@@ -354,6 +367,7 @@ class EventRepository @Inject constructor(
         occurrenceStart: Instant? = null,
     ) {
         val existing = eventDao.getEventById(eventId) ?: return
+        check(existing.canEdit || existing.syncedAt == null) { "Event is read-only" }
         val now = Instant.now()
         val staged = existing.copy(
             calendarId = draft.calendarId,
@@ -411,6 +425,7 @@ class EventRepository @Inject constructor(
         occurrenceStart: Instant? = null,
     ) {
         val existing = eventDao.getEventById(eventId) ?: return
+        check(existing.canEdit || existing.syncedAt == null) { "Event is read-only" }
         eventDao.upsert(existing.copy(
             isDeleted = true,
             isDirty = true,
@@ -457,6 +472,8 @@ class EventRepository @Inject constructor(
         syncedAt = syncedAt,
         isDirty = isDirty,
         occurrenceStartAt = null,
+        canEdit = canEdit,
+        visibility = visibility,
     )
 
     private fun parseInstant(value: String?, fallback: Instant = Instant.now()): Instant {

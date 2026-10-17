@@ -196,7 +196,7 @@ class ProfileViewModelTest {
         }
     }
 
-    private class FakeApi : TimeLeafApi {
+    private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
         val calls = mutableListOf<UpdateUserRequest>()
         var shouldThrow = false
         var nextUser: UserDto? = null

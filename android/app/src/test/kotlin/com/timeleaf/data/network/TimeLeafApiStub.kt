@@ -1,0 +1,25 @@
+package com.timeleaf.data.network
+
+abstract class TimeLeafApiStub : TimeLeafApi {
+    override suspend fun getPeople(): ApiResponse<List<PersonDto>> = error("Unexpected people request")
+    override suspend fun createPerson(body: Map<String, String>): ApiResponse<PersonDto> = error("Unexpected profile creation")
+    override suspend fun getGroups(): ApiResponse<List<GroupDto>> = error("Unexpected groups request")
+    override suspend fun createGroup(body: Map<String, String>): ApiResponse<GroupDto> = error("Unexpected group creation")
+    override suspend fun getGroupMembers(id: String): ApiResponse<List<GroupMemberDto>> = error("Unexpected group members request")
+    override suspend fun addGroupMember(id: String, body: Map<String, String>): ApiResponse<GroupMemberDto> = error("Unexpected group invitation")
+    override suspend fun changeGroupRole(id: String, memberId: String, body: Map<String, String>): ApiResponse<Map<String, String>> = error("Unexpected group role change")
+    override suspend fun removeGroupMember(id: String, memberId: String): ApiResponse<Map<String, String>> = error("Unexpected group removal")
+    override suspend fun respondGroup(id: String, body: Map<String, Boolean>): ApiResponse<Map<String, String>> = error("Unexpected group response")
+    override suspend fun getPersonShares(id: String): ApiResponse<List<PersonShareDto>> = error("Unexpected shares request")
+    override suspend fun setPersonShare(id: String, body: Map<String, String>): ApiResponse<PersonShareDto> = error("Unexpected share update")
+    override suspend fun activatePerson(id: String, body: Map<String, String>): ApiResponse<Map<String, String>> = error("Unexpected activation")
+    override suspend fun addPersonManager(id: String, body: Map<String, String>): ApiResponse<Map<String, String>> = error("Unexpected manager grant")
+    override suspend fun getPeopleEvents(personIds: String, start: String, end: String, match: String): ApiResponse<List<EventDto>> = error("Unexpected people events request")
+    override suspend fun getEvent(id: String): ApiResponse<EventDto> = error("Unexpected event request")
+    override suspend fun getEventAttendees(id: String): ApiResponse<List<EventAttendeeDto>> = error("Unexpected attendees request")
+    override suspend fun inviteEventPerson(id: String, body: Map<String, String>): ApiResponse<EventAttendeeDto> = error("Unexpected event invitation")
+    override suspend fun respondEvent(id: String, personId: String, body: Map<String, String>): ApiResponse<EventAttendeeDto> = error("Unexpected event response")
+    override suspend fun getEventPermissions(id: String): ApiResponse<List<EventPermissionDto>> = error("Unexpected permissions request")
+    override suspend fun setEventPermission(id: String, body: Map<String, Any?>): ApiResponse<EventPermissionDto> = error("Unexpected permission update")
+    override suspend fun setEventNote(id: String, body: Map<String, String>): ApiResponse<Map<String, String>> = error("Unexpected note update")
+}

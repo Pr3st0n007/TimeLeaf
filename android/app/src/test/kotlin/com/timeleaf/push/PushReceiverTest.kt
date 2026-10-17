@@ -77,10 +77,13 @@ private class FakeNotificationDao : NotificationDao {
     override suspend fun markRead(id: String, readAt: Long, dirty: Boolean): Int = 0
     override suspend fun markAllRead(readAt: Long, dirty: Boolean): Int = 0
     override suspend fun clearDirty(id: String) {}
+    override suspend fun removeHiddenEventNotifications(visibleIds: List<String>) {
+        upserts.removeAll { it.eventId != null && it.id !in visibleIds }
+    }
 }
 
 @Suppress("RedundantSuspendModifier")
-private class FakeApi : TimeLeafApi {
+private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
     val pushDeviceUpserts = mutableListOf<PushDeviceUpsertRequest>()
     override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = error("nyi")
     override suspend fun login(request: com.timeleaf.data.network.LoginRequest) = error("nyi")

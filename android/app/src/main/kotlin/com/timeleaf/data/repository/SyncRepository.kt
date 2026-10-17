@@ -48,6 +48,7 @@ class SyncRepository @Inject constructor(
     private val reminderScheduler: ReminderScheduler,
     private val commentsRepository: CommentsRepository,
     private val reactionsRepository: ReactionsRepository,
+    private val notificationRepository: NotificationRepository,
 ) : SseRemoteSink {
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -137,6 +138,14 @@ class SyncRepository @Inject constructor(
         val response = api.getChanges(cursor)
         val changes = response.data ?: return
 
+        if (changes.event_snapshot) {
+            val visibleIds = changes.events.filter { it.deleted_at == null }.map { it.id }.toSet()
+            eventDao.getSyncedEvents().filter { it.id !in visibleIds }.forEach {
+                reminderScheduler.cancel(it.id, it.reminderOffsets)
+                eventDao.delete(it.id)
+            }
+        }
+
         applyCalendarChanges(changes.calendars)
         runCatching { api.getCalendars().data ?: emptyList() }
             .onSuccess { reconcileCalendarSnapshot(it) }
@@ -149,7 +158,10 @@ class SyncRepository @Inject constructor(
         deletedEvents
             .filter { it.id !in dirtyEventIds }
             .forEach { eventDao.delete(it.id) }
-        val activeEntities = activeEvents.filter { it.id !in dirtyEventIds }.map { it.toEntity() }
+        val activeEntities = activeEvents.filter { !it.can_edit || it.id !in dirtyEventIds }.map { it.toEntity() }
+        activeEntities.filter { it.visibility != "full" }.forEach { redacted ->
+            eventDao.getEventById(redacted.id)?.let { previous -> reminderScheduler.cancel(previous.id, previous.reminderOffsets) }
+        }
         if (activeEntities.isNotEmpty()) {
             eventDao.upsertAll(activeEntities)
         }
@@ -188,6 +200,7 @@ class SyncRepository @Inject constructor(
             reminderScheduler.scheduleTaskReminders(activeTaskEntities)
         }
 
+        notificationRepository.sync()
         prefs.edit().putString(KEY_CURSOR, Instant.now().toString()).apply()
 
         // After every pull the upcoming-7-day window is re-armed so newly
@@ -262,6 +275,11 @@ class SyncRepository @Inject constructor(
         pullAll(force = false)
     }
 
+    override suspend fun reloadEventDiscussion(eventId: String) {
+        commentsRepository.loadInitial(eventId)
+        reactionsRepository.loadInitial(eventId)
+    }
+
     override suspend fun applyRemoteCommentUpsert(
         eventId: String,
         dto: com.timeleaf.data.network.EventCommentDto,
@@ -312,6 +330,8 @@ internal fun EventDto.toEntity(): EventEntity {
         syncedAt = now,
         createdAt = parseInstant(created_at, now),
         updatedAt = parseInstant(updated_at, now),
+        canEdit = can_edit,
+        visibility = visibility,
     )
 }
 

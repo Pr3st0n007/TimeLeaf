@@ -43,4 +43,6 @@ data class EventEntity(
     val pendingOccurrenceStart: Instant? = null,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val canEdit: Boolean = false,
+    val visibility: String = "full",
 )

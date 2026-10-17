@@ -7,7 +7,7 @@ import java.time.Instant
 @Entity(tableName = "calendars")
 data class CalendarEntity(
     @PrimaryKey val id: String,
-    val ownerId: String,
+    val ownerId: String?,
     val name: String,
     val color: String,
     val description: String?,

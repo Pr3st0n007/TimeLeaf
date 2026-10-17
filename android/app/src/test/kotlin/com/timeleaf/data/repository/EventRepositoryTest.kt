@@ -203,6 +203,15 @@ class EventRepositoryTest {
         status = EventStatus.CONFIRMED,
     )
 
+    @Test
+    fun `read-only events cannot be staged for editing or deletion`() = runTest {
+        val readOnly = entity("readonly").copy(canEdit = false, visibility = "busy")
+        dao.storage[readOnly.id] = readOnly
+        assertTrue(runCatching { repo.updateEvent(readOnly.id, draft(title = "Forbidden")) }.exceptionOrNull() is IllegalStateException)
+        assertTrue(runCatching { repo.deleteEvent(readOnly.id) }.exceptionOrNull() is IllegalStateException)
+        assertEquals(readOnly, dao.storage[readOnly.id])
+    }
+
     private fun entity(
         id: String,
         version: Int = 1,
@@ -233,6 +242,7 @@ class EventRepositoryTest {
         pendingOccurrenceStart = null,
         createdAt = Instant.parse("2026-05-13T00:00:00Z"),
         updatedAt = Instant.parse("2026-05-13T00:00:00Z"),
+        canEdit = true,
     )
 
     private fun eventDto(id: String, title: String, version: Int) = EventDto(
@@ -279,6 +289,10 @@ private class FakeEventDao : EventDao {
     override suspend fun getEventById(id: String): EventEntity? =
         storage[id]?.takeUnless { it.isDeleted }
 
+    override fun observeEvent(id: String): Flow<EventEntity?> = flowOf(storage[id]?.takeUnless { it.isDeleted })
+
+    override suspend fun getSyncedEvents(): List<EventEntity> = storage.values.filter { it.syncedAt != null }
+
     override suspend fun getDirtyEvents(): List<EventEntity> = storage.values.filter { it.isDirty }
 
     override suspend fun upsert(event: EventEntity) { storage[event.id] = event }
@@ -296,7 +310,7 @@ private class FakeEventDao : EventDao {
     override suspend fun deleteByIds(ids: List<String>) { ids.forEach { storage.remove(it) } }
 }
 
-private class FakeEventApi : TimeLeafApi {
+private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     var createResponse: ApiResponse<EventDto> = ApiResponse(null, ApiError("X", "x", null))
     var updateResponse: ApiResponse<EventDto> = ApiResponse(null, ApiError("X", "x", null))
     var failCreate = false

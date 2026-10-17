@@ -42,8 +42,14 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE id = :id AND isDeleted = 0")
     suspend fun getEventById(id: String): EventEntity?
 
+    @Query("SELECT * FROM events WHERE id = :id AND isDeleted = 0")
+    fun observeEvent(id: String): Flow<EventEntity?>
+
     @Query("SELECT * FROM events WHERE isDirty = 1")
     suspend fun getDirtyEvents(): List<EventEntity>
+
+    @Query("SELECT * FROM events WHERE syncedAt IS NOT NULL")
+    suspend fun getSyncedEvents(): List<EventEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(event: EventEntity)

@@ -114,6 +114,8 @@ fun EventDetailScreen(
     val attachments by viewModel.attachments.collectAsState()
     val attachmentsLoading by viewModel.attachmentsLoading.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+    var showCollaboration by remember { mutableStateOf(false) }
+    if (showCollaboration) EventCollaborationDialog(eventId = eventId, onDismiss = { showCollaboration = false })
 
     LaunchedEffect(state.error) {
         val error = state.error
@@ -151,7 +153,7 @@ fun EventDetailScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             CommentInputBar(
-                enabled = currentUserId != null,
+                enabled = currentUserId != null && event?.visibility == "full",
                 onSend = { viewModel.send(it) },
             )
         },
@@ -171,6 +173,8 @@ fun EventDetailScreen(
                     .weight(0.5f, false),
             )
             HorizontalDivider(color = Divider)
+            if (event != null) TextButton(onClick = { showCollaboration = true }) { Text("Participation and privacy") }
+            if (event?.visibility == "full") {
             ReactionsBar(
                 aggregates = reactionsState.aggregates,
                 enabled = currentUserId != null,
@@ -189,6 +193,7 @@ fun EventDetailScreen(
                     .weight(1f)
                     .fillMaxWidth(),
             )
+            }
         }
     }
 }
