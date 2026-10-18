@@ -171,9 +171,7 @@ internal fun layoutDayEvents(
 /** True iff [event] is all-day and intersects [day] in the given [zone]. */
 internal fun isAllDayOnDay(event: Event, day: LocalDate, zone: ZoneId): Boolean {
     if (!event.allDay) return false
-    val dayStart = day.atStartOfDay(zone).toInstant()
-    val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant()
-    return event.endAt.isAfter(dayStart) && event.startAt.isBefore(dayEnd)
+    return event.occursOn(day, zone)
 }
 
 /** Weeks since [WEEK_EPOCH] for a date, treating Monday as the start of week. */
@@ -212,7 +210,7 @@ fun WeekView(
     onTaskClick: (Task) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
 ) {
-    val zone = remember { ZoneId.systemDefault() }
+    val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     // Anchored bidirectional pager: 0..Int.MAX_VALUE, with the centre page
     // representing the week containing [currentDate].
     val basePage = remember { Int.MAX_VALUE / 2 }
@@ -372,7 +370,7 @@ private fun AllDayStrip(
 ) {
     val spans = remember(days, events, zone) {
         layoutCalendarSpans(events.filter { it.allDay || eventSpansDays(it.startAt, it.endAt, zone) },
-            days.first(), 7, zone, Event::startAt, Event::endAt, Event::pinned)
+            days.first(), 7, zone, Event::startAt, Event::endAt, Event::pinned, allDay = Event::allDay)
     }
     var overflowDay by remember { mutableStateOf<LocalDate?>(null) }
     val tasksByDay = remember(days, tasks) {

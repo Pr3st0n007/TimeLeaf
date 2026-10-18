@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.repository.toApiError
 import com.timeleaf.ui.uiDeps
@@ -58,6 +59,7 @@ fun ProfileScreen(navController: NavController) {
         try {
             calendars = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars().requiredData() }
             val user = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().requiredData() }
+            UserPreferencesRepository(context).setTimezone(user.timezone, user.use_browser_timezone)
             user.let {
                 displayName = it.display_name
                 email = it.email.orEmpty()
@@ -213,6 +215,7 @@ fun ProfileScreen(navController: NavController) {
                             }
                             if (resp.data != null) {
                                 SessionStore.updateProfile(context, resp.data.display_name, resp.data.email.orEmpty())
+                                UserPreferencesRepository(context).setTimezone(resp.data.timezone, resp.data.use_browser_timezone)
                                 success = true
                             } else {
                                 error = resp.error?.message ?: "Unknown error"

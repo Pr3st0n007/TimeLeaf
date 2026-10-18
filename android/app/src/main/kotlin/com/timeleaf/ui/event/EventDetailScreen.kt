@@ -160,7 +160,7 @@ fun EventDetailScreen(
         }
     }
     if (showEditor && event?.canEdit == true) EventEditorDialog(
-        initialDate = event!!.startAt.atZone(ZoneId.systemDefault()).toLocalDate(),
+        initialDate = event!!.startAt.atZone(if (event!!.allDay) java.time.ZoneOffset.UTC else com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()).toLocalDate(),
         existingEvent = event,
         onDismiss = { showEditor = false },
         onSaved = { showEditor = false; viewModel.reload() },
@@ -817,14 +817,17 @@ private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", L
 private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM. HH:mm", Locale.getDefault())
 private val RANGE_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d. MMM, HH:mm", Locale.getDefault())
 
+@Composable
 private fun formatTimestamp(at: Instant): String {
-    val zoned = at.atZone(ZoneId.systemDefault())
-    val today = Instant.now().atZone(ZoneId.systemDefault()).toLocalDate()
+    val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
+    val zoned = at.atZone(zone)
+    val today = Instant.now().atZone(zone).toLocalDate()
     return if (zoned.toLocalDate() == today) TIME_FMT.format(zoned) else DATE_FMT.format(zoned)
 }
 
+@Composable
 private fun formatRange(start: Instant, end: Instant, allDay: Boolean): String {
-    val zoneId = ZoneId.systemDefault()
+    val zoneId = if (allDay) java.time.ZoneOffset.UTC else com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     val s = start.atZone(zoneId)
     val e = end.atZone(zoneId)
     if (allDay) {

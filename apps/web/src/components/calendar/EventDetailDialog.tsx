@@ -227,7 +227,7 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
 
   const eventColor = event.label_color ?? calendar?.color ?? '#2E6F40';
   const whenLabel = event.all_day
-    ? `${formatDate(event.start_at, fmtOpts)} – ${formatDate(new Date(new Date(event.end_at).getTime() - 1), fmtOpts)} (all day)`
+    ? `${formatDate(event.start_at, { ...fmtOpts, tz: 'UTC' })} – ${formatDate(new Date(new Date(event.end_at).getTime() - 1), { ...fmtOpts, tz: 'UTC' })} (all day)`
     : `${formatDateTime(event.start_at, fmtOpts)} – ${formatDateTime(event.end_at, fmtOpts)}`;
 
   if (eventQuery.isPending || eventQuery.isError) return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"><div role="dialog" aria-label="Event details" className="w-full max-w-lg rounded-lg bg-white p-6"><p role={eventQuery.isError ? 'alert' : 'status'}>{eventQuery.error?.message ?? 'Loading event...'}</p><button type="button" onClick={onClose} className="mt-3 text-green-700">Close</button></div></div>;

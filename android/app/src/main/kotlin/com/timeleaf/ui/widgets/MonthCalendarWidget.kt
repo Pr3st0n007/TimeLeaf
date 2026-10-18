@@ -299,7 +299,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
             } ?: "")
             views.setViewVisibility(R.id.widget_month_sync, if (height < 380) android.view.View.GONE else android.view.View.VISIBLE)
             if (Build.VERSION.SDK_INT >= 31) {
-                val hasSpans = model.occurrences.any { eventSpansDays(it.start, it.end, ZoneId.systemDefault()) }
+                val hasSpans = model.occurrences.any { eventSpansDays(it.start, it.end, it.calendarZone(model.zone)) }
                 val gridHeight = if (hasSpans) (if (height >= 480) 264f else (height * 0.4f).coerceIn(144f, 216f))
                     else (height * 0.32f).coerceIn(144f, 216f)
                 views.setViewLayoutHeight(R.id.widget_month_grid, gridHeight, TypedValue.COMPLEX_UNIT_DIP)
@@ -399,9 +399,10 @@ class MonthCalendarWidget : AppWidgetProvider() {
             model.dayCells.chunked(7).forEachIndexed { weekIndex, week ->
                 val row = RemoteViews(context.packageName, R.layout.widget_month_week_row)
                 val spans = layoutCalendarSpans(
-                    model.occurrences.filter { !it.isTask && eventSpansDays(it.start, it.end, ZoneId.systemDefault()) },
-                    week.first().date, 7, ZoneId.systemDefault(), WidgetOccurrence::start, WidgetOccurrence::end,
+                    model.occurrences.filter { !it.isTask && eventSpansDays(it.start, it.end, it.calendarZone(model.zone)) },
+                    week.first().date, 7, model.zone, WidgetOccurrence::start, WidgetOccurrence::end,
                     WidgetOccurrence::pinned,
+                    allDay = { it.allDay && !it.isTask },
                 )
                 val laneCount = if (spacious && Build.VERSION.SDK_INT >= 31) 2 else 1
                 if (spans.isNotEmpty()) {
@@ -435,8 +436,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     setDot(cell, R.id.widget_day_dot_1, day.dotColors.getOrNull(0), day.pendingDots.getOrNull(0) == true)
                     setDot(cell, R.id.widget_day_dot_2, day.dotColors.getOrNull(1), day.pendingDots.getOrNull(1) == true)
                     setDot(cell, R.id.widget_day_dot_3, day.dotColors.getOrNull(2), day.pendingDots.getOrNull(2) == true)
-                    val singleCount = model.occurrences.count { it.overlaps(day.date, ZoneId.systemDefault()) &&
-                        !eventSpansDays(it.start, it.end, ZoneId.systemDefault()) }
+                    val singleCount = model.occurrences.count { it.overlaps(day.date, model.zone) &&
+                        !eventSpansDays(it.start, it.end, it.calendarZone(model.zone)) }
                     val hiddenCount = (singleCount - 3).coerceAtLeast(0) +
                         spans.count { it.lane >= laneCount && dayIndex in it.startDay until it.endDayExclusive }
                     cell.setTextViewText(R.id.widget_day_more, "+$hiddenCount")
@@ -752,8 +753,8 @@ internal object MonthWidgetDataSource {
         appWidgetId: Int,
         state: MonthWidgetState = resolveWidgetState(context, appWidgetId),
     ): MonthWidgetModel = withContext(Dispatchers.IO) {
-        val today = LocalDate.now()
-        val zone = ZoneId.systemDefault()
+        val zone = com.timeleaf.data.preferences.UserPreferencesRepository(context).prefsFlow.first().displayZone()
+        val today = LocalDate.now(zone)
 
         val monthOffset = state.monthOffset
         val currentMonth = today.withDayOfMonth(1).plusMonths(monthOffset.toLong())
@@ -765,7 +766,7 @@ internal object MonthWidgetDataSource {
 
         val gridStart = currentMonth.minusDays((currentMonth.dayOfWeek.value - 1).toLong())
 
-        val snapshot = MonthWidgetStore.read(context, appWidgetId, currentMonth)
+        val snapshot = MonthWidgetStore.read(context, appWidgetId, currentMonth, zone)
         val content = MonthWidgetPrefs.getContent(context, appWidgetId)
         val events = (if (content.includesEvents) snapshot?.entries.orEmpty() else emptyList()).map { entry ->
             WidgetOccurrence(entry.id, entry.title, Instant.parse(entry.start), Instant.parse(entry.end),
@@ -790,9 +791,9 @@ internal object MonthWidgetDataSource {
                 isCurrentMonth = date.month == currentMonth.month,
                 isToday = date == today,
                 isSelected = date == selectedDate,
-                dotColors = daily.filterNot { eventSpansDays(it.start, it.end, zone) }.take(3).map { parseCalendarColorInt(it.colorHex) },
-                pendingDots = daily.filterNot { eventSpansDays(it.start, it.end, zone) }.take(3).map { it.pending },
-                hasMore = daily.size > 3 || daily.count { eventSpansDays(it.start, it.end, zone) } > 1,
+                dotColors = daily.filterNot { eventSpansDays(it.start, it.end, it.calendarZone(zone)) }.take(3).map { parseCalendarColorInt(it.colorHex) },
+                pendingDots = daily.filterNot { eventSpansDays(it.start, it.end, it.calendarZone(zone)) }.take(3).map { it.pending },
+                hasMore = daily.size > 3 || daily.count { eventSpansDays(it.start, it.end, it.calendarZone(zone)) } > 1,
             )
         }
 
@@ -821,6 +822,7 @@ internal object MonthWidgetDataSource {
             dayCells = dayCells,
             selectedEvents = selectedEvents,
             snapshot = snapshot,
+            zone = zone,
         )
     }
 
@@ -859,6 +861,7 @@ internal data class MonthWidgetModel(
     val dayCells: List<WidgetDayCell>,
     val selectedEvents: List<WidgetDayEvent>,
     val snapshot: MonthWidgetSnapshot?,
+    val zone: ZoneId = ZoneId.systemDefault(),
 )
 
 internal data class WidgetDayCell(
@@ -885,9 +888,13 @@ internal data class WidgetOccurrence(
     val pinned: Boolean = false,
 )
 
+private fun WidgetOccurrence.calendarZone(zone: ZoneId): ZoneId =
+    if (allDay && !isTask) java.time.ZoneOffset.UTC else zone
+
 private fun WidgetOccurrence.overlaps(day: LocalDate, zone: ZoneId): Boolean {
-    val startDate = start.atZone(zone).toLocalDate()
-    val endDate = inclusiveEndDate(zone)
+    val eventZone = calendarZone(zone)
+    val startDate = start.atZone(eventZone).toLocalDate()
+    val endDate = inclusiveEndDate(eventZone)
     return !day.isBefore(startDate) && !day.isAfter(endDate)
 }
 

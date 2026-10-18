@@ -72,7 +72,8 @@ fun CalendarScreen(
     openEventId: String? = null,
     createEvent: Boolean = false,
 ) {
-    var selectedDate by remember { mutableStateOf(LocalDate.now()) }
+    val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
+    var selectedDate by remember { mutableStateOf(LocalDate.now(zone)) }
     var viewMode by remember { mutableStateOf(ViewMode.MONTH) }
     var showMonthYearPicker by remember { mutableStateOf(false) }
     var showEventEditor by remember { mutableStateOf(false) }
@@ -89,7 +90,6 @@ fun CalendarScreen(
     val context = LocalContext.current
     val deps = remember(context) { context.uiDeps() }
     val scope = rememberCoroutineScope()
-    val zone = remember { ZoneId.systemDefault() }
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var selectedPeople by remember { mutableStateOf<Set<String>>(emptySet()) }
     var matchAllPeople by remember { mutableStateOf(false) }
@@ -269,7 +269,7 @@ fun CalendarScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = { selectedDate = LocalDate.now() }) {
+                    IconButton(onClick = { selectedDate = LocalDate.now(zone) }) {
                         Icon(Icons.Default.Today, contentDescription = "Today")
                     }
                 },
@@ -389,7 +389,7 @@ fun CalendarScreen(
                                 val month = anchorMonth.plusMonths((page - monthBasePage).toLong())
                                 if (YearMonth.from(selectedDate) != month) {
                                     selectedDate =
-                                        if (month == YearMonth.now()) LocalDate.now()
+                                        if (month == YearMonth.now(zone)) LocalDate.now(zone)
                                         else month.atDay(1)
                                 }
                             }
@@ -416,11 +416,7 @@ fun CalendarScreen(
                 ViewMode.WEEK -> WeekView(
                     currentDate = selectedDate,
                     eventsLoader = { day ->
-                        val dayStart = day.atStartOfDay(zone).toInstant()
-                        val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant()
-                        events.filter {
-                            it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd)
-                        }
+                        events.filter { it.occursOn(day, zone) }
                     },
                     tasks = tasks,
                     calendarsById = calendarsById,
@@ -481,13 +477,10 @@ fun CalendarScreen(
 
     val sheetDate = daySheetDate
     if (sheetDate != null) {
-        val zoneNow = ZoneId.systemDefault()
-        val sheetStart = sheetDate.atStartOfDay(zoneNow).toInstant()
-        val sheetEnd = sheetDate.plusDays(1).atStartOfDay(zoneNow).toInstant()
         DayEventsSheet(
             date = sheetDate,
             events = events
-                .filter { it.endAt.isAfter(sheetStart) && it.startAt.isBefore(sheetEnd) }
+                .filter { it.occursOn(sheetDate, zone) }
                 .sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt }),
             tasks = tasks.filter { it.dueDate == sheetDate },
             calendarsById = calendarsById,
@@ -524,7 +517,7 @@ fun CalendarScreen(
             onEventSelected = { dto ->
                 showSearch = false
                 runCatching { Instant.parse(dto.start_at) }.getOrNull()?.let { start ->
-                    selectedDate = start.atZone(zone).toLocalDate()
+                    selectedDate = start.atZone(if (dto.all_day) java.time.ZoneOffset.UTC else zone).toLocalDate()
                 }
                 navController.navigate(eventDetailRoute(dto.id))
             },
@@ -722,9 +715,9 @@ fun MonthView(
     onDateClick: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val zone = remember { ZoneId.systemDefault() }
+    val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-    val today = LocalDate.now()
+    val today = LocalDate.now(zone)
 
     Column(modifier = modifier.fillMaxSize()) {
         // Weekday headers (locale-aware, starting Monday).
@@ -781,8 +774,9 @@ fun MonthView(
                 )
                 BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     val spans = layoutCalendarSpans(
-                        events.filter { eventSpansDays(it.startAt, it.endAt, zone) },
+                        events.filter { eventSpansDays(it.startAt, it.endAt, it.calendarZone(zone)) },
                         weekStart, 7, zone, Event::startAt, Event::endAt, Event::pinned,
+                        allDay = Event::allDay,
                     )
                     val overflowHeight = with(LocalDensity.current) { 14.sp.toDp() }
                     val capacity = ((maxHeight - 28.dp - overflowHeight) / 19.5.dp).toInt().coerceAtLeast(0)
@@ -790,11 +784,9 @@ fun MonthView(
                     Row(modifier = Modifier.fillMaxSize()) {
                         for (dayIndex in 0..6) {
                             val date = weekStart.plusDays(dayIndex.toLong())
-                            val dayStart = date.atStartOfDay(zone).toInstant()
-                            val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
                             val dayEvents = events.filter {
-                                it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd) &&
-                                    !eventSpansDays(it.startAt, it.endAt, zone)
+                                it.occursOn(date, zone) &&
+                                    !eventSpansDays(it.startAt, it.endAt, it.calendarZone(zone))
                             }.sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt })
                             val dayTasks = tasks.filter { it.dueDate == date }
                             MonthDayCell(
@@ -1112,11 +1104,8 @@ fun DayView(
     onEditEvent: ((Event) -> Unit)? = null,
     onTaskClick: (Task) -> Unit = {},
 ) {
-    val dayStart = currentDate.atStartOfDay(ZoneId.systemDefault()).toInstant()
-    val dayEnd = currentDate.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()
-    val dayEvents = events.filter {
-        it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd)
-    }
+    val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
+    val dayEvents = events.filter { it.occursOn(currentDate, zone) }
     val dayTasks = tasks.filter { it.dueDate == currentDate }
     
     LazyColumn(
@@ -1208,12 +1197,12 @@ fun EventCard(
             Column(modifier = Modifier.width(64.dp).padding(end = 8.dp)) {
                 Text(
                     if (event.allDay) stringResource(R.string.event_all_day)
-                    else event.startAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")),
+                    else event.startAt.atZone(com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()).format(DateTimeFormatter.ofPattern("HH:mm")),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 if (!event.allDay) Text(
-                    event.endAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")),
+                    event.endAt.atZone(com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()).format(DateTimeFormatter.ofPattern("HH:mm")),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1293,7 +1282,7 @@ private fun EventSearchDialog(
 ) {
     val context = LocalContext.current
     val deps = remember(context) { context.uiDeps() }
-    val zone = remember { ZoneId.systemDefault() }
+    val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
 
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<EventDto>>(emptyList()) }
@@ -1419,8 +1408,8 @@ private fun SearchResultRow(
     zone: ZoneId,
     onClick: () -> Unit,
 ) {
-    val start = remember(dto.start_at) {
-        runCatching { Instant.parse(dto.start_at).atZone(zone) }.getOrNull()
+    val start = remember(dto.start_at, dto.all_day, zone) {
+        runCatching { Instant.parse(dto.start_at).atZone(if (dto.all_day) java.time.ZoneOffset.UTC else zone) }.getOrNull()
     }
     val dateLabel = when {
         start == null -> ""

@@ -192,6 +192,8 @@ class ProfileViewModelTest {
         assertEquals("h24", repo.snapshot.timeFormat)
         assertEquals(6, repo.snapshot.weekStart)
         assertEquals("X", repo.snapshot.displayName)
+        assertEquals("Europe/Berlin", repo.snapshot.timezone)
+        assertTrue(repo.snapshot.useDeviceTimezone)
     }
 
     // --- fakes ----------------------------------------------------------
@@ -228,6 +230,9 @@ class ProfileViewModelTest {
         override suspend fun setWeekStart(value: Int) {
             state.value = state.value.copy(weekStart = value)
         }
+        override suspend fun setTimezone(timezone: String, useDeviceTimezone: Boolean) {
+            state.value = state.value.copy(timezone = timezone, useDeviceTimezone = useDeviceTimezone)
+        }
         override suspend fun setAvatarUrl(value: String?) {
             state.value = state.value.copy(avatarUrl = value)
         }
@@ -244,7 +249,8 @@ class ProfileViewModelTest {
             avatarUrl: String?,
             displayName: String?,
         ) {
-            state.value = UserFormatPrefs(dateFormat, timeFormat, weekStart, avatarUrl, displayName)
+            state.value = state.value.copy(dateFormat = dateFormat, timeFormat = timeFormat,
+                weekStart = weekStart, avatarUrl = avatarUrl, displayName = displayName)
         }
     }
 

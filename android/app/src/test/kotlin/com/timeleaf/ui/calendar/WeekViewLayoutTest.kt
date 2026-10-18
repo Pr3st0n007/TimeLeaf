@@ -20,6 +20,23 @@ class WeekViewLayoutTest {
     private val day: LocalDate = LocalDate.of(2026, 5, 28) // Thursday
 
     @Test
+    fun `all-day dates and span remain fixed in every display timezone`() {
+        val allDay = event("all-day", LocalTime.MIDNIGHT, LocalTime.MIDNIGHT, allDay = true).copy(
+            endAt = day.plusDays(1).atStartOfDay(zone).toInstant(),
+        )
+        for (displayZone in listOf("Europe/Berlin", "America/Los_Angeles", "Pacific/Kiritimati")) {
+            val selectedZone = ZoneId.of(displayZone)
+            assertTrue(isAllDayOnDay(allDay, day, selectedZone))
+            assertTrue(!isAllDayOnDay(allDay, day.minusDays(1), selectedZone))
+            assertTrue(!isAllDayOnDay(allDay, day.plusDays(1), selectedZone))
+            val span = layoutCalendarSpans(listOf(allDay), day.minusDays(1), 7, selectedZone,
+                Event::startAt, Event::endAt, allDay = Event::allDay).single()
+            assertEquals(1, span.startDay)
+            assertEquals(2, span.endDayExclusive)
+        }
+    }
+
+    @Test
     fun `multi-day spans use exclusive ends and separate overlapping lanes`() {
         val start = day.atStartOfDay(zone).toInstant()
         val long = event("long", LocalTime.NOON, LocalTime.of(13, 0)).copy(

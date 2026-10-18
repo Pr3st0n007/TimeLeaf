@@ -88,7 +88,7 @@ private fun buildRecurrenceRule(
 
     val untilInstant = when (endKind) {
         RecurrenceEndKind.ON -> untilDate?.plusDays(1)
-            ?.atStartOfDay(ZoneId.systemDefault())
+            ?.atStartOfDay(java.time.ZoneOffset.UTC)
             ?.toInstant()
             ?.minusSeconds(1)
         else -> null
@@ -204,7 +204,7 @@ fun EventEditorDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isEdit = existingEvent != null
-    val zone = remember { ZoneId.systemDefault() }
+    val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
 
     var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
     var selectedCalendar by remember { mutableStateOf<CalendarDto?>(null) }
@@ -275,8 +275,9 @@ fun EventEditorDialog(
     val initialEndDate: LocalDate
     val initialEndTime: LocalTime
     if (existingEvent != null) {
-        val startZdt = existingEvent.startAt.atZone(zone)
-        val endZdt = existingEvent.endAt.atZone(zone)
+        val eventZone = if (existingEvent.allDay) java.time.ZoneOffset.UTC else zone
+        val startZdt = existingEvent.startAt.atZone(eventZone)
+        val endZdt = existingEvent.endAt.atZone(eventZone)
         initialStartDate = startZdt.toLocalDate()
         initialStartTime = startZdt.toLocalTime().withSecond(0).withNano(0)
         // For all-day events the API stores end as exclusive midnight of the next day.
@@ -320,7 +321,7 @@ fun EventEditorDialog(
         )
     }
     var recurrenceUntilDate by remember {
-        mutableStateOf(parsedRecurrence?.until?.atZone(zone)?.toLocalDate())
+        mutableStateOf(parsedRecurrence?.until?.atZone(java.time.ZoneOffset.UTC)?.toLocalDate())
     }
     var recurrenceCount by remember { mutableStateOf(parsedRecurrence?.count ?: 10) }
     val weeklyDays = remember {
@@ -463,9 +464,9 @@ fun EventEditorDialog(
 
     suspend fun runSave(scopeSelection: EventEditScope?) {
         val cal = selectedCalendar ?: return
-        val start = if (allDay) startDate.atStartOfDay(zone).toInstant()
+        val start = if (allDay) startDate.atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
         else startDate.atTime(startTime).atZone(zone).toInstant()
-        val end = if (allDay) endDate.plusDays(1).atStartOfDay(zone).toInstant()
+        val end = if (allDay) endDate.plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
         else endDate.atTime(endTime).atZone(zone).toInstant()
 
         if (!end.isAfter(start)) {

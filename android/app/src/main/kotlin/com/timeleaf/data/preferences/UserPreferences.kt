@@ -17,6 +17,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.ZoneId
 
 /**
  * App-wide format preferences. Backend canonical values:
@@ -32,7 +33,13 @@ data class UserFormatPrefs(
     val weekStart: Int,
     val avatarUrl: String?,
     val displayName: String?,
+    val timezone: String = "UTC",
+    val useDeviceTimezone: Boolean = false,
 ) {
+    fun displayZone(deviceZone: ZoneId = ZoneId.systemDefault()): ZoneId =
+        if (useDeviceTimezone) deviceZone
+        else runCatching { ZoneId.of(timezone) }.getOrDefault(deviceZone)
+
     companion object {
         val DEFAULT = UserFormatPrefs(
             dateFormat = "auto",
@@ -57,6 +64,8 @@ open class UserPreferencesRepository @Inject constructor(
         val AVATAR_URL = stringPreferencesKey("avatar_url")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
+        val TIMEZONE = stringPreferencesKey("timezone")
+        val USE_DEVICE_TIMEZONE = booleanPreferencesKey("use_device_timezone")
     }
 
     open val prefsFlow: Flow<UserFormatPrefs>
@@ -67,6 +76,8 @@ open class UserPreferencesRepository @Inject constructor(
                 weekStart = p[Keys.WEEK_START] ?: 1,
                 avatarUrl = p[Keys.AVATAR_URL],
                 displayName = p[Keys.DISPLAY_NAME],
+                timezone = p[Keys.TIMEZONE] ?: "UTC",
+                useDeviceTimezone = p[Keys.USE_DEVICE_TIMEZONE] ?: false,
             )
         }
 
@@ -80,6 +91,13 @@ open class UserPreferencesRepository @Inject constructor(
 
     open suspend fun setWeekStart(value: Int) {
         context.dataStore.edit { it[Keys.WEEK_START] = value }
+    }
+
+    open suspend fun setTimezone(timezone: String, useDeviceTimezone: Boolean) {
+        context.dataStore.edit {
+            it[Keys.TIMEZONE] = timezone
+            it[Keys.USE_DEVICE_TIMEZONE] = useDeviceTimezone
+        }
     }
 
     open suspend fun setAvatarUrl(value: String?) {

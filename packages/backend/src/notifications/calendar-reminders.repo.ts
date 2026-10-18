@@ -40,7 +40,7 @@ export async function stoppedOccurrences(calendarId: string, userId?: string) {
       AND CASE WHEN p.mode = 'custom' THEN p.days_before ELSE d.days_before END IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM calendar_access_revocations r WHERE r.calendar_id = e.calendar_id AND r.user_id = n.user_id)
       AND CASE WHEN e.all_day
-        THEN (n.occurrence_start AT TIME ZONE s.timezone)::date >= (now() AT TIME ZONE s.timezone)::date
+        THEN (n.occurrence_start AT TIME ZONE 'UTC')::date >= (now() AT TIME ZONE s.timezone)::date
         ELSE n.occurrence_start > now()
       END`;
 }

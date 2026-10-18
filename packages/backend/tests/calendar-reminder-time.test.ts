@@ -11,10 +11,10 @@ describe('calendar reminder timing', () => {
       .toBe('2026-03-29T07:00:00.000Z');
   });
 
-  it('uses the reminder timezone date for all-day events created at local midnight', () => {
-    const timing = { days_before: 1, time_of_day: '09:00', timezone: 'Europe/Berlin' };
-    expect(calendarReminderTrigger(new Date('2026-07-14T22:00:00Z'), true, timing).toISOString())
-      .toBe('2026-07-14T07:00:00.000Z');
+  it('uses the fixed all-day date even west of UTC', () => {
+    const timing = { days_before: 1, time_of_day: '09:00', timezone: 'America/Los_Angeles' };
+    expect(calendarReminderTrigger(new Date('2026-07-15T00:00:00Z'), true, timing).toISOString())
+      .toBe('2026-07-14T16:00:00.000Z');
   });
 
   it('uses the event time for timed appointments', () => {
@@ -34,7 +34,7 @@ describe('calendar reminder timing', () => {
 
   it('preserves the local date of recurring all-day events across DST', () => {
     const event = {
-      start_at: new Date('2025-10-25T22:00:00Z'),
+      start_at: new Date('2025-10-26T00:00:00Z'),
       recurrence_rule: 'FREQ=YEARLY',
       recurrence_until: null,
       recurrence_exceptions: null,
@@ -44,18 +44,17 @@ describe('calendar reminder timing', () => {
       event,
       new Date('2026-10-25T00:00:00Z'),
       new Date('2026-10-27T00:00:00Z'),
-      'Europe/Berlin',
     );
     const timing = { days_before: 1, time_of_day: '09:00', timezone: 'Europe/Berlin' };
 
-    expect(formatInTimeZone(occurrence, timing.timezone, 'yyyy-MM-dd')).toBe('2026-10-26');
+    expect(occurrence.toISOString()).toBe('2026-10-26T00:00:00.000Z');
     expect(formatInTimeZone(calendarReminderTrigger(occurrence, true, timing), timing.timezone, 'yyyy-MM-dd'))
       .toBe('2026-10-25');
   });
 
   it('keeps all-day recurrence UNTIL inclusive without shifting it to the next local day', () => {
     const event = {
-      start_at: new Date('2025-10-24T22:00:00Z'),
+      start_at: new Date('2025-10-25T00:00:00Z'),
       recurrence_rule: 'FREQ=DAILY;UNTIL=20261025T235959Z',
       recurrence_until: new Date('2026-10-25T23:59:59Z'),
       recurrence_exceptions: null,
@@ -66,8 +65,7 @@ describe('calendar reminder timing', () => {
       event,
       new Date('2026-10-25T00:00:00Z'),
       new Date('2026-10-27T00:00:00Z'),
-      'Europe/Berlin',
-    )).toEqual([new Date('2026-10-24T22:00:00.000Z')]);
+    )).toEqual([new Date('2026-10-25T00:00:00.000Z')]);
   });
 
   it('rejects sub-daily and high-expansion recurrence rules before expansion', () => {

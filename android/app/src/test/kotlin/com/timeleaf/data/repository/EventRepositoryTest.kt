@@ -110,6 +110,31 @@ class EventRepositoryTest {
     }
 
     @Test
+    fun `local recurrence uses server UTC instants across a device clock change`() = runTest {
+        val previousZone = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Berlin"))
+            val from = Instant.parse("2026-10-24T00:00:00Z")
+            val to = Instant.parse("2026-10-27T00:00:00Z")
+            val eventDao = Mockito.mock(EventDao::class.java)
+            Mockito.`when`(eventDao.getEventsInRange(from, to)).thenReturn(flowOf(listOf(
+                entity("daily", recurrenceRule = "FREQ=DAILY;COUNT=3").copy(
+                    startAt = Instant.parse("2026-10-24T10:00:00Z"),
+                    endAt = Instant.parse("2026-10-24T11:00:00Z"),
+                ),
+            )))
+            val repository = EventRepository(eventDao, api, scheduler)
+            assertEquals(listOf(
+                Instant.parse("2026-10-24T10:00:00Z"),
+                Instant.parse("2026-10-25T10:00:00Z"),
+                Instant.parse("2026-10-26T10:00:00Z"),
+            ), repository.getEventsInRange(from, to).first().map { it.startAt })
+        } finally {
+            java.util.TimeZone.setDefault(previousZone)
+        }
+    }
+
+    @Test
     fun `createEvent keeps local row dirty when api fails`() = runTest {
         api.failCreate = true
         val id = repo.createEvent(draft(title = "Offline"))

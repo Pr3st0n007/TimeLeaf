@@ -16,6 +16,25 @@ A self-hosted shared calendar and task management app for families and small tea
 | Realtime           | SSE + polling fallback                           |
 | Push Notifications | ntfy.sh (self-hosted) + UnifiedPush              |
 
+## Event Times
+
+Timed appointments are stored and exchanged as UTC instants (`Z`), without a
+per-event timezone. Editors interpret input in the selected display timezone;
+calendar views and event details convert the stored instant to that timezone.
+Android uses the profile timezone unless "Use device timezone" is enabled.
+
+All-day appointments are calendar-date ranges, not zoned times. The API encodes
+them as UTC midnight date markers with an exclusive end date: October 18 alone
+is `2026-10-18T00:00:00Z` through `2026-10-19T00:00:00Z`. Clients display those
+dates unchanged in every timezone. Personal reminders use the fixed event date
+and the recipient's local reminder time. Recurrence expansion uses the same UTC
+basis on the server and Android.
+
+Existing all-day records saved using local midnight are not automatically
+rewritten: their originally intended dates cannot always be recovered without
+knowing the original input timezone. Correct those dates explicitly when editing.
+Deploy the updated backend and clients together for the all-day convention.
+
 ## Calendar Reminders
 
 Web calendar settings and Android calendar details offer default event reminders:

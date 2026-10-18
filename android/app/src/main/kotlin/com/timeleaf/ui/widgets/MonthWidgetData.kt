@@ -24,6 +24,8 @@ import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import com.timeleaf.data.preferences.UserPreferencesRepository
+import kotlinx.coroutines.flow.first
 
 internal data class MonthWidgetPerson(val id: String, val name: String, val userId: String? = null)
 
@@ -66,12 +68,12 @@ internal object MonthWidgetStore {
             preferences(context).getLong("generation", 0)
     }
 
-    fun read(context: Context, widgetId: Int, month: LocalDate): MonthWidgetSnapshot? = runCatching {
+    fun read(context: Context, widgetId: Int, month: LocalDate, zone: ZoneId = ZoneId.systemDefault()): MonthWidgetSnapshot? = runCatching {
         val snapshot = gson.fromJson(preferences(context).getString("snapshot_$widgetId", null), MonthWidgetSnapshot::class.java)
             ?: return null
         snapshot.takeIf {
             it.owner == owner(context) && it.month == month.toString() &&
-                it.zone == ZoneId.systemDefault().id &&
+                ZoneId.of(it.zone).rules == zone.rules &&
                 it.selectedPeople.toSet() == MonthWidgetPrefs.getPeople(context, widgetId) &&
                 it.selectedCalendars.orEmpty().toSet() == MonthWidgetPrefs.getCalendars(context, widgetId)
         }
@@ -94,7 +96,7 @@ internal object MonthWidgetStore {
         val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
         val content = MonthWidgetPrefs.getContent(context, widgetId)
         val month = LocalDate.ofEpochDay(MonthWidgetDataSource.resolveWidgetState(context, widgetId).selectedEpochDay).withDayOfMonth(1)
-        val zone = ZoneId.systemDefault()
+        val zone = UserPreferencesRepository(context).prefsFlow.first().displayZone()
         val api = context.widgetDeps().api()
         val people = api.getPeople().requireData()
         val requested = MonthWidgetPrefs.getPeople(context, widgetId)

@@ -1,6 +1,70 @@
 import { test, expect } from '@playwright/test';
 
 for (const width of [1440, 390]) {
+  test(`UTC appointments and floating all-day dates round-trip at ${width}px`, async ({ page, context }, testInfo) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.clock.setFixedTime(new Date('2026-10-18T10:00:00Z'));
+    await context.addCookies([{ name: 'refresh_token', value: 'timezone-fixture', url: testInfo.project.use.baseURL!, httpOnly: true }]);
+    const user = { id: 'tz-user', username: 'tz-user', display_name: 'Timezone Test', timezone: 'Europe/Berlin',
+      use_browser_timezone: false, language: 'en', date_format: 'iso', time_format: 'h24', role: 'admin' };
+    const base = { calendar_id: 'tz-cal', created_by: user.id, status: 'confirmed', version: 1,
+      can_edit: true, visibility: 'full', recurrence_rule: null };
+    const events = [
+      { ...base, id: 'all-day', title: 'Fixed date', start_at: '2026-10-18T00:00:00Z', end_at: '2026-10-19T00:00:00Z', all_day: true },
+      { ...base, id: 'timed', title: 'UTC appointment', start_at: '2026-10-18T10:00:00Z', end_at: '2026-10-18T11:00:00Z', all_day: false },
+    ];
+    const saved: Record<string, unknown>[] = [];
+    await page.route('**/api/**', async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      let data: unknown = [];
+      if (path.includes('/auth/refresh')) data = { user, access_token: 'timezone-fixture', expires_in: 900 };
+      else if (path.endsWith('/users/me')) data = user;
+      else if (path.endsWith('/setup/status')) data = { needs_setup: false, allow_self_registration: false };
+      else if (path.endsWith('/calendars')) data = [{ id: 'tz-cal', name: 'Timezone Calendar', color: '#368F6A', owner_id: user.id }];
+      else if (path.endsWith('/comments')) data = { items: [], next_cursor: null };
+      else if (path === '/api/v1/events' || path === '/api/v1/events/people') data = events;
+      else if (events.some(event => path === `/api/v1/events/${event.id}`)) {
+        const event = events.find(event => path === `/api/v1/events/${event.id}`)!;
+        if (request.method() === 'PATCH') {
+          const payload = request.postDataJSON();
+          saved.push(payload);
+          Object.assign(event, payload);
+        }
+        data = event;
+      }
+      await route.fulfill({ json: { data, error: null } });
+    });
+    await page.goto('/calendar');
+    for (const timezone of ['Europe/Berlin', 'America/Los_Angeles', 'Pacific/Auckland', 'UTC']) {
+      await page.getByRole('combobox', { name: 'Display timezone', exact: true }).selectOption(timezone);
+      await expect(page.getByLabel(/^Fixed date:/)).toHaveCount(1);
+      await expect(page.getByRole('gridcell', { name: /October 18, 2026/ })).toContainText('Fixed date');
+      await expect(page.getByRole('gridcell', { name: /October 17, 2026/ })).not.toContainText('Fixed date');
+      await expect(page.getByRole('gridcell', { name: /October 19, 2026/ })).not.toContainText('Fixed date');
+    }
+    await page.getByRole('combobox', { name: 'Display timezone', exact: true }).selectOption('America/Los_Angeles');
+    for (const [title, dateText, start, end] of [
+      ['Fixed date', '2026-10-18 – 2026-10-18 (all day)', '2026-10-18T00:00:00.000Z', '2026-10-19T00:00:00.000Z'],
+      ['UTC appointment', '2026-10-18 03:00', '2026-10-18T10:00:00.000Z', '2026-10-18T11:00:00.000Z'],
+    ]) {
+      await page.getByLabel(new RegExp(`^${title}:`)).click();
+      const details = page.getByRole('dialog', { name: `Event details: ${title}`, exact: true });
+      await expect(details).toContainText(dateText);
+      await details.getByRole('button', { name: 'Edit', exact: true }).click();
+      const editor = page.getByRole('dialog', { name: 'Edit Event', exact: true });
+      if (title === 'Fixed date') {
+        await expect(editor.getByRole('button', { name: 'Start date', exact: true })).toHaveText('2026-10-18');
+        await expect(editor.getByRole('button', { name: 'End date', exact: true })).toHaveText('2026-10-18');
+      }
+      await editor.getByRole('button', { name: 'Save changes', exact: true }).click();
+      await expect(editor).toBeHidden();
+      expect(saved.at(-1)).toMatchObject({ start_at: start, end_at: end, all_day: title === 'Fixed date' });
+      expect(saved.at(-1)).not.toHaveProperty('timezone');
+    }
+    await page.screenshot({ path: testInfo.outputPath('timezone-dates.png'), fullPage: true });
+  });
+
   test(`multi-day bars span dates and preserve event times at ${width}px`, async ({ page, context }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.clock.setFixedTime(new Date('2026-10-18T10:00:00Z'));

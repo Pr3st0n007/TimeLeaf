@@ -64,7 +64,6 @@ async function fetchAttachmentBlob(eventId: string, attachmentId: string): Promi
   return res.blob();
 }
 import {
-  getBrowserTimezone,
   utcToWallClock,
   wallClockToUtc,
   wallDateToUtc,
@@ -193,17 +192,17 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   // Wall-clock inputs are always interpreted in the calendar's effective
   // display timezone (view-override > user setting > browser). Storage is
   // always UTC; this dialog never persists a per-event timezone.
-  const tz = displayTz ?? getBrowserTimezone();
+  const tz = displayTz ?? prefs.tz;
 
   const [title, setTitle] = useState(event?.title ?? '');
   const [description, setDescription] = useState(event?.description ?? '');
   const [startAt, setStartAt] = useState(() => {
     const iso = event?.start_at ?? defaultStart ?? new Date().toISOString();
-    return utcToWallClock(iso, tz);
+    return utcToWallClock(iso, event?.all_day ? 'UTC' : tz);
   });
   const [endAt, setEndAt] = useState(() => {
     const iso = event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString();
-    const wallClock = utcToWallClock(iso, tz);
+    const wallClock = utcToWallClock(iso, event?.all_day ? 'UTC' : tz);
     return event?.all_day && wallClock.endsWith('T00:00')
       ? `${shiftWallDate(wallClock.slice(0, 10), -1)}${wallClock.slice(10)}`
       : wallClock;
@@ -306,10 +305,10 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const saveMut = useMutation({
     mutationFn: async ({ scope, versionOverride }: { scope?: EventScope; versionOverride?: number }) => {
       const startIso = allDay
-        ? wallDateToUtc(startAt.slice(0, 10), 0, 0, tz)
+        ? wallDateToUtc(startAt.slice(0, 10), 0, 0, 'UTC')
         : wallClockToUtc(startAt, tz);
       const endIso = allDay
-        ? wallDateToUtc(shiftWallDate(endAt.slice(0, 10), 1), 0, 0, tz)
+        ? wallDateToUtc(shiftWallDate(endAt.slice(0, 10), 1), 0, 0, 'UTC')
         : wallClockToUtc(endAt, tz);
       if (!allDay && new Date(endIso).getTime() <= new Date(startIso).getTime()) {
         throw new ApiEnvelopeError("End time must be after the start time.");

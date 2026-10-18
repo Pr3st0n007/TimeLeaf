@@ -213,7 +213,7 @@ export function CalendarClient() {
     const eventColor = e.label_color ?? color;
     const startStr = typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString();
     const endStr = typeof e.end_at === 'string' ? e.end_at : (e.end_at as Date).toISOString();
-    const span = calendarDateSpan(startStr, endStr, displayTz);
+    const span = calendarDateSpan(startStr, endStr, e.all_day ? 'UTC' : displayTz);
     const promotedSpan = span.multiDay && !e.all_day && activeView !== 'timeGridDay';
     // The backend expands recurring events into multiple occurrences that all
     // share the master event's id. FullCalendar deduplicates events by `id`,
@@ -224,8 +224,8 @@ export function CalendarClient() {
     return {
       id: occurrenceKey,
       title: `${e.response_status === 'pending' || e.response_status === 'tentative' ? '? ' : ''}${e.pinned ? '📌 ' : ''}${e.title}`,
-      start: promotedSpan ? span.startDate : startStr,
-      end: promotedSpan ? span.endDateExclusive : endStr,
+      start: e.all_day || promotedSpan ? span.startDate : startStr,
+      end: e.all_day || promotedSpan ? span.endDateExclusive : endStr,
       allDay: e.all_day || promotedSpan,
       classNames: span.multiDay ? ['calendar-span'] : [],
       backgroundColor: eventColor,
@@ -299,11 +299,11 @@ export function CalendarClient() {
     if (!start) return null;
 
     if (arg.event.allDay) {
-      const endExclusive = arg.event.end ?? new Date(start.getTime() + 24 * 60 * 60 * 1000);
-      const inclusiveEnd = new Date(endExclusive.getTime() - 1);
+      const startDate = arg.event.startStr.slice(0, 10);
+      const endDate = arg.event.endStr.slice(0, 10) || shiftWallDate(startDate, 1);
       return {
-        start_at: wallDateToUtc(utcToWallDate(start.toISOString(), displayTz), 0, 0, displayTz),
-        end_at: wallDateToUtc(shiftWallDate(utcToWallDate(inclusiveEnd.toISOString(), displayTz), 1), 0, 0, displayTz),
+        start_at: wallDateToUtc(startDate, 0, 0, 'UTC'),
+        end_at: wallDateToUtc(endDate, 0, 0, 'UTC'),
         all_day: true,
         version: raw.version,
       };
@@ -317,7 +317,7 @@ export function CalendarClient() {
       all_day: false,
       version: raw.version,
     };
-  }, [displayTz]);
+  }, []);
 
   const showEventConflict = useCallback((details: Record<string, unknown> | undefined) => {
     const conflict = details as Partial<ConflictDetails> | undefined;

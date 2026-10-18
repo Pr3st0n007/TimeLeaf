@@ -56,7 +56,7 @@ class EventRepository @Inject constructor(
                     listOf(master)
                 } else {
                     val duration = java.time.Duration.between(entity.startAt, entity.endAt)
-                    rule.expand(entity.startAt, from, to).map { occurrenceStart ->
+                    rule.expand(entity.startAt, from, to, zoneId = java.time.ZoneOffset.UTC).map { occurrenceStart ->
                         master.copy(
                             startAt = occurrenceStart,
                             endAt = occurrenceStart.plus(duration),

@@ -147,6 +147,18 @@ class MainActivity : FragmentActivity() {
             Screen.Splash.route, Screen.Login.route, Screen.Register.route,
         )
 
+        LaunchedEffect(showBottomBar) {
+            if (showBottomBar) {
+                try {
+                    val user = context.uiDeps().api().getMe().data
+                    if (user != null) userPreferencesRepository.setTimezone(user.timezone, user.use_browser_timezone)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                }
+            }
+        }
+
         Scaffold(
             bottomBar = {
                 if (showBottomBar) {
