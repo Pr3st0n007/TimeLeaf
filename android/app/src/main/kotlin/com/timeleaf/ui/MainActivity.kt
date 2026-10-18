@@ -25,7 +25,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.lifecycleScope
 import androidx.navigation.*
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -36,7 +35,6 @@ import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.repository.SyncRepository
-import com.timeleaf.data.sync.SseService
 import com.timeleaf.push.PushRegistration
 import com.timeleaf.ui.auth.BiometricGate
 import com.timeleaf.ui.auth.BiometricLockController
@@ -57,9 +55,6 @@ import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.widgets.QuickAddWidget
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 sealed class Screen(val route: String) {
     data object Splash : Screen("splash")
@@ -86,8 +81,6 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
     @Inject lateinit var syncRepository: SyncRepository
 
-    private var pendingStopJob: Job? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Forward QuickAdd / reminder intent extras onto the in-app buses.
@@ -96,9 +89,6 @@ class MainActivity : FragmentActivity() {
         // Ensure periodic sync is scheduled if the user is logged in.
         if (SessionStore.hasSession(this)) {
             syncRepository.schedulePeriodicSync()
-            lifecycleScope.launch {
-                runCatching { syncRepository.pullAll(force = false) }
-            }
         }
 
         setContent {
@@ -230,27 +220,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Foreground: ensure the SSE service is running.
-        pendingStopJob?.cancel()
-        pendingStopJob = null
-        if (SessionStore.hasSession(this)) {
-            SseService.start(this)
-        }
-        
+
         // UnifiedPush registration is idempotent; only attempt with a session.
         if (SessionStore.hasSession(this)) {
             runCatching { pushRegistration.ensureRegistered() }
-        }
-    }
-
-    override fun onStop() {
-        super.onStop()
-        // Backgrounded: keep SSE service running briefly so quick task-switches don't
-        // churn the socket, then close it. The fallback WorkManager job remains.
-        pendingStopJob?.cancel()
-        pendingStopJob = lifecycleScope.launch {
-            delay(SSE_GRACE_MS)
-            runCatching { SseService.stop(this@MainActivity) }
         }
     }
 
@@ -307,7 +280,6 @@ class MainActivity : FragmentActivity() {
         }
 
     companion object {
-        private const val SSE_GRACE_MS = 10_000L  // 10 seconds grace period before stopping service
         /** Intent extra used by reminder PendingIntents to deep-link to an event. */
         const val EXTRA_EVENT_ID = "event_id"
     }

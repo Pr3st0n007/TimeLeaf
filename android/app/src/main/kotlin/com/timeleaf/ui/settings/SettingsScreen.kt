@@ -20,7 +20,6 @@ import androidx.work.WorkManager
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.network.LogoutRequest
-import com.timeleaf.data.sync.SseService
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
@@ -221,6 +220,8 @@ fun SettingsScreen(
                     onClick = {
                         showLogoutDialog = false
                         scope.launch {
+                            context.uiDeps().foregroundSync().stop()
+                            context.uiDeps().syncRepository().cancelSync()
                             // Best-effort server-side revocation of the refresh token.
                             val refreshToken = SessionStore.refreshToken(context)
                             if (refreshToken != null) {
@@ -230,7 +231,6 @@ fun SettingsScreen(
                                     }
                                 }
                             }
-                            SseService.stop(context)
                             SessionStore.clear(context)
                             navController.navigate(Screen.Login.route) {
                                 popUpTo(0) { inclusive = true }

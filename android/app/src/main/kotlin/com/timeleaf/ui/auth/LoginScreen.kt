@@ -29,7 +29,6 @@ import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.LoginRequest
 import com.timeleaf.data.network.createApiClient
-import com.timeleaf.data.sync.SseService
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.launch
@@ -184,6 +183,7 @@ fun LoginScreen(navController: NavController) {
 
                     val previousBaseUrl = SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)
                     val backendChanged = previousBaseUrl.trimEnd('/') != normalizedServerUrl.trimEnd('/')
+                    if (backendChanged) context.uiDeps().foregroundSync().stop()
                     SessionStore.setServerBaseUrl(context, normalizedServerUrl)
                     serverInput = normalizedServerUrl
                     scope.launch {
@@ -197,10 +197,10 @@ fun LoginScreen(navController: NavController) {
                             val auth = response.data
                             if (auth != null) {
                                 val syncRepository = context.uiDeps().syncRepository()
-                                if (backendChanged) {
-                                    // Environment isolation: drop old backend data before hydrating
-                                    // from the newly selected server.
-                                    SseService.stop(context)
+                                context.uiDeps().foregroundSync().stop()
+                                val accountChanged = SessionStore.userId(context)?.let { it != auth.user.id } == true
+                                if (backendChanged || accountChanged) {
+                                    // Isolate both backend and account changes before hydration.
                                     syncRepository.cancelSync()
                                     syncRepository.resetLocalStateForEnvironmentSwitch()
                                 }
@@ -217,8 +217,7 @@ fun LoginScreen(navController: NavController) {
                                 // Login can happen without an Activity restart.
                                 // Start/reconfigure real-time sync immediately so
                                 // an already-open calendar view updates live.
-                                SseService.start(context)
-                                runCatching { syncRepository.pullAll(force = backendChanged) }
+                                context.uiDeps().foregroundSync().sessionChanged()
 
                                 navController.navigate(Screen.Calendar.route) {
                                     popUpTo(Screen.Login.route) { inclusive = true }
@@ -324,6 +323,7 @@ fun LoginScreen(navController: NavController) {
 
                         val previousBaseUrl = SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)
                         val backendChanged = previousBaseUrl.trimEnd('/') != normalizedServerUrl.trimEnd('/')
+                        if (backendChanged) context.uiDeps().foregroundSync().stop()
                         SessionStore.setServerBaseUrl(context, normalizedServerUrl)
                         serverInput = normalizedServerUrl
                         serverDialogInput = normalizedServerUrl
@@ -333,7 +333,6 @@ fun LoginScreen(navController: NavController) {
 
                         if (backendChanged) {
                             scope.launch {
-                                runCatching { SseService.stop(context) }
                                 runCatching {
                                     val syncRepository = context.uiDeps().syncRepository()
                                     syncRepository.cancelSync()

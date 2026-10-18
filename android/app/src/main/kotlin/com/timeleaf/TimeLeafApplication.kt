@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.data.sync.ForegroundSyncObserver
 import com.timeleaf.ui.auth.BiometricLockController
 import com.timeleaf.ui.auth.BiometricLockLifecycleObserver
 import dagger.hilt.android.HiltAndroidApp
@@ -19,6 +20,7 @@ class TimeLeafApplication : Application(), Configuration.Provider {
     @Inject lateinit var biometricLockController: BiometricLockController
     @Inject lateinit var biometricLockLifecycleObserver: BiometricLockLifecycleObserver
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
+    @Inject lateinit var foregroundSyncObserver: ForegroundSyncObserver
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -44,6 +46,7 @@ class TimeLeafApplication : Application(), Configuration.Provider {
         // gate. ProcessLifecycleOwner debounces transitions so transient UI
         // rotations or configuration changes do not re-lock the app.
         biometricLockLifecycleObserver.attach()
+        foregroundSyncObserver.attach()
         // Restore the persisted "biometric enabled" setting before the first
         // composition runs so the lock screen is visible at cold start.
         appScope.launch {
