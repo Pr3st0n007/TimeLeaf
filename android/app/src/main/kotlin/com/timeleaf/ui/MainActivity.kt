@@ -274,6 +274,7 @@ class MainActivity : FragmentActivity() {
         if (!SessionStore.hasSession(this)) return
 
         when (uri.host) {
+            "tasks" -> navController.navigate(Screen.Tasks.route)
             "calendar" -> {
                 val rawDate = uri.getQueryParameter("date")
                 val safeDate = rawDate?.takeIf(::isIsoDate)

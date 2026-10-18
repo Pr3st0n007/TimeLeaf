@@ -11,6 +11,15 @@ internal object CalendarFilterPrefs {
     private const val PREFS_NAME = "timeleaf_calendar_filter"
     private const val KEY_HIDDEN_IDS = "hidden_calendar_ids"
 
+    fun getShowTasks(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean("show_tasks", true)
+
+    fun setShowTasks(context: Context, showTasks: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean("show_tasks", showTasks).apply()
+    }
+
     fun getHiddenIds(context: Context): Set<String> =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getStringSet(KEY_HIDDEN_IDS, emptySet())

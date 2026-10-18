@@ -102,6 +102,7 @@ fun CalendarScreen(
     var hiddenCalendarIds by remember {
         mutableStateOf(CalendarFilterPrefs.getHiddenIds(context))
     }
+    var showTasks by remember { mutableStateOf(CalendarFilterPrefs.getShowTasks(context)) }
 
     // Visible window depends on view mode + selected date. Recompute when either changes.
     val window = remember(selectedDate, viewMode, zone) {
@@ -163,8 +164,8 @@ fun CalendarScreen(
             peopleError = failure.message ?: "Could not load people"
         }
     }
-    val tasks = remember(allTasks, hiddenCalendarIds, window) {
-        calendarTasks(allTasks, hiddenCalendarIds, window.first, window.second, zone)
+    val tasks = remember(allTasks, hiddenCalendarIds, window, showTasks) {
+        calendarTasks(allTasks, hiddenCalendarIds, window.first, window.second, zone, showTasks)
     }
 
     // Refresh from API whenever the window changes or a save/refresh is requested.
@@ -337,20 +338,23 @@ fun CalendarScreen(
                 TextButton(onClick = { selectedPeople = emptySet() }) { Text("Calendars") }
             }
             peopleError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            if (calendars.isNotEmpty()) {
-                CalendarFilterRow(
-                    calendars = calendars,
-                    hiddenIds = hiddenCalendarIds,
-                    fallbackColor = fallbackColor,
-                    onToggle = { id ->
-                        val updated = hiddenCalendarIds.toMutableSet().apply {
-                            if (!add(id)) remove(id)
-                        }
-                        hiddenCalendarIds = updated
-                        CalendarFilterPrefs.setHiddenIds(context, updated)
-                    },
-                )
-            }
+            CalendarFilterRow(
+                calendars = calendars,
+                hiddenIds = hiddenCalendarIds,
+                fallbackColor = fallbackColor,
+                showTasks = showTasks,
+                onShowTasksChange = {
+                    showTasks = it
+                    CalendarFilterPrefs.setShowTasks(context, it)
+                },
+                onToggle = { id ->
+                    val updated = hiddenCalendarIds.toMutableSet().apply {
+                        if (!add(id)) remove(id)
+                    }
+                    hiddenCalendarIds = updated
+                    CalendarFilterPrefs.setHiddenIds(context, updated)
+                },
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             when (viewMode) {
                 ViewMode.MONTH -> {
@@ -580,7 +584,9 @@ internal fun calendarTasks(
     windowStart: Instant,
     windowEnd: Instant,
     zone: ZoneId,
+    showTasks: Boolean = true,
 ): List<Task> {
+    if (!showTasks) return emptyList()
     val startDate = windowStart.atZone(zone).toLocalDate()
     val endDateExclusive = windowEnd.atZone(zone).toLocalDate()
     return tasks.filter { task ->
@@ -595,10 +601,12 @@ internal fun calendarTasks(
 }
 
 @Composable
-private fun CalendarFilterRow(
+internal fun CalendarFilterRow(
     calendars: List<CalendarEntity>,
     hiddenIds: Set<String>,
     fallbackColor: Color,
+    showTasks: Boolean,
+    onShowTasksChange: (Boolean) -> Unit,
     onToggle: (String) -> Unit,
 ) {
     Row(
@@ -609,7 +617,14 @@ private fun CalendarFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Calendars", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FilterChip(
+            selected = showTasks,
+            onClick = { onShowTasksChange(!showTasks) },
+            modifier = Modifier.heightIn(min = 48.dp),
+            label = { Text(stringResource(R.string.calendar_show_tasks)) },
+            leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        )
+        if (calendars.isNotEmpty()) Text("Calendars", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         calendars.forEach { cal ->
             val color = parseHexColor(cal.color, fallbackColor)
             val visible = cal.id !in hiddenIds

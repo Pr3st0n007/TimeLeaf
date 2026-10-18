@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -263,16 +264,27 @@ class MonthCalendarWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_month_selected_date,
                 model.selectedDate.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.getDefault())))
             val snapshot = model.snapshot
+            val content = MonthWidgetPrefs.getContent(context, appWidgetId)
             val emptyMessage = when {
                 !SessionStore.hasSession(context) -> R.string.widget_sign_in
                 snapshot == null -> R.string.widget_sync_pending
                 snapshot.selectedPeople.isEmpty() && snapshot.selectedCalendars.orEmpty().isEmpty() -> R.string.widget_choose_people
+                content == MonthWidgetContent.TASKS -> R.string.widget_month_no_tasks
+                content == MonthWidgetContent.BOTH -> R.string.widget_month_no_items
                 else -> R.string.widget_month_no_events
             }
             views.setTextViewText(R.id.widget_month_empty, context.getString(emptyMessage))
             val people = snapshot?.people.orEmpty().map { it.name } + snapshot?.calendarNames.orEmpty()
-            views.setTextViewText(R.id.widget_month_people, if (people.isEmpty()) context.getString(R.string.widget_choose_people)
-                else people.take(2).joinToString(" · ") + if (people.size > 2) " +${people.size - 2}" else "")
+            val contentLabel = context.getString(when (content) {
+                MonthWidgetContent.EVENTS -> R.string.widget_content_events
+                MonthWidgetContent.TASKS -> R.string.widget_content_tasks
+                MonthWidgetContent.BOTH -> R.string.widget_content_both
+            })
+            val selectionLabel = if (people.isEmpty()) context.getString(R.string.widget_choose_people)
+                else people.take(2).joinToString(" · ") + if (people.size > 2) " +${people.size - 2}" else ""
+            views.setTextViewText(R.id.widget_month_people, "$contentLabel · $selectionLabel")
+            views.setContentDescription(R.id.widget_month_people,
+                context.getString(R.string.widget_configure_content, contentLabel, selectionLabel))
             views.setTextViewText(R.id.widget_month_sync, snapshot?.let {
                 context.getString(R.string.widget_sync_time, android.text.format.DateFormat.getDateFormat(context).format(it.syncedAt) + " " +
                     android.text.format.DateFormat.getTimeFormat(context).format(it.syncedAt))
@@ -403,7 +415,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     cell.setContentDescription(R.id.widget_day_click_target,
                         day.date.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.getDefault())) +
                             (if (day.isSelected) ", ausgewählt" else if (day.isToday) ", heute" else "") +
-                            if (day.hasMore) ", weitere Termine" else "")
+                            if (day.hasMore) ", weitere Einträge" else "")
 
                     val epochDay = day.date.toEpochDay()
                     val selectIntent = Intent(context, MonthCalendarWidget::class.java).apply {
@@ -460,12 +472,13 @@ class MonthCalendarWidget : AppWidgetProvider() {
         internal fun eventRow(context: Context, event: WidgetDayEvent, date: LocalDate): RemoteViews {
             val row = RemoteViews(context.packageName, R.layout.widget_month_event_item)
             row.setTextViewText(R.id.widget_event_time, event.timeLabel)
-            row.setTextViewText(R.id.widget_event_title, event.title)
+            row.setTextViewText(R.id.widget_event_title, if (event.isTask) "\u2611 ${event.title}" else event.title)
             row.setInt(R.id.widget_event_color, "setBackgroundColor", if (event.busy) context.getColor(R.color.widget_muted) else event.colorInt)
             val subtitle = event.people.ifBlank { if (event.pending) "Offen" else "" }
             row.setTextViewText(R.id.widget_event_people, subtitle)
             row.setViewVisibility(R.id.widget_event_people, if (subtitle.isBlank()) android.view.View.GONE else android.view.View.VISIBLE)
-            val uri = if (event.busy) Uri.parse("timeleaf://calendar?date=$date")
+            val uri = if (event.isTask) Uri.parse("timeleaf://tasks")
+                else if (event.busy) Uri.parse("timeleaf://calendar?date=$date")
                 else Uri.Builder().scheme("timeleaf").authority("event").appendPath(event.id).appendQueryParameter("details", "true").build()
             row.setOnClickFillInIntent(R.id.widget_event_root, Intent(Intent.ACTION_VIEW, uri))
             return row
@@ -501,6 +514,10 @@ class MonthCalendarWidget : AppWidgetProvider() {
     }
 }
 
+internal enum class MonthWidgetContent(val includesEvents: Boolean, val includesTasks: Boolean) {
+    EVENTS(true, false), TASKS(false, true), BOTH(true, true),
+}
+
 internal object MonthWidgetPrefs {
     private const val PREFS_NAME = "month_widget_state"
 
@@ -515,6 +532,11 @@ internal object MonthWidgetPrefs {
     private fun cachePayloadKey(widgetId: Int) = "cache_payload_$widgetId"
     private fun cacheWrittenAtKey(widgetId: Int) = "cache_written_$widgetId"
     private fun peopleKey(widgetId: Int) = "people_$widgetId"
+    private fun contentKey(widgetId: Int) = "content_$widgetId"
+
+    fun getContent(context: Context, widgetId: Int): MonthWidgetContent =
+        MonthWidgetContent.entries.firstOrNull { it.name == prefs(context).getString(contentKey(widgetId), null) }
+            ?: MonthWidgetContent.EVENTS
 
     fun getPeople(context: Context, widgetId: Int): Set<String>? =
         prefs(context).getStringSet(peopleKey(widgetId), null)?.toSet()
@@ -525,13 +547,15 @@ internal object MonthWidgetPrefs {
         prefs(context).getStringSet(calendarsKey(widgetId), null)?.toSet().orEmpty()
 
     // calendars == null keeps the stored calendar selection.
-    fun setPeople(context: Context, widgetId: Int, people: Set<String>, calendars: Set<String>? = null) {
+    fun setPeople(context: Context, widgetId: Int, people: Set<String>, calendars: Set<String>? = null,
+        content: MonthWidgetContent? = null) {
         synchronized(MonthWidgetStore) {
             synchronized(this) {
                 val preferences = prefs(context)
                 preferences.edit()
                     .putStringSet(peopleKey(widgetId), people.toSet())
                     .apply { if (calendars != null) putStringSet(calendarsKey(widgetId), calendars.toSet()) }
+                    .apply { if (content != null) putString(contentKey(widgetId), content.name) }
                     .putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
                     .remove(cacheMonthOffsetKey(widgetId))
                     .remove(cachePayloadKey(widgetId))
@@ -629,6 +653,7 @@ internal object MonthWidgetPrefs {
 
     fun clear(context: Context, widgetId: Int) {
         prefs(context).edit()
+            .remove(contentKey(widgetId))
             .remove(peopleKey(widgetId))
             .remove(calendarsKey(widgetId))
             .remove(monthOffsetKey(widgetId))
@@ -671,10 +696,17 @@ internal object MonthWidgetDataSource {
         val gridStart = currentMonth.minusDays((currentMonth.dayOfWeek.value - 1).toLong())
 
         val snapshot = MonthWidgetStore.read(context, appWidgetId, currentMonth)
-        val occurrences = snapshot?.entries.orEmpty().map { entry ->
+        val content = MonthWidgetPrefs.getContent(context, appWidgetId)
+        val events = (if (content.includesEvents) snapshot?.entries.orEmpty() else emptyList()).map { entry ->
             WidgetOccurrence(entry.id, entry.title, Instant.parse(entry.start), Instant.parse(entry.end),
                 entry.allDay, entry.color ?: "#777777", entry.busy, entry.people, entry.pending)
         }
+        val tasks = if (content.includesTasks && snapshot != null) {
+            val selectedUserIds = snapshot.people.mapNotNull { it.userId }.toSet()
+            projectMonthWidgetTasks(context.widgetDeps().taskRepository().getAllTasks().first(),
+                selectedUserIds, snapshot.selectedCalendars.orEmpty().toSet(), gridStart, zone)
+        } else emptyList()
+        val occurrences = events + tasks
 
         val weeks = (0..5).flatMap { week ->
             (0..6).map { day -> gridStart.plusDays((week * 7 + day).toLong()) }
@@ -702,11 +734,12 @@ internal object MonthWidgetDataSource {
                 WidgetDayEvent(
                     id = it.id,
                     title = it.title,
-                    timeLabel = it.toTimeLabel(selectedDate, zone),
+                    timeLabel = if (it.isTask) context.getString(R.string.widget_task_label) else it.toTimeLabel(selectedDate, zone),
                     colorInt = parseCalendarColorInt(it.colorHex),
                     busy = it.busy,
                     people = it.people,
                     pending = it.pending,
+                    isTask = it.isTask,
                 )
             }
             .toList()
@@ -778,6 +811,7 @@ internal data class WidgetOccurrence(
     val busy: Boolean,
     val people: String,
     val pending: Boolean,
+    val isTask: Boolean = false,
 )
 
 private fun WidgetOccurrence.overlaps(day: LocalDate, zone: ZoneId): Boolean {
@@ -820,6 +854,7 @@ internal data class WidgetDayEvent(
     val busy: Boolean,
     val people: String,
     val pending: Boolean,
+    val isTask: Boolean = false,
 )
 
 private const val WIDGET_ACTION_TAG = "MonthCalendarWidgetAction"

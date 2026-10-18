@@ -14,6 +14,8 @@ import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.PersonDto
+import com.timeleaf.domain.model.Task
+import com.timeleaf.ui.calendar.calendarTasks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -23,7 +25,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-internal data class MonthWidgetPerson(val id: String, val name: String)
+internal data class MonthWidgetPerson(val id: String, val name: String, val userId: String? = null)
 
 internal data class MonthWidgetEntry(
     val id: String,
@@ -89,6 +91,7 @@ internal object MonthWidgetStore {
     suspend fun sync(context: Context, widgetId: Int): Boolean = mutex.withLock {
         val ownerAtStart = owner(context) ?: return false
         val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        val content = MonthWidgetPrefs.getContent(context, widgetId)
         val month = LocalDate.ofEpochDay(MonthWidgetDataSource.resolveWidgetState(context, widgetId).selectedEpochDay).withDayOfMonth(1)
         val zone = ZoneId.systemDefault()
         val api = context.widgetDeps().api()
@@ -97,7 +100,7 @@ internal object MonthWidgetStore {
             ?: people.filter { it.user_id == SessionStore.userId(context) }.map { it.id }.toSet()
         val selected = people.filter { it.id in requested }
         val gridStart = month.minusDays((month.dayOfWeek.value - 1).toLong())
-        val events = if (selected.isEmpty()) emptyList() else api.getPeopleEvents(
+        val events = if (selected.isEmpty() || !content.includesEvents) emptyList() else api.getPeopleEvents(
             selected.joinToString(",") { it.id },
             gridStart.atStartOfDay(zone).toInstant().toString(),
             gridStart.plusDays(42).atStartOfDay(zone).toInstant().toString(),
@@ -114,7 +117,7 @@ internal object MonthWidgetStore {
         val requestedCalendars = MonthWidgetPrefs.getCalendars(context, widgetId)
         val allCalendars = if (requestedCalendars.isEmpty()) emptyList() else api.getCalendars().requireData()
         val chosenCalendars = allCalendars.filter { it.id in requestedCalendars && it.deleted_at == null }
-        val calendarEntries = chosenCalendars.flatMap { calendar ->
+        val calendarEntries = (if (content.includesEvents) chosenCalendars else emptyList()).flatMap { calendar ->
             api.getEvents(calendar.id, gridStart.atStartOfDay(zone).toInstant().toString(),
                 gridStart.plusDays(42).atStartOfDay(zone).toInstant().toString()).requireData()
                 .filter { it.deleted_at == null && it.status != "cancelled" }
@@ -124,7 +127,7 @@ internal object MonthWidgetStore {
         val seen = personEntries.mapTo(mutableSetOf()) { it.id to it.start }
         val entries = personEntries + calendarEntries.filter { seen.add(it.id to it.start) }
         val snapshot = MonthWidgetSnapshot(ownerAtStart, month.toString(), zone.id, selected.map { it.id },
-            selected.map { MonthWidgetPerson(it.id, it.display_name) }, entries, System.currentTimeMillis(),
+            selected.map { MonthWidgetPerson(it.id, it.display_name, it.user_id) }, entries, System.currentTimeMillis(),
             chosenCalendars.map { it.id }, chosenCalendars.map { it.name })
         currentCoroutineContext().ensureActive()
         synchronized(this) {
@@ -201,3 +204,21 @@ class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : Co
 }
 
 private class WidgetRequestException(val code: String) : IllegalStateException("Widget request rejected")
+
+internal fun projectMonthWidgetTasks(
+    tasks: List<Task>,
+    selectedUserIds: Set<String>,
+    selectedCalendarIds: Set<String>,
+    gridStart: LocalDate,
+    zone: ZoneId,
+): List<WidgetOccurrence> = calendarTasks(tasks, emptySet(), gridStart.atStartOfDay(zone).toInstant(),
+    gridStart.plusDays(42).atStartOfDay(zone).toInstant(), zone)
+    .filter { task ->
+        task.calendarId in selectedCalendarIds || task.assignedTo in selectedUserIds ||
+            (task.assignedTo == null && task.createdBy in selectedUserIds)
+    }
+    .map { task ->
+        val dueDate = checkNotNull(task.dueDate)
+        WidgetOccurrence(task.id, task.title, dueDate.atStartOfDay(zone).toInstant(),
+            dueDate.plusDays(1).atStartOfDay(zone).toInstant(), true, "#6B7280", false, "", false, isTask = true)
+    }

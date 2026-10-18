@@ -38,6 +38,15 @@
     <string name="widget_choose_people">Personen auswählen</string>
     <string name="widget_people_title">Personen für dieses Widget</string>
     <string name="widget_calendars_title">Kalender</string>
+    <string name="widget_content_title">Inhalt</string>
+    <string name="widget_content_events">Nur Termine</string>
+    <string name="widget_content_tasks">Nur Aufgaben</string>
+    <string name="widget_content_both">Beides</string>
+    <string name="widget_configuration_title">Monatswidget</string>
+    <string name="widget_configure_content">Widget konfigurieren: %1$s, %2$s</string>
+    <string name="widget_month_no_tasks">Keine Aufgaben an diesem Tag</string>
+    <string name="widget_month_no_items">Keine Termine oder Aufgaben an diesem Tag</string>
+    <string name="widget_task_label">Aufgabe</string>
     <string name="widget_people_save">Übernehmen</string>
     <string name="widget_people_retry">Erneut versuchen</string>
     <string name="widget_people_error">Personen konnten nicht geladen werden.</string>
@@ -48,6 +57,7 @@
 
     <!-- Tasks screen -->
     <string name="tasks_title">Tasks</string>
+    <string name="calendar_show_tasks">Aufgaben anzeigen</string>
     <string name="tasks_search_placeholder">Search tasks</string>
     <string name="tasks_search_label">Search</string>
     <string name="tasks_clear_search">Clear search</string>

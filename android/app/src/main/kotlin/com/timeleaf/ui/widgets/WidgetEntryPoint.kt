@@ -4,6 +4,7 @@ import android.content.Context
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.repository.TaskRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -22,6 +23,7 @@ interface WidgetEntryPoint {
     fun eventDao(): EventDao
     fun calendarDao(): CalendarDao
     fun api(): TimeLeafApi
+    fun taskRepository(): TaskRepository
 }
 
 internal fun Context.widgetDeps(): WidgetEntryPoint =
