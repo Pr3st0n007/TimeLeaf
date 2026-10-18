@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import com.timeleaf.data.repository.toEntity
 import retrofit2.HttpException
 
@@ -42,6 +43,8 @@ class EventDetailViewModel @Inject constructor(
 
     private val _event = MutableStateFlow<Event?>(null)
     val event: StateFlow<Event?> = _event.asStateFlow()
+    private val _eventLoading = MutableStateFlow(true)
+    val eventLoading = _eventLoading.asStateFlow()
 
     private val _currentUserId = MutableStateFlow<String?>(null)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
@@ -51,6 +54,13 @@ class EventDetailViewModel @Inject constructor(
 
     private val _attachmentsLoading = MutableStateFlow(false)
     val attachmentsLoading: StateFlow<Boolean> = _attachmentsLoading.asStateFlow()
+
+    private val _attachmentsError = MutableStateFlow(false)
+    val attachmentsError = _attachmentsError.asStateFlow()
+    private val _attachmentOwners = MutableStateFlow<Set<String>>(emptySet())
+    val attachmentOwners = _attachmentOwners.asStateFlow()
+    private val _deletingAttachment = MutableStateFlow<String?>(null)
+    val deletingAttachment = _deletingAttachment.asStateFlow()
 
     val comments: StateFlow<List<EventComment>> = commentsRepository.observe(eventId)
         .map { it.comments }
@@ -68,6 +78,10 @@ class EventDetailViewModel @Inject constructor(
                 loadEvent()
                 if (_event.value?.visibility == "full") {
                     loadAttachments()
+                    runCatching { api.getCalendarMembers(_event.value!!.calendarId).data?.members }
+                        .getOrNull()?.let { members ->
+                            _attachmentOwners.value = members.filter { it.role == "owner" && it.accepted_at != null }.map { it.user_id }.toSet()
+                        }
                     commentsRepository.loadInitial(eventId)
                     reactionsRepository.loadInitial(eventId)
                 }
@@ -78,6 +92,7 @@ class EventDetailViewModel @Inject constructor(
     }
 
     private suspend fun loadEvent() {
+        _eventLoading.value = true
         try {
             api.getEvent(eventId).data?.let { eventDao.upsert(it.toEntity()) }
         } catch (failure: HttpException) {
@@ -87,6 +102,8 @@ class EventDetailViewModel @Inject constructor(
                 return
             }
         } catch (_: java.io.IOException) {
+        } finally {
+            _eventLoading.value = false
         }
         runCatching { eventDao.getEventById(eventId) }.getOrNull()?.let { entity ->
             _event.value = entity.toDomain()
@@ -101,15 +118,18 @@ class EventDetailViewModel @Inject constructor(
 
     private suspend fun loadAttachments() {
         _attachmentsLoading.value = true
+        _attachmentsError.value = false
         try {
             val res = api.getEventAttachments(eventId)
             if (res.error != null) {
-                android.util.Log.e("EventDetailViewModel", "Failed to load attachments: ${res.error.message}")
+                _attachmentsError.value = true
             } else {
                 _attachments.value = res.data ?: emptyList()
             }
-        } catch (e: Exception) {
-            android.util.Log.e("EventDetailViewModel", "Exception loading attachments", e)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            _attachmentsError.value = true
         } finally {
             _attachmentsLoading.value = false
         }
@@ -117,6 +137,17 @@ class EventDetailViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch { commentsRepository.loadInitial(eventId) }
+    }
+
+    fun reload() {
+        viewModelScope.launch {
+            loadEvent()
+            if (_event.value?.visibility == "full") {
+                loadAttachments()
+                commentsRepository.loadInitial(eventId)
+                reactionsRepository.loadInitial(eventId)
+            }
+        }
     }
 
     fun loadOlder() {
@@ -163,6 +194,19 @@ class EventDetailViewModel @Inject constructor(
     fun refreshAttachments() {
         viewModelScope.launch { loadAttachments() }
     }
+
+    suspend fun removeAttachment(attachment: EventAttachmentDto) {
+        check(_event.value?.visibility == "full")
+        check(attachment.uploaded_by == _currentUserId.value || _currentUserId.value in _attachmentOwners.value)
+        _deletingAttachment.value = attachment.id
+        try {
+            val response = api.deleteEventAttachment(eventId, attachment.id)
+            check(response.error == null) { response.error?.message.orEmpty() }
+            _attachments.value = _attachments.value.filterNot { it.id == attachment.id }
+        } finally {
+            _deletingAttachment.value = null
+        }
+    }
 }
 
 private fun com.timeleaf.data.db.entity.EventEntity.toDomain(): Event = Event(
@@ -185,6 +229,7 @@ private fun com.timeleaf.data.db.entity.EventEntity.toDomain(): Event = Event(
     version = version,
     syncedAt = syncedAt,
     isDirty = isDirty,
+    pinned = pinned,
     occurrenceStartAt = null,
     canEdit = canEdit,
     visibility = visibility,

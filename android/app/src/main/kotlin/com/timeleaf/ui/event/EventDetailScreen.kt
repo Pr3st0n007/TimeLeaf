@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +29,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,12 +68,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -80,7 +89,12 @@ import com.timeleaf.R
 import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.domain.model.EventComment
+import com.timeleaf.domain.model.Event
 import com.timeleaf.ui.settings.CalendarRemindersDialog
+import com.timeleaf.ui.calendar.EventEditorDialog
+import com.timeleaf.ui.uiDeps
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -98,15 +112,6 @@ private val TextHigh: Color
 private val TextMid: Color
     @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
-/**
- * TimeTree-styled event detail screen (T-D1). Renders the event title at
- * the top, the chat-style comments list below, and a sticky input bar at
- * the bottom. Own comments are right-aligned green bubbles; comments from
- * other members are left-aligned with the author avatar.
- *
- * The reactions/activity sections referenced in the design are not part of
- * T-D1 and intentionally omitted — they will land with T-D2 and T-D3.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EventDetailScreen(
@@ -114,16 +119,68 @@ fun EventDetailScreen(
     eventId: String,
     viewModel: EventDetailViewModel = hiltViewModel(),
 ) {
-    val event by viewModel.event.collectAsState()
-    val comments by viewModel.comments.collectAsState()
-    val state by viewModel.state.collectAsState()
-    val reactionsState by viewModel.reactionsState.collectAsState()
-    val currentUserId by viewModel.currentUserId.collectAsState()
-    val attachments by viewModel.attachments.collectAsState()
-    val attachmentsLoading by viewModel.attachmentsLoading.collectAsState()
+    val event by viewModel.event.collectAsStateWithLifecycle()
+    val comments by viewModel.comments.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val reactionsState by viewModel.reactionsState.collectAsStateWithLifecycle()
+    val currentUserId by viewModel.currentUserId.collectAsStateWithLifecycle()
+    val attachments by viewModel.attachments.collectAsStateWithLifecycle()
+    val attachmentsLoading by viewModel.attachmentsLoading.collectAsStateWithLifecycle()
+    val attachmentsError by viewModel.attachmentsError.collectAsStateWithLifecycle()
+    val attachmentOwners by viewModel.attachmentOwners.collectAsStateWithLifecycle()
+    val deletingAttachment by viewModel.deletingAttachment.collectAsStateWithLifecycle()
+    val eventLoading by viewModel.eventLoading.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var showCollaboration by remember { mutableStateOf(false) }
-    var showReminderSettings by remember { mutableStateOf(false) }
+    var showCollaboration by rememberSaveable { mutableStateOf(false) }
+    var showReminderSettings by rememberSaveable { mutableStateOf(false) }
+    var showEditor by rememberSaveable { mutableStateOf(false) }
+    var downloadingAttachment by remember { mutableStateOf<String?>(null) }
+    var deleteAttachment by remember { mutableStateOf<EventAttachmentDto?>(null) }
+    fun externalAction(action: () -> Unit) {
+        try { action() } catch (_: Exception) {
+            scope.launch { snackbar.showSnackbar(context.getString(R.string.event_action_error)) }
+        }
+    }
+    fun openAttachment(attachment: EventAttachmentDto, share: Boolean) {
+        if (downloadingAttachment != null || deletingAttachment != null) return
+        downloadingAttachment = attachment.id
+        scope.launch {
+            try {
+                val file = downloadEventFile(context, context.uiDeps().api(), attachment)
+                externalAction { launchEventFile(context, file, share) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                snackbar.showSnackbar(context.getString(R.string.event_file_download_error))
+            } finally {
+                downloadingAttachment = null
+            }
+        }
+    }
+    if (showEditor && event?.canEdit == true) EventEditorDialog(
+        initialDate = event!!.startAt.atZone(ZoneId.systemDefault()).toLocalDate(),
+        existingEvent = event,
+        onDismiss = { showEditor = false },
+        onSaved = { showEditor = false; viewModel.reload() },
+    )
+    deleteAttachment?.let { attachment ->
+        AlertDialog(
+            onDismissRequest = { deleteAttachment = null },
+            title = { Text(stringResource(R.string.event_file_delete)) },
+            text = { Text(stringResource(R.string.event_file_delete_confirm, attachment.original_name)) },
+            confirmButton = { TextButton(onClick = {
+                deleteAttachment = null
+                scope.launch {
+                    try { viewModel.removeAttachment(attachment) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { snackbar.showSnackbar(context.getString(R.string.event_files_error)) }
+                }
+            }) { Text(stringResource(R.string.event_file_delete), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleteAttachment = null }) { Text(stringResource(R.string.event_cancel)) } },
+        )
+    }
     if (showReminderSettings) CalendarRemindersDialog(eventId = eventId, onDismiss = { showReminderSettings = false })
     if (showCollaboration) EventCollaborationDialog(eventId = eventId, onDismiss = { showCollaboration = false })
 
@@ -141,7 +198,7 @@ fun EventDetailScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = event?.title ?: stringResource(R.string.event_detail_title),
+                        text = stringResource(R.string.event_detail_title),
                         maxLines = 1,
                     )
                 },
@@ -153,6 +210,11 @@ fun EventDetailScreen(
                         )
                     }
                 },
+                actions = {
+                    if (event?.canEdit == true) IconButton(onClick = { showEditor = true }) {
+                        Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.event_edit))
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     titleContentColor = TextHigh,
@@ -162,70 +224,129 @@ fun EventDetailScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            CommentInputBar(
+            if (event?.visibility == "full") CommentInputBar(
                 enabled = currentUserId != null && event?.visibility == "full",
                 onSend = { viewModel.send(it) },
             )
         },
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .background(SurfaceBg),
-        ) {
-            EventDetailsSection(
-                event = event,
-                attachments = attachments,
-                attachmentsLoading = attachmentsLoading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.5f, false),
-            )
-            HorizontalDivider(color = Divider)
-            if (event != null) TextButton(onClick = { showCollaboration = true }) { Text("Participation and privacy") }
-            if (event != null) TextButton(onClick = { showReminderSettings = true }) { Text(stringResource(R.string.reminder_event_mode)) }
-            if (event?.visibility == "full") {
-            ReactionsBar(
-                aggregates = reactionsState.aggregates,
-                enabled = currentUserId != null,
-                onToggle = { emoji -> viewModel.toggleReaction(emoji) },
-            )
-            HorizontalDivider(color = Divider)
-            CommentsSection(
-                comments = comments,
-                currentUserId = currentUserId,
-                hasMore = state.hasMore,
-                loading = state.loading,
-                onLoadMore = { viewModel.loadOlder() },
-                onEdit = { id, body -> viewModel.edit(id, body) },
-                onDelete = { id -> viewModel.delete(id) },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            )
+        EventDetailContent(
+            event = event,
+            attachments = attachments,
+            attachmentsLoading = attachmentsLoading,
+            comments = comments,
+            currentUserId = currentUserId,
+            hasMore = state.hasMore,
+            loading = state.loading,
+            onLoadMore = viewModel::loadOlder,
+            onEditComment = viewModel::edit,
+            onDeleteComment = viewModel::delete,
+            eventLoading = eventLoading,
+            onRetryEvent = viewModel::reload,
+            attachmentsError = attachmentsError,
+            onRetryAttachments = viewModel::refreshAttachments,
+            busyAttachmentId = downloadingAttachment ?: deletingAttachment,
+            canDeleteAttachment = { it.uploaded_by == currentUserId || currentUserId in attachmentOwners },
+            onOpenAttachment = { openAttachment(it, false) },
+            onShareAttachment = { openAttachment(it, true) },
+            onDeleteAttachment = { deleteAttachment = it },
+            onOpenLocation = { externalAction { openEventLocation(context, it) } },
+            onOpenLink = { externalAction { openEventLink(context, it) } },
+            modifier = Modifier.padding(padding),
+            eventActions = {
+                TextButton(onClick = { showCollaboration = true }) { Text(stringResource(R.string.event_participation)) }
+                TextButton(onClick = { showReminderSettings = true }) { Text(stringResource(R.string.reminder_event_mode)) }
+                if (event?.visibility == "full") {
+                    ReactionsBar(
+                        aggregates = reactionsState.aggregates,
+                        enabled = currentUserId != null,
+                        onToggle = viewModel::toggleReaction,
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun EventDetailContent(
+    event: Event?,
+    attachments: List<EventAttachmentDto>,
+    attachmentsLoading: Boolean,
+    comments: List<EventComment> = emptyList(),
+    currentUserId: String? = null,
+    hasMore: Boolean = false,
+    loading: Boolean = false,
+    onLoadMore: () -> Unit = {},
+    onEditComment: (String, String) -> Unit = { _, _ -> },
+    onDeleteComment: (String) -> Unit = {},
+    eventLoading: Boolean = false,
+    onRetryEvent: () -> Unit = {},
+    attachmentsError: Boolean = false,
+    onRetryAttachments: () -> Unit = {},
+    busyAttachmentId: String? = null,
+    canDeleteAttachment: (EventAttachmentDto) -> Boolean = { false },
+    onOpenAttachment: (EventAttachmentDto) -> Unit = {},
+    onShareAttachment: (EventAttachmentDto) -> Unit = {},
+    onDeleteAttachment: (EventAttachmentDto) -> Unit = {},
+    onOpenLocation: (String) -> Unit = {},
+    onOpenLink: (String) -> Unit = {},
+    modifier: Modifier = Modifier,
+    eventActions: @Composable () -> Unit = {},
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().testTag("event_detail_list"),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        eventDetails(event, eventLoading, onRetryEvent, onOpenLocation, onOpenLink)
+        if (event?.visibility == "full") {
+            item("files_heading") {
+                HorizontalDivider()
+                Text(stringResource(R.string.event_files), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+            }
+            if (attachmentsError) item("files_error") {
+                Text(stringResource(R.string.event_files_error), color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = onRetryAttachments) { Text(stringResource(R.string.event_file_retry)) }
+            }
+            if (attachmentsLoading) item("files_loading") { CircularProgressIndicator(Modifier.size(24.dp)) }
+            if (attachments.isEmpty() && !attachmentsLoading && !attachmentsError) item("files_empty") {
+                Text(stringResource(R.string.event_files_empty), style = MaterialTheme.typography.bodyMedium, color = TextMid)
+            }
+            items(attachments, key = { "file-${it.id}" }) { attachment ->
+                AttachmentRow(attachment, busyAttachmentId != null, busyAttachmentId == attachment.id,
+                    canDeleteAttachment(attachment), { onOpenAttachment(attachment) },
+                    { onShareAttachment(attachment) }, { onDeleteAttachment(attachment) })
+            }
+        }
+        if (event != null) item("actions") { Column { eventActions() } }
+        if (event?.visibility == "full") {
+            item("discussion") {
+                HorizontalDivider()
+                Text(stringResource(R.string.event_detail_section_comments), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+            }
+            if (hasMore) item("load_more") {
+                TextButton(onClick = onLoadMore, enabled = !loading) { Text(stringResource(R.string.comment_load_more)) }
+            }
+            if (loading) item("comments_loading") { CircularProgressIndicator(Modifier.size(24.dp)) }
+            if (comments.isEmpty() && !loading) item("comments_empty") {
+                Text(stringResource(R.string.comment_empty), color = TextMid)
+            }
+            items(comments.sortedBy { it.createdAt }, key = { "comment-${it.id}" }) { comment ->
+                CommentRow(comment, comment.authorId == currentUserId,
+                    onEdit = { onEditComment(comment.id, it) }, onDelete = { onDeleteComment(comment.id) })
             }
         }
     }
 }
 
-@Composable
-private fun EventDetailsSection(
-    event: com.timeleaf.domain.model.Event?,
-    attachments: List<EventAttachmentDto>,
-    attachmentsLoading: Boolean,
-    modifier: Modifier = Modifier,
+private fun LazyListScope.eventDetails(
+    event: Event?,
+    loading: Boolean,
+    onRetry: () -> Unit,
+    onOpenLocation: (String) -> Unit,
+    onOpenLink: (String) -> Unit,
 ) {
-    val uriHandler = LocalUriHandler.current
-    
-    Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(0.dp),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             item {
                 Text(
                     text = stringResource(R.string.event_detail_section_details),
@@ -237,11 +358,12 @@ private fun EventDetailsSection(
             if (event == null) {
                 item {
                     Text(
-                        text = stringResource(R.string.event_detail_loading),
+                        text = stringResource(if (loading) R.string.event_detail_loading else R.string.event_detail_not_found),
                         color = TextMid,
                     )
+                    if (!loading) TextButton(onClick = onRetry) { Text(stringResource(R.string.event_file_retry)) }
                 }
-                return@LazyColumn
+                return
             }
 
             item {
@@ -254,25 +376,35 @@ private fun EventDetailsSection(
             }
 
             item {
-                Text(
-                    text = formatRange(event.startAt, event.endAt, event.allDay),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextMid,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Default.Schedule, contentDescription = null, tint = TimeTreeGreen)
+                    Text(text = formatRange(event.startAt, event.endAt, event.allDay), style = MaterialTheme.typography.bodyLarge)
+                }
+                if (event.isDirty) Text(stringResource(R.string.event_pending), color = TextMid, modifier = Modifier.padding(top = 8.dp))
+                if (!event.canEdit) Text(stringResource(R.string.event_read_only), color = TextMid, modifier = Modifier.padding(top = 8.dp))
             }
 
             event.location?.takeIf { it.isNotBlank() }?.let {
                 item {
-                    Text(text = it, style = MaterialTheme.typography.bodyMedium, color = TextMid)
+                    Row(Modifier.fillMaxWidth().clickable { onOpenLocation(it) }.heightIn(min = 48.dp).padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.LocationOn, contentDescription = null, tint = TimeTreeGreen)
+                        Column(Modifier.weight(1f)) {
+                            Text(it, style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.event_open_map), style = MaterialTheme.typography.labelMedium, color = TimeTreeGreen)
+                        }
+                        Icon(Icons.Default.OpenInNew, contentDescription = null, tint = TextMid)
+                    }
                 }
             }
 
             event.description?.takeIf { it.isNotBlank() }?.let {
                 item {
+                    Text(stringResource(R.string.event_description), style = MaterialTheme.typography.titleSmall)
                     Text(
                         text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMid,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             }
@@ -280,7 +412,7 @@ private fun EventDetailsSection(
             event.url?.takeIf { it.isNotBlank() }?.let { url ->
                 item {
                     Text(
-                        text = "🔗 Link",
+                        text = stringResource(R.string.event_link),
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMid,
                     )
@@ -291,8 +423,8 @@ private fun EventDetailsSection(
                         color = TimeTreeGreen,
                         textDecoration = TextDecoration.Underline,
                         modifier = Modifier
-                            .clickable { uriHandler.openUri(url) }
-                            .padding(4.dp),
+                            .fillMaxWidth().clickable { onOpenLink(url) }
+                            .heightIn(min = 48.dp).padding(vertical = 12.dp),
                     )
                 }
             }
@@ -300,7 +432,7 @@ private fun EventDetailsSection(
             event.recurrenceRule?.takeIf { it.isNotBlank() }?.let { rrule ->
                 item {
                     Text(
-                        text = "🔄 Wiederholung",
+                        text = stringResource(R.string.event_recurrence),
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMid,
                     )
@@ -313,46 +445,24 @@ private fun EventDetailsSection(
                 }
             }
 
-            if (attachments.isNotEmpty() || attachmentsLoading) {
-                item {
-                    Text(
-                        text = "📎 Dateien",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMid,
-                    )
-                }
-            }
-
-            if (attachmentsLoading) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-
-            items(attachments) { attachment ->
-                AttachmentRow(attachment = attachment, onOpen = { url -> uriHandler.openUri(url) })
-            }
-        }
-    }
 }
 
 @Composable
 private fun AttachmentRow(
     attachment: EventAttachmentDto,
-    onOpen: (String) -> Unit,
+    disabled: Boolean,
+    busy: Boolean,
+    canDelete: Boolean,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable { onOpen("/events/${attachment.event_id}/attachments/${attachment.id}/download") }
+            .clickable(enabled = !disabled, onClickLabel = stringResource(R.string.event_file_open), onClick = onOpen)
             .border(1.dp, Divider, RoundedCornerShape(8.dp)),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
@@ -363,23 +473,32 @@ private fun AttachmentRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "📄",
-                style = MaterialTheme.typography.titleMedium,
-            )
+            Icon(Icons.Default.AttachFile, contentDescription = null, tint = TimeTreeGreen)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = attachment.original_name,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = TextHigh,
-                    maxLines = 1,
                 )
                 Text(
                     text = "${attachment.mime_type} · ${formatBytes(attachment.size_bytes)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMid,
-                    maxLines = 1,
                 )
+            }
+            if (busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            Box {
+                IconButton(onClick = { menuOpen = true }, enabled = !disabled) {
+                    Icon(Icons.Default.MoreVert, contentDescription = attachment.original_name)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.event_file_open)) },
+                        leadingIcon = { Icon(Icons.Default.OpenInNew, null) }, onClick = { menuOpen = false; onOpen() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.event_file_share)) },
+                        leadingIcon = { Icon(Icons.Default.Share, null) }, onClick = { menuOpen = false; onShare() })
+                    if (canDelete) DropdownMenuItem(text = { Text(stringResource(R.string.event_file_delete), color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Default.DeleteOutline, null) }, onClick = { menuOpen = false; onDelete() })
+                }
             }
         }
     }
@@ -633,7 +752,7 @@ private fun CommentInputBar(
     enabled: Boolean,
     onSend: (String) -> Unit,
 ) {
-    var text by remember { mutableStateOf("") }
+    var text by rememberSaveable { mutableStateOf("") }
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.imePadding()) {
         Row(
             modifier = Modifier

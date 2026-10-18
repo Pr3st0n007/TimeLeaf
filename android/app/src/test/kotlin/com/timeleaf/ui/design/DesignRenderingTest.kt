@@ -82,6 +82,7 @@ import com.timeleaf.ui.tasks.TaskCard
 import com.timeleaf.ui.tasks.TaskDueDateFilter
 import com.timeleaf.ui.tasks.TaskFilterRows
 import com.timeleaf.ui.theme.TimeLeafTheme
+import com.timeleaf.ui.event.EventDetailContent
 import com.timeleaf.ui.widgets.MonthWidgetContent
 import com.timeleaf.ui.widgets.MonthWidgetContentPicker
 import io.mockk.every
@@ -160,6 +161,23 @@ class DesignRenderingTest {
 
     @Test
     fun compactLightCalendar() = calendar(dark = false, width = 360, height = 800)
+
+    @Test
+    fun compactLightEventDetails() {
+        val start = LocalDate.of(2026, 10, 20).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        content(false, 1f) {
+            EventDetailContent(
+                event = Event("event", "family", "alex", "Family weekend with a very long event title that needs room to wrap",
+                    "Meet at the entrance. Bring lunch and comfortable shoes.", start, start.plusSeconds(3600),
+                    false, "Botanical garden, main entrance", recurrenceRule = null, status = EventStatus.CONFIRMED,
+                    version = 1, syncedAt = null, isDirty = false),
+                attachments = emptyList(), attachmentsLoading = false,
+            )
+        }
+        compose.onNodeWithText("Family weekend with a very long event title that needs room to wrap").assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_detail_section_comments)).performScrollTo().assertIsDisplayed()
+        screenshot("event-details", false, 360, 800, 1f)
+    }
 
     @Test
     fun compactLightSpanningCalendars() = spanningCalendars(false, 360, 800)
