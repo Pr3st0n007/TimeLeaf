@@ -7,6 +7,7 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +61,8 @@ import com.timeleaf.ui.BottomNavigationBar
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.MonthView
+import com.timeleaf.ui.calendar.CalendarViewMenu
+import com.timeleaf.ui.calendar.ViewMode
 import com.timeleaf.ui.tasks.TaskCard
 import com.timeleaf.ui.theme.TimeLeafTheme
 import io.mockk.every
@@ -150,6 +153,76 @@ class DesignRenderingTest {
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
     fun largeDarkCalendarWithLargeText() = calendar(dark = true, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    fun calendarViewMenuSelectsAndDismisses() {
+        content(dark = false, fontScale = 1f) {
+            var mode by remember { mutableStateOf(ViewMode.MONTH) }
+            CalendarViewMenu(mode, onViewModeChange = { mode = it })
+        }
+        compose.onNodeWithText("Month").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Calendar view: month").performClick()
+        compose.onNodeWithText("Month").assertIsSelected()
+        compose.onNodeWithText("Week").performClick()
+        compose.onNodeWithText("Week").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Calendar view: week").performClick()
+        compose.onNodeWithText("Week").assertIsSelected()
+        compose.onNodeWithText("Day").performClick()
+        compose.onNodeWithContentDescription("Calendar view: day").performClick()
+        compose.onNodeWithText("Day").assertIsSelected()
+        compose.onNodeWithText("Month").performClick()
+        compose.onNodeWithContentDescription("Calendar view: month").assertIsDisplayed()
+        compose.onNodeWithText("Month").assertDoesNotExist()
+    }
+
+    @Test
+    fun fiveWeekCalendarUsesTallerCells() = crowdedMonth(YearMonth.of(2026, 10), visibleEvents = 5)
+
+    @Test
+    fun sixWeekCalendarFitsWithoutScrolling() = crowdedMonth(YearMonth.of(2026, 3), visibleEvents = 4)
+
+    @Test
+    fun sixWeekCalendarReservesOverflowWithLargeText() =
+        crowdedMonth(YearMonth.of(2026, 3), visibleEvents = 4, fontScale = 1.3f)
+
+    private fun crowdedMonth(month: YearMonth, visibleEvents: Int, fontScale: Float = 1f) {
+        val day = month.atDay(18)
+        val start = day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        var selected: LocalDate? = null
+        content(dark = false, fontScale = fontScale) {
+            Box(Modifier.height(780.dp)) {
+                MonthView(
+                    month = month,
+                    events = (1..12).map { index ->
+                        Event(
+                            id = "event-$index", calendarId = "family", createdBy = "alex", title = "Event $index",
+                            description = null, startAt = start.plusSeconds(index.toLong()), endAt = start.plusSeconds(3600),
+                            allDay = false, location = null, recurrenceRule = null,
+                            status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false,
+                        )
+                    },
+                    tasks = emptyList(),
+                    calendarsById = emptyMap(),
+                    fallbackColor = MaterialTheme.colorScheme.primary,
+                    onDateClick = { selected = it },
+                )
+            }
+        }
+        val first = month.atDay(1).let { it.minusDays((it.dayOfWeek.value - 1).toLong()) }
+        val last = month.atEndOfMonth().let { it.plusDays((7 - it.dayOfWeek.value).toLong()) }
+        listOf(first, last).forEach { date ->
+            compose.onNodeWithContentDescription(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
+                .assertIsDisplayed()
+        }
+        compose.onNodeWithText("Event $visibleEvents", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Event ${visibleEvents + 1}", useUnmergedTree = true).assertDoesNotExist()
+        val cell = compose.onNodeWithContentDescription(day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
+        val overflow = compose.onNodeWithText("+${12 - visibleEvents} more", useUnmergedTree = true)
+        overflow.assertIsDisplayed()
+        assertTrue("Overflow must remain inside its date cell", overflow.fetchSemanticsNode().boundsInRoot.bottom <= cell.fetchSemanticsNode().boundsInRoot.bottom)
+        overflow.performClick()
+        compose.runOnIdle { assertEquals(day, selected) }
+    }
 
     @Test
     fun tabSwitchingRestoresNestedSettingsAndKeepsBackStackBounded() {

@@ -22,10 +22,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -285,30 +287,13 @@ fun CalendarScreen(
                     }) {
                         Icon(Icons.Default.ChevronRight, contentDescription = "Next")
                     }
+                    CalendarViewMenu(viewMode = viewMode, onViewModeChange = { viewMode = it })
                     IconButton(onClick = { showSearch = true }) {
                         Icon(Icons.Default.Search, contentDescription = "Search events")
                     }
                 },
                 windowInsets = WindowInsets(0, 0, 0, 0),
             )
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                ) {
-                    ViewMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = viewMode == mode,
-                            onClick = { viewMode = mode },
-                            shape = SegmentedButtonDefaults.itemShape(index, ViewMode.entries.size),
-                            label = {
-                                Text(when (mode) {
-                                    ViewMode.MONTH -> "Month"
-                                    ViewMode.WEEK -> "Week"
-                                    ViewMode.DAY -> "Day"
-                                })
-                            },
-                        )
-                    }
-                }
             }
         },
         floatingActionButton = {
@@ -763,6 +748,41 @@ fun MonthView(
 }
 
 @Composable
+internal fun CalendarViewMenu(viewMode: ViewMode, onViewModeChange: (ViewMode) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(Icons.Default.CalendarViewMonth, contentDescription = "Calendar view: ${viewMode.name.lowercase()}")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            ViewMode.entries.forEach { mode ->
+                DropdownMenuItem(
+                    text = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                    leadingIcon = {
+                        Icon(
+                            when (mode) {
+                                ViewMode.MONTH -> Icons.Default.CalendarViewMonth
+                                ViewMode.WEEK -> Icons.Default.CalendarViewWeek
+                                ViewMode.DAY -> Icons.Default.CalendarViewDay
+                            },
+                            contentDescription = null,
+                        )
+                    },
+                    trailingIcon = {
+                        if (mode == viewMode) Icon(Icons.Default.Check, contentDescription = "Selected")
+                    },
+                    modifier = Modifier.semantics { this.selected = mode == viewMode },
+                    onClick = {
+                        onViewModeChange(mode)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MonthDayCell(
     date: LocalDate,
     inMonth: Boolean,
@@ -775,6 +795,7 @@ private fun MonthDayCell(
     modifier: Modifier = Modifier,
 ) {
     val accent = weekdayAccent(date.dayOfWeek, MaterialTheme.colorScheme.onSurface)
+    val overflowLineHeight = with(LocalDensity.current) { 14.sp.toDp() }
 
     BoxWithConstraints(
         modifier = modifier
@@ -784,18 +805,18 @@ private fun MonthDayCell(
             .padding(horizontal = 1.5.dp, vertical = 2.dp),
     ) {
         val itemCount = events.size + tasks.size
-        val visibleCount = (itemCount.coerceAtMost(3) downTo 0).first { count ->
+        val visibleCount = (itemCount.coerceAtMost((maxHeight / 18.dp).toInt()) downTo 0).firstOrNull { count ->
             val hiddenCount = itemCount - count
             val chipHeight = 18.dp * count.toFloat()
             val chipSpacing = 1.5.dp * (count - 1).coerceAtLeast(0).toFloat()
             val overflowHeight = if (hiddenCount > 0) {
-                14.dp + (if (count > 0) 1.5.dp else 0.dp)
+                overflowLineHeight + (if (count > 0) 1.5.dp else 0.dp)
             } else {
                 0.dp
             }
             val contentHeight = if (itemCount > 0) 26.dp else 24.dp
             contentHeight + chipHeight + chipSpacing + overflowHeight <= maxHeight
-        }
+        } ?: 0
         val visibleEvents = events.take(visibleCount)
         val visibleTasks = tasks.take((visibleCount - visibleEvents.size).coerceAtLeast(0))
         val hiddenCount = itemCount - visibleCount
@@ -845,10 +866,14 @@ private fun MonthDayCell(
                     }
                     if (hiddenCount > 0) {
                         Text(
-                            text = "+$hiddenCount",
+                            text = "+$hiddenCount more",
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
                             modifier = Modifier.padding(start = 2.dp),
                         )
                     }
