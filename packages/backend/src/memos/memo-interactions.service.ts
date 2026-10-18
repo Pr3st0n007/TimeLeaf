@@ -7,7 +7,7 @@ import {
 } from '@timeleaf/shared';
 import * as memoRepo from './memos.repo.js';
 import * as repo from './memo-interactions.repo.js';
-import { findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
+import { findCalendarById, findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
 
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 100;
@@ -15,6 +15,9 @@ const MAX_LIMIT = 100;
 async function loadMemoForMember(memoId: string, userId: string) {
   const memo = await memoRepo.findMemoById(memoId);
   if (!memo) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Memo not found', 404);
+  if (!(await findCalendarById(memo.calendar_id))) {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
+  }
   const member = await findMemberByCalendarAndUser(memo.calendar_id, userId);
   if (!member?.accepted_at) {
     throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);

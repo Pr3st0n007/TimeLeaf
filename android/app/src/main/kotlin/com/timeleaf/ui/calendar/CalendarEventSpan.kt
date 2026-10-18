@@ -29,7 +29,7 @@ internal fun <Value> layoutCalendarSpans(
     endOf: (Value) -> Instant,
     pinned: (Value) -> Boolean = { false },
 ): List<CalendarEventSpan<Value>> {
-    val laneEnds = mutableListOf<Int>()
+    val laneRanges = mutableListOf<MutableList<Pair<Int, Int>>>()
     return items.sortedWith(
         compareByDescending<Value> { eventSpansDays(startOf(it), endOf(it), zone) }
             .thenByDescending { pinned(it) }
@@ -41,12 +41,14 @@ internal fun <Value> layoutCalendarSpans(
         if (start >= dayCount || end <= 0) return@mapNotNull null
         val clippedStart = start.coerceAtLeast(0)
         val clippedEnd = end.coerceAtMost(dayCount)
-        val lane = laneEnds.indexOfFirst { it <= clippedStart }.let { available ->
+        val lane = laneRanges.indexOfFirst { ranges ->
+            ranges.none { (occupiedStart, occupiedEnd) -> clippedStart < occupiedEnd && clippedEnd > occupiedStart }
+        }.let { available ->
             if (available < 0) {
-                laneEnds.add(clippedEnd)
-                laneEnds.lastIndex
+                laneRanges.add(mutableListOf(clippedStart to clippedEnd))
+                laneRanges.lastIndex
             } else {
-                laneEnds[available] = clippedEnd
+                laneRanges[available].add(clippedStart to clippedEnd)
                 available
             }
         }

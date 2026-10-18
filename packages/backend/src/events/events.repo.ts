@@ -381,6 +381,18 @@ export async function listAttendeesByEvent(eventId: string): Promise<DbEventAtte
   `;
 }
 
+export async function listAttendeeIdsForEvents(eventIds: string[]): Promise<Array<{ event_id: string; user_id: string }>> {
+  if (eventIds.length === 0) return [];
+  const sql = getDb();
+  return sql<Array<{ event_id: string; user_id: string }>>`
+    SELECT e.id AS event_id, ea.user_id
+    FROM events e
+    JOIN event_attendees ea ON ea.event_id = COALESCE(e.parent_event_id, e.id)
+    WHERE e.id = ANY(${eventIds}::uuid[])
+      AND ea.response_status <> 'declined'
+  `;
+}
+
 export async function addAttendee(params: {
   event_id: string;
   user_id: string;

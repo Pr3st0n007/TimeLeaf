@@ -132,10 +132,30 @@ async function expandAndProject(events: repo.DbEvent[], userId: string, start: s
 }
 
 export async function listPeopleEvents(userId: string, personIds: string[], start: string, end: string, match: 'any' | 'all') {
-  const visible = new Set((await listPeople(userId)).map((person) => person.id));
+  const people = await listPeople(userId);
+  const visible = new Set(people.map((person) => person.id));
   if (personIds.some((id) => !visible.has(id))) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
   const events = await accessRepo.candidateEventsForPeople(personIds, new Date(start), new Date(end), match);
-  return expandAndProject(events, userId, start, end);
+  const [permissions, attendees] = await Promise.all([
+    accessRepo.eventAccess(userId, events),
+    repo.listAttendeeIdsForEvents(events.map((event) => event.id)),
+  ]);
+  const managedIds = new Set(people.filter((person) => person.can_manage && person.id !== userId).map((person) => person.id));
+  const attendeesByEvent = new Map<string, Set<string>>();
+  for (const attendee of attendees) {
+    const access = permissions.get(attendee.event_id);
+    if (access?.visibility !== 'full' && attendee.user_id !== userId && !managedIds.has(attendee.user_id)) continue;
+    const eventAttendees = attendeesByEvent.get(attendee.event_id) ?? new Set<string>();
+    eventAttendees.add(attendee.user_id);
+    attendeesByEvent.set(attendee.event_id, eventAttendees);
+  }
+  const requested = new Set(personIds);
+  const required = match === 'all' ? requested.size : 1;
+  const disclosedMatches = events.filter((event) => {
+    const eventAttendees = attendeesByEvent.get(event.id);
+    return eventAttendees ? [...eventAttendees].filter((id) => requested.has(id)).length >= required : false;
+  });
+  return expandAndProject(disclosedMatches, userId, start, end);
 }
 
 export async function listEventInvitees(calendarId: string, userId: string) {

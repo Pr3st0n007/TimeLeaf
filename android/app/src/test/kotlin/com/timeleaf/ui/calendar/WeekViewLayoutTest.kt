@@ -36,6 +36,37 @@ class WeekViewLayoutTest {
         assertTrue(spans.first().continuesBefore && spans.first().continuesAfter)
     }
 
+    @Test
+    fun `priority-sorted non-overlapping spans reuse the same lane`() {
+        val monday = day.with(java.time.DayOfWeek.MONDAY)
+        fun spanEvent(id: String, startDay: Int, endDay: Int, pinned: Boolean = false) = event(
+            id,
+            LocalTime.of(9, 0),
+            LocalTime.of(10, 0),
+        ).copy(
+            startAt = monday.plusDays(startDay.toLong()).atTime(9, 0).atZone(zone).toInstant(),
+            endAt = monday.plusDays(endDay.toLong()).atStartOfDay(zone).toInstant(),
+            pinned = pinned,
+        )
+        val spans = layoutCalendarSpans(
+            listOf(
+                spanEvent("pinned-weekend", 4, 7, pinned = true),
+                spanEvent("midweek", 2, 4),
+                spanEvent("tuesday", 1, 2, pinned = true),
+                spanEvent("monday", 0, 1),
+            ),
+            monday,
+            7,
+            zone,
+            Event::startAt,
+            Event::endAt,
+            Event::pinned,
+        )
+
+        assertEquals(4, spans.size)
+        assertTrue(spans.all { it.lane == 0 })
+    }
+
     private fun event(
         id: String,
         start: LocalTime,

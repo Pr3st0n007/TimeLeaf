@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
-import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
 import { loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
@@ -71,6 +71,15 @@ describe('Memo comments and reactions', () => {
     });
     expect(JSON.parse(memoListResponse.body).data[0].comments_count).toBe(1);
 
+    const memoUpdate = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/memos/${memoId}`,
+      headers: { authorization: 'Bearer ' + token },
+      payload: { body: 'Updated shared note' },
+    });
+    expect(memoUpdate.statusCode).toBe(200);
+    expect(JSON.parse(memoUpdate.body).data.comments_count).toBe(1);
+
     const addUrl = `/api/v1/memos/${memoId}/reactions`;
     const add = () => app.inject({
       method: 'POST',
@@ -114,5 +123,27 @@ describe('Memo comments and reactions', () => {
     });
     expect(comments.statusCode).toBe(403);
     expect(reactions.statusCode).toBe(403);
+  });
+
+  it('rejects memo discussion access after the parent calendar is deleted', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const { memoId, calendarId } = await createMemo(token);
+    await getTestDb()`UPDATE calendars SET deleted_at = now() WHERE id = ${calendarId}`;
+
+    const comments = await app.inject({
+      method: 'GET',
+      url: `/api/v1/memos/${memoId}/comments`,
+      headers: { authorization: 'Bearer ' + token },
+    });
+    const reaction = await app.inject({
+      method: 'POST',
+      url: `/api/v1/memos/${memoId}/reactions`,
+      headers: { authorization: 'Bearer ' + token },
+      payload: { emoji: '👍' },
+    });
+
+    expect(comments.statusCode).toBe(404);
+    expect(reaction.statusCode).toBe(404);
   });
 });

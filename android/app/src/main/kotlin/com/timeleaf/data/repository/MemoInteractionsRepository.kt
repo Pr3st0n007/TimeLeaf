@@ -16,10 +16,20 @@ class MemoInteractionsRepository @Inject constructor(
     private val api: TimeLeafApi,
 ) {
     suspend fun listComments(memoId: String): List<MemoComment> {
-        val response = api.getMemoComments(memoId)
-        val page = response.data
-            ?: throw IllegalStateException(response.error?.message ?: "Failed to load comments")
-        return page.items.map { it.toDomain() }
+        val comments = mutableListOf<MemoCommentDto>()
+        val cursors = mutableSetOf<String>()
+        var cursor: String? = null
+        do {
+            val response = api.getMemoComments(memoId, cursor, COMMENT_PAGE_SIZE)
+            val page = response.data
+                ?: throw IllegalStateException(response.error?.message ?: "Failed to load comments")
+            comments += page.items
+            cursor = page.next_cursor
+            if (cursor != null && !cursors.add(cursor)) {
+                throw IllegalStateException("Memo comment pagination did not advance")
+            }
+        } while (cursor != null)
+        return comments.map { it.toDomain() }
     }
 
     suspend fun listReactions(memoId: String): List<MemoReaction> {
@@ -73,4 +83,8 @@ class MemoInteractionsRepository @Inject constructor(
 
     private fun String.toInstant(): Instant =
         runCatching { Instant.parse(this) }.getOrDefault(Instant.now())
+
+    private companion object {
+        const val COMMENT_PAGE_SIZE = 100
+    }
 }

@@ -67,8 +67,7 @@ describe('Event privacy and personal views', () => {
     expect(busy.json().data).toMatchObject({ title: 'Busy', description: null, location: null, can_edit: false });
     expect(JSON.stringify(busy.json().data)).not.toContain('Confidential');
     const listed = await call(viewer.token, 'GET', `/events/people?person_ids=${owner.id}&${range}`);
-    expect(listed.json().data).toHaveLength(1);
-    expect(listed.json().data[0].title).toBe('Busy');
+    expect(listed.json().data).toEqual([]);
     expect((await call(viewer.token, 'PATCH', `/events/${created.id}`, { version: 1, title: 'Hijack' })).statusCode).toBe(403);
     expect((await call(viewer.token, 'GET', '/events/search?query=diagnosis')).json().data).toEqual([]);
     expect((await call(viewer.token, 'GET', `/events/${created.id}/comments`)).statusCode).toBe(403);
@@ -132,6 +131,21 @@ describe('Event privacy and personal views', () => {
     expect(participantRoster.json().data).toEqual(expect.arrayContaining([
       expect.objectContaining({ user_id: participant.id, response_status: 'pending' }),
     ]));
+  });
+
+  it('does not match person filters against attendee associations hidden from the viewer', async () => {
+    const owner = await actor(); const participant = await actor(); const viewer = await actor();
+    const group = await connect(owner, participant);
+    await call(owner.token, 'POST', `/groups/${group.id}/members`, { username: viewer.username });
+    await call(viewer.token, 'PATCH', `/groups/${group.id}/invitation`, { accept: true });
+    const calendar = (await call(owner.token, 'POST', '/calendars', { name: 'Shared', group_id: group.id })).json().data;
+    const created = await event(owner.token, calendar.id, [participant.id]);
+    await call(owner.token, 'PUT', `/events/${created.id}/permissions`, { person_id: viewer.id, visibility: 'busy' });
+
+    expect((await call(viewer.token, 'GET', `/events/${created.id}`)).json().data.visibility).toBe('busy');
+    const matchingEvents = await call(viewer.token, 'GET', `/events/people?person_ids=${participant.id}&${range}`);
+    expect(matchingEvents.statusCode).toBe(200);
+    expect(matchingEvents.json().data).toEqual([]);
   });
 
   it('limits event invitees to people on the selected calendar', async () => {

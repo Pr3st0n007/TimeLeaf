@@ -75,9 +75,16 @@ export async function updateMemo(id: string, body: string): Promise<DbMemoWithAu
        WHERE id = ${id} AND deleted_at IS NULL
        RETURNING *
     )
-    SELECT upd.*, u.display_name AS author_name
+    SELECT upd.*, u.display_name AS author_name,
+           COALESCE(comments.total, 0)::int AS comments_count
       FROM upd
       JOIN users u ON u.id = upd.author_id
+      LEFT JOIN (
+        SELECT memo_id, COUNT(*) AS total
+          FROM memo_comments
+         WHERE deleted_at IS NULL
+         GROUP BY memo_id
+      ) comments ON comments.memo_id = upd.id
   `;
   return rows[0] ?? null;
 }
