@@ -206,6 +206,27 @@ describe('personal calendar reminders', () => {
     expect(resumed.reminder_stopped).toBe(false);
   });
 
+  it('does not stop a claimed reminder when settings are re-enabled before the stop update', async () => {
+    const { headers, user, event, start, calendar, config } = await fixture();
+    await createOccurrence(user.id, event.id, start, new Date(Date.now() - 1000));
+    const [claimed] = await claimDue();
+
+    await app.inject({ method: 'PUT', url: `/api/v1/calendars/${calendar.id}/reminders`, headers,
+      payload: { days_before: null, time_of_day: config.time_of_day, repeat_minutes: null } });
+    await app.inject({ method: 'PUT', url: `/api/v1/calendars/${calendar.id}/reminders`, headers, payload: config });
+    await stopDelivery(claimed.id, claimed.delivery_claimed_at, true);
+
+    const [reminder] = await getTestDb()<{
+      next_reminder_at: Date | null;
+      delivery_claimed_at: Date | null;
+      reminder_stopped: boolean;
+    }[]>`SELECT next_reminder_at, delivery_claimed_at, reminder_stopped
+      FROM notifications WHERE id = ${claimed.id}`;
+    expect(reminder.next_reminder_at).not.toBeNull();
+    expect(reminder.delivery_claimed_at).toBeNull();
+    expect(reminder.reminder_stopped).toBe(false);
+  });
+
   it('does not send a claimed reminder after a user action invalidates its claim', async () => {
     const { user, event } = await fixture();
     const occurrence = new Date(Date.now() - 60_000);

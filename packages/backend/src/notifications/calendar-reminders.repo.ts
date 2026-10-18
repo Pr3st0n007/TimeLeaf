@@ -158,10 +158,31 @@ export async function finishDelivery(id: string, repeatMinutes: number | null, s
       AND (${claimedAt ?? null}::timestamptz IS NULL OR delivery_claimed_at = ${claimedAt ?? null})`;
 }
 
-export async function stopDelivery(id: string, claimedAt?: Date) {
-  await getDb()`UPDATE notifications SET next_reminder_at = NULL, delivery_claimed_at = NULL,
-      reminder_stopped = calendar_reminder, updated_at = now()
-    WHERE id = ${id} AND (${claimedAt ?? null}::timestamptz IS NULL OR delivery_claimed_at = ${claimedAt ?? null})`;
+export async function stopDelivery(id: string, claimedAt?: Date, onlyIfDisabled = false) {
+  await getDb()`UPDATE notifications n SET
+      next_reminder_at = CASE WHEN ${onlyIfDisabled} AND EXISTS (
+        SELECT 1 FROM events e
+        JOIN calendar_reminder_subscriptions s ON s.calendar_id = e.calendar_id
+          AND s.user_id = n.user_id AND s.enabled
+        LEFT JOIN calendar_reminder_settings d ON d.calendar_id = e.calendar_id
+        LEFT JOIN calendar_event_reminder_preferences p ON p.event_id = e.id AND p.user_id = n.user_id
+        WHERE e.id = n.reference_id AND e.deleted_at IS NULL AND e.status <> 'cancelled'
+          AND p.mode IS DISTINCT FROM 'off'
+          AND CASE WHEN p.mode = 'custom' THEN p.days_before ELSE d.days_before END IS NOT NULL
+      ) THEN n.next_reminder_at ELSE NULL END,
+      delivery_claimed_at = NULL,
+      reminder_stopped = n.calendar_reminder AND NOT (${onlyIfDisabled} AND EXISTS (
+        SELECT 1 FROM events e
+        JOIN calendar_reminder_subscriptions s ON s.calendar_id = e.calendar_id
+          AND s.user_id = n.user_id AND s.enabled
+        LEFT JOIN calendar_reminder_settings d ON d.calendar_id = e.calendar_id
+        LEFT JOIN calendar_event_reminder_preferences p ON p.event_id = e.id AND p.user_id = n.user_id
+        WHERE e.id = n.reference_id AND e.deleted_at IS NULL AND e.status <> 'cancelled'
+          AND p.mode IS DISTINCT FROM 'off'
+          AND CASE WHEN p.mode = 'custom' THEN p.days_before ELSE d.days_before END IS NOT NULL
+      )), updated_at = now()
+    WHERE n.id = ${id}
+      AND (${claimedAt ?? null}::timestamptz IS NULL OR n.delivery_claimed_at = ${claimedAt ?? null})`;
 }
 
 export async function deliverClaimed(

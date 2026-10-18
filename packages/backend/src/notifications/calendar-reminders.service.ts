@@ -145,7 +145,7 @@ export async function dispatchCalendarReminders() {
         continue;
       }
       const timing = await effective(event.id, event.calendar_id, notification.user_id);
-      if (!timing) { await repo.stopDelivery(notification.id, notification.delivery_claimed_at); continue; }
+      if (!timing) { await repo.stopDelivery(notification.id, notification.delivery_claimed_at, true); continue; }
       if (calendarReminderOccurrences(event, notification.occurrence_start, notification.occurrence_start, timing.timezone).length === 0) {
         await repo.stopDelivery(notification.id, notification.delivery_claimed_at);
         continue;
