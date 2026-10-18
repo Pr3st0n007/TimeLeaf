@@ -11,6 +11,7 @@ import { eventCommentsRoutes } from './events/event-comments.routes.js';
 import { eventReactionsRoutes } from './events/event-reactions.routes.js';
 import { attachmentsRoutes } from './attachments/attachments.routes.js';
 import { memosRoutes } from './memos/memos.routes.js';
+import { memoInteractionsRoutes } from './memos/memo-interactions.routes.js';
 import { tasksRoutes } from './tasks/tasks.routes.js';
 import { notificationsRoutes } from './notifications/notifications.routes.js';
 import { calendarRemindersRoutes } from './notifications/calendar-reminders.routes.js';
@@ -75,6 +76,7 @@ export async function buildApp() {
   await fastify.register(eventReactionsRoutes);
   await fastify.register(attachmentsRoutes);
   await fastify.register(memosRoutes);
+  await fastify.register(memoInteractionsRoutes);
   await fastify.register(tasksRoutes);
   await fastify.register(notificationsRoutes);
   await fastify.register(calendarRemindersRoutes);

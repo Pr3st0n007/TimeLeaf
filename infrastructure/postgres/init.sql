@@ -530,6 +530,31 @@ CREATE TABLE IF NOT EXISTS memos (
 
 CREATE INDEX IF NOT EXISTS idx_memos_calendar_deleted ON memos(calendar_id, deleted_at);
 
+CREATE TABLE IF NOT EXISTS memo_comments (
+  id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  memo_id     UUID        NOT NULL REFERENCES memos(id) ON DELETE CASCADE,
+  author_id   UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body        TEXT        NOT NULL CHECK (length(body) BETWEEN 1 AND 4000),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at  TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_memo_comments_memo_created
+  ON memo_comments(memo_id, created_at DESC)
+  WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS memo_reactions (
+  memo_id    UUID        NOT NULL REFERENCES memos(id) ON DELETE CASCADE,
+  user_id    UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  emoji      TEXT        NOT NULL CHECK (length(emoji) BETWEEN 1 AND 16),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (memo_id, user_id, emoji)
+);
+
+CREATE INDEX IF NOT EXISTS idx_memo_reactions_memo_id
+  ON memo_reactions(memo_id);
+
 CREATE TABLE IF NOT EXISTS event_attachments (
   id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id         UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
