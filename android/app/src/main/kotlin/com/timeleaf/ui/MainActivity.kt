@@ -124,6 +124,7 @@ class MainActivity : FragmentActivity() {
     // Bridge so onNewIntent can reach the active NavController for URI deep links.
     private var currentNavController: NavController? = null
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun AppContent(
         themeMode: ThemeMode,
