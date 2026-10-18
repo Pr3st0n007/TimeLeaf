@@ -11,6 +11,7 @@ import { useAuthStore } from '@/store/auth.store';
 import { usePreferences } from '@/lib/usePreferences';
 import { formatDate, formatDateTime } from '@/lib/formatting';
 import { EventAccessPanel } from './EventAccessPanel';
+import { EventCalendarReminder } from './CalendarReminderSettings';
 import type { Person } from '@timeleaf/shared';
 import type {
   Event,
@@ -278,6 +279,7 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
           {/* Scrollable body */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             {error && <p className="rounded bg-red-50 p-2 text-sm text-red-500">{error}</p>}
+            <EventCalendarReminder eventId={event.id} />
 
             {/* Event fields */}
             <dl className="space-y-2 text-sm">

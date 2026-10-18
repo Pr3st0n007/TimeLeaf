@@ -5,7 +5,8 @@ import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
 import { loginAndGetToken } from '../helpers/auth.js';
 import { dispatchCalendarReminders } from '../../src/notifications/calendar-reminders.service.js';
-import { createOccurrence, finishDelivery } from '../../src/notifications/calendar-reminders.repo.js';
+import { actOnOccurrence, claimDue, createOccurrence, deliverClaimed, finishDelivery, stopDelivery } from '../../src/notifications/calendar-reminders.repo.js';
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 
 let app: FastifyInstance;
 beforeAll(async () => { app = await buildApp(); await app.ready(); });
@@ -51,6 +52,26 @@ describe('personal calendar reminders', () => {
     await getTestDb()`UPDATE calendar_reminder_subscriptions SET activated_at = now() - interval '1 second', scanned_through = now() - interval '1 second' WHERE user_id = ${user.id}`;
     await dispatchCalendarReminders();
     expect(await inbox(headers)).toHaveLength(1);
+  });
+
+  it('catches an all-day occurrence using its local date when activated today', async () => {
+    const { user, headers, calendar } = await fixture();
+    const timezone = 'Europe/Berlin';
+    const today = formatInTimeZone(new Date(), timezone, 'yyyy-MM-dd');
+    const start = fromZonedTime(`${today}T00:00:00`, timezone);
+    const [event] = await getTestDb()<{ id: string }[]>`INSERT INTO events
+      (calendar_id, created_by, title, all_day, start_at, end_at)
+      VALUES (${calendar.id}, ${user.id}, 'Today', TRUE, ${start}, ${new Date(start.getTime() + 86_400_000)})
+      RETURNING id`;
+    await getTestDb()`UPDATE calendar_reminder_settings SET days_before = 0, time_of_day = '00:00' WHERE calendar_id = ${calendar.id}`;
+    await app.inject({ method: 'PUT', url: `/api/v1/calendars/${calendar.id}/reminders/subscription`, headers,
+      payload: { enabled: true, timezone } });
+    await getTestDb()`UPDATE calendar_reminder_subscriptions SET activated_at = now() - interval '1 second',
+      scanned_through = now() - interval '1 second' WHERE calendar_id = ${calendar.id} AND user_id = ${user.id}`;
+
+    await dispatchCalendarReminders();
+
+    expect((await inbox(headers)).some((notification: { reference_id: string }) => notification.reference_id === event.id)).toBe(true);
   });
 
   it('accepts omitted nullable values from Android Gson when disabling reminders', async () => {
@@ -119,6 +140,47 @@ describe('personal calendar reminders', () => {
     nextYear.setUTCFullYear(nextYear.getUTCFullYear() + 1);
     await createOccurrence(user.id, event.id, nextYear, new Date(Date.now() - 1000));
     expect((await inbox(headers)).filter((row: { confirmed_at: string | null }) => row.confirmed_at === null)).toHaveLength(1);
+  });
+
+  it('resumes only eligible stopped occurrences when a subscription is re-enabled', async () => {
+    const { headers, user, event, start, calendar } = await fixture();
+    await createOccurrence(user.id, event.id, start, new Date(Date.now() - 1000));
+    const completedOccurrence = new Date(start);
+    completedOccurrence.setUTCFullYear(completedOccurrence.getUTCFullYear() + 1);
+    await createOccurrence(user.id, event.id, completedOccurrence, new Date(Date.now() - 1000));
+    const [stopped, completed] = await getTestDb()<{ id: string }[]>`
+      SELECT id FROM notifications WHERE user_id = ${user.id} AND calendar_reminder ORDER BY occurrence_start
+    `;
+    await stopDelivery(stopped.id);
+    await getTestDb()`UPDATE notifications SET next_reminder_at = NULL, sent_at = now() WHERE id = ${completed.id}`;
+    await getTestDb()`UPDATE calendar_reminder_subscriptions SET enabled = FALSE WHERE calendar_id = ${calendar.id} AND user_id = ${user.id}`;
+
+    await app.inject({ method: 'PUT', url: `/api/v1/calendars/${calendar.id}/reminders/subscription`, headers,
+      payload: { enabled: true, timezone: 'UTC' } });
+
+    const notifications = await getTestDb()<{ id: string; next_reminder_at: Date | null; sent_at: Date | null }[]>`
+      SELECT id, next_reminder_at, sent_at FROM notifications WHERE id = ANY(${[stopped.id, completed.id]}::uuid[])
+    `;
+    expect(notifications.find((row) => row.id === stopped.id)?.next_reminder_at).not.toBeNull();
+    expect(notifications.find((row) => row.id === completed.id)?.next_reminder_at).toBeNull();
+  });
+
+  it('does not send a claimed reminder after a user action invalidates its claim', async () => {
+    const { user, event } = await fixture();
+    const occurrence = new Date(Date.now() - 60_000);
+    const trigger = new Date(Date.now() - 1000);
+    await createOccurrence(user.id, event.id, occurrence, trigger);
+    const [claimed] = await claimDue();
+    await actOnOccurrence(claimed.id, user.id, null);
+    let sent = false;
+
+    const delivered = await deliverClaimed(claimed.id, claimed.delivery_claimed_at, null, async () => {
+      sent = true;
+      return true;
+    });
+
+    expect(delivered).toBe(false);
+    expect(sent).toBe(false);
   });
 
   it('does not enroll users automatically and respects personal event opt-out', async () => {

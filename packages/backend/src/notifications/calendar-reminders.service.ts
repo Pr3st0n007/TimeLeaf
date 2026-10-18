@@ -1,6 +1,6 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
 import { listCalendarsForUser } from '../calendars/calendars.repo.js';
-import { getEvent } from '../events/events.service.js';
+import { getEvent, projectEvents } from '../events/events.service.js';
 import { broadcastToUser } from '../sync/sse.js';
 import { dispatchPushToUser } from './ntfy.js';
 import { formatInTimeZone } from 'date-fns-tz';
@@ -64,22 +64,51 @@ export async function act(id: string, userId: string, until: Date | null) {
 
 export async function dispatchCalendarReminders() {
   const now = new Date();
-  for (const subscription of await repo.subscriptions()) {
-    const allowed = await assertCalendar(subscription.calendar_id, subscription.user_id).catch(() => null);
-    if (!allowed) continue;
-    for (const event of await repo.events(subscription.calendar_id)) {
-      const timing = await effective(event.id, subscription.calendar_id, subscription.user_id);
+  const subscriptions = await repo.subscriptions();
+  const calendarsByUser = new Map<string, Set<string>>();
+  const eligibleSubscriptions = [];
+  for (const subscription of subscriptions) {
+    if (!calendarsByUser.has(subscription.user_id)) {
+      const calendars = await listCalendarsForUser(subscription.user_id);
+      calendarsByUser.set(subscription.user_id, new Set(calendars.map((calendar) => calendar.id)));
+    }
+    if (calendarsByUser.get(subscription.user_id)?.has(subscription.calendar_id)) {
+      eligibleSubscriptions.push(subscription);
+    }
+  }
+
+  const candidateTo = new Date(now.getTime() + 367 * 86_400_000);
+  const candidateFromByCalendar = new Map<string, Date>();
+  for (const subscription of eligibleSubscriptions) {
+    const from = new Date(subscription.scanned_through.getTime() - 2 * 86_400_000);
+    const current = candidateFromByCalendar.get(subscription.calendar_id);
+    if (!current || from < current) candidateFromByCalendar.set(subscription.calendar_id, from);
+  }
+  const eventsByCalendar = new Map(await Promise.all([...candidateFromByCalendar].map(async ([calendarId, from]) => [
+    calendarId,
+    await repo.events(calendarId, from, candidateTo),
+  ] as const)));
+
+  for (const subscription of eligibleSubscriptions) {
+    const from = new Date(subscription.scanned_through.getTime() - 2 * 86_400_000);
+    const events = (eventsByCalendar.get(subscription.calendar_id) ?? []).filter((event) =>
+      event.recurrence_rule !== null || (event.start_at >= from && event.start_at <= candidateTo));
+    const [visibleEvents, configurations] = await Promise.all([
+      projectEvents(events, subscription.user_id),
+      repo.dispatchConfigurations(subscription.calendar_id, subscription.user_id, events.map((event) => event.id)),
+    ]);
+    const visibleIds = new Set(visibleEvents.map((event) => event.id));
+    for (const event of events) {
+      if (!visibleIds.has(event.id)) continue;
+      const timing = configurations.get(event.id);
       if (!timing) continue;
-      const visible = await getEvent(event.id, subscription.user_id).catch(() => null);
-      if (!visible) continue;
-      const from = new Date(subscription.scanned_through.getTime() - 2 * 86_400_000);
       const to = new Date(now.getTime() + (timing.days_before + 2) * 86_400_000);
       let occurrences: Date[];
       try { occurrences = calendarReminderOccurrences(event, from, to); } catch { continue; }
       for (const occurrence of occurrences) {
         const originalTrigger = calendarReminderTrigger(occurrence, event.all_day, timing);
         const upcomingAtActivation = event.all_day
-          ? occurrence.toISOString().slice(0, 10) >= formatInTimeZone(subscription.activated_at, timing.timezone, 'yyyy-MM-dd')
+          ? formatInTimeZone(occurrence, timing.timezone, 'yyyy-MM-dd') >= formatInTimeZone(subscription.activated_at, timing.timezone, 'yyyy-MM-dd')
           : occurrence >= subscription.activated_at;
         const trigger = originalTrigger < subscription.activated_at && upcomingAtActivation
           ? subscription.activated_at : originalTrigger;
@@ -95,21 +124,21 @@ export async function dispatchCalendarReminders() {
     try {
       const event = await getEvent(notification.reference_id, notification.user_id).catch(() => null);
       if (!event || event.status === 'cancelled' || !await assertCalendar(event.calendar_id, notification.user_id).catch(() => null)) {
-        await repo.stopDelivery(notification.id);
+        await repo.stopDelivery(notification.id, notification.delivery_claimed_at);
         continue;
       }
       const timing = await effective(event.id, event.calendar_id, notification.user_id);
-      if (!timing) { await repo.stopDelivery(notification.id); continue; }
-      const source = (await repo.events(event.calendar_id)).find((item) => item.id === event.id);
-      if (!source || calendarReminderOccurrences(source, notification.occurrence_start, notification.occurrence_start).length === 0) {
-        await repo.stopDelivery(notification.id);
+      if (!timing) { await repo.stopDelivery(notification.id, notification.delivery_claimed_at); continue; }
+      if (calendarReminderOccurrences(event, notification.occurrence_start, notification.occurrence_start).length === 0) {
+        await repo.stopDelivery(notification.id, notification.delivery_claimed_at);
         continue;
       }
-      changed(notification.user_id);
-      const success = await dispatchPushToUser(notification.user_id, { title: 'TimeLeaf', message: event.title });
-      await repo.finishDelivery(notification.id, timing.repeat_minutes, success);
+      await repo.deliverClaimed(notification.id, notification.delivery_claimed_at, timing.repeat_minutes, async () => {
+        changed(notification.user_id);
+        return dispatchPushToUser(notification.user_id, { title: 'TimeLeaf', message: event.title });
+      });
     } catch {
-      await repo.finishDelivery(notification.id, null, false);
+      await repo.finishDelivery(notification.id, null, false, notification.delivery_claimed_at);
     }
   }
 }

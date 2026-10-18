@@ -630,6 +630,7 @@ internal object MonthWidgetPrefs {
     fun clear(context: Context, widgetId: Int) {
         prefs(context).edit()
             .remove(peopleKey(widgetId))
+            .remove(calendarsKey(widgetId))
             .remove(monthOffsetKey(widgetId))
             .remove(selectedEpochDayKey(widgetId))
             .remove(selectionVersionKey(widgetId))
@@ -850,4 +851,3 @@ internal fun parseCalendarColor(hex: String?): Color {
         Color(0xFF3B8752)
     }
 }
-

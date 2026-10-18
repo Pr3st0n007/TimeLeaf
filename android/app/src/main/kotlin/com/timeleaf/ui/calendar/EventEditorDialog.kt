@@ -215,12 +215,15 @@ fun EventEditorDialog(
     var participantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var originalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var participantsLoaded by remember { mutableStateOf(existingEvent == null) }
+    var loadingParticipants by remember { mutableStateOf(existingEvent != null) }
     var participantsVisible by remember { mutableStateOf(false) }
     var groupParticipantIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var participantError by remember { mutableStateOf<String?>(null) }
     var loadingGroupMembers by remember { mutableStateOf(false) }
 
-    LaunchedEffect(existingEvent?.id) {
+    suspend fun loadParticipants() {
+        loadingParticipants = true
+        participantError = null
         try {
             val response = context.uiDeps().api().getPeople()
             check(response.error == null) { response.error?.message.orEmpty() }
@@ -235,8 +238,11 @@ fun EventEditorDialog(
             participantsLoaded = true
         } catch (failure: Exception) {
             participantError = failure.message
+        } finally {
+            loadingParticipants = false
         }
     }
+    LaunchedEffect(existingEvent?.id) { loadParticipants() }
     LaunchedEffect(selectedCalendar?.group_id) {
         groupParticipantIds = emptyList()
         val groupId = selectedCalendar?.group_id ?: return@LaunchedEffect
@@ -501,7 +507,7 @@ fun EventEditorDialog(
                 status = existingEvent.status,
                 pinned = pinned,
             )
-            withContext(Dispatchers.IO) {
+            val updatedEventId = withContext(Dispatchers.IO) {
                 context.uiDeps().eventRepository().updateEvent(
                     eventId = existingEvent.id,
                     draft = draft,
@@ -509,18 +515,20 @@ fun EventEditorDialog(
                     occurrenceStart = occurrenceAnchorFor(effectiveScope),
                 )
             }
-            val api = context.uiDeps().api()
-            for (personId in participantIds - originalParticipantIds) {
-                val response = withContext(Dispatchers.IO) {
-                    api.inviteEventPerson(existingEvent.id, mapOf("user_id" to personId))
+            if (updatedEventId != null && participantsLoaded) {
+                val api = context.uiDeps().api()
+                for (personId in participantIds - originalParticipantIds) {
+                    val response = withContext(Dispatchers.IO) {
+                        api.inviteEventPerson(updatedEventId, mapOf("user_id" to personId))
+                    }
+                    check(response.error == null) { response.error?.message ?: "Failed to add participant" }
                 }
-                check(response.error == null) { response.error?.message ?: "Failed to add participant" }
-            }
-            for (personId in originalParticipantIds - participantIds) {
-                val response = withContext(Dispatchers.IO) {
-                    api.removeEventPerson(existingEvent.id, personId)
+                for (personId in originalParticipantIds - participantIds) {
+                    val response = withContext(Dispatchers.IO) {
+                        api.removeEventPerson(updatedEventId, personId)
+                    }
+                    check(response.error == null) { response.error?.message ?: "Failed to remove participant" }
                 }
-                check(response.error == null) { response.error?.message ?: "Failed to remove participant" }
             }
             existingEvent.id
         }
@@ -615,14 +623,20 @@ fun EventEditorDialog(
                 Text("Participants", style = MaterialTheme.typography.titleSmall)
                 participantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (!participantsLoaded) {
-                    Text("Loading participants…", style = MaterialTheme.typography.bodySmall)
+                    if (loadingParticipants) {
+                        Text("Loading participants…", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        TextButton(onClick = { scope.launch { loadParticipants() } }) {
+                            Text("Retry loading participants")
+                        }
+                    }
                 }
-                if (selectedCalendar?.group_id != null) TextButton(enabled = !loadingGroupMembers, onClick = {
+                if (selectedCalendar?.group_id != null) TextButton(enabled = participantsLoaded && !loadingGroupMembers, onClick = {
                     participantIds = participantIds + groupParticipantIds
                 }) { Text("Add current group members") }
                 people.forEach { person ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = person.id in participantIds, onCheckedChange = { checked ->
+                        Checkbox(checked = person.id in participantIds, enabled = participantsLoaded, onCheckedChange = { checked ->
                             participantIds = if (checked) participantIds + person.id else participantIds - person.id
                         })
                         Text(person.display_name, modifier = Modifier.weight(1f))
@@ -933,7 +947,7 @@ fun EventEditorDialog(
                     TextButton(onClick = onDismiss, enabled = !saving && !deleting && !uploadingAttachments) { Text("Cancel") }
                     Spacer(Modifier.weight(1f))
             Button(
-                enabled = !saving && !deleting && !uploadingAttachments && participantsLoaded && title.isNotBlank() && selectedCalendar != null,
+                enabled = !saving && !deleting && !uploadingAttachments && (isEdit || participantsLoaded) && title.isNotBlank() && selectedCalendar != null,
                 onClick = {
                     if (isRecurringEdit) {
                         scopeDialog = ScopeDialogMode.SAVE

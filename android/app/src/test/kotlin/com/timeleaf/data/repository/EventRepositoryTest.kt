@@ -122,15 +122,16 @@ class EventRepositoryTest {
     @Test
     fun `updateEvent forwards selected scope and clears dirty on success`() = runTest {
         dao.storage["e1"] = entity("e1", version = 3)
-        api.updateResponse = ApiResponse(eventDto("e1", title = "Edited", version = 4), null)
+        api.updateResponse = ApiResponse(eventDto("future-series", title = "Edited", version = 4), null)
 
-        repo.updateEvent(
+        val savedId = repo.updateEvent(
             eventId = "e1",
             draft = draft(title = "Edited"),
             scope = EventEditScope.THIS_AND_FUTURE,
             occurrenceStart = Instant.parse("2026-05-14T10:00:00Z"),
         )
 
+        assertEquals("future-series", savedId)
         assertEquals("this_and_future", api.lastUpdateScope)
         assertEquals(3, api.lastUpdatePayload?.get("version"))
     assertEquals("2026-05-14T10:00:00Z", api.lastUpdateOccurrenceStart)
@@ -147,8 +148,9 @@ class EventRepositoryTest {
         dao.storage["e1"] = entity("e1", version = 1)
         api.failUpdate = true
 
-        repo.updateEvent("e1", draft(title = "Try"), scope = EventEditScope.ALL)
+        val savedId = repo.updateEvent("e1", draft(title = "Try"), scope = EventEditScope.ALL)
 
+        assertNull(savedId)
         val stored = dao.storage["e1"]!!
         assertTrue(stored.isDirty)
         assertEquals("all", stored.pendingScope)

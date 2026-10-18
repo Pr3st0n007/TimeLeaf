@@ -312,8 +312,8 @@ class EventRepository @Inject constructor(
         draft: EventDraft,
         scope: EventEditScope = EventEditScope.THIS,
         occurrenceStart: Instant? = null,
-    ) {
-        val existing = eventDao.getEventById(eventId) ?: return
+    ): String? {
+        val existing = eventDao.getEventById(eventId) ?: return null
         check(existing.canEdit || existing.syncedAt == null) { "Event is read-only" }
         val now = Instant.now()
         val staged = existing.copy(
@@ -347,7 +347,7 @@ class EventRepository @Inject constructor(
                 occurrenceStart = occurrenceStart?.toString(),
                 changes = draft.toApiPayload(version = existing.version),
             )
-            response.data?.let { dto ->
+            return response.data?.let { dto ->
                 eventDao.upsert(staged.copy(
                     version = dto.version,
                     isDirty = false,
@@ -355,10 +355,12 @@ class EventRepository @Inject constructor(
                     pendingOccurrenceStart = null,
                     syncedAt = now,
                 ))
+                dto.id
             }
         } catch (_: Exception) {
             // Stay dirty for retry by MutationQueue.
         }
+        return null
     }
 
     /**

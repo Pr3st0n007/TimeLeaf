@@ -10,6 +10,12 @@ describe('calendar reminder timing', () => {
       .toBe('2026-03-29T07:00:00.000Z');
   });
 
+  it('uses the reminder timezone date for all-day events created at local midnight', () => {
+    const timing = { days_before: 1, time_of_day: '09:00', timezone: 'Europe/Berlin' };
+    expect(calendarReminderTrigger(new Date('2026-07-14T22:00:00Z'), true, timing).toISOString())
+      .toBe('2026-07-14T07:00:00.000Z');
+  });
+
   it('uses the event time for timed appointments', () => {
     expect(calendarReminderTrigger(new Date('2026-10-26T14:30:00Z'), false, {
       days_before: 1, time_of_day: '09:00', timezone: 'Europe/Berlin',
