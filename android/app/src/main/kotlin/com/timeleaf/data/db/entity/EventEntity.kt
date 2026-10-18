@@ -47,5 +47,4 @@ data class EventEntity(
     val canEdit: Boolean = false,
     val visibility: String = "full",
     @ColumnInfo(defaultValue = "'[]'") val participantIds: List<String> = emptyList(),
-    @ColumnInfo(defaultValue = "0") val participantsVisible: Boolean = false,
 )

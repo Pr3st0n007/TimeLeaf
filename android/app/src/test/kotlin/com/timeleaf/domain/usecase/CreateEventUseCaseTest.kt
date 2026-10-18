@@ -18,10 +18,10 @@ import org.junit.Test
 class CreateEventUseCaseTest {
     private val params = CreateEventParams("calendar", "Team game", null,
         Instant.parse("2026-10-17T10:00:00Z"), Instant.parse("2026-10-17T11:00:00Z"),
-        participantIds = listOf("person", "person"), participantsVisible = true)
+        participantIds = listOf("person", "person"))
 
     @Test
-    fun `offline draft retains participants and roster visibility for replay`() = runTest {
+    fun `offline draft retains participants for replay`() = runTest {
         val dao = mockk<EventDao>()
         val api = mockk<TimeLeafApi>()
         val stored = slot<EventEntity>()
@@ -29,7 +29,6 @@ class CreateEventUseCaseTest {
         coEvery { api.createEvent(any()) } throws IOException("Offline")
         assertTrue(runCatching { CreateEventUseCase(api, dao)(params) }.isFailure)
         assertEquals(listOf("person"), stored.captured.participantIds)
-        assertTrue(stored.captured.participantsVisible)
         assertTrue(stored.captured.isDirty)
     }
 
@@ -40,11 +39,11 @@ class CreateEventUseCaseTest {
         val payload = slot<Map<String, Any?>>()
         val stored = mutableListOf<EventEntity>()
         coEvery { dao.upsert(capture(stored)) } returns Unit
-        val dto = Gson().fromJson("""{"id":"server","calendar_id":"calendar","created_by":"organizer","title":"Team game","start_at":"2026-10-17T10:00:00Z","end_at":"2026-10-17T11:00:00Z","created_at":"2026-10-17T09:00:00Z","updated_at":"2026-10-17T09:00:00Z","status":"confirmed","version":1,"visibility":"full","can_edit":true,"participants_visible":true}""", EventDto::class.java)
+        val dto = Gson().fromJson("""{"id":"server","calendar_id":"calendar","created_by":"organizer","title":"Team game","start_at":"2026-10-17T10:00:00Z","end_at":"2026-10-17T11:00:00Z","created_at":"2026-10-17T09:00:00Z","updated_at":"2026-10-17T09:00:00Z","status":"confirmed","version":1,"visibility":"full","can_edit":true}""", EventDto::class.java)
         coEvery { api.createEvent(capture(payload)) } returns ApiResponse(dto, null)
         assertEquals("server", CreateEventUseCase(api, dao)(params))
         assertEquals(listOf("person"), payload.captured["participant_ids"])
-        assertEquals(true, payload.captured["participants_visible"])
+        assertFalse(payload.captured.containsKey("participants_visible"))
         assertTrue(stored.last().canEdit)
         assertFalse(stored.last().isDirty)
     }

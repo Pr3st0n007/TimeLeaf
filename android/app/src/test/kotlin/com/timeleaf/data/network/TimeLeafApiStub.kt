@@ -15,6 +15,7 @@ abstract class TimeLeafApiStub : TimeLeafApi {
     override suspend fun deleteGroup(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected group deletion")
     override suspend fun leaveCalendar(id: String): ApiResponse<Map<String, String>> = error("Unexpected calendar leave")
     override suspend fun getPeople(): ApiResponse<List<PersonDto>> = error("Unexpected people request")
+    override suspend fun getEventInvitees(calendarId: String): ApiResponse<List<PersonDto>> = error("Unexpected event invitees request")
     override suspend fun createPerson(body: Map<String, String>): ApiResponse<PersonDto> = error("Unexpected profile creation")
     override suspend fun getGroups(): ApiResponse<List<GroupDto>> = error("Unexpected groups request")
     override suspend fun createGroup(body: Map<String, String>): ApiResponse<GroupDto> = error("Unexpected group creation")

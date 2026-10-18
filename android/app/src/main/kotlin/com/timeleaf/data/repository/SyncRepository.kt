@@ -353,7 +353,6 @@ internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boole
         updatedAt = parseInstant(updated_at, now),
         canEdit = can_edit && disclosed == "full",
         visibility = disclosed,
-        participantsVisible = participants_visible,
     )
 }
 

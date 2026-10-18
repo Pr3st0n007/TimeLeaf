@@ -114,4 +114,63 @@ val MIGRATION_7_8: Migration = object : Migration(7, 8) {
     }
 }
 
-val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_7_8)
+val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE events_new (
+                id TEXT NOT NULL PRIMARY KEY,
+                calendarId TEXT NOT NULL,
+                createdBy TEXT NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT,
+                startAt INTEGER NOT NULL,
+                endAt INTEGER NOT NULL,
+                allDay INTEGER NOT NULL,
+                location TEXT,
+                url TEXT,
+                labelColor TEXT,
+                recurrenceRule TEXT,
+                recurrenceUntil INTEGER,
+                parentEventId TEXT,
+                reminderOffsets TEXT NOT NULL,
+                pinned INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                syncedAt INTEGER,
+                isDirty INTEGER NOT NULL,
+                isDeleted INTEGER NOT NULL,
+                pendingScope TEXT NOT NULL,
+                pendingOccurrenceStart INTEGER,
+                createdAt INTEGER NOT NULL,
+                updatedAt INTEGER NOT NULL,
+                canEdit INTEGER NOT NULL,
+                visibility TEXT NOT NULL,
+                participantIds TEXT NOT NULL DEFAULT '[]'
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO events_new (
+                id, calendarId, createdBy, title, description, startAt, endAt, allDay, location, url,
+                labelColor, recurrenceRule, recurrenceUntil, parentEventId, reminderOffsets, pinned, status,
+                version, syncedAt, isDirty, isDeleted, pendingScope, pendingOccurrenceStart, createdAt,
+                updatedAt, canEdit, visibility, participantIds
+            )
+            SELECT
+                id, calendarId, createdBy, title, description, startAt, endAt, allDay, location, url,
+                labelColor, recurrenceRule, recurrenceUntil, parentEventId, reminderOffsets, pinned, status,
+                version, syncedAt, isDirty, isDeleted, pendingScope, pendingOccurrenceStart, createdAt,
+                updatedAt, canEdit, visibility, participantIds
+            FROM events
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE events")
+        db.execSQL("ALTER TABLE events_new RENAME TO events")
+    }
+}
+
+val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_7_8, MIGRATION_8_9,
+)

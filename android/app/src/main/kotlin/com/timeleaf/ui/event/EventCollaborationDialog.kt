@@ -1,10 +1,14 @@
 package com.timeleaf.ui.event
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -25,7 +29,10 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var event by remember { mutableStateOf<EventDto?>(null) }
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
+    var invitees by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var attendees by remember { mutableStateOf<List<EventAttendeeDto>>(emptyList()) }
+    var inviteeSearch by remember { mutableStateOf("") }
+    var selectedInvitees by remember { mutableStateOf<Set<String>>(emptySet()) }
     var permissions by remember { mutableStateOf<List<EventPermissionDto>>(emptyList()) }
     var note by remember { mutableStateOf("") }
     var noteInitialized by remember { mutableStateOf(false) }
@@ -33,9 +40,11 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     suspend fun refresh() {
-        event = api.getEvent(eventId).requiredData()
+        val loadedEvent = api.getEvent(eventId).requiredData()
+        event = loadedEvent
         people = api.getPeople().requiredData()
         attendees = api.getEventAttendees(eventId).requiredData()
+        invitees = if (loadedEvent.can_edit) api.getEventInvitees(loadedEvent.calendar_id).requiredData() else emptyList()
         if (!noteInitialized) { note = event?.private_note.orEmpty(); noteInitialized = true }
         permissions = if (event?.can_manage_permissions == true) api.getEventPermissions(eventId).requiredData() else emptyList()
     }
@@ -58,21 +67,58 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             attendees.forEach { attendee ->
                 val person = people.firstOrNull { it.id == attendee.user_id }
-                if (person?.can_manage == true) SettingChoice(person.display_name, attendee.response_status,
+                if (person?.can_manage == true) SettingChoice(person.display_name, attendee.response_status ?: "pending",
                     listOf("pending" to "Pending", "accepted" to "Accepted", "tentative" to "Tentative", "declined" to "Declined"), !busy) { response ->
                     if (response != "pending") run { api.respondEvent(eventId, person.id, mapOf("response_status" to response)).requiredData() }
-                } else Text("${person?.display_name ?: "Participant"}: ${attendee.response_status}")
+                } else Text(buildString {
+                    append(person?.display_name ?: attendee.display_name ?: "Participant")
+                    attendee.response_status?.let { append(": $it") }
+                })
             }
-            if (event?.can_edit == true) SettingChoice("Invite participant", "", people.filter { person -> attendees.none { it.user_id == person.id } }.map { it.id to it.display_name }, !busy) { id ->
-                run { api.inviteEventPerson(eventId, mapOf("user_id" to id)).requiredData() }
+            if (event?.can_edit == true) {
+                OutlinedTextField(
+                    value = inviteeSearch,
+                    onValueChange = { inviteeSearch = it },
+                    label = { Text("Find people to invite") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (selectedInvitees.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        selectedInvitees.forEach { id ->
+                            val name = invitees.firstOrNull { it.id == id }?.display_name ?: "Participant"
+                            InputChip(
+                                selected = true,
+                                onClick = { selectedInvitees = selectedInvitees - id },
+                                label = { Text(name, maxLines = 1) },
+                                trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Remove $name") },
+                            )
+                        }
+                    }
+                }
+                val candidates = invitees.filter { person ->
+                    attendees.none { it.user_id == person.id } && person.display_name.contains(inviteeSearch.trim(), ignoreCase = true)
+                }
+                Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
+                    candidates.forEach { person ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Checkbox(checked = person.id in selectedInvitees, enabled = !busy, onCheckedChange = { checked ->
+                                selectedInvitees = if (checked) selectedInvitees + person.id else selectedInvitees - person.id
+                            })
+                            Text(person.display_name, modifier = Modifier.weight(1f), maxLines = 2)
+                        }
+                    }
+                    if (candidates.isEmpty()) Text("No matching people", style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(enabled = !busy && selectedInvitees.isNotEmpty(), onClick = {
+                    val ids = selectedInvitees.toList()
+                    run {
+                        ids.forEach { id -> api.inviteEventPerson(eventId, mapOf("user_id" to id)).requiredData() }
+                        selectedInvitees = emptySet()
+                    }
+                }) { Text("Invite selected") }
             }
             if (canSetPolicy) {
-                Row {
-                    Checkbox(checked = event?.participants_visible == true, enabled = !busy, onCheckedChange = { visible -> run {
-                        api.updateEvent(eventId, scope = "all", changes = mapOf("participants_visible" to visible, "version" to event!!.version)).requiredData()
-                    } })
-                    Text("Share participant list", modifier = Modifier.padding(top = 12.dp))
-                }
                 SettingChoice("Permissions for", recipientId, people.filter { it.id != event?.created_by }.map { it.id to it.display_name }, !busy) { recipientId = it }
                 if (recipientId.isNotBlank()) {
                     SettingChoice("Event visibility", permission?.visibility ?: "inherit", listOf("inherit" to "Default permissions") + visibilityChoices, !busy) { visibility -> run {

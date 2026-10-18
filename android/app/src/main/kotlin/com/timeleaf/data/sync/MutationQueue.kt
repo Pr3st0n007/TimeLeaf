@@ -164,7 +164,6 @@ class MutationQueue @Inject constructor(
                             "recurrence_rule" to event.recurrenceRule,
                             "pinned" to event.pinned,
                             "participant_ids" to event.participantIds,
-                            "participants_visible" to event.participantsVisible,
                         )
                     )
                     val created = response.data

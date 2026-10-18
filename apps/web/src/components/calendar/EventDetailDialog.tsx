@@ -345,15 +345,15 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
                   <dt className="w-20 shrink-0 text-xs font-medium uppercase tracking-wide text-gray-400 pt-0.5">Attendees</dt>
                   <dd className="flex flex-wrap gap-1">
                      {attendees.map((attendee) => {
-                       const name = memberNameById[attendee.user_id] ?? "Calendar member";
+                       const name = attendee.display_name || memberNameById[attendee.user_id] || "Calendar member";
                        return (
                          <span
                            key={attendee.user_id}
                            className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700"
-                           aria-label={`${name}: ${attendee.response_status}`}
+                           aria-label={attendee.response_status ? `${name}: ${attendee.response_status}` : name}
                          >
                            <span>{name}</span>
-                           <span className="ml-1 text-gray-500">({attendee.response_status})</span>
+                           {attendee.response_status && <span className="ml-1 text-gray-500">({attendee.response_status})</span>}
                          </span>
                        );
                      })}

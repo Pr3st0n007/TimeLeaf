@@ -266,7 +266,7 @@ than unfiltered event/discussion content.
 | `PUT /events/:id/private-note`                                       | Update the caller's private note                     |
 
 Paths above are relative to `/api/v1`. Create-event requests accept
-`participant_ids` and `participants_visible`; responses expose `visibility` and
+`participant_ids`; responses expose `visibility` and
 `can_edit` and `can_manage_permissions`. General instance-wide user search is not a member directory: partial
 matches are limited to known people; exact usernames can be used for invitations.
 
@@ -284,7 +284,8 @@ CREATE SCHEMA public;
 The canonical baseline is `infrastructure/postgres/init.sql`, executed by backend
 startup and integration tests. Historical files under `src/db/migrations` are not
 the bootstrap source. Android Room version 7 rebuilt earlier local caches;
-version 8 adds offline participation fields while preserving version 7 records.
+version 8 added offline participant IDs, and version 9 removes the obsolete
+roster-visibility flag while preserving local events and participant IDs.
 Sync requests with `event_snapshot=true` return an authoritative
 visible event set, so Android can remove revoked records and replace redacted
 details, including previously dirty server-synced records. Unsynced local creates

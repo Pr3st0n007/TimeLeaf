@@ -21,7 +21,6 @@ data class CreateEventParams(
     val recurrenceRule: String? = null,
     val pinned: Boolean = false,
     val participantIds: List<String> = emptyList(),
-    val participantsVisible: Boolean = false,
 )
 
 class CreateEventUseCase @Inject constructor(
@@ -54,7 +53,6 @@ class CreateEventUseCase @Inject constructor(
             updatedAt = now,
             canEdit = true,
             participantIds = params.participantIds.distinct(),
-            participantsVisible = params.participantsVisible,
         )
         eventDao.upsert(entity)
 
@@ -73,7 +71,6 @@ class CreateEventUseCase @Inject constructor(
                     "recurrence_rule" to params.recurrenceRule,
                     "pinned" to params.pinned,
                     "participant_ids" to params.participantIds.distinct(),
-                    "participants_visible" to params.participantsVisible,
                 )
             )
         } catch (e: Exception) {
