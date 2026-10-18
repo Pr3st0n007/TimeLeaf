@@ -22,10 +22,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -780,9 +784,28 @@ private fun MonthDayCell(
             .padding(horizontal = 1.5.dp, vertical = 2.dp),
     ) {
         val itemCount = events.size + tasks.size
+        val density = LocalDensity.current
+        val textMeasurer = rememberTextMeasurer()
+        val chipTextStyle = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        val titleMaxWidth = ((maxWidth - 10.dp).value * density.density).toInt().coerceAtLeast(1)
+        val chipTitles = events.map { event ->
+            if (event.pinned) "\uD83D\uDCCC ${event.title}" else event.title
+        } + tasks.map { "\u2611 ${it.title}" }
+        val chipHeights = chipTitles.map { title ->
+            val textHeight = textMeasurer.measure(
+                text = AnnotatedString(title),
+                style = chipTextStyle,
+                constraints = Constraints(maxWidth = titleMaxWidth),
+                maxLines = 2,
+            ).size.height
+            with(density) { textHeight.toDp() + 2.dp }.coerceAtLeast(18.dp)
+        }
         val visibleCount = (itemCount.coerceAtMost(3) downTo 0).first { count ->
             val hiddenCount = itemCount - count
-            val chipHeight = 18.dp * count.toFloat()
+            val chipHeight = chipHeights.take(count).fold(0.dp) { total, height -> total + height }
             val chipSpacing = 1.5.dp * (count - 1).coerceAtLeast(0).toFloat()
             val overflowHeight = if (hiddenCount > 0) {
                 14.dp + (if (count > 0) 1.5.dp else 0.dp)
@@ -953,7 +976,7 @@ private fun MonthEventBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(18.dp)
+            .heightIn(min = 18.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(backgroundColor)
             .padding(horizontal = 5.dp, vertical = 1.dp),
@@ -962,9 +985,13 @@ private fun MonthEventBar(
         Text(
             text = title,
             color = textColor,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            ),
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
+            maxLines = 2,
+            softWrap = true,
             overflow = TextOverflow.Clip,
         )
     }
