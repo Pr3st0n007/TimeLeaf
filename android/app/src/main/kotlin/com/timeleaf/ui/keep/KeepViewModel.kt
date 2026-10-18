@@ -12,6 +12,8 @@ import com.timeleaf.data.repository.MemoInteractionsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +33,7 @@ data class MemoDiscussionState(
     val memoId: String? = null,
     val comments: List<MemoComment> = emptyList(),
     val reactions: List<MemoReaction> = emptyList(),
+    val reactionsInProgress: Set<String> = emptySet(),
     val isLoading: Boolean = false,
     val isSending: Boolean = false,
     val error: String? = null,
@@ -152,13 +155,15 @@ class KeepViewModel @Inject constructor(
         _discussion.value = MemoDiscussionState(memoId = memoId, isLoading = true)
         viewModelScope.launch {
             runCatching {
-                val comments = withContext(Dispatchers.IO) {
-                    interactionsRepository.listComments(memoId)
+                coroutineScope {
+                    val comments = async(Dispatchers.IO) {
+                        interactionsRepository.listComments(memoId)
+                    }
+                    val reactions = async(Dispatchers.IO) {
+                        interactionsRepository.listReactions(memoId)
+                    }
+                    comments.await() to reactions.await()
                 }
-                val reactions = withContext(Dispatchers.IO) {
-                    interactionsRepository.listReactions(memoId)
-                }
-                comments to reactions
             }.onSuccess { (comments, reactions) ->
                 if (_discussion.value.memoId == memoId) {
                     _discussion.value = MemoDiscussionState(
@@ -213,7 +218,9 @@ class KeepViewModel @Inject constructor(
     fun toggleReaction(emoji: String) {
         val discussion = _discussion.value
         val memoId = discussion.memoId ?: return
+        if (emoji in discussion.reactionsInProgress) return
         val reactedByMe = discussion.reactions.firstOrNull { it.emoji == emoji }?.reactedByMe == true
+        _discussion.value = discussion.copy(reactionsInProgress = discussion.reactionsInProgress + emoji)
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
@@ -221,11 +228,16 @@ class KeepViewModel @Inject constructor(
                 }
             }.onSuccess { reactions ->
                 if (_discussion.value.memoId == memoId) {
-                    _discussion.value = _discussion.value.copy(reactions = reactions, error = null)
+                    _discussion.value = _discussion.value.copy(
+                        reactions = reactions,
+                        reactionsInProgress = _discussion.value.reactionsInProgress - emoji,
+                        error = null,
+                    )
                 }
             }.onFailure { error ->
                 if (_discussion.value.memoId == memoId) {
                     _discussion.value = _discussion.value.copy(
+                        reactionsInProgress = _discussion.value.reactionsInProgress - emoji,
                         error = error.message ?: "Failed to update reaction",
                     )
                 }

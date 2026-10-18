@@ -47,6 +47,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
@@ -67,6 +68,9 @@ import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.domain.model.Memo
+import com.timeleaf.domain.model.MemoComment
+import com.timeleaf.domain.model.MemoReaction
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.BottomNavigationBar
@@ -82,6 +86,9 @@ import com.timeleaf.ui.tasks.TaskCard
 import com.timeleaf.ui.tasks.TaskDueDateFilter
 import com.timeleaf.ui.tasks.TaskFilterRows
 import com.timeleaf.ui.tasks.TaskRecurrenceFields
+import com.timeleaf.ui.keep.MemoCard
+import com.timeleaf.ui.keep.MemoDiscussionSheet
+import com.timeleaf.ui.keep.MemoDiscussionState
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.event.EventDetailContent
 import com.timeleaf.ui.widgets.MonthWidgetContent
@@ -101,6 +108,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.time.LocalDate
+import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -472,6 +480,89 @@ class DesignRenderingTest {
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
     fun largeDarkTaskDueDateFilters() = taskDueDateFilters(dark = true, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    fun compactLightMemoDiscussion() = memoDiscussion(dark = false, width = 360, height = 800, fontScale = 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkMemoDiscussion() = memoDiscussion(dark = true, width = 360, height = 800, fontScale = 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightMemoDiscussion() = memoDiscussion(dark = false, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkMemoDiscussion() = memoDiscussion(dark = true, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    fun memoCardShowsCompactDiscussionAction() {
+        var opened = false
+        content(dark = false, fontScale = 1f) {
+            MemoCard(
+                memo = sampleMemo(),
+                isOwn = true,
+                onEdit = {},
+                onDelete = {},
+                onDiscussion = { opened = true },
+            )
+        }
+        compose.onNodeWithText("2 comments").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue("Discussion action opens the memo thread", opened) }
+    }
+
+    private fun memoDiscussion(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        var selectedReaction: String? = null
+        var postedComment: String? = null
+        val memo = sampleMemo()
+        content(dark = dark, fontScale = fontScale) {
+            MemoDiscussionSheet(
+                memo = memo,
+                state = MemoDiscussionState(
+                    memoId = memo.id,
+                    comments = listOf(
+                        MemoComment(
+                            id = "comment-1",
+                            memoId = memo.id,
+                            authorId = "alex",
+                            authorName = "Alex",
+                            body = "Helpful context for everyone.",
+                            createdAt = Instant.parse("2026-10-18T10:00:00Z"),
+                            updatedAt = Instant.parse("2026-10-18T10:00:00Z"),
+                        ),
+                    ),
+                    reactions = listOf(MemoReaction("👍", 2, reactedByMe = false)),
+                ),
+                onDismiss = {},
+                onAddComment = { body, onAdded -> postedComment = body; onAdded() },
+                onToggleReaction = { selectedReaction = it },
+                onRetry = {},
+            )
+        }
+
+        compose.onNodeWithText("Discussion").assertIsDisplayed()
+        compose.onNodeWithText("Helpful context for everyone.").assertIsDisplayed()
+        compose.onNodeWithText("👍 2").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Add a comment…").performTextInput("Thanks for the update")
+        compose.onNodeWithContentDescription("Post comment").performClick()
+        compose.runOnIdle {
+            assertEquals("👍", selectedReaction)
+            assertEquals("Thanks for the update", postedComment)
+        }
+        screenshot("memo-discussion", dark, width, height, fontScale)
+    }
+
+    private fun sampleMemo() = Memo(
+        id = "memo-1",
+        calendarId = "family",
+        authorId = "alex",
+        authorName = "Alex",
+        body = "Remember to bring the printed calendar to dinner this weekend.",
+        createdAt = Instant.parse("2026-10-18T09:00:00Z"),
+        updatedAt = Instant.parse("2026-10-18T09:00:00Z"),
+        commentsCount = 2,
+    )
 
     private fun content(dark: Boolean, fontScale: Float, body: @Composable () -> Unit) {
         compose.setContent {

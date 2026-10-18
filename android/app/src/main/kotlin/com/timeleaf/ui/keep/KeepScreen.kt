@@ -3,6 +3,7 @@ package com.timeleaf.ui.keep
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -127,27 +128,14 @@ fun KeepScreen(
                             },
                         )
                     }
+                    Text(
+                        "${uiState.memos.size} ${if (uiState.memos.size == 1) "memo" else "memos"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    calendars.firstOrNull { it.id == uiState.selectedCalendarId }?.name ?: "Memos",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${uiState.memos.size} ${if (uiState.memos.size == 1) "memo" else "memos"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             uiState.error?.let { err ->
                 Row(
                     modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(start = 20.dp, end = 8.dp),
@@ -251,7 +239,8 @@ fun KeepScreen(
         var editText by remember(memoToEdit.id) { mutableStateOf(memoToEdit.body) }
         ModalBottomSheet(onDismissRequest = { editingMemo = null }) {
             Column(
-                modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Edit memo", style = MaterialTheme.typography.titleLarge)
@@ -316,7 +305,7 @@ fun KeepScreen(
 }
 
 @Composable
-private fun MemoCard(
+internal fun MemoCard(
     memo: Memo,
     isOwn: Boolean,
     onEdit: () -> Unit,
@@ -393,7 +382,7 @@ private fun MemoCard(
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun MemoDiscussionSheet(
+internal fun MemoDiscussionSheet(
     memo: Memo,
     state: MemoDiscussionState,
     onDismiss: () -> Unit,
@@ -404,7 +393,7 @@ private fun MemoDiscussionSheet(
     var commentText by remember(state.memoId) { mutableStateOf("") }
     var showReactionMenu by remember { mutableStateOf(false) }
     val reactionChoices = listOf("👍", "❤️", "😂", "🎉", "🤔", "👏")
-    val visibleReactions = (state.reactions.map { it.emoji } + reactionChoices).distinct()
+    val visibleReactions = state.reactions.map { it.emoji }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -435,6 +424,7 @@ private fun MemoDiscussionSheet(
                         FilterChip(
                             selected = reaction?.reactedByMe == true,
                             onClick = { onToggleReaction(emoji) },
+                            enabled = emoji !in state.reactionsInProgress,
                             label = {
                                 Text(
                                     if (reaction == null) emoji else "$emoji ${reaction.count}",
@@ -554,7 +544,14 @@ private fun MemoDiscussionSheet(
                     enabled = commentText.isNotBlank() && !state.isSending,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Post comment")
+                    if (state.isSending) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Post comment")
+                    }
                 }
             }
         }

@@ -25,14 +25,14 @@ async function createMemo(token: string): Promise<{ memoId: string; calendarId: 
   const calendarResponse = await app.inject({
     method: 'POST',
     url: '/api/v1/calendars',
-    headers: { authorization: `****** },
+    headers: { authorization: 'Bearer ' + token },
     payload: { name: 'Family' },
   });
   const calendarId = JSON.parse(calendarResponse.body).data.id as string;
   const memoResponse = await app.inject({
     method: 'POST',
     url: `/api/v1/calendars/${calendarId}/memos`,
-    headers: { authorization: `****** },
+    headers: { authorization: 'Bearer ' + token },
     payload: { body: 'Shared note' },
   });
   return {
@@ -58,7 +58,7 @@ describe('Memo comments and reactions', () => {
     const commentResponse = await app.inject({
       method: 'POST',
       url: `/api/v1/memos/${memoId}/comments`,
-      headers: { authorization: `****** },
+      headers: { authorization: 'Bearer ' + token },
       payload: { body: 'This is helpful' },
     });
     expect(commentResponse.statusCode).toBe(201);
@@ -67,7 +67,7 @@ describe('Memo comments and reactions', () => {
     const memoListResponse = await app.inject({
       method: 'GET',
       url: `/api/v1/calendars/${calendarId}/memos`,
-      headers: { authorization: `****** },
+      headers: { authorization: 'Bearer ' + token },
     });
     expect(JSON.parse(memoListResponse.body).data[0].comments_count).toBe(1);
 
@@ -75,7 +75,7 @@ describe('Memo comments and reactions', () => {
     const add = () => app.inject({
       method: 'POST',
       url: addUrl,
-      headers: { authorization: `****** },
+      headers: { authorization: 'Bearer ' + token },
       payload: { emoji: '👍' },
     });
     expect((await add()).statusCode).toBe(200);
@@ -88,7 +88,7 @@ describe('Memo comments and reactions', () => {
     const remove = await app.inject({
       method: 'DELETE',
       url: `${addUrl}/%F0%9F%91%8D`,
-      headers: { authorization: `****** },
+      headers: { authorization: 'Bearer ' + token },
     });
     expect(remove.statusCode).toBe(200);
     expect(JSON.parse(remove.body).data).toEqual([]);
@@ -104,12 +104,12 @@ describe('Memo comments and reactions', () => {
     const comments = await app.inject({
       method: 'GET',
       url: `/api/v1/memos/${memoId}/comments`,
-      headers: { authorization: `****** },
+      headers: { authorization: 'Bearer ' + outsiderToken },
     });
     const reactions = await app.inject({
       method: 'POST',
       url: `/api/v1/memos/${memoId}/reactions`,
-      headers: { authorization: `****** },
+      headers: { authorization: 'Bearer ' + outsiderToken },
       payload: { emoji: '❤️' },
     });
     expect(comments.statusCode).toBe(403);
