@@ -1,0 +1,98 @@
+package com.timeleaf.ui.calendar
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.timeleaf.data.db.entity.CalendarEntity
+import com.timeleaf.domain.model.Event
+
+@Composable
+internal fun CalendarSpanBars(
+    spans: List<CalendarEventSpan<Event>>,
+    laneCount: Int,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onClick: (Event, Int) -> Unit,
+    modifier: Modifier = Modifier,
+    rowHeight: Dp = 19.5.dp,
+) {
+    Layout(
+        modifier = modifier.fillMaxWidth().height(rowHeight * laneCount),
+        content = {
+            spans.forEach { span ->
+                val event = span.item
+                val color = parseHexColor(event.labelColor ?: calendarsById[event.calendarId]?.color, fallbackColor)
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 1.5.dp, vertical = 0.75.dp)
+                        .clip(RoundedCornerShape(
+                            topStart = if (span.continuesBefore) 0.dp else 4.dp,
+                            bottomStart = if (span.continuesBefore) 0.dp else 4.dp,
+                            topEnd = if (span.continuesAfter) 0.dp else 4.dp,
+                            bottomEnd = if (span.continuesAfter) 0.dp else 4.dp,
+                        ))
+                        .background(color)
+                        .pointerInput(span, onClick) {
+                            detectTapGestures { position ->
+                                val day = span.startDay + (position.x / size.width * (span.endDayExclusive - span.startDay))
+                                    .toInt().coerceIn(0, span.endDayExclusive - span.startDay - 1)
+                                onClick(event, day)
+                            }
+                        }
+                        .semantics {
+                            contentDescription = "${event.title}, ${event.startAt} - ${event.endAt}"
+                            onClick { onClick(event, span.startDay); true }
+                        }
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = (if (span.continuesBefore) "\u2039 " else "") +
+                            (if (event.pinned) "\uD83D\uDCCC " else "") + event.title +
+                            (if (span.continuesAfter) " \u203a" else ""),
+                        color = if (color.luminance() > 0.55f) Color(0xFF111827) else Color.White,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val rowPixels = rowHeight.roundToPx()
+        val placeables = measurables.mapIndexed { index, measurable ->
+            val span = spans[index]
+            val left = constraints.maxWidth * span.startDay / 7
+            val right = constraints.maxWidth * span.endDayExclusive / 7
+            measurable.measure(Constraints.fixed(right - left, rowPixels))
+        }
+        layout(constraints.maxWidth, rowPixels * laneCount) {
+            placeables.forEachIndexed { index, placeable ->
+                val span = spans[index]
+                placeable.placeRelative(constraints.maxWidth * span.startDay / 7, rowPixels * span.lane)
+            }
+        }
+    }
+}

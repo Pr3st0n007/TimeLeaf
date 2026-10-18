@@ -83,6 +83,34 @@ class MonthWidgetRenderingTest {
 
     private fun model(): MonthWidgetModel = runBlocking { MonthWidgetDataSource.getModel(context, widgetId) }
 
+    @Test
+    fun `multi-day widget bars span dates without duplicating agenda entries`() {
+        val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+        val start = day.minusDays(2).atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant()
+        val entry = MonthWidgetEntry("trip", "Family trip across several dates", start.toString(),
+            day.plusDays(3).atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            false, "#368F6A", false, "Alex", false)
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
+            .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry))).commit()
+        val root = render(480, "month-spanning-events")
+        val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+        assertTrue((0 until grid.childCount).any { grid.getChildAt(it).findViewById<View>(R.id.widget_week_spans).visibility == View.VISIBLE })
+        assertEquals(1, model().selectedEvents.count { it.id == "trip" })
+        assertTrue(model().dayCells.first { it.date == day }.hasMore)
+        assertTrue(root.findViewById<ListView>(R.id.widget_month_events).height >= 56)
+        val compact = render(320, "month-spanning-compact")
+        assertTrue(compact.findViewById<ListView>(R.id.widget_month_events).height >= 56)
+        val compactGrid = compact.findViewById<LinearLayout>(R.id.widget_month_grid)
+        for (weekIndex in 0 until compactGrid.childCount) {
+            val week = compactGrid.getChildAt(weekIndex)
+            if (week.findViewById<View>(R.id.widget_week_spans).visibility == View.VISIBLE) {
+                val dateRow = week.findViewById<LinearLayout>(R.id.widget_week_row)
+                val number = dateRow.getChildAt(0).findViewById<TextView>(R.id.widget_day_number)
+                assertTrue("Date numbers must fit above spanning bars", dateRow.height >= number.height)
+            }
+        }
+    }
+
     private fun render(height: Int, name: String, width: Int = 360): View {
         val host = AppWidgetHostView(context)
         val views = MonthCalendarWidget.createViews(context, widgetId, model(), height)

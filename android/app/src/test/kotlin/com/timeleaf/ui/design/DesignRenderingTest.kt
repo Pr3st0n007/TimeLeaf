@@ -42,6 +42,10 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
@@ -65,6 +69,7 @@ import com.timeleaf.ui.BottomNavigationBar
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.MonthView
+import com.timeleaf.ui.calendar.WeekView
 import com.timeleaf.ui.calendar.CalendarFilterRow
 import com.timeleaf.ui.calendar.CalendarFilterPrefs
 import com.timeleaf.ui.calendar.CalendarViewMenu
@@ -151,6 +156,80 @@ class DesignRenderingTest {
 
     @Test
     fun compactLightCalendar() = calendar(dark = false, width = 360, height = 800)
+
+    @Test
+    fun compactLightSpanningCalendars() = spanningCalendars(false, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkSpanningCalendars() = spanningCalendars(true, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightSpanningCalendars() = spanningCalendars(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkSpanningCalendars() = spanningCalendars(true, 480, 900, 1.3f)
+
+    @Test
+    fun spanningWeekOverflowOpensHiddenEvents() {
+        val day = LocalDate.of(2026, 10, 19)
+        val zone = ZoneId.systemDefault()
+        val events = (1..4).map { index ->
+            Event("holiday-$index", "family", "alex", "Holiday $index", null,
+                day.atTime(18, 0).atZone(zone).toInstant(), day.plusDays(3).atTime(10, 0).atZone(zone).toInstant(),
+                false, null, recurrenceRule = null, status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false)
+        }
+        var clicked: Event? = null
+        content(false, 1f) {
+            WeekView(day, { events }, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                {}, { clicked = it }, {}, { _, _ -> })
+        }
+        compose.onNodeWithText("Holiday 4", useUnmergedTree = true).assertDoesNotExist()
+        compose.onAllNodesWithText("+1 more").onFirst().performClick()
+        compose.onNodeWithText("Holiday 4", useUnmergedTree = true).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("holiday-4", clicked?.id) }
+    }
+
+    private fun spanningCalendars(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
+        val firstDay = LocalDate.of(2026, 10, 16)
+        val zone = ZoneId.systemDefault()
+        val trip = Event("trip", "family", "alex", "Family trip", null,
+            firstDay.atTime(18, 0).atZone(zone).toInstant(), firstDay.plusDays(5).atTime(10, 0).atZone(zone).toInstant(),
+            false, null, recurrenceRule = null, status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false)
+        val events = listOf(trip, trip.copy(id = "second", title = "Overlapping holiday with a long title", pinned = true,
+            startAt = firstDay.plusDays(1).atStartOfDay(zone).toInstant()),
+            trip.copy(id = "single", title = "Coffee", startAt = firstDay.atTime(12, 0).atZone(zone).toInstant(),
+                endAt = firstDay.atTime(13, 0).atZone(zone).toInstant()))
+        var week by mutableStateOf(false)
+        var selected: LocalDate? = null
+        var clicked: Event? = null
+        content(dark, fontScale) {
+            Column {
+                TextButton(onClick = { week = !week }) { Text(if (week) "Month" else "Week") }
+                Box(modifier = Modifier.weight(1f)) {
+                    if (week) WeekView(firstDay, { events }, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                        {}, { clicked = it }, {}, { _, _ -> })
+                    else MonthView(YearMonth.from(firstDay), events, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                        onDateClick = { selected = it })
+                }
+            }
+        }
+        val monthBars = compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true)
+        monthBars.assertCountEquals(2)
+        val clickableBars = compose.onAllNodesWithContentDescription("Family trip", substring = true)
+        val bounds = clickableBars.fetchSemanticsNodes().first().boundsInRoot
+        assertTrue("A multi-day bar must be wider than one date cell", bounds.width > width / 7f * 2)
+        clickableBars.onFirst().performClick()
+        compose.runOnIdle { assertEquals(firstDay.plusDays(1), selected) }
+        screenshot("month-spanning", dark, width, height, fontScale)
+        compose.onNodeWithText("Week", useUnmergedTree = true).performClick()
+        compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()
+            .assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(trip, clicked) }
+        screenshot("week-spanning", dark, width, height, fontScale)
+    }
 
     @Test
     fun compactLightCalendarTaskFilter() = calendarTaskFilter(false, 360, 800)

@@ -19,6 +19,23 @@ class WeekViewLayoutTest {
     private val zone: ZoneId = ZoneOffset.UTC
     private val day: LocalDate = LocalDate.of(2026, 5, 28) // Thursday
 
+    @Test
+    fun `multi-day spans use exclusive ends and separate overlapping lanes`() {
+        val start = day.atStartOfDay(zone).toInstant()
+        val long = event("long", LocalTime.NOON, LocalTime.of(13, 0)).copy(
+            startAt = start.minusSeconds(86400), endAt = start.plusSeconds(3 * 86400),
+        )
+        val overnight = long.copy(id = "overnight", startAt = start.plusSeconds(18 * 3600), endAt = start.plusSeconds(34 * 3600))
+        val midnight = long.copy(id = "midnight", startAt = start, endAt = start.plusSeconds(86400))
+        assertTrue(eventSpansDays(overnight.startAt, overnight.endAt, zone))
+        assertTrue(!eventSpansDays(midnight.startAt, midnight.endAt, zone))
+        val spans = layoutCalendarSpans(listOf(long, overnight), day, 2, zone, Event::startAt, Event::endAt)
+        assertEquals(listOf(0, 1), spans.map { it.lane })
+        assertEquals(0, spans.first().startDay)
+        assertEquals(2, spans.first().endDayExclusive)
+        assertTrue(spans.first().continuesBefore && spans.first().continuesAfter)
+    }
+
     private fun event(
         id: String,
         start: LocalTime,
@@ -62,6 +79,22 @@ class WeekViewLayoutTest {
         status = status,
         version = 1,
     )
+
+    @Test
+    fun `date spans follow local dates across daylight saving changes`() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        val date = LocalDate.of(2026, 10, 25)
+        val start = date.atStartOfDay(berlin).toInstant()
+        val end = date.plusDays(1).atStartOfDay(berlin).toInstant()
+        assertEquals(25 * 3600, java.time.Duration.between(start, end).seconds.toInt())
+        assertTrue(!eventSpansDays(start, end, berlin))
+        val overnight = event("dst", LocalTime.NOON, LocalTime.of(13, 0)).copy(
+            startAt = start.minusSeconds(3600), endAt = end,
+        )
+        val span = layoutCalendarSpans(listOf(overnight), date.minusDays(1), 7, berlin, Event::startAt, Event::endAt).single()
+        assertEquals(0, span.startDay)
+        assertEquals(2, span.endDayExclusive)
+    }
 
     @Test
     fun `two overlapping events get two adjacent columns`() {
@@ -112,7 +145,7 @@ class WeekViewLayoutTest {
     }
 
     @Test
-    fun `event crossing midnight is clipped to the day boundary`() {
+    fun `event crossing midnight appears once above the hourly grid`() {
         // 23:00 today to 02:00 next day.
         val startInstant = day.atTime(LocalTime.of(23, 0)).atZone(zone).toInstant()
         val endInstant = day.plusDays(1).atTime(LocalTime.of(2, 0)).atZone(zone).toInstant()
@@ -124,9 +157,11 @@ class WeekViewLayoutTest {
             isDirty = false,
         )
         val laid = layoutDayEvents(listOf(ev), day, zone)
-        assertEquals(1, laid.size)
-        assertEquals(23 * 60, laid.single().startMinutes)
-        assertEquals(24 * 60, laid.single().endMinutes)
+        assertTrue(laid.isEmpty())
+        assertTrue(layoutDayEvents(listOf(ev), day.plusDays(1), zone).isEmpty())
+        val span = layoutCalendarSpans(listOf(ev), day, 7, zone, Event::startAt, Event::endAt).single()
+        assertEquals(0, span.startDay)
+        assertEquals(2, span.endDayExclusive)
     }
 
     @Test

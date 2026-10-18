@@ -1,0 +1,70 @@
+import { test, expect } from '@playwright/test';
+
+for (const width of [1440, 390]) {
+  test(`multi-day bars span dates and preserve event times at ${width}px`, async ({ page, context }, testInfo) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.clock.setFixedTime(new Date('2026-10-18T10:00:00Z'));
+    await context.addCookies([{ name: 'refresh_token', value: 'calendar-layout-fixture', url: testInfo.project.use.baseURL!, httpOnly: true }]);
+    const user = { id: 'span-user', username: 'span-user', display_name: 'Calendar Preview', timezone: 'UTC',
+      use_browser_timezone: false, language: 'en', date_format: 'iso', time_format: 'h24', role: 'admin' };
+    const base = { calendar_id: 'span-cal', created_by: user.id, description: null, all_day: false,
+      status: 'confirmed', version: 1, can_edit: true, visibility: 'full', recurrence_rule: null };
+    const events = [
+      { ...base, id: 'trip', title: 'Family trip', start_at: '2026-10-15T18:00:00Z', end_at: '2026-10-21T10:00:00Z' },
+      { ...base, id: 'overlap', title: 'Overlapping holiday', start_at: '2026-10-16T12:00:00Z', end_at: '2026-10-20T10:00:00Z', pinned: true },
+      { ...base, id: 'midnight', title: 'Midnight ending', start_at: '2026-10-18T18:00:00Z', end_at: '2026-10-19T00:00:00Z' },
+      { ...base, id: 'boundary', title: 'Timezone boundary', start_at: '2026-10-18T23:00:00Z', end_at: '2026-10-19T01:00:00Z' },
+    ];
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/api/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      let data: unknown = [];
+      if (path.includes('/auth/refresh')) data = { user, access_token: 'calendar-layout-fixture', expires_in: 900 };
+      else if (path.endsWith('/users/me')) data = user;
+      else if (path.endsWith('/setup/status')) data = { needs_setup: false, allow_self_registration: false };
+      else if (path.endsWith('/calendars')) data = [{ id: 'span-cal', name: 'Family', color: '#368F6A', owner_id: user.id }];
+      else if (path.endsWith('/comments')) data = { items: [], next_cursor: null };
+      else if (path === '/api/v1/events' || path === '/api/v1/events/people') data = events;
+      else if (events.some(event => path === `/api/v1/events/${event.id}`)) data = events.find(event => path.endsWith(`/${event.id}`));
+      await route.fulfill({ json: { data, error: null } });
+    });
+
+    await page.goto('/calendar');
+    const trip = page.getByLabel(/^Family trip:/);
+    await expect(trip).toHaveCount(2);
+    const dayButton = await page.getByRole('button', { name: 'day', exact: true }).boundingBox();
+    expect(dayButton!.x + dayButton!.width).toBeLessThanOrEqual(width);
+    const dateWidth = await page.getByRole('gridcell', { name: 'October 14, 2026', exact: true }).evaluate(node => node.getBoundingClientRect().width);
+    expect((await trip.first().boundingBox())!.width).toBeGreaterThan(dateWidth * 3);
+    await expect(page.getByLabel(/^Midnight ending:/)).toHaveCount(1);
+    await expect(page.getByRole('gridcell', { name: /October 19, 2026/ })).not.toContainText('Midnight ending');
+    await trip.first().click();
+    const details = page.getByRole('dialog', { name: 'Event details: Family trip', exact: true });
+    await expect(details).toContainText('2026-10-15 18:00');
+    await expect(details).toContainText('2026-10-21 10:00');
+    await expect(details).not.toContainText('(all day)');
+    await page.getByRole('button', { name: 'Close event details', exact: true }).click();
+    await page.screenshot({ path: testInfo.outputPath('month-spanning.png'), fullPage: true });
+
+    await page.getByRole('combobox', { name: 'Display timezone', exact: true }).selectOption('America/New_York');
+    await expect(page.locator('.calendar-span').filter({ hasText: 'Timezone boundary' })).toHaveCount(0);
+    await expect(page.getByLabel(/^Timezone boundary:/)).toHaveCount(1);
+    await page.getByRole('combobox', { name: 'Display timezone', exact: true }).selectOption('UTC');
+
+    await page.getByRole('button', { name: 'week', exact: true }).click();
+    await expect(trip).toHaveCount(1);
+    await expect(page.locator('.fc-timegrid-body').getByText('Family trip', { exact: true })).toHaveCount(0);
+    await expect(page.locator('.fc-daygrid-body').getByText('Family trip', { exact: true })).toHaveCount(1);
+    await expect(trip).not.toHaveClass(/fc-event-draggable/);
+    await page.screenshot({ path: testInfo.outputPath('week-spanning.png'), fullPage: true });
+
+    await page.getByRole('button', { name: '3 Days', exact: true }).click();
+    await expect(trip).toHaveCount(1);
+    await expect(page.locator('.fc-timegrid-body').getByText('Family trip', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'day', exact: true }).click();
+    await expect(page.locator('.fc-timegrid-body').getByText('Family trip', { exact: true })).toHaveCount(1);
+    await expect(page.locator('.fc-daygrid-body').getByText('Family trip', { exact: true })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}

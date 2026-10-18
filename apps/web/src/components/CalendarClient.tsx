@@ -24,6 +24,7 @@ import {
   getEffectiveDisplayTz,
   getViewTimezoneOverride,
   setViewTimezoneOverride,
+  calendarDateSpan,
 } from '@/lib/timezones';
 import { getFullCalendarFormats } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
@@ -51,7 +52,11 @@ interface CalendarEvent {
   extendedProps: {
     raw: Event;
     calendarColor: string;
+    pinnedSort: number;
+    spanSort: number;
+    promotedSpan: boolean;
   };
+  classNames?: string[];
   startEditable?: boolean;
   durationEditable?: boolean;
 }
@@ -94,6 +99,7 @@ export function CalendarClient() {
   const { tr } = useI18n();
   const fcFormats = getFullCalendarFormats(prefs.timeFormat, prefs.dateFormat);
   const [viewTzOverride, setViewTzOverrideState] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState('dayGridMonth');
   // Hydrate from LocalStorage on the client only, to avoid SSR/CSR mismatches.
   useEffect(() => {
     setViewTzOverrideState(getViewTimezoneOverride());
@@ -207,6 +213,8 @@ export function CalendarClient() {
     const eventColor = e.label_color ?? color;
     const startStr = typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString();
     const endStr = typeof e.end_at === 'string' ? e.end_at : (e.end_at as Date).toISOString();
+    const span = calendarDateSpan(startStr, endStr, displayTz);
+    const promotedSpan = span.multiDay && !e.all_day && activeView !== 'timeGridDay';
     // The backend expands recurring events into multiple occurrences that all
     // share the master event's id. FullCalendar deduplicates events by `id`,
     // so we synthesize a per-occurrence id (`<id>_<startMs>`) to keep every
@@ -216,17 +224,18 @@ export function CalendarClient() {
     return {
       id: occurrenceKey,
       title: `${e.response_status === 'pending' || e.response_status === 'tentative' ? '? ' : ''}${e.pinned ? '📌 ' : ''}${e.title}`,
-      start: startStr,
-      end: endStr,
-      allDay: e.all_day,
+      start: promotedSpan ? span.startDate : startStr,
+      end: promotedSpan ? span.endDateExclusive : endStr,
+      allDay: e.all_day || promotedSpan,
+      classNames: span.multiDay ? ['calendar-span'] : [],
       backgroundColor: eventColor,
       borderColor: eventColor,
       textColor: getReadableTextColor(eventColor),
       // pinnedSort feeds FullCalendar's eventOrder so pinned events sort
       // first within their day (0 = pinned, 1 = not pinned).
-      extendedProps: { raw: e, calendarColor: color, pinnedSort: e.pinned ? 0 : 1 },
-      startEditable: e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
-      durationEditable: e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
+      extendedProps: { raw: e, calendarColor: color, pinnedSort: e.pinned ? 0 : 1, spanSort: span.multiDay ? 0 : 1, promotedSpan },
+      startEditable: !promotedSpan && e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
+      durationEditable: !promotedSpan && e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
     };
   });
 
@@ -272,8 +281,9 @@ export function CalendarClient() {
     setDetailEvent(event);
   }, []);
 
-  const handleDatesSet = useCallback((arg: { startStr: string; endStr: string }) => {
+  const handleDatesSet = useCallback((arg: { startStr: string; endStr: string; view: { type: string } }) => {
     setDateRange({ start: arg.startStr, end: arg.endStr });
+    setActiveView(arg.view.type);
   }, []);
 
   const invalidateEventRanges = useCallback(() => {
@@ -282,7 +292,7 @@ export function CalendarClient() {
 
   const buildPlacementChanges = useCallback((arg: EventDropArg | EventResizeDoneArg) => {
     const raw = arg.event.extendedProps.raw as Event | undefined;
-    if (!raw || arg.event.extendedProps.isTask || raw.recurrence_rule || raw.parent_event_id) {
+    if (!raw || arg.event.extendedProps.promotedSpan || arg.event.extendedProps.isTask || raw.recurrence_rule || raw.parent_event_id) {
       return null;
     }
     const start = arg.event.start;
@@ -479,6 +489,9 @@ export function CalendarClient() {
           day: tr('calendarClient.day'),
         }}
         views={{
+          dayGridMonth: {
+            dayHeaderFormat: { weekday: 'short' },
+          },
           timeGridThreeDay: {
             type: 'timeGrid',
             duration: { days: 3 },
@@ -486,8 +499,18 @@ export function CalendarClient() {
           },
         }}
         events={[...events, ...taskChips]}
-        eventOrder="pinnedSort,start,-duration,allDay,title"
+        eventOrder="spanSort,pinnedSort,start,-duration,allDay,title"
+        eventOrderStrict
         eventDisplay="block"
+        nextDayThreshold="00:00:00"
+        eventDidMount={({ event, el }) => {
+          const raw = event.extendedProps.raw as Event | undefined;
+          if (!raw) return;
+          const formatter = new Intl.DateTimeFormat(prefs.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: displayTz });
+          const label = `${event.title}: ${formatter.format(new Date(raw.start_at))} - ${formatter.format(new Date(raw.end_at))}`;
+          el.title = label;
+          el.setAttribute('aria-label', label);
+        }}
         dayMaxEventRows={4}
         fixedWeekCount={false}
         editable

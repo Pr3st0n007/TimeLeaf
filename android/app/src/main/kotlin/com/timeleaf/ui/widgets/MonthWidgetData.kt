@@ -37,6 +37,7 @@ internal data class MonthWidgetEntry(
     val busy: Boolean,
     val people: String,
     val pending: Boolean,
+    val pinned: Boolean = false,
 )
 
 internal data class MonthWidgetSnapshot(
@@ -122,7 +123,7 @@ internal object MonthWidgetStore {
                 gridStart.plusDays(42).atStartOfDay(zone).toInstant().toString()).requireData()
                 .filter { it.deleted_at == null && it.status != "cancelled" }
                 .map { MonthWidgetEntry(it.id, it.title, Instant.parse(it.start_at).toString(), Instant.parse(it.end_at).toString(),
-                    it.all_day, calendar.color, false, "", false) }
+                    it.all_day, calendar.color, false, "", false, it.pinned) }
         }
         val seen = personEntries.mapTo(mutableSetOf()) { it.id to it.start }
         val entries = personEntries + calendarEntries.filter { seen.add(it.id to it.start) }
@@ -166,7 +167,8 @@ internal fun projectMonthWidgetEntries(
         MonthWidgetEntry(event.id, if (busy) "Belegt" else event.title,
             Instant.parse(event.start_at).toString(), Instant.parse(event.end_at).toString(), event.all_day,
             if (busy || event.visibility != "full") null else calendarColors[event.calendar_id], busy, names,
-            !busy && visibleAttendees.isNotEmpty() && visibleAttendees.all { it.response_status == "pending" })
+            !busy && visibleAttendees.isNotEmpty() && visibleAttendees.all { it.response_status == "pending" },
+            pinned = !busy && event.pinned)
     }.toList()
 
 class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {

@@ -1,0 +1,55 @@
+package com.timeleaf.ui.calendar
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+
+internal data class CalendarEventSpan<Value>(
+    val item: Value,
+    val startDay: Int,
+    val endDayExclusive: Int,
+    val lane: Int,
+    val continuesBefore: Boolean,
+    val continuesAfter: Boolean,
+)
+
+internal fun lastOccupiedDate(start: Instant, end: Instant, zone: ZoneId): LocalDate =
+    (if (end.isAfter(start)) end.minusNanos(1) else start).atZone(zone).toLocalDate()
+
+internal fun eventSpansDays(start: Instant, end: Instant, zone: ZoneId): Boolean =
+    lastOccupiedDate(start, end, zone).isAfter(start.atZone(zone).toLocalDate())
+
+internal fun <Value> layoutCalendarSpans(
+    items: List<Value>,
+    firstDate: LocalDate,
+    dayCount: Int,
+    zone: ZoneId,
+    startOf: (Value) -> Instant,
+    endOf: (Value) -> Instant,
+    pinned: (Value) -> Boolean = { false },
+): List<CalendarEventSpan<Value>> {
+    val laneEnds = mutableListOf<Int>()
+    return items.sortedWith(
+        compareByDescending<Value> { eventSpansDays(startOf(it), endOf(it), zone) }
+            .thenByDescending { pinned(it) }
+            .thenBy { startOf(it) }
+            .thenByDescending { endOf(it) },
+    ).mapNotNull { item ->
+        val start = ChronoUnit.DAYS.between(firstDate, startOf(item).atZone(zone).toLocalDate()).toInt()
+        val end = ChronoUnit.DAYS.between(firstDate, lastOccupiedDate(startOf(item), endOf(item), zone)).toInt() + 1
+        if (start >= dayCount || end <= 0) return@mapNotNull null
+        val clippedStart = start.coerceAtLeast(0)
+        val clippedEnd = end.coerceAtMost(dayCount)
+        val lane = laneEnds.indexOfFirst { it <= clippedStart }.let { available ->
+            if (available < 0) {
+                laneEnds.add(clippedEnd)
+                laneEnds.lastIndex
+            } else {
+                laneEnds[available] = clippedEnd
+                available
+            }
+        }
+        CalendarEventSpan(item, clippedStart, clippedEnd, lane, start < 0, end > dayCount)
+    }
+}

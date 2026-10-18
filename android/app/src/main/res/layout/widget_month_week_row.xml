@@ -1,8 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_week_row"
     android:layout_width="match_parent"
     android:layout_height="0dp"
     android:layout_weight="1"
-    android:orientation="horizontal"
-    android:weightSum="7" />
+    android:orientation="vertical">
+    <LinearLayout
+        android:id="@+id/widget_week_row"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal"
+        android:weightSum="7" />
+    <FrameLayout
+        android:id="@+id/widget_week_spans"
+        android:layout_width="match_parent"
+        android:layout_height="6dp"
+        android:visibility="gone">
+        <ImageView
+            android:id="@+id/widget_week_span_image"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY"
+            android:importantForAccessibility="no" />
+        <LinearLayout
+            android:id="@+id/widget_week_span_targets"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:weightSum="7" />
+    </FrameLayout>
+</LinearLayout>

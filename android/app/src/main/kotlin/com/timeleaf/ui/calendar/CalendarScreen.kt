@@ -729,32 +729,54 @@ fun MonthView(
                     color = gridLine,
                     modifier = Modifier.fillMaxHeight(),
                 )
-                for (dayIndex in 0..6) {
-                    val date = gridStart.plusDays((week * 7 + dayIndex).toLong())
-                    val dayStart = date.atStartOfDay(zone).toInstant()
-                    val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
-                    val dayEvents = events.filter {
-                        it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd)
-                    }.sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt })
-                    val dayTasks = tasks.filter { it.dueDate == date }
-                    MonthDayCell(
-                        date = date,
-                        inMonth = YearMonth.from(date) == month,
-                        isToday = date == today,
-                        events = dayEvents,
-                        tasks = dayTasks,
+                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    val spans = layoutCalendarSpans(
+                        events.filter { eventSpansDays(it.startAt, it.endAt, zone) },
+                        weekStart, 7, zone, Event::startAt, Event::endAt, Event::pinned,
+                    )
+                    val overflowHeight = with(LocalDensity.current) { 14.sp.toDp() }
+                    val capacity = ((maxHeight - 28.dp - overflowHeight) / 19.5.dp).toInt().coerceAtLeast(0)
+                    val spanRows = minOf(spans.maxOfOrNull { it.lane + 1 } ?: 0, capacity)
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        for (dayIndex in 0..6) {
+                            val date = weekStart.plusDays(dayIndex.toLong())
+                            val dayStart = date.atStartOfDay(zone).toInstant()
+                            val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
+                            val dayEvents = events.filter {
+                                it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd) &&
+                                    !eventSpansDays(it.startAt, it.endAt, zone)
+                            }.sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt })
+                            val dayTasks = tasks.filter { it.dueDate == date }
+                            MonthDayCell(
+                                date = date,
+                                inMonth = YearMonth.from(date) == month,
+                                isToday = date == today,
+                                events = dayEvents,
+                                tasks = dayTasks,
+                                spanRows = spanRows,
+                                hiddenSpans = spans.count { it.lane >= spanRows && dayIndex in it.startDay until it.endDayExclusive },
+                                calendarsById = calendarsById,
+                                fallbackColor = fallbackColor,
+                                onClick = { onDateClick(date) },
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
+                            if (dayIndex < 6) {
+                                VerticalDivider(
+                                    thickness = 0.5.dp,
+                                    color = gridLine,
+                                    modifier = Modifier.fillMaxHeight(),
+                                )
+                            }
+                        }
+                    }
+                    CalendarSpanBars(
+                        spans = spans.filter { it.lane < spanRows },
+                        laneCount = spanRows,
                         calendarsById = calendarsById,
                         fallbackColor = fallbackColor,
-                        onClick = { onDateClick(date) },
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onClick = { _, dayIndex -> onDateClick(weekStart.plusDays(dayIndex.toLong())) },
+                        modifier = Modifier.padding(top = 28.dp),
                     )
-                    if (dayIndex < 6) {
-                        VerticalDivider(
-                            thickness = 0.5.dp,
-                            color = gridLine,
-                            modifier = Modifier.fillMaxHeight(),
-                        )
-                    }
                 }
             }
             HorizontalDivider(thickness = 0.5.dp, color = gridLine)
@@ -804,6 +826,8 @@ private fun MonthDayCell(
     isToday: Boolean,
     events: List<Event>,
     tasks: List<Task>,
+    spanRows: Int = 0,
+    hiddenSpans: Int = 0,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onClick: () -> Unit,
@@ -821,7 +845,7 @@ private fun MonthDayCell(
     ) {
         val itemCount = events.size + tasks.size
         val visibleCount = (itemCount.coerceAtMost((maxHeight / 18.dp).toInt()) downTo 0).firstOrNull { count ->
-            val hiddenCount = itemCount - count
+            val hiddenCount = itemCount - count + hiddenSpans
             val chipHeight = 18.dp * count.toFloat()
             val chipSpacing = 1.5.dp * (count - 1).coerceAtLeast(0).toFloat()
             val overflowHeight = if (hiddenCount > 0) {
@@ -830,11 +854,11 @@ private fun MonthDayCell(
                 0.dp
             }
             val contentHeight = if (itemCount > 0) 26.dp else 24.dp
-            contentHeight + chipHeight + chipSpacing + overflowHeight <= maxHeight
+            contentHeight + 19.5.dp * spanRows + chipHeight + chipSpacing + overflowHeight <= maxHeight
         } ?: 0
         val visibleEvents = events.take(visibleCount)
         val visibleTasks = tasks.take((visibleCount - visibleEvents.size).coerceAtLeast(0))
-        val hiddenCount = itemCount - visibleCount
+        val hiddenCount = itemCount - visibleCount + hiddenSpans
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
@@ -857,7 +881,8 @@ private fun MonthDayCell(
                     },
                 )
             }
-            if (itemCount > 0) {
+            if (spanRows > 0) Spacer(modifier = Modifier.height(19.5.dp * spanRows))
+            if (itemCount > 0 || hiddenSpans > 0) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Column(
                     verticalArrangement = Arrangement.spacedBy(1.5.dp),

@@ -29,3 +29,70 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+
+.timetree-calendar .fc .calendar-span:not(.fc-event-start) {
+	border-top-left-radius: 0;
+	border-bottom-left-radius: 0;
+}
+
+.timetree-calendar .fc .calendar-span:not(.fc-event-end) {
+	border-top-right-radius: 0;
+	border-bottom-right-radius: 0;
+}
+
+.timetree-calendar .fc .calendar-span:not(.fc-event-start) .fc-event-main {
+	padding-left: 0.75rem;
+}
+
+.timetree-calendar .fc .calendar-span:not(.fc-event-end) .fc-event-main {
+	padding-right: 0.75rem;
+}
+
+.timetree-calendar .fc .calendar-span:not(.fc-event-start)::before,
+.timetree-calendar .fc .calendar-span:not(.fc-event-end)::after {
+	position: absolute;
+	top: 0;
+	z-index: 1;
+	color: inherit;
+	line-height: 1.35rem;
+	pointer-events: none;
+}
+
+.timetree-calendar .fc .calendar-span:not(.fc-event-start)::before {
+	content: '\2039';
+	left: 0.15rem;
+}
+
+.timetree-calendar .fc .calendar-span:not(.fc-event-end)::after {
+	content: '\203a';
+	right: 0.15rem;
+}
+
+@media (max-width: 640px) {
+	.timetree-calendar .fc .fc-toolbar {
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+
+	.timetree-calendar .fc .fc-toolbar-chunk:nth-child(2) {
+		order: -1;
+		width: 100%;
+		text-align: center;
+	}
+
+	.timetree-calendar .fc .fc-toolbar-title {
+		font-size: 1.125rem;
+	}
+
+	.timetree-calendar .fc .fc-button {
+		font-size: 0.75rem;
+		padding: 0.35rem 0.4rem;
+	}
+
+	.timetree-calendar .fc .fc-col-header-cell-cushion {
+		display: block;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		font-size: 0.7rem;
+	}
+}

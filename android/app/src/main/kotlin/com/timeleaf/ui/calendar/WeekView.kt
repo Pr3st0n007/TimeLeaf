@@ -23,10 +23,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,7 +107,7 @@ internal fun layoutDayEvents(
 
     val intervals = events
         .asSequence()
-        .filter { !it.allDay }
+        .filter { !it.allDay && !eventSpansDays(it.startAt, it.endAt, zone) }
         .filter { it.endAt.isAfter(dayStart) && it.startAt.isBefore(dayEnd) }
         .map { ev ->
             val rawStart = if (ev.startAt.isBefore(dayStart)) 0
@@ -365,97 +370,93 @@ private fun AllDayStrip(
     onEventClick: (Event) -> Unit,
     onTaskClick: (Task) -> Unit,
 ) {
-    val allDayByDay = remember(days, events) {
-        days.associateWith { d -> events.filter { isAllDayOnDay(it, d, zone) } }
+    val spans = remember(days, events, zone) {
+        layoutCalendarSpans(events.filter { it.allDay || eventSpansDays(it.startAt, it.endAt, zone) },
+            days.first(), 7, zone, Event::startAt, Event::endAt, Event::pinned)
     }
+    var overflowDay by remember { mutableStateOf<LocalDate?>(null) }
     val tasksByDay = remember(days, tasks) {
         days.associateWith { day -> tasks.filter { it.dueDate == day } }
     }
     val maxCount = days.maxOfOrNull { day ->
-        allDayByDay[day].orEmpty().size + tasksByDay[day].orEmpty().size
+        spans.count { days.indexOf(day) in it.startDay until it.endDayExclusive } + tasksByDay[day].orEmpty().size
     } ?: 0
     if (maxCount == 0) {
         Spacer(modifier = Modifier.height(4.dp))
         return
     }
-    val visibleRows = min(maxCount, ALL_DAY_MAX_ROWS)
-    val totalHeight = ALL_DAY_ROW_HEIGHT_DP * visibleRows + 8.dp
+    val visibleRows = min(spans.maxOfOrNull { it.lane + 1 } ?: 0, ALL_DAY_MAX_ROWS)
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(totalHeight)
-            .padding(top = 2.dp, bottom = 6.dp),
-    ) {
-        Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
-        days.forEach { day ->
-            val dayEvents = allDayByDay[day].orEmpty()
-            val dayTasks = tasksByDay[day].orEmpty()
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 1.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                val visible = dayEvents.take(ALL_DAY_MAX_ROWS)
-                val visibleTasks = dayTasks.take((ALL_DAY_MAX_ROWS - visible.size).coerceAtLeast(0))
-                val overflow = dayEvents.size + dayTasks.size - visible.size - visibleTasks.size
-                visible.forEach { ev ->
-                    val color = parseHexColor(
-                        calendarsById[ev.calendarId]?.color,
-                        fallbackColor,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ALL_DAY_ROW_HEIGHT_DP)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(color.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.surface))
-                            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                            .clickable { onEventClick(ev) }
-                            .semantics { contentDescription = ev.title }
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Text(
-                            ev.title.ifBlank { "(no title)" },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
+            CalendarSpanBars(
+                spans.filter { it.lane < visibleRows }, visibleRows, calendarsById, fallbackColor,
+                onClick = { event, _ -> onEventClick(event) }, rowHeight = 24.dp,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp),
+        ) {
+            Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
+            days.forEachIndexed { dayIndex, day ->
+                val dayTasks = tasksByDay[day].orEmpty()
+                val hiddenEvents = spans.count { it.lane >= visibleRows && dayIndex in it.startDay until it.endDayExclusive }
+                Column(
+                    modifier = Modifier.weight(1f).padding(horizontal = 1.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val visibleTasks = dayTasks.take(ALL_DAY_MAX_ROWS)
+                    val overflow = hiddenEvents + dayTasks.size - visibleTasks.size
+                    visibleTasks.forEach { task ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(ALL_DAY_ROW_HEIGHT_DP)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable { onTaskClick(task) }
+                                .semantics { contentDescription = task.title }
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                "\u2611 ${task.title}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                }
-                visibleTasks.forEach { task ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ALL_DAY_ROW_HEIGHT_DP)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable { onTaskClick(task) }
-                            .semantics { contentDescription = task.title }
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
+                    if (overflow > 0) {
                         Text(
-                            "\u2611 ${task.title}",
+                            "+$overflow more",
+                            modifier = Modifier.clickable { overflowDay = day },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-                if (overflow > 0) {
-                    Text(
-                        "+$overflow more",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }
+    }
+    overflowDay?.let { day ->
+        AlertDialog(
+            onDismissRequest = { overflowDay = null },
+            title = { Text(day.toString()) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    spans.filter { days.indexOf(day) in it.startDay until it.endDayExclusive }.forEach { span ->
+                        TextButton(onClick = { overflowDay = null; onEventClick(span.item) }) { Text(span.item.title) }
+                    }
+                    tasksByDay[day].orEmpty().forEach { task ->
+                        TextButton(onClick = { overflowDay = null; onTaskClick(task) }) { Text(task.title) }
+                    }
+                }
+            },
+            confirmButton = {},
+        )
     }
 }
 

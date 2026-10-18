@@ -6,6 +6,11 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.net.Uri
 import android.os.SystemClock
 import android.os.Build
@@ -17,6 +22,9 @@ import androidx.glance.unit.ColorProvider
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.ui.MainActivity
+import com.timeleaf.ui.calendar.CalendarEventSpan
+import com.timeleaf.ui.calendar.eventSpansDays
+import com.timeleaf.ui.calendar.layoutCalendarSpans
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -291,7 +299,9 @@ class MonthCalendarWidget : AppWidgetProvider() {
             } ?: "")
             views.setViewVisibility(R.id.widget_month_sync, if (height < 380) android.view.View.GONE else android.view.View.VISIBLE)
             if (Build.VERSION.SDK_INT >= 31) {
-                val gridHeight = (height * 0.32f).coerceIn(144f, 216f)
+                val hasSpans = model.occurrences.any { eventSpansDays(it.start, it.end, ZoneId.systemDefault()) }
+                val gridHeight = if (hasSpans) (if (height >= 480) 264f else (height * 0.4f).coerceIn(144f, 216f))
+                    else (height * 0.32f).coerceIn(144f, 216f)
                 views.setViewLayoutHeight(R.id.widget_month_grid, gridHeight, TypedValue.COMPLEX_UNIT_DIP)
                 if (height >= 480) {
                     views.setViewLayoutHeight(R.id.widget_month_header, 48f, TypedValue.COMPLEX_UNIT_DIP)
@@ -388,10 +398,24 @@ class MonthCalendarWidget : AppWidgetProvider() {
             views.removeAllViews(R.id.widget_month_grid)
             model.dayCells.chunked(7).forEachIndexed { weekIndex, week ->
                 val row = RemoteViews(context.packageName, R.layout.widget_month_week_row)
-                week.forEachIndexed { dayIndex, day ->
-                    val cell = RemoteViews(context.packageName, R.layout.widget_month_day_cell)
-                    cell.setTextViewText(R.id.widget_day_number, day.date.dayOfMonth.toString())
+                val spans = layoutCalendarSpans(
+                    model.occurrences.filter { !it.isTask && eventSpansDays(it.start, it.end, ZoneId.systemDefault()) },
+                    week.first().date, 7, ZoneId.systemDefault(), WidgetOccurrence::start, WidgetOccurrence::end,
+                    WidgetOccurrence::pinned,
+                )
+                val laneCount = if (spacious && Build.VERSION.SDK_INT >= 31) 2 else 1
+                if (spans.isNotEmpty()) {
+                    row.setViewVisibility(R.id.widget_week_spans, android.view.View.VISIBLE)
                     if (Build.VERSION.SDK_INT >= 31 && spacious) {
+                        row.setViewLayoutHeight(R.id.widget_week_spans, 12f * laneCount, TypedValue.COMPLEX_UNIT_DIP)
+                    }
+                    row.setImageViewBitmap(R.id.widget_week_span_image, spanBitmap(context, spans, laneCount))
+                }
+                week.forEachIndexed { dayIndex, day ->
+                    val cell = RemoteViews(context.packageName,
+                        if (spans.isNotEmpty()) R.layout.widget_month_span_day_cell else R.layout.widget_month_day_cell)
+                    cell.setTextViewText(R.id.widget_day_number, day.date.dayOfMonth.toString())
+                    if (Build.VERSION.SDK_INT >= 31 && spacious && spans.isEmpty()) {
                         cell.setViewLayoutWidth(R.id.widget_day_number, 28f, TypedValue.COMPLEX_UNIT_DIP)
                         cell.setViewLayoutHeight(R.id.widget_day_number, 28f, TypedValue.COMPLEX_UNIT_DIP)
                         cell.setTextViewTextSize(R.id.widget_day_number, TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -411,11 +435,16 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     setDot(cell, R.id.widget_day_dot_1, day.dotColors.getOrNull(0), day.pendingDots.getOrNull(0) == true)
                     setDot(cell, R.id.widget_day_dot_2, day.dotColors.getOrNull(1), day.pendingDots.getOrNull(1) == true)
                     setDot(cell, R.id.widget_day_dot_3, day.dotColors.getOrNull(2), day.pendingDots.getOrNull(2) == true)
-                    cell.setViewVisibility(R.id.widget_day_more, if (day.hasMore) android.view.View.VISIBLE else android.view.View.GONE)
+                    val singleCount = model.occurrences.count { it.overlaps(day.date, ZoneId.systemDefault()) &&
+                        !eventSpansDays(it.start, it.end, ZoneId.systemDefault()) }
+                    val hiddenCount = (singleCount - 3).coerceAtLeast(0) +
+                        spans.count { it.lane >= laneCount && dayIndex in it.startDay until it.endDayExclusive }
+                    cell.setTextViewText(R.id.widget_day_more, "+$hiddenCount")
+                    cell.setViewVisibility(R.id.widget_day_more, if (hiddenCount > 0) android.view.View.VISIBLE else android.view.View.GONE)
                     cell.setContentDescription(R.id.widget_day_click_target,
                         day.date.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.getDefault())) +
                             (if (day.isSelected) ", ausgewählt" else if (day.isToday) ", heute" else "") +
-                            if (day.hasMore) ", weitere Einträge" else "")
+                            if (hiddenCount > 0) ", +$hiddenCount" else "")
 
                     val epochDay = day.date.toEpochDay()
                     val selectIntent = Intent(context, MonthCalendarWidget::class.java).apply {
@@ -436,9 +465,50 @@ class MonthCalendarWidget : AppWidgetProvider() {
                         ),
                     )
                     row.addView(R.id.widget_week_row, cell)
+                    if (spans.isNotEmpty()) {
+                        val target = RemoteViews(context.packageName, R.layout.widget_month_span_hit)
+                        val entries = spans.filter { dayIndex in it.startDay until it.endDayExclusive }
+                        target.setContentDescription(R.id.widget_span_hit,
+                            day.date.toString() + ": " + entries.joinToString { it.item.title })
+                        target.setOnClickPendingIntent(R.id.widget_span_hit, PendingIntent.getBroadcast(
+                            context, REQUEST_BASE_DAY_CLICK + appWidgetId * 64 + weekIndex * 7 + dayIndex,
+                            selectIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                        row.addView(R.id.widget_week_span_targets, target)
+                    }
                 }
                 views.addView(R.id.widget_month_grid, row)
             }
+        }
+
+        private fun spanBitmap(context: Context, spans: List<CalendarEventSpan<WidgetOccurrence>>, lanes: Int): Bitmap {
+            val bitmap = Bitmap.createBitmap(560, 24 * lanes, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            spans.filter { it.lane < lanes }.forEach { span ->
+                val left = span.startDay * 80f + 1f
+                val right = span.endDayExclusive * 80f - 1f
+                val top = span.lane * 24f + 1f
+                val color = if (span.item.busy) context.getColor(R.color.widget_muted) else parseCalendarColorInt(span.item.colorHex)
+                paint.color = color
+                val startRadius = if (span.continuesBefore) 0f else 5f
+                val endRadius = if (span.continuesAfter) 0f else 5f
+                val path = Path().apply {
+                    addRoundRect(RectF(left, top, right, top + 22f),
+                        floatArrayOf(startRadius, startRadius, endRadius, endRadius, endRadius, endRadius, startRadius, startRadius), Path.Direction.CW)
+                }
+                canvas.drawPath(path, paint)
+                canvas.save()
+                canvas.clipRect(left + 4f, top, right - 4f, top + 22f)
+                paint.color = if (android.graphics.Color.luminance(color) > 0.55) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                paint.textSize = 17f * context.resources.configuration.fontScale
+                val title = (if (span.continuesBefore) "\u2039 " else "") + span.item.title
+                val text = android.text.TextUtils.ellipsize(title, android.text.TextPaint(paint),
+                    (right - left - 12f).coerceAtLeast(0f), android.text.TextUtils.TruncateAt.END).toString()
+                canvas.drawText(text, left + 5f, top + 11f - (paint.ascent() + paint.descent()) / 2, paint)
+                canvas.restore()
+                if (span.continuesAfter) canvas.drawText("\u203a", right - 12f, top + 17f, paint)
+            }
+            return bitmap
         }
 
         /** Renders the selected day's events inline (see [renderGrid] for why inline). */
@@ -699,7 +769,7 @@ internal object MonthWidgetDataSource {
         val content = MonthWidgetPrefs.getContent(context, appWidgetId)
         val events = (if (content.includesEvents) snapshot?.entries.orEmpty() else emptyList()).map { entry ->
             WidgetOccurrence(entry.id, entry.title, Instant.parse(entry.start), Instant.parse(entry.end),
-                entry.allDay, entry.color ?: "#777777", entry.busy, entry.people, entry.pending)
+                entry.allDay, entry.color ?: "#777777", entry.busy, entry.people, entry.pending, pinned = entry.pinned)
         }
         val tasks = if (content.includesTasks && snapshot != null) {
             val selectedUserIds = snapshot.people.mapNotNull { it.userId }.toSet()
@@ -720,9 +790,9 @@ internal object MonthWidgetDataSource {
                 isCurrentMonth = date.month == currentMonth.month,
                 isToday = date == today,
                 isSelected = date == selectedDate,
-                dotColors = daily.take(3).map { parseCalendarColorInt(it.colorHex) },
-                pendingDots = daily.take(3).map { it.pending },
-                hasMore = daily.size > 3,
+                dotColors = daily.filterNot { eventSpansDays(it.start, it.end, zone) }.take(3).map { parseCalendarColorInt(it.colorHex) },
+                pendingDots = daily.filterNot { eventSpansDays(it.start, it.end, zone) }.take(3).map { it.pending },
+                hasMore = daily.size > 3 || daily.count { eventSpansDays(it.start, it.end, zone) } > 1,
             )
         }
 
@@ -812,6 +882,7 @@ internal data class WidgetOccurrence(
     val people: String,
     val pending: Boolean,
     val isTask: Boolean = false,
+    val pinned: Boolean = false,
 )
 
 private fun WidgetOccurrence.overlaps(day: LocalDate, zone: ZoneId): Boolean {
