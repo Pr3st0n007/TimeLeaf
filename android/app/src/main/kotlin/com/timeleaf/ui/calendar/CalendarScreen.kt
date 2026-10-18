@@ -68,7 +68,7 @@ fun CalendarScreen(
 ) {
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var viewMode by remember { mutableStateOf(ViewMode.MONTH) }
-    var showViewModePicker by remember { mutableStateOf(false) }
+    var showMonthYearPicker by remember { mutableStateOf(false) }
     var showEventEditor by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var editingEvent by remember { mutableStateOf<Event?>(null) }
@@ -240,7 +240,7 @@ fun CalendarScreen(
             TopAppBar(
                 title = {
                     Column(
-                        modifier = Modifier.clickable(onClickLabel = "Choose calendar view", role = Role.Button) { showViewModePicker = true }
+                        modifier = Modifier.clickable(onClickLabel = "Choose month and year", role = Role.Button) { showMonthYearPicker = true }
                     ) {
                         Text(
                             selectedDate.format(DateTimeFormatter.ofPattern("MMMM")),
@@ -370,9 +370,9 @@ fun CalendarScreen(
             when (viewMode) {
                 ViewMode.MONTH -> {
                     // TimeTree-style month pager: swipe horizontally between months.
-                    val anchorMonth = remember { YearMonth.now() }
-                    val monthPageCount = 2400
-                    val monthBasePage = monthPageCount / 2
+                    val anchorMonth = remember { YearMonth.of(Year.now().value - 100, 1) }
+                    val monthPageCount = 201 * 12
+                    val monthBasePage = 0
                     fun pageForMonth(month: YearMonth): Int =
                         monthBasePage + ChronoUnit.MONTHS.between(anchorMonth, month).toInt()
                     val pagerState = rememberPagerState(
@@ -383,7 +383,7 @@ fun CalendarScreen(
                     LaunchedEffect(selectedDate) {
                         val target = pageForMonth(YearMonth.from(selectedDate))
                         if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
-                            pagerState.animateScrollToPage(target)
+                            pagerState.scrollToPage(target)
                         }
                     }
                     // Swipe → keep selectedDate (and the events window) in sync.
@@ -473,44 +473,13 @@ fun CalendarScreen(
         }
     }
 
-    if (showViewModePicker) {
-        AlertDialog(
-            onDismissRequest = { showViewModePicker = false },
-            title = { Text("View") },
-            text = {
-                Column {
-                    ViewMode.entries.forEach { mode ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewMode = mode
-                                    showViewModePicker = false
-                                }
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = viewMode == mode,
-                                onClick = {
-                                    viewMode = mode
-                                    showViewModePicker = false
-                                },
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                when (mode) {
-                                    ViewMode.MONTH -> "Month"
-                                    ViewMode.WEEK -> "Week"
-                                    ViewMode.DAY -> "Day"
-                                }
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showViewModePicker = false }) { Text("Close") }
+    if (showMonthYearPicker) {
+        MonthYearPickerDialog(
+            initialDate = selectedDate,
+            onDismiss = { showMonthYearPicker = false },
+            onConfirm = { date ->
+                selectedDate = date
+                showMonthYearPicker = false
             },
         )
     }
