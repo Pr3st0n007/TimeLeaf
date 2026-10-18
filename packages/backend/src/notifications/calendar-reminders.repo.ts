@@ -16,6 +16,42 @@ export async function saveSettings(calendarId: string, settings: CalendarReminde
       time_of_day = EXCLUDED.time_of_day, repeat_minutes = EXCLUDED.repeat_minutes, updated_at = now()`;
 }
 
+export async function stoppedOccurrences(calendarId: string, userId?: string) {
+  return getDb()<{
+    id: string;
+    occurrence_start: Date;
+    all_day: boolean;
+    days_before: number;
+    time_of_day: string;
+    timezone: string;
+  }[]>`SELECT n.id, n.occurrence_start, e.all_day,
+      CASE WHEN p.mode = 'custom' THEN p.days_before ELSE d.days_before END AS days_before,
+      CASE WHEN p.mode = 'custom' THEN p.time_of_day ELSE COALESCE(d.time_of_day, '09:00') END AS time_of_day,
+      s.timezone
+    FROM notifications n
+    JOIN events e ON e.id = n.reference_id AND e.calendar_id = ${calendarId}
+      AND e.deleted_at IS NULL AND e.status <> 'cancelled'
+    JOIN calendar_reminder_subscriptions s ON s.calendar_id = e.calendar_id AND s.user_id = n.user_id AND s.enabled
+    LEFT JOIN calendar_reminder_settings d ON d.calendar_id = e.calendar_id
+    LEFT JOIN calendar_event_reminder_preferences p ON p.event_id = e.id AND p.user_id = n.user_id
+    WHERE n.calendar_reminder AND n.reminder_stopped AND n.confirmed_at IS NULL AND n.next_reminder_at IS NULL
+      AND (${userId ?? null}::uuid IS NULL OR n.user_id = ${userId ?? null})
+      AND p.mode IS DISTINCT FROM 'off'
+      AND CASE WHEN p.mode = 'custom' THEN p.days_before ELSE d.days_before END IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM calendar_access_revocations r WHERE r.calendar_id = e.calendar_id AND r.user_id = n.user_id)
+      AND CASE WHEN e.all_day
+        THEN (n.occurrence_start AT TIME ZONE s.timezone)::date >= (now() AT TIME ZONE s.timezone)::date
+        ELSE n.occurrence_start > now()
+      END`;
+}
+
+export async function resumeOccurrence(id: string, trigger: Date) {
+  await getDb()`UPDATE notifications SET trigger_at = ${trigger},
+      next_reminder_at = GREATEST(${trigger}, now()), reminder_stopped = FALSE, updated_at = now()
+    WHERE id = ${id} AND calendar_reminder AND reminder_stopped
+      AND confirmed_at IS NULL AND next_reminder_at IS NULL`;
+}
+
 export async function getSubscription(calendarId: string, userId: string) {
   const [subscription] = await getDb()<{ enabled: boolean; timezone: string }[]>`
     SELECT enabled, timezone FROM calendar_reminder_subscriptions WHERE calendar_id = ${calendarId} AND user_id = ${userId}
@@ -24,35 +60,12 @@ export async function getSubscription(calendarId: string, userId: string) {
 }
 
 export async function saveSubscription(calendarId: string, userId: string, enabled: boolean, timezone: string) {
-  const sql = getDb();
-  await sql.begin(async (tx) => {
-    const [current] = await tx<{ enabled: boolean }[]>`
-      SELECT enabled FROM calendar_reminder_subscriptions
-      WHERE calendar_id = ${calendarId} AND user_id = ${userId} FOR UPDATE
-    `;
-    await tx`INSERT INTO calendar_reminder_subscriptions (calendar_id, user_id, enabled, timezone)
-      VALUES (${calendarId}, ${userId}, ${enabled}, ${timezone})
-      ON CONFLICT (calendar_id, user_id) DO UPDATE SET enabled = EXCLUDED.enabled, timezone = EXCLUDED.timezone,
-        activated_at = CASE WHEN NOT calendar_reminder_subscriptions.enabled AND EXCLUDED.enabled THEN now() ELSE calendar_reminder_subscriptions.activated_at END,
-        scanned_through = CASE WHEN NOT calendar_reminder_subscriptions.enabled AND EXCLUDED.enabled THEN now() ELSE calendar_reminder_subscriptions.scanned_through END,
-        updated_at = now()`;
-    if (!current?.enabled && enabled) {
-      await tx`UPDATE notifications n SET next_reminder_at = GREATEST(n.trigger_at, now()), updated_at = now()
-        FROM events e
-        LEFT JOIN calendar_event_reminder_preferences p ON p.event_id = e.id AND p.user_id = ${userId}
-        LEFT JOIN calendar_reminder_settings s ON s.calendar_id = e.calendar_id
-        WHERE n.reference_type = 'event' AND n.reference_id = e.id AND n.user_id = ${userId}
-          AND n.calendar_reminder AND n.confirmed_at IS NULL AND n.next_reminder_at IS NULL AND n.sent_at IS NULL
-          AND e.calendar_id = ${calendarId} AND e.deleted_at IS NULL AND e.status <> 'cancelled'
-          AND p.mode IS DISTINCT FROM 'off'
-          AND CASE WHEN p.mode = 'custom' THEN p.days_before ELSE s.days_before END IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM calendar_access_revocations r WHERE r.calendar_id = e.calendar_id AND r.user_id = ${userId})
-          AND CASE WHEN e.all_day
-            THEN (n.occurrence_start AT TIME ZONE ${timezone})::date >= (now() AT TIME ZONE ${timezone})::date
-            ELSE n.occurrence_start > now()
-          END`;
-    }
-  });
+  await getDb()`INSERT INTO calendar_reminder_subscriptions (calendar_id, user_id, enabled, timezone)
+    VALUES (${calendarId}, ${userId}, ${enabled}, ${timezone})
+    ON CONFLICT (calendar_id, user_id) DO UPDATE SET enabled = EXCLUDED.enabled, timezone = EXCLUDED.timezone,
+      activated_at = CASE WHEN NOT calendar_reminder_subscriptions.enabled AND EXCLUDED.enabled THEN now() ELSE calendar_reminder_subscriptions.activated_at END,
+      scanned_through = CASE WHEN NOT calendar_reminder_subscriptions.enabled AND EXCLUDED.enabled THEN now() ELSE calendar_reminder_subscriptions.scanned_through END,
+      updated_at = now()`;
 }
 
 export async function getPreference(eventId: string, userId: string): Promise<EventReminderPreference> {
@@ -140,13 +153,14 @@ export async function finishDelivery(id: string, repeatMinutes: number | null, s
   await getDb()`UPDATE notifications SET delivery_claimed_at = NULL, sent_at = CASE WHEN ${success} THEN now() ELSE sent_at END,
     next_reminder_at = CASE WHEN ${success} THEN CASE WHEN ${repeatMinutes}::integer IS NULL THEN NULL
       ELSE now() + make_interval(mins => ${repeatMinutes ?? 0}) END ELSE now() + interval '5 minutes' END,
-    read_at = CASE WHEN ${success} THEN NULL ELSE read_at END, updated_at = now()
+    read_at = CASE WHEN ${success} THEN NULL ELSE read_at END, reminder_stopped = FALSE, updated_at = now()
     WHERE id = ${id} AND confirmed_at IS NULL AND delivery_claimed_at IS NOT NULL
       AND (${claimedAt ?? null}::timestamptz IS NULL OR delivery_claimed_at = ${claimedAt ?? null})`;
 }
 
 export async function stopDelivery(id: string, claimedAt?: Date) {
-  await getDb()`UPDATE notifications SET next_reminder_at = NULL, delivery_claimed_at = NULL, updated_at = now()
+  await getDb()`UPDATE notifications SET next_reminder_at = NULL, delivery_claimed_at = NULL,
+      reminder_stopped = calendar_reminder, updated_at = now()
     WHERE id = ${id} AND (${claimedAt ?? null}::timestamptz IS NULL OR delivery_claimed_at = ${claimedAt ?? null})`;
 }
 
@@ -172,7 +186,7 @@ export async function deliverClaimed(
         sent_at = CASE WHEN ${success} THEN now() ELSE sent_at END,
         next_reminder_at = CASE WHEN ${success} THEN CASE WHEN ${repeatMinutes}::integer IS NULL THEN NULL
           ELSE now() + make_interval(mins => ${repeatMinutes ?? 0}) END ELSE now() + interval '5 minutes' END,
-        read_at = CASE WHEN ${success} THEN NULL ELSE read_at END, updated_at = now()
+        read_at = CASE WHEN ${success} THEN NULL ELSE read_at END, reminder_stopped = FALSE, updated_at = now()
       WHERE id = ${id} AND confirmed_at IS NULL AND delivery_claimed_at = ${claimedAt}`;
     return true;
   });
@@ -190,6 +204,7 @@ export async function actOnOccurrence(id: string, userId: string, until: Date | 
   const [row] = await getDb()<{ id: string }[]>`UPDATE notifications SET
       confirmed_at = CASE WHEN ${until}::timestamptz IS NULL THEN COALESCE(confirmed_at, now()) ELSE confirmed_at END,
       next_reminder_at = CASE WHEN confirmed_at IS NULL THEN ${until}::timestamptz ELSE NULL END,
+      reminder_stopped = FALSE,
       read_at = now(), delivery_claimed_at = NULL, updated_at = now()
     WHERE id = ${id} AND user_id = ${userId} AND calendar_reminder
     RETURNING id`;

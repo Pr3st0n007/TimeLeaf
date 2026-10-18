@@ -48,15 +48,27 @@ export interface DbEventReminderDelivery {
 export async function listNotifications(userId: string): Promise<DbNotification[]> {
   const sql = getDb();
   return sql<DbNotification[]>`
+    WITH pinned_reminder_ids AS (
+      SELECT id
+      FROM notifications
+      WHERE user_id = ${userId}
+        AND created_at <= now()
+        AND trigger_at <= now()
+        AND calendar_reminder
+        AND confirmed_at IS NULL
+      ORDER BY created_at DESC
+      LIMIT 50
+    )
     SELECT
-      id, user_id, reference_type, reference_id, type, channel, payload,
-      trigger_at, sent_at, read_at, delivery_claimed_at, delivery_attempts,
-      created_at, updated_at, calendar_reminder, occurrence_start, next_reminder_at, confirmed_at
-    FROM notifications
-    WHERE user_id = ${userId}
-      AND created_at <= now()
-      AND trigger_at <= now()
-    ORDER BY (calendar_reminder AND confirmed_at IS NULL) DESC, created_at DESC
+      n.id, n.user_id, n.reference_type, n.reference_id, n.type, n.channel, n.payload,
+      n.trigger_at, n.sent_at, n.read_at, n.delivery_claimed_at, n.delivery_attempts,
+      n.created_at, n.updated_at, n.calendar_reminder, n.occurrence_start, n.next_reminder_at, n.confirmed_at
+    FROM notifications n
+    WHERE n.user_id = ${userId}
+      AND n.created_at <= now()
+      AND n.trigger_at <= now()
+      AND (NOT n.calendar_reminder OR n.confirmed_at IS NOT NULL OR n.id IN (SELECT id FROM pinned_reminder_ids))
+    ORDER BY (n.calendar_reminder AND n.confirmed_at IS NULL) DESC, n.created_at DESC
     LIMIT 100
   `;
 }

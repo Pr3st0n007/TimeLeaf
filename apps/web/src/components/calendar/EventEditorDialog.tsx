@@ -571,6 +571,8 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
       if (startAt && endAt && endAt.slice(0, 10) < startAt.slice(0, 10)) {
         setEndAt(replaceDatePart(endAt, startAt.slice(0, 10)));
       }
+    } else if (startAt && endAt <= startAt) {
+      setEndAt(addMinutesLocal(startAt, 60));
     }
   }
 

@@ -37,7 +37,15 @@ export function getTestDb(): ReturnType<typeof postgres> {
 export async function cleanupTestDb(): Promise<void> {
   const sql = getTestDb();
   await bootstrapTestDbSchema();
-  await sql`TRUNCATE TABLE refresh_tokens, push_devices, notifications, tasks, memos, event_attachments, event_reactions, event_comments, event_attendees, event_reminders, event_reminder_deliveries, events, calendar_members, calendars, users CASCADE`;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await sql`TRUNCATE TABLE refresh_tokens, push_devices, notifications, tasks, memos, event_attachments, event_reactions, event_comments, event_attendees, event_reminders, event_reminder_deliveries, events, calendar_members, calendars, users CASCADE`;
+      break;
+    } catch (error) {
+      if ((error as { code?: string }).code !== '40P01' || attempt >= 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 100));
+    }
+  }
   await sql`
     INSERT INTO app_settings (id, allow_self_registration, setup_completed_at, setup_completed_by)
     VALUES (1, FALSE, NULL, NULL)
