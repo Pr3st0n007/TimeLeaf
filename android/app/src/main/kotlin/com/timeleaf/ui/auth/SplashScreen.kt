@@ -35,9 +35,9 @@ import java.io.IOException
 /**
  * Verifies the cached session by calling `GET /auth/me` before routing to the main app.
  * - On success: navigate to Calendar.
- * - On 401: clear session, navigate to Login with an explanatory message.
- * - On network/timeout error: keep session, navigate to Login with a reachability message
- *   so the user can fix connectivity (e.g. server URL) and try again.
+ * - On a recoverable API/network error: keep the cached session and open Calendar.
+ * - If token refresh definitively fails, the refresh coordinator clears the session and
+ *   this screen navigates to Login.
  */
 @Composable
 fun SplashScreen(navController: NavController) {
@@ -49,24 +49,25 @@ fun SplashScreen(navController: NavController) {
             if (resp.data != null) {
                 null
             } else {
-                // Server responded but with an error envelope — treat as auth failure.
-                SessionStore.clear(context)
                 resp.error?.message ?: "Sitzung abgelaufen. Bitte erneut anmelden."
             }
         } catch (e: HttpException) {
             if (e.code() == 401) {
-                SessionStore.clear(context)
                 "Sitzung abgelaufen. Bitte erneut anmelden."
             } else {
                 "Serverfehler ${e.code()}. Bitte erneut anmelden."
             }
         } catch (_: IOException) {
-            "Backend nicht erreichbar. Bitte Server-URL prüfen."
+            if (SessionStore.hasSession(context)) {
+                "Backend nicht erreichbar. Bitte Server-URL prüfen."
+            } else {
+                "Sitzung abgelaufen. Bitte erneut anmelden."
+            }
         } catch (e: Exception) {
             "Unerwarteter Fehler: ${e.message ?: e::class.simpleName}"
         }
 
-        if (sessionError == null) {
+        if (sessionError == null || SessionStore.hasSession(context)) {
             navController.navigate(Screen.Calendar.route) {
                 popUpTo(Screen.Splash.route) { inclusive = true }
             }

@@ -27,7 +27,6 @@ function payloadString(payload: SsePayload, ...keys: string[]): string | undefin
 export function SyncProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const accessToken = useAuthStore((state) => state.accessToken);
-  const setAccessToken = useAuthStore((state) => state.setAccessToken);
   const setUser = useAuthStore((state) => state.setUser);
   const sseRef = useRef<SseClient | null>(null);
 
@@ -48,19 +47,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     };
 
     const refreshFn = async (): Promise<string | null> => {
-      try {
-        const response = await fetch(`${apiBase}/api/v1/auth/refresh`, {
-          method: "POST",
-          credentials: "include",
-        });
-        if (!response.ok) return null;
-        const body = await response.json() as { data?: { access_token?: string } };
-        const token = body.data?.access_token ?? null;
-        if (token) setAccessToken(token);
-        return token;
-      } catch {
-        return null;
-      }
+      return getApiClient().refreshAccessToken();
     };
 
     const client = new SseClient(apiBase, "", { refreshAccessToken: refreshFn });
@@ -125,7 +112,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       client.disconnect();
       sseRef.current = null;
     };
-  }, [queryClient, setAccessToken, setUser]);
+  }, [queryClient, setUser]);
 
   useEffect(() => {
     if (!sseRef.current || !accessToken) return;

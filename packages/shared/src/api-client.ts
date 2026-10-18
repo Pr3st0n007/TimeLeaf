@@ -18,6 +18,14 @@ type FetchResponse = {
 
 type FetchFn = (input: string, init?: FetchRequestInit) => Promise<FetchResponse>;
 
+export type RefreshAccessTokenResult =
+  | { status: 'success'; token: string }
+  | { status: 'unauthorized' }
+  | { status: 'unavailable' };
+
+const MAX_REFRESH_ATTEMPTS = 3;
+const REFRESH_RETRY_DELAY_MS = 250;
+
 const fetchFn: FetchFn = async (input, init) => {
   const runtimeFetch = (globalThis as { fetch?: FetchFn }).fetch;
   if (!runtimeFetch) {
@@ -40,7 +48,7 @@ export class ApiClient {
   private getAccessToken?: () => string | null;
   private onTokenRefresh?: (newToken: string) => void;
   private onUnauthorized?: () => void;
-  private refreshPromise: Promise<string | null> | null = null;
+  private refreshPromise: Promise<RefreshAccessTokenResult> | null = null;
 
   constructor(options: ApiClientOptions) {
     this.baseUrl = options.baseUrl;
@@ -80,14 +88,25 @@ export class ApiClient {
       };
     }
 
-    if (res.status === 401 && retry) {
-      const newToken = await this.refreshToken();
-      if (newToken) {
-        return this.doFetch<T>(path, init, false);
-      } else {
-        this.onUnauthorized?.();
-        return { data: null, error: { code: 'UNAUTHORIZED', message: 'Session expired' } };
+    if (res.status === 401) {
+      if (retry) {
+        const refreshResult = await this.refreshToken();
+        if (refreshResult.status === 'success') {
+          return this.doFetch<T>(path, init, false);
+        }
+        if (refreshResult.status === 'unavailable') {
+          return {
+            data: null,
+            error: {
+              code: 'AUTH_REFRESH_UNAVAILABLE',
+              message: 'Unable to renew your session. Check your connection and try again.',
+            },
+          };
+        }
       }
+
+      this.handleUnauthorized();
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Session expired' } };
     }
 
     return this.parseApiResponse<T>(res);
@@ -139,23 +158,39 @@ export class ApiClient {
     }
   }
 
-  private async refreshToken(): Promise<string | null> {
+  private async refreshToken(): Promise<RefreshAccessTokenResult> {
     if (this.refreshPromise) return this.refreshPromise;
     this.refreshPromise = (async () => {
       try {
-        const res = await fetchFn(`${this.baseUrl}${this.refreshPath}`, {
-          method: 'POST',
-          credentials: 'include',
-        });
-        if (!res.ok) return null;
-        const body = await this.parseApiResponse<{ access_token: string }>(res);
-        if (body.data?.access_token) {
-          this.onTokenRefresh?.(body.data.access_token);
-          return body.data.access_token;
+        for (let attempt = 0; attempt < MAX_REFRESH_ATTEMPTS; attempt += 1) {
+          let res: FetchResponse;
+          try {
+            res = await fetchFn(`${this.baseUrl}${this.refreshPath}`, {
+              method: 'POST',
+              credentials: 'include',
+            });
+          } catch {
+            if (attempt === MAX_REFRESH_ATTEMPTS - 1) return { status: 'unavailable' };
+            await new Promise((resolve) => setTimeout(resolve, REFRESH_RETRY_DELAY_MS * (attempt + 1)));
+            continue;
+          }
+
+          if (res.status === 401) return { status: 'unauthorized' };
+          if (!res.ok) {
+            if (res.status !== 429 && res.status < 500) return { status: 'unavailable' };
+            if (attempt === MAX_REFRESH_ATTEMPTS - 1) return { status: 'unavailable' };
+            await new Promise((resolve) => setTimeout(resolve, REFRESH_RETRY_DELAY_MS * (attempt + 1)));
+            continue;
+          }
+
+          const body = await this.parseApiResponse<{ access_token: string }>(res);
+          if (body.data?.access_token) {
+            this.onTokenRefresh?.(body.data.access_token);
+            return { status: 'success', token: body.data.access_token };
+          }
+          return { status: 'unavailable' };
         }
-        return null;
-      } catch {
-        return null;
+        return { status: 'unavailable' };
       } finally {
         this.refreshPromise = null;
       }
@@ -201,6 +236,16 @@ export class ApiClient {
    * Returns the new access token, or null if refresh failed (no/invalid cookie).
    */
   async refreshAccessToken(): Promise<string | null> {
+    const result = await this.refreshToken();
+    if (result.status === 'unauthorized') this.onUnauthorized?.();
+    return result.status === 'success' ? result.token : null;
+  }
+
+  async refreshAccessTokenResult(): Promise<RefreshAccessTokenResult> {
     return this.refreshToken();
+  }
+
+  handleUnauthorized(): void {
+    this.onUnauthorized?.();
   }
 }

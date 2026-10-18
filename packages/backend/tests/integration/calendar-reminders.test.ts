@@ -151,6 +151,7 @@ describe('personal calendar reminders', () => {
     const [stopped, completed] = await getTestDb()<{ id: string }[]>`
       SELECT id FROM notifications WHERE user_id = ${user.id} AND calendar_reminder ORDER BY occurrence_start
     `;
+    await getTestDb()`UPDATE notifications SET sent_at = now() - interval '1 hour' WHERE id = ${stopped.id}`;
     await stopDelivery(stopped.id);
     await getTestDb()`UPDATE notifications SET next_reminder_at = NULL, sent_at = now() WHERE id = ${completed.id}`;
     await getTestDb()`UPDATE calendar_reminder_subscriptions SET enabled = FALSE WHERE calendar_id = ${calendar.id} AND user_id = ${user.id}`;
@@ -158,11 +159,90 @@ describe('personal calendar reminders', () => {
     await app.inject({ method: 'PUT', url: `/api/v1/calendars/${calendar.id}/reminders/subscription`, headers,
       payload: { enabled: true, timezone: 'UTC' } });
 
-    const notifications = await getTestDb()<{ id: string; next_reminder_at: Date | null; sent_at: Date | null }[]>`
-      SELECT id, next_reminder_at, sent_at FROM notifications WHERE id = ANY(${[stopped.id, completed.id]}::uuid[])
+    const notifications = await getTestDb()<{
+      id: string; next_reminder_at: Date | null; sent_at: Date | null; reminder_stopped: boolean;
+    }[]>`
+      SELECT id, next_reminder_at, sent_at, reminder_stopped
+      FROM notifications WHERE id = ANY(${[stopped.id, completed.id]}::uuid[])
     `;
+    expect(notifications.find((row) => row.id === stopped.id))
+      .toMatchObject({ reminder_stopped: false });
     expect(notifications.find((row) => row.id === stopped.id)?.next_reminder_at).not.toBeNull();
-    expect(notifications.find((row) => row.id === completed.id)?.next_reminder_at).toBeNull();
+    expect(notifications.find((row) => row.id === completed.id))
+      .toMatchObject({ next_reminder_at: null, reminder_stopped: false });
+  });
+
+  it.each(['calendar defaults', 'event preferences'])('resumes stopped repeats when %s are re-enabled', async (setting) => {
+    const { headers, user, event, start, calendar, config } = await fixture();
+    await createOccurrence(user.id, event.id, start, new Date(Date.now() - 1000));
+    const [notification] = await getTestDb()<{ id: string }[]>`
+      SELECT id FROM notifications WHERE user_id = ${user.id} AND reference_id = ${event.id}
+    `;
+    await getTestDb()`UPDATE notifications SET sent_at = now() - interval '1 hour' WHERE id = ${notification.id}`;
+
+    if (setting === 'calendar defaults') {
+      await app.inject({ method: 'PUT', url: `/api/v1/calendars/${calendar.id}/reminders`, headers,
+        payload: { days_before: null, time_of_day: config.time_of_day, repeat_minutes: null } });
+    } else {
+      await app.inject({ method: 'PUT', url: `/api/v1/events/${event.id}/calendar-reminder`, headers,
+        payload: { mode: 'off', days_before: 1, time_of_day: '09:00', repeat_minutes: null } });
+    }
+    await dispatchCalendarReminders();
+    expect((await getTestDb()<{ reminder_stopped: boolean }[]>`
+      SELECT reminder_stopped FROM notifications WHERE id = ${notification.id}
+    `)[0].reminder_stopped).toBe(true);
+
+    if (setting === 'calendar defaults') {
+      await app.inject({ method: 'PUT', url: `/api/v1/calendars/${calendar.id}/reminders`, headers, payload: config });
+    } else {
+      await app.inject({ method: 'PUT', url: `/api/v1/events/${event.id}/calendar-reminder`, headers,
+        payload: { mode: 'inherit', days_before: 1, time_of_day: '09:00', repeat_minutes: null } });
+    }
+
+    const [resumed] = await getTestDb()<{ next_reminder_at: Date | null; reminder_stopped: boolean }[]>`
+      SELECT next_reminder_at, reminder_stopped FROM notifications WHERE id = ${notification.id}
+    `;
+    expect(resumed.next_reminder_at).not.toBeNull();
+    expect(resumed.reminder_stopped).toBe(false);
+  });
+
+  it('does not stop a claimed reminder when settings are re-enabled before the stop update', async () => {
+    const { headers, user, event, start, calendar, config } = await fixture();
+    await createOccurrence(user.id, event.id, start, new Date(Date.now() - 1000));
+    const [claimed] = await claimDue();
+
+    await app.inject({ method: 'PUT', url: `/api/v1/calendars/${calendar.id}/reminders`, headers,
+      payload: { days_before: null, time_of_day: config.time_of_day, repeat_minutes: null } });
+    await app.inject({ method: 'PUT', url: `/api/v1/calendars/${calendar.id}/reminders`, headers, payload: config });
+    await stopDelivery(claimed.id, claimed.delivery_claimed_at, true);
+
+    const [reminder] = await getTestDb()<{
+      next_reminder_at: Date | null;
+      delivery_claimed_at: Date | null;
+      reminder_stopped: boolean;
+    }[]>`SELECT next_reminder_at, delivery_claimed_at, reminder_stopped
+      FROM notifications WHERE id = ${claimed.id}`;
+    expect(reminder.next_reminder_at).not.toBeNull();
+    expect(reminder.delivery_claimed_at).toBeNull();
+    expect(reminder.reminder_stopped).toBe(false);
+  });
+
+  it('reconciles reminders stopped after a settings re-enable', async () => {
+    const { user, event, start } = await fixture();
+    await createOccurrence(user.id, event.id, start, new Date(Date.now() - 1000));
+    const [stopped] = await getTestDb()<{ id: string }[]>`
+      SELECT id FROM notifications WHERE user_id = ${user.id} AND reference_id = ${event.id}
+    `;
+    await stopDelivery(stopped.id);
+
+    await dispatchCalendarReminders();
+
+    const [reminder] = await getTestDb()<{
+      next_reminder_at: Date | null;
+      reminder_stopped: boolean;
+    }[]>`SELECT next_reminder_at, reminder_stopped FROM notifications WHERE id = ${stopped.id}`;
+    expect(reminder.next_reminder_at).not.toBeNull();
+    expect(reminder.reminder_stopped).toBe(false);
   });
 
   it('does not send a claimed reminder after a user action invalidates its claim', async () => {

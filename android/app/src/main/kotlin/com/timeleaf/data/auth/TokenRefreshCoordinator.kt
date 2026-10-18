@@ -15,6 +15,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "TokenRefresh"
+private const val MAX_REFRESH_ATTEMPTS = 3
+private const val RETRY_DELAY_MS = 250L
 private val JSON = "application/json; charset=utf-8".toMediaType()
 
 /**
@@ -49,7 +51,11 @@ class TokenRefreshCoordinator @Inject constructor(
         val current = SessionStore.accessToken(context)
         if (!current.isNullOrBlank() && current != staleAccessToken) return current
 
-        val refreshToken = SessionStore.refreshToken(context) ?: return null
+        val refreshToken = SessionStore.refreshToken(context)
+        if (refreshToken.isNullOrBlank()) {
+            SessionStore.clearTokens(context)
+            return null
+        }
         val baseUrl = SessionStore
             .serverBaseUrl(context, BuildConfig.API_BASE_URL)
             .trimEnd('/')
@@ -60,26 +66,48 @@ class TokenRefreshCoordinator @Inject constructor(
             .post(body)
             .build()
 
-        try {
-            http.newCall(request).execute().use { response ->
-                if (response.code == 401) {
-                    // Refresh token revoked/expired: session is over for good.
-                    SessionStore.clearTokens(context)
+        for (attempt in 1..MAX_REFRESH_ATTEMPTS) {
+            try {
+                val accessToken = http.newCall(request).execute().use { response ->
+                    if (response.code == 401) {
+                        // Refresh token revoked/expired: session is over for good.
+                        SessionStore.clearTokens(context)
+                        return null
+                    }
+                    if (!response.isSuccessful) {
+                        if ((response.code != 429 && response.code < 500) || attempt == MAX_REFRESH_ATTEMPTS) {
+                            return null
+                        }
+                        null
+                    } else {
+                        val payload = response.body?.string() ?: return null
+                        val envelope = runCatching {
+                            gson.fromJson(payload, RefreshEnvelope::class.java)
+                        }.getOrNull()
+                        val newAccessToken = envelope?.data?.access_token?.takeIf { it.isNotBlank() }
+                            ?: return null
+                        val rotatedRefreshToken = envelope.data.refresh_token?.takeIf { it.isNotBlank() }
+                        SessionStore.updateTokens(context, newAccessToken, rotatedRefreshToken ?: refreshToken)
+                        newAccessToken
+                    }
+                }
+                if (accessToken != null) return accessToken
+            } catch (e: IOException) {
+                if (attempt == MAX_REFRESH_ATTEMPTS) {
+                    Log.w(TAG, "Token refresh failed: ${e.message}")
                     return null
                 }
-                if (!response.isSuccessful) return null
-                val payload = response.body?.string() ?: return null
-                val envelope = runCatching {
-                    gson.fromJson(payload, RefreshEnvelope::class.java)
-                }.getOrNull()
-                val accessToken = envelope?.data?.access_token?.takeIf { it.isNotBlank() } ?: return null
-                val rotatedRefreshToken = envelope.data.refresh_token?.takeIf { it.isNotBlank() }
-                SessionStore.updateTokens(context, accessToken, rotatedRefreshToken ?: refreshToken)
-                accessToken
             }
-        } catch (e: IOException) {
-            Log.w(TAG, "Token refresh failed: ${e.message}")
-            null
+
+            if (attempt < MAX_REFRESH_ATTEMPTS) {
+                try {
+                    Thread.sleep(RETRY_DELAY_MS * attempt)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return null
+                }
+            }
         }
+        null
     }
 }

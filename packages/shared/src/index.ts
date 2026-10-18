@@ -14,4 +14,4 @@ export * from './schemas/setup.schema.js';
 export * from './types/index.js';
 export * from './errors.js';
 export { ApiClient } from './api-client.js';
-export type { ApiClientOptions } from './api-client.js';
+export type { ApiClientOptions, RefreshAccessTokenResult } from './api-client.js';

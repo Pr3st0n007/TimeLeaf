@@ -50,6 +50,39 @@ describe('GET /api/v1/notifications', () => {
     expect(body.data[0].user_id).toBe(user.id);
   });
 
+  it('limits pinned reminders so newer notifications remain in the inbox', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const sql = getTestDb();
+    await sql`
+      INSERT INTO notifications (user_id, reference_type, reference_id, type, channel, trigger_at, created_at,
+        calendar_reminder, occurrence_start, next_reminder_at)
+      SELECT ${user.id}, 'calendar', ${user.id}::uuid, 'reminder', 'browser',
+        now() - make_interval(mins => i), now() - make_interval(mins => i),
+        TRUE, now() + make_interval(days => i), now()
+      FROM generate_series(1, 110) AS gs(i)
+    `;
+    await sql`
+      INSERT INTO notifications (user_id, reference_type, reference_id, type, channel, trigger_at, created_at)
+      SELECT ${user.id}, 'calendar', ${user.id}::uuid, 'invite', 'browser',
+        now() - make_interval(mins => i), now() - make_interval(mins => i)
+      FROM generate_series(1, 110) AS gs(i)
+    `;
+
+    const res = await app.inject({
+      method: 'GET', url: '/api/v1/notifications',
+      headers: { authorization: 'Bearer ' + token },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const notifications = res.json().data;
+    expect(notifications).toHaveLength(100);
+    expect(notifications.filter((notification: { calendar_reminder: boolean }) => notification.calendar_reminder))
+      .toHaveLength(50);
+    expect(notifications.filter((notification: { type: string }) => notification.type === 'invite'))
+      .toHaveLength(50);
+  });
+
   it('returns 401 without a token', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/v1/notifications' });
     expect(res.statusCode).toBe(401);

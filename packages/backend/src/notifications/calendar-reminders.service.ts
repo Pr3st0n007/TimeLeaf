@@ -22,12 +22,14 @@ export async function settings(calendarId: string, userId: string) {
 export async function saveSettings(calendarId: string, userId: string, settings: CalendarReminderSettings) {
   await assertCalendar(calendarId, userId, true);
   await repo.saveSettings(calendarId, settings);
+  await resumeStoppedOccurrences(calendarId);
   return settings;
 }
 
 export async function subscribe(calendarId: string, userId: string, enabled: boolean, timezone: string) {
   await assertCalendar(calendarId, userId);
   await repo.saveSubscription(calendarId, userId, enabled, timezone);
+  if (enabled) await resumeStoppedOccurrences(calendarId, userId);
   changed(userId);
   return { enabled, timezone };
 }
@@ -35,7 +37,10 @@ export async function subscribe(calendarId: string, userId: string, enabled: boo
 export async function preference(eventId: string, userId: string, value?: EventReminderPreference) {
   const event = await getEvent(eventId, userId);
   await assertCalendar(event.calendar_id, userId);
-  if (value) await repo.savePreference(eventId, userId, value);
+  if (value) {
+    await repo.savePreference(eventId, userId, value);
+    await resumeStoppedOccurrences(event.calendar_id, userId);
+  }
   return repo.getPreference(eventId, userId);
 }
 
@@ -50,6 +55,18 @@ async function effective(eventId: string, calendarId: string, userId: string) {
 
 function changed(userId: string) {
   broadcastToUser(userId, { type: 'notification_created', payload: { type: 'reminder' } });
+}
+
+async function resumeStoppedOccurrences(calendarId: string, userId?: string) {
+  const occurrences = await repo.stoppedOccurrences(calendarId, userId);
+  for (const occurrence of occurrences) {
+    const trigger = calendarReminderTrigger(occurrence.occurrence_start, occurrence.all_day, {
+      days_before: occurrence.days_before,
+      time_of_day: occurrence.time_of_day,
+      timezone: occurrence.timezone,
+    });
+    await repo.resumeOccurrence(occurrence.id, trigger);
+  }
 }
 
 export async function act(id: string, userId: string, until: Date | null) {
@@ -75,6 +92,9 @@ export async function dispatchCalendarReminders() {
     if (calendarsByUser.get(subscription.user_id)?.has(subscription.calendar_id)) {
       eligibleSubscriptions.push(subscription);
     }
+  }
+  for (const subscription of eligibleSubscriptions) {
+    await resumeStoppedOccurrences(subscription.calendar_id, subscription.user_id);
   }
 
   const candidateTo = new Date(now.getTime() + 367 * 86_400_000);
@@ -104,7 +124,7 @@ export async function dispatchCalendarReminders() {
       if (!timing) continue;
       const to = new Date(now.getTime() + (timing.days_before + 2) * 86_400_000);
       let occurrences: Date[];
-      try { occurrences = calendarReminderOccurrences(event, from, to); } catch { continue; }
+      try { occurrences = calendarReminderOccurrences(event, from, to, timing.timezone); } catch { continue; }
       for (const occurrence of occurrences) {
         const originalTrigger = calendarReminderTrigger(occurrence, event.all_day, timing);
         const upcomingAtActivation = event.all_day
@@ -128,8 +148,8 @@ export async function dispatchCalendarReminders() {
         continue;
       }
       const timing = await effective(event.id, event.calendar_id, notification.user_id);
-      if (!timing) { await repo.stopDelivery(notification.id, notification.delivery_claimed_at); continue; }
-      if (calendarReminderOccurrences(event, notification.occurrence_start, notification.occurrence_start).length === 0) {
+      if (!timing) { await repo.stopDelivery(notification.id, notification.delivery_claimed_at, true); continue; }
+      if (calendarReminderOccurrences(event, notification.occurrence_start, notification.occurrence_start, timing.timezone).length === 0) {
         await repo.stopDelivery(notification.id, notification.delivery_claimed_at);
         continue;
       }

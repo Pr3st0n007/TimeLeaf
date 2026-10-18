@@ -461,6 +461,11 @@ fun EventEditorDialog(
         val effectiveScope = scopeSelection ?: EventEditScope.THIS
         val isRecurringRow = existingEvent != null &&
             (existingEvent.recurrenceRule != null || existingEvent.parentEventId != null)
+        val participantsChanged = participantsLoaded &&
+            participantIds.toSet() != originalParticipantIds.toSet()
+        if (isRecurringRow && participantsChanged && effectiveScope != EventEditScope.ALL) {
+            throw IllegalStateException("Participant changes can only be applied to the complete series")
+        }
         val effectiveCalendarId = if (
             existingEvent != null &&
             isRecurringRow &&
@@ -515,7 +520,10 @@ fun EventEditorDialog(
                     occurrenceStart = occurrenceAnchorFor(effectiveScope),
                 )
             }
-            if (updatedEventId != null && participantsLoaded) {
+            if (participantsChanged && updatedEventId == null) {
+                throw IllegalStateException("Participant changes could not be saved while offline. Reconnect and save again.")
+            }
+            if (updatedEventId != null && participantsChanged) {
                 val api = context.uiDeps().api()
                 for (personId in participantIds - originalParticipantIds) {
                     val response = withContext(Dispatchers.IO) {
