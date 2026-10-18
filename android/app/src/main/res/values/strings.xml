@@ -335,6 +335,24 @@
     <string name="biometric_prompt_subtitle">Verwende deinen Fingerabdruck, dein Gesicht oder die Bildschirmsperre.</string>
 
     <string name="event_detail_title">Termin</string>
+    <string name="event_edit">Termin bearbeiten</string>
+    <string name="event_open_map">In Karten öffnen</string>
+    <string name="event_description">Beschreibung</string>
+    <string name="event_link">Link öffnen</string>
+    <string name="event_link_invalid">Bitte einen gültigen http- oder https-Link verwenden.</string>
+    <string name="event_action_error">Keine passende App gefunden. Bitte eine andere Aktion versuchen.</string>
+    <string name="event_files">Dateien</string>
+    <string name="event_files_empty">Keine Dateien angehängt.</string>
+    <string name="event_files_error">Dateien konnten nicht geladen werden. Verbindung prüfen und erneut versuchen.</string>
+    <string name="event_file_download_error">Datei konnte nicht geladen werden. Bitte erneut versuchen.</string>
+    <string name="event_file_open">Datei öffnen</string>
+    <string name="event_file_share">Datei teilen</string>
+    <string name="event_file_delete">Datei löschen</string>
+    <string name="event_file_delete_confirm">„%1$s“ für alle entfernen?</string>
+    <string name="event_file_retry">Erneut versuchen</string>
+    <string name="event_read_only">Nur Lesezugriff</string>
+    <string name="event_pending">Synchronisierung ausstehend</string>
+    <string name="event_participation">Teilnahme und Freigaben</string>
     <string name="event_detail_back">Zurück</string>
     <string name="event_detail_section_details">Details</string>
     <string name="event_detail_section_comments">Kommentare</string>

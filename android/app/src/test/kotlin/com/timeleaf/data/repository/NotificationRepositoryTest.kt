@@ -245,6 +245,8 @@ private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
     override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?) = error("not used")
     override suspend fun uploadEventAttachment(id: String, file: okhttp3.MultipartBody.Part) = error("not used")
     override suspend fun getEventAttachments(eventId: String) = error("not used")
+    override suspend fun downloadEventAttachment(eventId: String, attachmentId: String) = error("not used")
+    override suspend fun deleteEventAttachment(eventId: String, attachmentId: String) = error("not used")
     override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = error("not used")
     override suspend fun createTask(task: Map<String, Any?>) = error("not used")
     override suspend fun updateTask(

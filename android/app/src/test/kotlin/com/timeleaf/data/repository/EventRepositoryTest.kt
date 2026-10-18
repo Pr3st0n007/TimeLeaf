@@ -420,6 +420,8 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
         return ApiResponse(emptyMap(), null)
     }
 
+    override suspend fun downloadEventAttachment(eventId: String, attachmentId: String) = error("not used")
+    override suspend fun deleteEventAttachment(eventId: String, attachmentId: String) = error("not used")
     override suspend fun uploadEventAttachment(id: String, file: okhttp3.MultipartBody.Part): ApiResponse<com.timeleaf.data.network.EventAttachmentDto> =
         unsupported()
 

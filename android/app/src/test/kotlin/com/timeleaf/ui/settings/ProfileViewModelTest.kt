@@ -301,6 +301,8 @@ class ProfileViewModelTest {
         override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?) = unsupported()
         override suspend fun uploadEventAttachment(id: String, file: okhttp3.MultipartBody.Part) = unsupported()
         override suspend fun getEventAttachments(eventId: String) = unsupported()
+        override suspend fun downloadEventAttachment(eventId: String, attachmentId: String) = unsupported()
+        override suspend fun deleteEventAttachment(eventId: String, attachmentId: String) = unsupported()
         override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = unsupported()
         override suspend fun createTask(task: Map<String, Any?>) = unsupported()
         override suspend fun updateTask(

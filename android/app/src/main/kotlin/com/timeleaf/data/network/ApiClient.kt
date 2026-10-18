@@ -481,6 +481,19 @@ interface TimeLeafApi {
     @GET("api/v1/events/{id}/attachments")
     suspend fun getEventAttachments(@Path("id") eventId: String): ApiResponse<List<EventAttachmentDto>>
 
+    @Streaming
+    @GET("api/v1/events/{id}/attachments/{attachmentId}/download")
+    suspend fun downloadEventAttachment(
+        @Path("id") eventId: String,
+        @Path("attachmentId") attachmentId: String,
+    ): retrofit2.Response<okhttp3.ResponseBody>
+
+    @DELETE("api/v1/events/{id}/attachments/{attachmentId}")
+    suspend fun deleteEventAttachment(
+        @Path("id") eventId: String,
+        @Path("attachmentId") attachmentId: String,
+    ): ApiResponse<Map<String, String>>
+
     @GET("api/v1/tasks")
     suspend fun getTasks(
         @Query("status") status: String? = null,
