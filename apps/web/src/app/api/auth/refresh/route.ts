@@ -9,6 +9,10 @@ function unauthorizedResponse() {
   return response;
 }
 
+function unavailableResponse(status = 503) {
+  return NextResponse.json({ error: 'Refresh temporarily unavailable' }, { status });
+}
+
 export async function POST(request: Request) {
   const cookieStore = await cookies();
   const refreshToken = cookieStore.get('refresh_token')?.value;
@@ -18,16 +22,28 @@ export async function POST(request: Request) {
   }
 
   const apiUrl = resolveInternalApiUrl();
-  const res = await fetch(`${apiUrl}/api/v1/auth/refresh`, {
-    method: 'POST',
-    headers: { Cookie: `refresh_token=${refreshToken}` },
-  });
-
-  if (!res.ok) {
-    return unauthorizedResponse();
+  let res: Response;
+  try {
+    res = await fetch(`${apiUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { Cookie: `refresh_token=${refreshToken}` },
+    });
+  } catch {
+    return unavailableResponse();
   }
 
-  const data = await res.json() as { data: { access_token: string; expires_in: number } };
+  if (res.status === 401) {
+    return unauthorizedResponse();
+  }
+  if (!res.ok) return unavailableResponse(res.status);
+
+  let data: { data?: { access_token?: string; expires_in?: number } };
+  try {
+    data = await res.json() as { data?: { access_token?: string; expires_in?: number } };
+  } catch {
+    return unavailableResponse();
+  }
+  if (!data.data?.access_token) return unavailableResponse();
   const response = NextResponse.json(data);
 
   // Forward all Set-Cookie headers from the backend (e.g., rotated refresh_token).

@@ -25,7 +25,9 @@ export function getApiClient(): ApiClient {
       onUnauthorized: () => {
         useAuthStore.getState().logout();
         if (typeof window !== 'undefined') {
-          window.location.href = '/login';
+          void fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
+            .catch(() => undefined)
+            .finally(() => window.location.replace('/login'));
         }
       },
     });

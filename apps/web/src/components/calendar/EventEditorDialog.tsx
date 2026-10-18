@@ -39,9 +39,22 @@ async function fetchAttachmentBlob(eventId: string, attachmentId: string): Promi
   let res = await downloadAttachment(eventId, attachmentId, token);
 
   if (res.status === 401) {
-    await getApiClient().refreshAccessToken();
-    token = useAuthStore.getState().accessToken;
+    const client = getApiClient();
+    const refreshResult = await client.refreshAccessTokenResult();
+    if (refreshResult.status === 'unauthorized') {
+      client.handleUnauthorized();
+      throw new Error('Your session has expired. Please sign in again.');
+    }
+    if (refreshResult.status === 'unavailable') {
+      throw new Error('Unable to renew your session. Check your connection and try again.');
+    }
+    token = refreshResult.token;
     res = await downloadAttachment(eventId, attachmentId, token);
+  }
+
+  if (res.status === 401) {
+    getApiClient().handleUnauthorized();
+    throw new Error('Your session has expired. Please sign in again.');
   }
 
   if (!res.ok) {

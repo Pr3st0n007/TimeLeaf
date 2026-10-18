@@ -22,10 +22,15 @@ export function BootstrapProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       setError(null);
       const client = getApiClient();
-      const token = accessToken ?? await client.refreshAccessToken();
+      const refreshResult = accessToken ? null : await client.refreshAccessTokenResult();
+      const token = accessToken ?? (refreshResult?.status === 'success' ? refreshResult.token : null);
       if (cancelled) return;
 
       if (!token) {
+        if (refreshResult?.status === 'unavailable') {
+          setError('Unable to renew your session right now. Check your connection and try again.');
+          return;
+        }
         logout();
         queryClient.clear();
         await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
