@@ -96,6 +96,7 @@ import com.timeleaf.ui.tasks.TaskDueDateFilter
 import com.timeleaf.ui.tasks.TaskFilterRows
 import com.timeleaf.ui.tasks.TaskRecurrenceFields
 import com.timeleaf.ui.keep.MemoCard
+import com.timeleaf.ui.keep.MemoComposer
 import com.timeleaf.ui.keep.MemoDiscussionSheet
 import com.timeleaf.ui.keep.MemoDiscussionState
 import com.timeleaf.ui.theme.TimeLeafTheme
@@ -536,6 +537,30 @@ class DesignRenderingTest {
         }
         compose.onNodeWithText("2 comments").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue("Discussion action opens the memo thread", opened) }
+    }
+
+    @Test
+    fun memoComposerKeepsEnteredTextVisibleAndSubmits() {
+        var text = ""
+        var submitted: String? = null
+        content(dark = true, fontScale = 1f) {
+            Scaffold(
+                bottomBar = {
+                    MemoComposer(
+                        text = text,
+                        onTextChange = { text = it },
+                        enabled = true,
+                        isSending = false,
+                        onAdd = { submitted = text },
+                    )
+                },
+            ) {}
+        }
+
+        compose.onNodeWithText("Add a memo…").performTextInput("Keep this note")
+        compose.onNodeWithText("Keep this note").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Add memo").performClick()
+        compose.runOnIdle { assertEquals("Keep this note", submitted) }
     }
 
     private fun memoDiscussion(dark: Boolean, width: Int, height: Int, fontScale: Float) {

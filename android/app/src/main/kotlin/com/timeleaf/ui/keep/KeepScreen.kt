@@ -23,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -84,7 +87,7 @@ fun KeepScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Keep", style = MaterialTheme.typography.headlineMedium) },
+                title = { Text("Keep", style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     IconButton(onClick = viewModel::refresh, enabled = !uiState.isLoading && uiState.selectedCalendarId != null) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh memos")
@@ -92,12 +95,21 @@ fun KeepScreen(
                 }
             )
         },
+        bottomBar = {
+            MemoComposer(
+                text = composerText,
+                onTextChange = { composerText = it },
+                enabled = uiState.selectedCalendarId != null && !uiState.isSending,
+                isSending = uiState.isSending,
+                onAdd = { viewModel.addMemo(composerText) { composerText = "" } },
+                modifier = Modifier.imePadding(),
+            )
+        },
     ) { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
-                .imePadding(),
+                .padding(paddingValues),
         ) {
             // Calendar selector (single-select chips, same styling as the
             // calendar filter row on the calendar screen).
@@ -196,41 +208,6 @@ fun KeepScreen(
                 }
             }
 
-            // Composer pinned to the bottom.
-            HorizontalDivider()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = composerText,
-                    onValueChange = { input ->
-                        composerText = input.take(MEMO_MAX_LENGTH)
-                    },
-                    placeholder = { Text("Add a memo…") },
-                    supportingText = {
-                        if (composerText.isNotEmpty()) Text("${composerText.length} / $MEMO_MAX_LENGTH")
-                    },
-                    modifier = Modifier.weight(1f).focusRequester(composerFocus),
-                    maxLines = 4,
-                    minLines = 1,
-                    enabled = uiState.selectedCalendarId != null && !uiState.isSending,
-                )
-                FilledIconButton(
-                    modifier = Modifier.size(48.dp),
-                    onClick = {
-                        viewModel.addMemo(composerText) { composerText = "" }
-                    },
-                    enabled = composerText.isNotBlank() &&
-                        uiState.selectedCalendarId != null &&
-                        !uiState.isSending,
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Add memo")
-                }
-            }
         }
     }
 
@@ -301,6 +278,53 @@ fun KeepScreen(
             onToggleReaction = viewModel::toggleReaction,
             onRetry = { viewModel.loadDiscussion(memo.id) },
         )
+    }
+}
+
+@Composable
+internal fun MemoComposer(
+    text: String,
+    onTextChange: (String) -> Unit,
+    enabled: Boolean,
+    isSending: Boolean,
+    onAdd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { input -> onTextChange(input.take(MEMO_MAX_LENGTH)) },
+                placeholder = { Text("Add a memo…") },
+                supportingText = {
+                    if (text.isNotEmpty()) Text("${text.length} / $MEMO_MAX_LENGTH")
+                },
+                modifier = Modifier.weight(1f),
+                maxLines = 4,
+                minLines = 1,
+                enabled = enabled,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { onAdd() }),
+            )
+            FilledIconButton(
+                modifier = Modifier.size(48.dp),
+                onClick = onAdd,
+                enabled = text.isNotBlank() && enabled && !isSending,
+            ) {
+                if (isSending) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Add memo")
+                }
+            }
+        }
     }
 }
 
