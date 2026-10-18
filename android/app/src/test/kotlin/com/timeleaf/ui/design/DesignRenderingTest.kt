@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -48,6 +50,11 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
@@ -65,6 +72,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
@@ -79,6 +87,7 @@ import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.MonthView
 import com.timeleaf.ui.calendar.WeekView
 import com.timeleaf.ui.calendar.CalendarFilterRow
+import com.timeleaf.ui.calendar.CalendarSelectionPanel
 import com.timeleaf.ui.calendar.CalendarFilterPrefs
 import com.timeleaf.ui.calendar.CalendarViewMenu
 import com.timeleaf.ui.calendar.ViewMode
@@ -107,8 +116,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import java.time.LocalDate
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -335,6 +344,23 @@ class DesignRenderingTest {
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
     fun largeDarkCalendarTaskFilter() = calendarTaskFilter(true, 480, 900)
+
+    @Test
+    fun calendarSelectionPanelRestoresCollapsedState() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            TimeLeafTheme {
+                CalendarSelectionPanel { Text("Panel selections") }
+            }
+        }
+        val show = compose.activity.getString(R.string.calendar_filters_show)
+        val hide = compose.activity.getString(R.string.calendar_filters_hide)
+        compose.onNodeWithContentDescription(hide).performClick()
+        compose.onNodeWithText("Panel selections").assertDoesNotExist()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithContentDescription(show).assertIsDisplayed().performClick()
+        compose.onNodeWithText("Panel selections").assertIsDisplayed()
+    }
 
     @Test
     fun compactLightWidgetContentPicker() = widgetContentPicker(false, 360, 800)
@@ -734,18 +760,31 @@ class DesignRenderingTest {
         assertTrue(CalendarFilterPrefs.getShowTasks(context))
         content(dark, 1f) {
             var showTasks by remember { mutableStateOf(CalendarFilterPrefs.getShowTasks(context)) }
+            var selectedPerson by remember { mutableStateOf(false) }
+            var hiddenCalendars by remember { mutableStateOf(emptySet<String>()) }
             var fontScale by remember { mutableStateOf(1f) }
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                 Column(Modifier.fillMaxSize()) {
-                    CalendarFilterRow(emptyList(), emptySet(), MaterialTheme.colorScheme.primary,
-                        showTasks, { showTasks = it; CalendarFilterPrefs.setShowTasks(context, it) }, {})
+                    CalendarSelectionPanel {
+                        FilterChip(
+                            selected = selectedPerson, onClick = { selectedPerson = !selectedPerson },
+                            label = { Text("People: Alex with a long display name") },
+                        )
+                        CalendarFilterRow(
+                            listOf(CalendarEntity("family", "alex", "Family", "#276749", null, false,
+                                null, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)),
+                            hiddenCalendars, MaterialTheme.colorScheme.primary,
+                            showTasks, { showTasks = it; CalendarFilterPrefs.setShowTasks(context, it) },
+                            { id -> hiddenCalendars = if (id in hiddenCalendars) hiddenCalendars - id else hiddenCalendars + id },
+                        )
+                    }
                     MonthView(
                         month = YearMonth.of(2026, 10), events = emptyList(),
                         tasks = if (showTasks) listOf(sampleTask()) else emptyList(),
                         calendarsById = emptyMap(), fallbackColor = MaterialTheme.colorScheme.primary,
                         onDateClick = {}, modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { fontScale = 1.3f }) { Text("Larger text") }
+                    TextButton(onClick = { fontScale = if (fontScale == 1f) 1.3f else 1f }) { Text("Larger text") }
                 }
             }
         }
@@ -760,6 +799,42 @@ class DesignRenderingTest {
         compose.onNodeWithText("Larger text").performClick()
         filter.assertIsDisplayed().assertIsSelected()
         screenshot("calendar-task-filter", dark, width, height, 1.3f)
+        val hide = context.getString(R.string.calendar_filters_hide)
+        val show = context.getString(R.string.calendar_filters_show)
+        val person = compose.onNodeWithText("People: Alex with a long display name")
+        person.performClick().assertIsSelected()
+        val calendar = compose.onNodeWithText("Family")
+        calendar.performScrollTo().performClick().assertIsNotSelected()
+        filter.performScrollTo()
+        for (scale in listOf(1.3f, 1f)) {
+            // Reuse the existing density toggle to exercise both text sizes.
+            if (scale == 1f) compose.onNodeWithText("Larger text").performClick()
+            compose.onNodeWithContentDescription(hide).performTouchInput { swipeLeft() }
+            compose.onNodeWithContentDescription(hide).performTouchInput {
+                down(center)
+                moveTo(center + Offset(0f, -20f))
+                up()
+            }
+            compose.onNodeWithContentDescription(hide).performTouchInput {
+                down(center)
+                moveTo(center + Offset(0f, -100f))
+                cancel()
+            }
+            filter.assertIsDisplayed().assertIsSelected()
+            person.assertIsSelected()
+            calendar.assertIsNotSelected()
+            filter.performTouchInput { swipeUp(startY = centerY, endY = -100f) }
+            filter.assertDoesNotExist()
+            person.assertDoesNotExist()
+            compose.onNodeWithText("Wochenplan", substring = true, useUnmergedTree = true).assertIsDisplayed()
+            screenshot("calendar-filters-collapsed", dark, width, height, scale)
+            compose.onNodeWithContentDescription(show)
+                .performTouchInput { swipeDown(startY = centerY, endY = 150f) }
+            filter.assertIsDisplayed().assertIsSelected()
+            person.assertIsSelected()
+            calendar.assertIsNotSelected()
+            screenshot("calendar-filters-expanded", dark, width, height, scale)
+        }
         context.getSharedPreferences("timeleaf_calendar_filter", 0).edit().clear().commit()
     }
 

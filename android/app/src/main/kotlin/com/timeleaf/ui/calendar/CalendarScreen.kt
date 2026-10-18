@@ -3,6 +3,7 @@ package com.timeleaf.ui.calendar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,11 +17,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -28,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -314,47 +318,49 @@ fun CalendarScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            if (people.isNotEmpty()) Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("People", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                people.forEach { person ->
-                    FilterChip(selected = person.id in selectedPeople, onClick = {
-                        personEvents = emptyList()
-                        selectedPeople = if (person.id in selectedPeople) selectedPeople - person.id else selectedPeople + person.id
-                    }, label = { Text(person.display_name, maxLines = 1) },
-                        leadingIcon = {
-                            Icon(if (person.id in selectedPeople) Icons.Default.Check else Icons.Default.PersonOutline,
-                                contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                    )
+            CalendarSelectionPanel {
+                if (people.isNotEmpty()) Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("People", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    people.forEach { person ->
+                        FilterChip(selected = person.id in selectedPeople, onClick = {
+                            personEvents = emptyList()
+                            selectedPeople = if (person.id in selectedPeople) selectedPeople - person.id else selectedPeople + person.id
+                        }, label = { Text(person.display_name, maxLines = 1) },
+                            leadingIcon = {
+                                Icon(if (person.id in selectedPeople) Icons.Default.Check else Icons.Default.PersonOutline,
+                                    contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                        )
+                    }
                 }
-            }
-            if (selectedPeople.isNotEmpty()) Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = matchAllPeople, onCheckedChange = { matchAllPeople = it; personEvents = emptyList() })
-                Text("All selected people", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { selectedPeople = emptySet() }) { Text("Calendars") }
+                if (selectedPeople.isNotEmpty()) Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = matchAllPeople, onCheckedChange = { matchAllPeople = it; personEvents = emptyList() })
+                    Text("All selected people", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { selectedPeople = emptySet() }) { Text("Calendars") }
+                }
+                CalendarFilterRow(
+                    calendars = calendars,
+                    hiddenIds = hiddenCalendarIds,
+                    fallbackColor = fallbackColor,
+                    showTasks = showTasks,
+                    onShowTasksChange = {
+                        showTasks = it
+                        CalendarFilterPrefs.setShowTasks(context, it)
+                    },
+                    onToggle = { id ->
+                        val updated = hiddenCalendarIds.toMutableSet().apply {
+                            if (!add(id)) remove(id)
+                        }
+                        hiddenCalendarIds = updated
+                        CalendarFilterPrefs.setHiddenIds(context, updated)
+                    },
+                )
             }
             peopleError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            CalendarFilterRow(
-                calendars = calendars,
-                hiddenIds = hiddenCalendarIds,
-                fallbackColor = fallbackColor,
-                showTasks = showTasks,
-                onShowTasksChange = {
-                    showTasks = it
-                    CalendarFilterPrefs.setShowTasks(context, it)
-                },
-                onToggle = { id ->
-                    val updated = hiddenCalendarIds.toMutableSet().apply {
-                        if (!add(id)) remove(id)
-                    }
-                    hiddenCalendarIds = updated
-                    CalendarFilterPrefs.setHiddenIds(context, updated)
-                },
-            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             when (viewMode) {
                 ViewMode.MONTH -> {
@@ -597,6 +603,50 @@ internal fun calendarTasks(
             task.status != TaskStatus.DONE &&
             task.status != TaskStatus.CANCELLED &&
             (task.calendarId == null || task.calendarId !in hiddenCalendarIds)
+    }
+}
+
+@Composable
+internal fun CalendarSelectionPanel(content: @Composable ColumnScope.() -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(true) }
+    val swipeThreshold = with(LocalDensity.current) { 24.dp.toPx() }
+    val toggleLabel = stringResource(
+        if (expanded) R.string.calendar_filters_hide else R.string.calendar_filters_show,
+    )
+    val panelState = stringResource(
+        if (expanded) R.string.calendar_filters_expanded else R.string.calendar_filters_collapsed,
+    )
+    Column(
+        modifier = Modifier.fillMaxWidth().pointerInput(swipeThreshold) {
+            var dragDistance = 0f
+            detectVerticalDragGestures(
+                onDragStart = { dragDistance = 0f },
+                onVerticalDrag = { change, amount ->
+                    change.consume()
+                    dragDistance += amount
+                },
+                onDragEnd = {
+                    if (dragDistance <= -swipeThreshold) expanded = false
+                    else if (dragDistance >= swipeThreshold) expanded = true
+                    dragDistance = 0f
+                },
+                onDragCancel = { dragDistance = 0f },
+            )
+        },
+    ) {
+        if (expanded) content()
+        Box(
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+                .semantics { stateDescription = panelState }
+                .clickable(onClickLabel = toggleLabel, role = Role.Button) { expanded = !expanded },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = toggleLabel,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
