@@ -36,8 +36,7 @@ enum class TaskDueDateFilter {
     TODAY,
     NEXT_7_DAYS,
     OVERDUE,
-    NO_DUE_DATE,
-    ;
+    NO_DUE_DATE;
 
     fun matches(dueDate: LocalDate?, today: LocalDate): Boolean = when (this) {
         ALL -> true

@@ -298,27 +298,19 @@ class DesignRenderingTest {
     }
 
     @Test
-    fun taskDueDateFiltersCanBeSelected() {
-        content(dark = false, fontScale = 1f) {
-            var dueDateFilter by remember { mutableStateOf(TaskDueDateFilter.ALL) }
-            TaskFilterRows(
-                filter = setOf(TaskStatus.OPEN),
-                dueDateFilter = dueDateFilter,
-                onStatusToggle = {},
-                onDueDateFilterChange = { dueDateFilter = it },
-            )
-        }
+    fun compactLightTaskDueDateFilters() = taskDueDateFilters(dark = false, width = 360, height = 800)
 
-        compose.onNodeWithText("To Do").assertIsSelected()
-        compose.onNodeWithText("All due dates").assertIsSelected()
-        compose.onNodeWithText("Today").performScrollTo().performClick()
-        compose.onNodeWithText("Today").assertIsSelected()
-        compose.onNodeWithText("No due date").performScrollTo().performClick()
-        compose.onNodeWithText("No due date").assertIsSelected()
-        compose.onNodeWithText("Overdue").assertIsDisplayed()
-        compose.onNodeWithText("Next 7 days").assertIsDisplayed()
-        screenshot("task-due-date-filters", dark = false, width = 360, height = 800, fontScale = 1f)
-    }
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkTaskDueDateFilters() = taskDueDateFilters(dark = true, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightTaskDueDateFilters() = taskDueDateFilters(dark = false, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkTaskDueDateFilters() = taskDueDateFilters(dark = true, width = 480, height = 900, fontScale = 1.3f)
 
     private fun content(dark: Boolean, fontScale: Float, body: @Composable () -> Unit) {
         compose.setContent {
@@ -330,6 +322,29 @@ class DesignRenderingTest {
                 }
             }
         }
+    }
+
+    private fun taskDueDateFilters(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
+        content(dark = dark, fontScale = fontScale) {
+            var dueDateFilter by remember { mutableStateOf(TaskDueDateFilter.ALL) }
+            TaskFilterRows(
+                filter = setOf(TaskStatus.OPEN),
+                dueDateFilter = dueDateFilter,
+                onStatusToggle = {},
+                onDueDateFilterChange = { dueDateFilter = it },
+            )
+        }
+
+        compose.onNodeWithText("To Do").assertIsSelected()
+        compose.onNodeWithText("All due dates").assertIsSelected()
+        screenshot("task-due-date-filters", dark, width, height, fontScale)
+        listOf("Today", "Next 7 days", "Overdue", "No due date").forEach { label ->
+            compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithText("Today").performScrollTo().performClick()
+        compose.onNodeWithText("Today").assertIsSelected()
+        compose.onNodeWithText("No due date").performScrollTo().performClick()
+        compose.onNodeWithText("No due date").assertIsSelected()
     }
 
     private fun login(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
