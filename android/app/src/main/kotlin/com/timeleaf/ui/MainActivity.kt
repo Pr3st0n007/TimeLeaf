@@ -145,7 +145,7 @@ class MainActivity : FragmentActivity() {
         val currentRoute = navBackStackEntry?.destination?.route
         val showBottomBar = currentRoute !in listOf(
             Screen.Splash.route, Screen.Login.route, Screen.Register.route,
-        )
+        ) && !WindowInsets.isImeVisible
 
         LaunchedEffect(showBottomBar) {
             if (showBottomBar) {
