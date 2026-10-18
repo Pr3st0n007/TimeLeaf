@@ -2,9 +2,11 @@ package com.timeleaf.ui.tasks
 
 import android.app.DatePickerDialog
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Add
@@ -19,9 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.timeleaf.R
@@ -37,9 +42,11 @@ import com.timeleaf.util.RecurrenceRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.TextStyle
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,7 +106,6 @@ fun TaskEditorDialog(
     // STEP 23: Recurring tasks state
     var repeatEnabled by remember { mutableStateOf(existingTask?.recurrenceRule != null) }
     var recurrenceValue by remember { mutableStateOf(existingTask?.recurrenceRule) }
-    var showRecurrenceDialog by remember { mutableStateOf(false) }
     var showScopeDialog by remember { mutableStateOf(false) }
 
     fun save(editScope: String) {
@@ -179,23 +185,29 @@ fun TaskEditorDialog(
         ).show()
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier
-            .padding(16.dp)
-            .fillMaxHeight(0.95f),
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.medium,
-        title = {
-            Text(
-                stringResource(if (isEdit) R.string.tasks_edit else R.string.tasks_new),
-                style = MaterialTheme.typography.headlineSmall,
-            )
-        },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(if (isEdit) R.string.tasks_edit else R.string.tasks_new),
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.material3.IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.tasks_cancel))
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
@@ -369,8 +381,11 @@ fun TaskEditorDialog(
                             onExpandedChange = { assigneeMenuOpen = !assigneeMenuOpen },
                         ) {
                             val selectedMemberName = if (assignedToUserId != null) {
-                                members.firstOrNull { it.user_id == assignedToUserId }?.display_name 
-                                    ?: "(Unknown)"
+                                members.firstOrNull { it.user_id == assignedToUserId }
+                                    ?.display_name?.takeIf { it.isNotBlank() }
+                                    ?: members.firstOrNull { it.user_id == assignedToUserId }
+                                        ?.email?.takeIf { it.isNotBlank() }
+                                    ?: context.getString(R.string.tasks_assignee_unknown)
                             } else {
                                 stringResource(R.string.tasks_field_unassigned)
                             }
@@ -397,8 +412,16 @@ fun TaskEditorDialog(
                                 members.forEach { member ->
                                     DropdownMenuItem(
                                         text = { 
-                                            Text("${member.display_name} (${member.email})", 
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis) 
+                                            Text(
+                                                listOfNotNull(
+                                                    member.display_name?.takeIf { it.isNotBlank() },
+                                                    member.email?.takeIf { it.isNotBlank() },
+                                                ).joinToString(" · ").ifBlank {
+                                                    context.getString(R.string.tasks_assignee_unknown)
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         },
                                         onClick = {
                                             assignedToUserId = member.user_id
@@ -432,17 +455,15 @@ fun TaskEditorDialog(
                                 onCheckedChange = {
                                     repeatEnabled = it
                                     if (it && dueDate == null) dueDate = LocalDate.now()
-                                    if (it && recurrenceValue == null) showRecurrenceDialog = true
                                 }
                             )
                         }
                         if (repeatEnabled) {
-                            OutlinedButton(
-                                onClick = { showRecurrenceDialog = true },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(recurrenceValue?.lineSequence()?.lastOrNull() ?: stringResource(R.string.tasks_field_configure_recurrence))
-                            }
+                            TaskRecurrenceFields(
+                                startDate = dueDate ?: LocalDate.now(),
+                                initialRule = recurrenceValue,
+                                onRuleChange = { recurrenceValue = it },
+                            )
                         }
                     }
                 }
@@ -656,32 +677,34 @@ fun TaskEditorDialog(
                     }
                 }
 
-                item {
+            }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     if (isEdit && onDelete != null) {
                         TextButton(
                             onClick = { confirmDelete = true },
-                            colors = ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error,
-                            ),
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         ) { Text(stringResource(R.string.tasks_delete_action)) }
                     }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.tasks_cancel)) }
+                    Button(
+                        enabled = selectedCalendar != null && title.isNotBlank() &&
+                            (!repeatEnabled || (dueDate != null && recurrenceValue != null)),
+                        onClick = {
+                            if (existingTask?.recurrenceRule != null && status != TaskStatus.DONE) {
+                                showScopeDialog = true
+                            } else save("this")
+                        },
+                    ) { Text(stringResource(if (isEdit) R.string.tasks_save else R.string.tasks_create)) }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = selectedCalendar != null && title.isNotBlank() && (!repeatEnabled || (dueDate != null && recurrenceValue != null)),
-                onClick = {
-                    if (existingTask?.recurrenceRule != null && status != TaskStatus.DONE) {
-                        showScopeDialog = true
-                    } else save("this")
-                },
-            ) { Text(stringResource(if (isEdit) R.string.tasks_save else R.string.tasks_create)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.tasks_cancel)) }
-        },
-    )
+        }
+    }
 
     if (confirmDelete && onDelete != null) {
         AlertDialog(
@@ -707,18 +730,6 @@ fun TaskEditorDialog(
         )
     }
     
-    // STEP 23: Recurrence picker dialog
-    if (showRecurrenceDialog) {
-        RecurrencePickerDialog(
-            initialRule = RecurrenceRule.parseOrNull(recurrenceValue),
-            startDate = dueDate ?: LocalDate.now(),
-            onConfirm = { rule ->
-                recurrenceValue = rule.toRRuleString()
-                showRecurrenceDialog = false
-            },
-            onDismiss = { showRecurrenceDialog = false }
-        )
-    }
     if (showScopeDialog) {
         AlertDialog(
             onDismissRequest = { showScopeDialog = false },
@@ -745,183 +756,357 @@ fun TaskEditorDialog(
     }
 }
 
-/**
- * Minimal recurrence picker dialog for STEP 23.
- * Allows selection of frequency, interval, and termination (count/until).
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RecurrencePickerDialog(
-    initialRule: RecurrenceRule?,
+internal fun TaskRecurrenceFields(
     startDate: LocalDate,
-    onConfirm: (RecurrenceRule) -> Unit,
-    onDismiss: () -> Unit,
+    initialRule: String?,
+    onRuleChange: (String?) -> Unit,
 ) {
     val context = LocalContext.current
-    var frequency by remember { 
-        mutableStateOf(initialRule?.frequency ?: RecurrenceRule.Frequency.WEEKLY) 
+    val parsedRule = remember { RecurrenceRule.parseOrNull(initialRule) }
+    var frequency by remember {
+        mutableStateOf(TaskRecurrenceFrequency.from(parsedRule?.frequency))
     }
-    var interval by remember { 
-        mutableStateOf(initialRule?.interval ?: 1) 
+    var intervalText by remember { mutableStateOf((parsedRule?.interval ?: 1).toString()) }
+    var endKind by remember {
+        mutableStateOf(
+            when {
+                parsedRule?.count != null -> TaskRecurrenceEnd.AFTER
+                parsedRule?.until != null -> TaskRecurrenceEnd.ON
+                else -> TaskRecurrenceEnd.NEVER
+            },
+        )
     }
-    var intervalStr by remember { mutableStateOf(interval.toString()) }
-    var terminationType by remember { 
-        mutableStateOf(if (initialRule?.count != null) "count" else if (initialRule?.until != null) "until" else "never")
+    var countText by remember { mutableStateOf((parsedRule?.count ?: 10).toString()) }
+    var untilDate by remember {
+        mutableStateOf(parsedRule?.until?.atZone(ZoneId.systemDefault())?.toLocalDate())
     }
-    var countStr by remember { mutableStateOf((initialRule?.count ?: 10).toString()) }
-    var untilDate by remember { mutableStateOf(initialRule?.until?.let { formatInstantToDate(it) } ?: "") }
-    var weekdays by remember { mutableStateOf(initialRule?.byDay?.toSet()?.takeIf { it.isNotEmpty() }
-        ?: setOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek))) }
-    val valid = (intervalStr.toIntOrNull() ?: 0) > 0 &&
-        (terminationType != "count" || (countStr.toIntOrNull() ?: 0) > 0) &&
-        (terminationType != "until" || runCatching { LocalDate.parse(untilDate) >= startDate }.getOrDefault(false)) &&
-        (frequency != RecurrenceRule.Frequency.WEEKLY || weekdays.isNotEmpty())
+    val weekdays = remember {
+        mutableStateListOf<RecurrenceRule.Weekday>().apply {
+            addAll(
+                parsedRule?.byDay?.ifEmpty {
+                    listOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek))
+                } ?: listOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek)),
+            )
+        }
+    }
+    var frequencyMenuOpen by remember { mutableStateOf(false) }
+    var hasEditedRecurrence by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Configure Recurrence") },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item {
-                // Frequency selector
-                var freqMenuOpen by remember { mutableStateOf(false) }
-                ExposedDropdownMenuBox(
-                    expanded = freqMenuOpen,
-                    onExpandedChange = { freqMenuOpen = !freqMenuOpen },
-                ) {
-                    OutlinedTextField(
-                        value = frequency.name,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Frequency") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = freqMenuOpen) },
-                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                    )
-                    ExposedDropdownMenu(
-                        expanded = freqMenuOpen,
-                        onDismissRequest = { freqMenuOpen = false },
-                    ) {
-                        RecurrenceRule.Frequency.entries.forEach { freq ->
-                            DropdownMenuItem(
-                                text = { Text(freq.name) },
-                                onClick = {
-                                    frequency = freq
-                                    freqMenuOpen = false
-                                },
-                            )
-                        }
-                    }
-                }
-
-                if (frequency == RecurrenceRule.Frequency.WEEKLY) {
-                    RecurrenceRule.Weekday.entries.forEach { weekday ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = weekday in weekdays,
-                                onCheckedChange = { checked ->
-                                    weekdays = if (checked) weekdays + weekday else weekdays - weekday
-                                },
-                            )
-                            Text(weekday.javaDay.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()))
-                        }
-                    }
-                }
-
-                // Interval
-                OutlinedTextField(
-                    value = intervalStr,
-                    onValueChange = { intervalStr = it; interval = it.toIntOrNull() ?: 1 },
-                    label = { Text("Interval") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-
-                // Termination type
-                var termMenuOpen by remember { mutableStateOf(false) }
-                ExposedDropdownMenuBox(
-                    expanded = termMenuOpen,
-                    onExpandedChange = { termMenuOpen = !termMenuOpen },
-                ) {
-                    OutlinedTextField(
-                        value = when (terminationType) { "count" -> "After X occurrences"; "until" -> "Until date"; else -> "Never" },
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Ends") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = termMenuOpen) },
-                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                    )
-                    ExposedDropdownMenu(
-                        expanded = termMenuOpen,
-                        onDismissRequest = { termMenuOpen = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("After X occurrences") },
-                            onClick = {
-                                terminationType = "count"
-                                termMenuOpen = false
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Until date") },
-                            onClick = {
-                                terminationType = "until"
-                                termMenuOpen = false
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Never") },
-                            onClick = {
-                                terminationType = "never"
-                                termMenuOpen = false
-                            },
-                        )
-                    }
-                }
-
-                // Termination value
-                when (terminationType) {
-                    "count" -> OutlinedTextField(
-                        value = countStr,
-                        onValueChange = { countStr = it },
-                        label = { Text("Number of occurrences") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    "until" -> OutlinedTextField(
-                        value = untilDate,
-                        onValueChange = { untilDate = it },
-                        label = { Text("Until date (YYYY-MM-DD)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = valid, onClick = {
-                val nthWeekday = frequency == RecurrenceRule.Frequency.MONTHLY || frequency == RecurrenceRule.Frequency.YEARLY
-                val rule = RecurrenceRule(
+    val interval = intervalText.toIntOrNull()?.takeIf { it in 1..999 }
+    val count = countText.toIntOrNull()?.takeIf { it in 1..9999 }
+    val recurrenceRule by remember(startDate) {
+        derivedStateOf {
+            val currentInterval = intervalText.toIntOrNull()?.takeIf { it in 1..999 }
+            val currentCount = countText.toIntOrNull()?.takeIf { it in 1..9999 }
+            val currentUntilDate = untilDate
+            val currentEndKind = endKind
+            if (currentInterval == null ||
+                (currentEndKind == TaskRecurrenceEnd.AFTER && currentCount == null) ||
+                (currentEndKind == TaskRecurrenceEnd.ON &&
+                    (currentUntilDate == null || currentUntilDate < startDate))
+            ) {
+                null
+            } else {
+                buildTaskRecurrenceRule(
                     frequency = frequency,
-                    interval = interval,
-                    byDay = if (frequency == RecurrenceRule.Frequency.WEEKLY) RecurrenceRule.Weekday.entries.filter { it in weekdays }
-                        else if (nthWeekday) listOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek)) else emptyList(),
-                    bySetPos = if (nthWeekday) ((startDate.dayOfMonth - 1) / 7 + 1).let { if (it == 5) -1 else it } else null,
-                    byMonth = if (frequency == RecurrenceRule.Frequency.YEARLY) startDate.monthValue else null,
-                    count = if (terminationType == "count") countStr.toIntOrNull() else null,
-                    until = if (terminationType == "until") parseDate(untilDate) else null,
+                    interval = currentInterval,
+                    weekdays = weekdays.toList(),
+                    startDate = startDate,
+                    endKind = currentEndKind,
+                    untilDate = currentUntilDate,
+                    count = currentCount ?: 10,
                 )
-                onConfirm(rule)
-            }) {
-                Text("OK")
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
+        }
+    }
+    val summary = recurrenceRule?.let {
+        summarizeTaskRecurrence(
+            frequency = frequency,
+            interval = interval ?: 1,
+            weekdays = weekdays.toList(),
+            startDate = startDate,
+            endKind = endKind,
+            untilDate = untilDate,
+            count = count ?: 10,
+        )
+    }
+    LaunchedEffect(recurrenceRule) {
+        if (initialRule.isNullOrBlank() || hasEditedRecurrence) onRuleChange(recurrenceRule)
+    }
+
+    if (initialRule != null && parsedRule == null) {
+        Text(
+            "This recurrence format can’t be edited here. Turn repetition off to remove it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        ExposedDropdownMenuBox(
+            expanded = frequencyMenuOpen,
+            onExpandedChange = { frequencyMenuOpen = !frequencyMenuOpen },
+        ) {
+            OutlinedTextField(
+                value = frequency.label,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Recurrence") },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = frequencyMenuOpen) },
+                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+            )
+            ExposedDropdownMenu(
+                expanded = frequencyMenuOpen,
+                onDismissRequest = { frequencyMenuOpen = false },
+            ) {
+                TaskRecurrenceFrequency.entries.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option.label) },
+                        onClick = {
+                            frequency = option
+                            hasEditedRecurrence = true
+                            frequencyMenuOpen = false
+                        },
+                    )
+                }
             }
+        }
+
+        OutlinedTextField(
+            value = intervalText,
+            onValueChange = { input ->
+                if (input.length <= 3 && input.all(Char::isDigit)) {
+                    intervalText = input
+                    hasEditedRecurrence = true
+                }
+            },
+            label = { Text("Repeat every N ${frequency.unit}") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            isError = interval == null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        if (frequency == TaskRecurrenceFrequency.WEEKLY) {
+            Text("Repeat on", style = MaterialTheme.typography.labelMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                RecurrenceRule.Weekday.entries.forEach { day ->
+                    FilterChip(
+                        selected = day in weekdays,
+                        onClick = {
+                            if (day in weekdays) {
+                                if (weekdays.size > 1) {
+                                    weekdays.remove(day)
+                                    hasEditedRecurrence = true
+                                }
+                            } else {
+                                weekdays.add(day)
+                                weekdays.sortBy { it.ordinal }
+                                hasEditedRecurrence = true
+                            }
+                        },
+                        label = {
+                            Text(day.javaDay.getDisplayName(TextStyle.SHORT, Locale.getDefault()))
+                        },
+                    )
+                }
+            }
+        }
+
+        if (frequency == TaskRecurrenceFrequency.MONTHLY || frequency == TaskRecurrenceFrequency.YEARLY) {
+            Text(
+                text = summarizeTaskRecurrence(
+                    frequency = frequency,
+                    interval = interval ?: 1,
+                    weekdays = weekdays.toList(),
+                    startDate = startDate,
+                    endKind = TaskRecurrenceEnd.NEVER,
+                    untilDate = null,
+                    count = 0,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+
+        Text("Ends", style = MaterialTheme.typography.labelMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            TaskRecurrenceEnd.entries.forEach { option ->
+                FilterChip(
+                    selected = endKind == option,
+                    onClick = {
+                        endKind = option
+                        hasEditedRecurrence = true
+                    },
+                    label = { Text(option.label) },
+                )
+            }
+        }
+
+        when (endKind) {
+            TaskRecurrenceEnd.NEVER -> Unit
+            TaskRecurrenceEnd.ON -> {
+                OutlinedButton(
+                    onClick = {
+                        val initialDate = untilDate ?: startDate
+                        DatePickerDialog(
+                            context,
+                            { _, year, month, day ->
+                                untilDate = LocalDate.of(year, month + 1, day)
+                                hasEditedRecurrence = true
+                            },
+                            initialDate.year,
+                            initialDate.monthValue - 1,
+                            initialDate.dayOfMonth,
+                        ).apply {
+                            datePicker.minDate = startDate.atStartOfDay(ZoneId.systemDefault())
+                                .toInstant().toEpochMilli()
+                        }.show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        untilDate?.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy"))
+                            ?: "Select end date",
+                    )
+                }
+            }
+            TaskRecurrenceEnd.AFTER -> {
+                OutlinedTextField(
+                    value = countText,
+                    onValueChange = { input ->
+                        if (input.length <= 4 && input.all(Char::isDigit)) {
+                            countText = input
+                            hasEditedRecurrence = true
+                        }
+                    },
+                    label = { Text("Occurrences") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = count == null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        summary?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+private enum class TaskRecurrenceFrequency(val label: String, val unit: String) {
+    DAILY("Daily", "day(s)"),
+    WEEKLY("Weekly", "week(s)"),
+    MONTHLY("Monthly", "month(s)"),
+    YEARLY("Yearly", "year(s)");
+
+    companion object {
+        fun from(frequency: RecurrenceRule.Frequency?): TaskRecurrenceFrequency = when (frequency) {
+            RecurrenceRule.Frequency.DAILY -> DAILY
+            RecurrenceRule.Frequency.WEEKLY -> WEEKLY
+            RecurrenceRule.Frequency.MONTHLY -> MONTHLY
+            RecurrenceRule.Frequency.YEARLY -> YEARLY
+            null -> WEEKLY
+        }
+    }
+}
+
+private enum class TaskRecurrenceEnd(val label: String) {
+    NEVER("Never"),
+    ON("On"),
+    AFTER("After"),
+}
+
+private fun buildTaskRecurrenceRule(
+    frequency: TaskRecurrenceFrequency,
+    interval: Int,
+    weekdays: List<RecurrenceRule.Weekday>,
+    startDate: LocalDate,
+    endKind: TaskRecurrenceEnd,
+    untilDate: LocalDate?,
+    count: Int,
+): String {
+    val weekday = RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek)
+    val usesNthWeekday = frequency == TaskRecurrenceFrequency.MONTHLY ||
+        frequency == TaskRecurrenceFrequency.YEARLY
+    val nth = ((startDate.dayOfMonth + 6) / 7).coerceAtMost(5)
+    val until = if (endKind == TaskRecurrenceEnd.ON) {
+        untilDate?.plusDays(1)?.atStartOfDay(ZoneId.systemDefault())?.toInstant()?.minusSeconds(1)
+    } else {
+        null
+    }
+    return RecurrenceRule(
+        frequency = RecurrenceRule.Frequency.valueOf(frequency.name),
+        interval = interval,
+        byDay = when (frequency) {
+            TaskRecurrenceFrequency.WEEKLY -> weekdays.ifEmpty { listOf(weekday) }
+            TaskRecurrenceFrequency.MONTHLY, TaskRecurrenceFrequency.YEARLY -> listOf(weekday)
+            else -> emptyList()
         },
-    )
+        bySetPos = if (usesNthWeekday) if (nth == 5) -1 else nth else null,
+        byMonth = if (frequency == TaskRecurrenceFrequency.YEARLY) startDate.monthValue else null,
+        count = if (endKind == TaskRecurrenceEnd.AFTER) count else null,
+        until = until,
+    ).toRRuleString()
+}
+
+private fun summarizeTaskRecurrence(
+    frequency: TaskRecurrenceFrequency,
+    interval: Int,
+    weekdays: List<RecurrenceRule.Weekday>,
+    startDate: LocalDate,
+    endKind: TaskRecurrenceEnd,
+    untilDate: LocalDate?,
+    count: Int,
+): String {
+    val core = when (frequency) {
+        TaskRecurrenceFrequency.DAILY -> if (interval == 1) "Daily" else "Every $interval days"
+        TaskRecurrenceFrequency.WEEKLY -> {
+            val days = weekdays.ifEmpty {
+                listOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek))
+            }.sortedBy { it.ordinal }.joinToString(", ") {
+                it.javaDay.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+            }
+            if (interval == 1) "Weekly on $days" else "Every $interval weeks on $days"
+        }
+        TaskRecurrenceFrequency.MONTHLY, TaskRecurrenceFrequency.YEARLY -> {
+            val ordinal = when ((startDate.dayOfMonth + 6) / 7) {
+                1 -> "first"
+                2 -> "second"
+                3 -> "third"
+                4 -> "fourth"
+                else -> "last"
+            }
+            val weekday = startDate.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
+            if (frequency == TaskRecurrenceFrequency.MONTHLY) {
+                if (interval == 1) "Monthly on the $ordinal $weekday"
+                else "Every $interval months on the $ordinal $weekday"
+            } else {
+                val month = startDate.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
+                if (interval == 1) "Yearly on the $ordinal $weekday of $month"
+                else "Every $interval years on the $ordinal $weekday of $month"
+            }
+        }
+    }
+    val suffix = when (endKind) {
+        TaskRecurrenceEnd.NEVER -> ""
+        TaskRecurrenceEnd.ON -> untilDate?.let {
+            ", until ${it.format(DateTimeFormatter.ofPattern("d. MMM yyyy", Locale.getDefault()))}"
+        } ?: ""
+        TaskRecurrenceEnd.AFTER -> ", $count time${if (count == 1) "" else "s"}"
+    }
+    return core + suffix
 }
 
 private fun formatRelativeTime(isoString: String): String {
@@ -942,24 +1127,6 @@ private fun formatRelativeTime(isoString: String): String {
     }
 }
 
-private fun formatInstantToDate(instant: Instant): String {
-    return try {
-        val zdt = instant.atZone(java.time.ZoneOffset.UTC)
-        zdt.format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
-    } catch (e: Exception) {
-        ""
-    }
-}
-
-private fun parseDate(dateStr: String): Instant? {
-    return try {
-        val ld = java.time.LocalDate.parse(dateStr)
-        ld.atTime(23, 59, 59).toInstant(java.time.ZoneOffset.UTC)
-    } catch (e: Exception) {
-        null
-    }
-}
-
 private fun TaskPriority.label(context: android.content.Context): String = when (this) {
     TaskPriority.LOW -> context.getString(R.string.tasks_priority_low)
     TaskPriority.MEDIUM -> context.getString(R.string.tasks_priority_medium)
@@ -972,23 +1139,4 @@ private fun TaskStatus.label(context: android.content.Context): String = when (t
     TaskStatus.IN_PROGRESS -> context.getString(R.string.tasks_filter_in_progress)
     TaskStatus.DONE -> context.getString(R.string.tasks_filter_done)
     TaskStatus.CANCELLED -> context.getString(R.string.tasks_filter_cancelled)
-}
-
-/**
- * Convert RecurrenceRule to RFC 5545 RRULE string format.
- */
-fun RecurrenceRule.toRRuleString(): String {
-    val parts = mutableListOf("FREQ=${frequency.name}")
-    if (interval > 1) parts.add("INTERVAL=$interval")
-    if (byDay.isNotEmpty()) parts.add("BYDAY=${byDay.joinToString(",") { it.token }}")
-    if (byMonthDay != null) parts.add("BYMONTHDAY=$byMonthDay")
-    if (bySetPos != null) parts.add("BYSETPOS=$bySetPos")
-    if (byMonth != null) parts.add("BYMONTH=$byMonth")
-    if (count != null) parts.add("COUNT=$count")
-    if (until != null) {
-        val untilStr = until.atZone(java.time.ZoneId.systemDefault())
-            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'"))
-        parts.add("UNTIL=$untilStr")
-    }
-    return "RRULE:" + parts.joinToString(";")
 }

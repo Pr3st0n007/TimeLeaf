@@ -81,7 +81,8 @@
     <string name="tasks_field_calendar">Calendar</string>
     <string name="tasks_field_priority">Priority</string>
     <string name="tasks_field_status">Status</string>
-    <string name="tasks_field_assignee">Assigned to (user ID)</string>
+    <string name="tasks_field_assignee">Assigned to</string>
+    <string name="tasks_assignee_unknown">Unknown member</string>
     <string name="tasks_field_due_date">Due date</string>
     <string name="tasks_field_due_date_clear">Clear due date</string>
     <string name="tasks_filter_open">To Do</string>

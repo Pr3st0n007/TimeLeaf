@@ -81,6 +81,7 @@ import com.timeleaf.ui.calendar.ViewMode
 import com.timeleaf.ui.tasks.TaskCard
 import com.timeleaf.ui.tasks.TaskDueDateFilter
 import com.timeleaf.ui.tasks.TaskFilterRows
+import com.timeleaf.ui.tasks.TaskRecurrenceFields
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.event.EventDetailContent
 import com.timeleaf.ui.widgets.MonthWidgetContent
@@ -158,6 +159,23 @@ class DesignRenderingTest {
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
     fun largeDarkTaskAndNavigationWithLargeText() = tasks(dark = true, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    fun compactLightTaskRecurrenceFields() = taskRecurrenceFields(dark = false, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkTaskRecurrenceFields() = taskRecurrenceFields(dark = true, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightTaskRecurrenceFields() =
+        taskRecurrenceFields(dark = false, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkTaskRecurrenceFields() =
+        taskRecurrenceFields(dark = true, width = 480, height = 900, fontScale = 1.3f)
 
     @Test
     fun compactLightCalendar() = calendar(dark = false, width = 360, height = 800)
@@ -552,6 +570,41 @@ class DesignRenderingTest {
         checkbox.performClick().assertIsOn()
         screenshot("task-done-navigation", dark, width, height, fontScale)
         checkbox.performClick().assertIsOff()
+    }
+
+    private fun taskRecurrenceFields(
+        dark: Boolean,
+        width: Int,
+        height: Int,
+        fontScale: Float = 1f,
+    ) {
+        var currentRule: String? = null
+        content(dark, fontScale) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            ) {
+                TaskRecurrenceFields(
+                    startDate = LocalDate.of(2026, 10, 20),
+                    initialRule = null,
+                    onRuleChange = { currentRule = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Weekly").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Daily").performClick()
+        compose.onNodeWithText("Daily").assertIsDisplayed()
+        compose.runOnIdle { assertEquals("FREQ=DAILY", currentRule) }
+
+        compose.onNodeWithText("Daily").performClick()
+        compose.onNodeWithText("Weekly").performClick()
+        compose.onNodeWithText("Fri").performClick()
+        compose.runOnIdle { assertEquals("FREQ=WEEKLY;BYDAY=TU,FR", currentRule) }
+
+        compose.onNodeWithText("After").performClick()
+        compose.onNodeWithText("Occurrences").assertIsDisplayed()
+        screenshot("task-recurrence-fields", dark, width, height, fontScale)
     }
 
     private fun widgetContentPicker(dark: Boolean, width: Int, height: Int) {
