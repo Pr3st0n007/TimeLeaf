@@ -16,7 +16,7 @@
 	text-align: center;
 	white-space: nowrap;
 	overflow: hidden;
-	text-overflow: ellipsis;
+	text-overflow: clip;
 }
 
 .timetree-calendar .fc .fc-event-title-container {
@@ -63,7 +63,7 @@
 .timetree-calendar .fc .fc-dayGridMonth-view .fc-event-title {
 	white-space: nowrap;
 	overflow: hidden;
-	text-overflow: ellipsis;
+	text-overflow: clip;
 }
 
 .timetree-calendar .fc .calendar-span:not(.fc-event-start) {

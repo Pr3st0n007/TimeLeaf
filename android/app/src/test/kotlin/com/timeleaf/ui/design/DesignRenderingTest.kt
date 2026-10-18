@@ -246,6 +246,14 @@ class DesignRenderingTest {
             assertEquals("Title glyphs must be centered within their text box", layout.size.width / 2f,
                 (layout.getLineLeft(0) + layout.getLineRight(0)) / 2f, 1f)
             assertEquals(1, layout.lineCount)
+            val longLayouts = mutableListOf<TextLayoutResult>()
+            compose.onAllNodesWithText("Overlapping holiday with a long title", substring = true, useUnmergedTree = true).onFirst()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(longLayouts) }
+            val longLayout = longLayouts.single()
+            assertEquals("Long spanning titles must clip without ellipsis", androidx.compose.ui.text.style.TextOverflow.Clip,
+                longLayout.layoutInput.overflow)
+            assertEquals(false, longLayout.layoutInput.softWrap)
+            assertEquals(1, longLayout.lineCount)
         }
         assertCenteredTitle()
         for (date in listOf(firstDay, firstDay.minusDays(2))) {

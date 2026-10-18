@@ -501,8 +501,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 canvas.clipRect(left + 12f, top, right - 12f, top + 22f)
                 paint.color = if (android.graphics.Color.luminance(color) > 0.55) android.graphics.Color.BLACK else android.graphics.Color.WHITE
                 paint.textSize = 17f * context.resources.configuration.fontScale
-                val text = android.text.TextUtils.ellipsize(span.item.title, android.text.TextPaint(paint),
-                    (right - left - 24f).coerceAtLeast(0f), android.text.TextUtils.TruncateAt.END).toString()
+                val text = span.item.title
                 val baseline = top + 11f - (paint.ascent() + paint.descent()) / 2
                 canvas.drawText(text, (left + right - paint.measureText(text)) / 2, baseline, paint)
                 canvas.restore()

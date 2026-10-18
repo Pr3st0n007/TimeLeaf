@@ -11,7 +11,7 @@ for (const width of [1440, 390]) {
       status: 'confirmed', version: 1, can_edit: true, visibility: 'full', recurrence_rule: null };
     const events = [
       { ...base, id: 'trip', title: 'Family trip', start_at: '2026-10-15T18:00:00Z', end_at: '2026-10-21T10:00:00Z' },
-      { ...base, id: 'overlap', title: 'Overlapping holiday', start_at: '2026-10-16T12:00:00Z', end_at: '2026-10-20T10:00:00Z', pinned: true },
+      { ...base, id: 'overlap', title: 'Overlapping holiday '.repeat(12), start_at: '2026-10-16T12:00:00Z', end_at: '2026-10-20T10:00:00Z', pinned: true },
       { ...base, id: 'midnight', title: 'Midnight ending', start_at: '2026-10-18T18:00:00Z', end_at: '2026-10-19T00:00:00Z' },
       { ...base, id: 'boundary', title: 'Timezone boundary', start_at: '2026-10-18T23:00:00Z', end_at: '2026-10-19T01:00:00Z' },
     ];
@@ -56,6 +56,14 @@ for (const width of [1440, 390]) {
       expect(offset).toBeLessThan(2);
     };
     await assertCenteredTripTitle();
+    const assertClippedLongTitle = async () => {
+      const title = page.locator('.fc-event-title').filter({ hasText: 'Overlapping holiday' }).first();
+      await expect(title).toHaveCSS('text-overflow', 'clip');
+      await expect(title).toHaveCSS('white-space', 'nowrap');
+      await expect(title).toHaveCSS('overflow', 'hidden');
+      expect(await title.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+    };
+    await assertClippedLongTitle();
     await expect(page.getByLabel(/^Midnight ending:/)).toHaveCount(1);
     await expect(page.getByRole('gridcell', { name: /October 19, 2026/ })).not.toContainText('Midnight ending');
     await trip.first().click();
@@ -77,6 +85,7 @@ for (const width of [1440, 390]) {
     await expect(page.locator('.fc-daygrid-body').getByText('Family trip', { exact: true })).toHaveCount(1);
     await expect(trip).not.toHaveClass(/fc-event-draggable/);
     await assertCenteredTripTitle();
+    await assertClippedLongTitle();
     await page.screenshot({ path: testInfo.outputPath('week-spanning.png'), fullPage: true });
 
     await page.getByRole('button', { name: '3 Days', exact: true }).click();

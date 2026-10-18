@@ -76,7 +76,8 @@ internal fun CalendarSpanBars(
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
                     )
                     if (span.continuesBefore) {
                         Text("\u2039", modifier = Modifier.align(Alignment.CenterStart),
