@@ -53,6 +53,23 @@ describe('calendar reminder timing', () => {
       .toBe('2026-10-25');
   });
 
+  it('keeps all-day recurrence UNTIL inclusive without shifting it to the next local day', () => {
+    const event = {
+      start_at: new Date('2025-10-24T22:00:00Z'),
+      recurrence_rule: 'FREQ=DAILY;UNTIL=20261025T235959Z',
+      recurrence_until: new Date('2026-10-25T23:59:59Z'),
+      recurrence_exceptions: null,
+      all_day: true,
+    };
+
+    expect(calendarReminderOccurrences(
+      event,
+      new Date('2026-10-25T00:00:00Z'),
+      new Date('2026-10-27T00:00:00Z'),
+      'Europe/Berlin',
+    )).toEqual([new Date('2026-10-24T22:00:00.000Z')]);
+  });
+
   it('rejects sub-daily and high-expansion recurrence rules before expansion', () => {
     const event = {
       start_at: new Date('2026-01-01T00:00:00Z'),
@@ -67,5 +84,10 @@ describe('calendar reminder timing', () => {
       { ...event, recurrence_rule: 'FREQ=DAILY;BYMINUTE=0' },
       ...range,
     )).toThrow('do not support sub-daily');
+    const hourlyRule = `FREQ=DAILY;BYHOUR=${Array.from({ length: 24 }, (_, hour) => hour).join(',')}`;
+    expect(() => calendarReminderOccurrences(
+      { ...event, recurrence_rule: hourlyRule },
+      ...range,
+    )).toThrow('exceeds the occurrence limit');
   });
 });

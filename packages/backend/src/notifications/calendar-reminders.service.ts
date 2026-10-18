@@ -93,6 +93,9 @@ export async function dispatchCalendarReminders() {
       eligibleSubscriptions.push(subscription);
     }
   }
+  for (const subscription of eligibleSubscriptions) {
+    await resumeStoppedOccurrences(subscription.calendar_id, subscription.user_id);
+  }
 
   const candidateTo = new Date(now.getTime() + 367 * 86_400_000);
   const candidateFromByCalendar = new Map<string, Date>();

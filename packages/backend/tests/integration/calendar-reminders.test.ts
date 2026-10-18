@@ -227,6 +227,24 @@ describe('personal calendar reminders', () => {
     expect(reminder.reminder_stopped).toBe(false);
   });
 
+  it('reconciles reminders stopped after a settings re-enable', async () => {
+    const { user, event, start } = await fixture();
+    await createOccurrence(user.id, event.id, start, new Date(Date.now() - 1000));
+    const [stopped] = await getTestDb()<{ id: string }[]>`
+      SELECT id FROM notifications WHERE user_id = ${user.id} AND reference_id = ${event.id}
+    `;
+    await stopDelivery(stopped.id);
+
+    await dispatchCalendarReminders();
+
+    const [reminder] = await getTestDb()<{
+      next_reminder_at: Date | null;
+      reminder_stopped: boolean;
+    }[]>`SELECT next_reminder_at, reminder_stopped FROM notifications WHERE id = ${stopped.id}`;
+    expect(reminder.next_reminder_at).not.toBeNull();
+    expect(reminder.reminder_stopped).toBe(false);
+  });
+
   it('does not send a claimed reminder after a user action invalidates its claim', async () => {
     const { user, event } = await fixture();
     const occurrence = new Date(Date.now() - 60_000);
