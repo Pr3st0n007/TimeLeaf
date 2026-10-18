@@ -6,6 +6,10 @@ import android.graphics.Canvas
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -61,10 +65,14 @@ import com.timeleaf.ui.BottomNavigationBar
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.MonthView
+import com.timeleaf.ui.calendar.CalendarFilterRow
+import com.timeleaf.ui.calendar.CalendarFilterPrefs
 import com.timeleaf.ui.calendar.CalendarViewMenu
 import com.timeleaf.ui.calendar.ViewMode
 import com.timeleaf.ui.tasks.TaskCard
 import com.timeleaf.ui.theme.TimeLeafTheme
+import com.timeleaf.ui.widgets.MonthWidgetContent
+import com.timeleaf.ui.widgets.MonthWidgetContentPicker
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -141,6 +149,36 @@ class DesignRenderingTest {
 
     @Test
     fun compactLightCalendar() = calendar(dark = false, width = 360, height = 800)
+
+    @Test
+    fun compactLightCalendarTaskFilter() = calendarTaskFilter(false, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkCalendarTaskFilter() = calendarTaskFilter(true, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightCalendarTaskFilter() = calendarTaskFilter(false, 480, 900)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkCalendarTaskFilter() = calendarTaskFilter(true, 480, 900)
+
+    @Test
+    fun compactLightWidgetContentPicker() = widgetContentPicker(false, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkWidgetContentPicker() = widgetContentPicker(true, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightWidgetContentPicker() = widgetContentPicker(false, 480, 900)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkWidgetContentPicker() = widgetContentPicker(true, 480, 900)
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
@@ -331,6 +369,71 @@ class DesignRenderingTest {
         checkbox.performClick().assertIsOn()
         screenshot("task-done-navigation", dark, width, height, fontScale)
         checkbox.performClick().assertIsOff()
+    }
+
+    private fun widgetContentPicker(dark: Boolean, width: Int, height: Int) {
+        content(dark, 1f) {
+            var selected by remember { mutableStateOf(MonthWidgetContent.EVENTS) }
+            var fontScale by remember { mutableStateOf(1f) }
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                Column(Modifier.fillMaxSize().padding(24.dp)) {
+                    Text("Monatswidget", style = MaterialTheme.typography.headlineSmall)
+                    MonthWidgetContentPicker(selected) { selected = it }
+                    TextButton(onClick = { fontScale = 1.3f }) { Text("Larger text") }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = {}, modifier = Modifier.fillMaxWidth()) { Text("Übernehmen") }
+                }
+            }
+        }
+        val events = compose.onNodeWithText("Nur Termine")
+        val tasks = compose.onNodeWithText("Nur Aufgaben")
+        val both = compose.onNodeWithText("Beides")
+        events.assertIsSelected().assertIsDisplayed()
+        tasks.assertIsNotSelected().assertIsDisplayed().performClick().assertIsSelected()
+        events.assertIsNotSelected()
+        both.performClick().assertIsSelected()
+        tasks.assertIsNotSelected()
+        screenshot("widget-content-picker", dark, width, height, 1f)
+        compose.onNodeWithText("Larger text").performClick()
+        events.assertIsDisplayed()
+        tasks.assertIsDisplayed()
+        both.assertIsDisplayed().assertIsSelected()
+        screenshot("widget-content-picker", dark, width, height, 1.3f)
+    }
+
+    private fun calendarTaskFilter(dark: Boolean, width: Int, height: Int) {
+        val context = compose.activity
+        context.getSharedPreferences("timeleaf_calendar_filter", 0).edit().clear().commit()
+        assertTrue(CalendarFilterPrefs.getShowTasks(context))
+        content(dark, 1f) {
+            var showTasks by remember { mutableStateOf(CalendarFilterPrefs.getShowTasks(context)) }
+            var fontScale by remember { mutableStateOf(1f) }
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                Column(Modifier.fillMaxSize()) {
+                    CalendarFilterRow(emptyList(), emptySet(), MaterialTheme.colorScheme.primary,
+                        showTasks, { showTasks = it; CalendarFilterPrefs.setShowTasks(context, it) }, {})
+                    MonthView(
+                        month = YearMonth.of(2026, 10), events = emptyList(),
+                        tasks = if (showTasks) listOf(sampleTask()) else emptyList(),
+                        calendarsById = emptyMap(), fallbackColor = MaterialTheme.colorScheme.primary,
+                        onDateClick = {}, modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { fontScale = 1.3f }) { Text("Larger text") }
+                }
+            }
+        }
+        val filter = compose.onNodeWithText(context.getString(R.string.calendar_show_tasks))
+        filter.assertIsSelected().assertIsDisplayed()
+        compose.onNodeWithText("Wochenplan", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        screenshot("calendar-task-filter", dark, width, height, 1f)
+        filter.performClick().assertIsNotSelected()
+        compose.onNodeWithText("Wochenplan", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(false, CalendarFilterPrefs.getShowTasks(context)) }
+        filter.performClick().assertIsSelected()
+        compose.onNodeWithText("Larger text").performClick()
+        filter.assertIsDisplayed().assertIsSelected()
+        screenshot("calendar-task-filter", dark, width, height, 1.3f)
+        context.getSharedPreferences("timeleaf_calendar_filter", 0).edit().clear().commit()
     }
 
     private fun calendar(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {

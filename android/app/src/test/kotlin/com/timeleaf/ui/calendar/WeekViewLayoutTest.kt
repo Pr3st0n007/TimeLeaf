@@ -173,4 +173,13 @@ class WeekViewLayoutTest {
 
         assertEquals(listOf("visible", "unassigned"), result.map { it.id })
     }
+
+    @Test
+    fun `hiding tasks removes all calendar tasks without changing the source`() {
+        val tasks = listOf(task("visible", day), task("unassigned", day, calendarId = null))
+        val start = day.atStartOfDay(zone).toInstant()
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant()
+        assertEquals(emptyList<Task>(), calendarTasks(tasks, emptySet(), start, end, zone, showTasks = false))
+        assertEquals(tasks, calendarTasks(tasks, emptySet(), start, end, zone, showTasks = true))
+    }
 }

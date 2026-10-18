@@ -107,4 +107,22 @@ class MonthWidgetPrefsSelectionTest {
         assertEquals(0, MonthWidgetPrefs.getMonthOffset(context, widgetId))
         assertEquals(0L, MonthWidgetPrefs.getSelectionVersion(context, widgetId))
     }
+
+    @Test
+    fun `content defaults to events and is persisted independently per widget`() {
+        MonthWidgetPrefs.clear(context, widgetId + 1)
+        assertEquals(MonthWidgetContent.EVENTS, MonthWidgetPrefs.getContent(context, widgetId))
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("self"), setOf("family"), MonthWidgetContent.TASKS)
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        assertEquals(MonthWidgetContent.TASKS, MonthWidgetPrefs.getContent(context, widgetId))
+        assertEquals(MonthWidgetContent.EVENTS, MonthWidgetPrefs.getContent(context, widgetId + 1))
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"))
+        assertEquals(MonthWidgetContent.TASKS, MonthWidgetPrefs.getContent(context, widgetId))
+        assertEquals(setOf("family"), MonthWidgetPrefs.getCalendars(context, widgetId))
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"), content = MonthWidgetContent.BOTH)
+        assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) > version)
+        assertEquals(MonthWidgetContent.BOTH, MonthWidgetPrefs.getContent(context, widgetId))
+        MonthWidgetPrefs.clear(context, widgetId)
+        assertEquals(MonthWidgetContent.EVENTS, MonthWidgetPrefs.getContent(context, widgetId))
+    }
 }

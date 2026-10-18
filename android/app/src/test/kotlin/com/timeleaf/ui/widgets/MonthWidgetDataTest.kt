@@ -4,6 +4,11 @@ import com.google.gson.Gson
 import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.PersonDto
+import com.timeleaf.domain.model.Task
+import com.timeleaf.domain.model.TaskPriority
+import com.timeleaf.domain.model.TaskStatus
+import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -55,5 +60,30 @@ class MonthWidgetDataTest {
     fun `pending status comes from authorized attendees not viewer status`() {
         val result = projectMonthWidgetEntries(listOf(event()), people, emptyMap(), emptyMap()).single()
         assertFalse(result.pending)
+    }
+
+    @Test
+    fun `task projection respects dates status people and calendar selections`() {
+        val day = LocalDate.of(2026, 10, 17)
+        val zone = ZoneId.of("Europe/Berlin")
+        val personal = Task("personal", null, "account", null, "Personal task", null,
+            TaskPriority.MEDIUM, day, TaskStatus.OPEN, 1)
+        val tasks = listOf(
+            personal,
+            personal.copy(id = "assigned", createdBy = "other", assignedTo = "account"),
+            personal.copy(id = "calendar", createdBy = "other", calendarId = "family"),
+            personal.copy(id = "unselected", createdBy = "other", calendarId = "work"),
+            personal.copy(id = "done", status = TaskStatus.DONE),
+            personal.copy(id = "cancelled", status = TaskStatus.CANCELLED),
+            personal.copy(id = "undated", dueDate = null),
+            personal.copy(id = "outside", dueDate = day.plusDays(42)),
+        )
+        val result = projectMonthWidgetTasks(tasks, setOf("account"), setOf("family"), day, zone)
+        assertEquals(listOf("personal", "assigned", "calendar"), result.map { it.id })
+        assertTrue(result.all { it.isTask && it.allDay && !it.busy })
+        assertEquals(day.atStartOfDay(zone).toInstant(), result.first().start)
+        assertEquals(day.plusDays(1).atStartOfDay(zone).toInstant(), result.first().end)
+        assertTrue(projectMonthWidgetTasks(tasks, emptySet(), emptySet(), day, zone).isEmpty())
+        assertEquals(listOf("calendar"), projectMonthWidgetTasks(tasks, emptySet(), setOf("family"), day, zone).map { it.id })
     }
 }
