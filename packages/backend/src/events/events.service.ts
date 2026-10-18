@@ -48,7 +48,7 @@ export async function projectEvents(events: repo.DbEvent[], userId: string) {
       all_day: event.all_day, title: access.visibility === 'busy' ? 'Busy' : event.title,
       created_by: '00000000-0000-0000-0000-000000000000', description: null, location: null,
       url: null, label_color: null, recurrence_rule: event.recurrence_rule, recurrence_until: event.recurrence_until, parent_event_id: event.parent_event_id,
-      recurrence_exceptions: event.recurrence_exceptions, status: event.status, pinned: false, participants_visible: false,
+      recurrence_exceptions: event.recurrence_exceptions, status: event.status, pinned: false,
       version: 1, created_at: event.start_at, updated_at: event.updated_at, deleted_at: event.deleted_at,
     };
     result.push({ ...projected, can_edit: access.canEdit, visibility: access.visibility,
@@ -134,8 +134,15 @@ async function expandAndProject(events: repo.DbEvent[], userId: string, start: s
 export async function listPeopleEvents(userId: string, personIds: string[], start: string, end: string, match: 'any' | 'all') {
   const visible = new Set((await listPeople(userId)).map((person) => person.id));
   if (personIds.some((id) => !visible.has(id))) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
-  const events = await accessRepo.candidateEventsForPeople(userId, personIds, new Date(start), new Date(end), match);
+  const events = await accessRepo.candidateEventsForPeople(personIds, new Date(start), new Date(end), match);
   return expandAndProject(events, userId, start, end);
+}
+
+export async function listEventInvitees(calendarId: string, userId: string) {
+  const member = await findMemberByCalendarAndUser(calendarId, userId);
+  if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
+  const inviteableIds = new Set(await repo.listCalendarInviteeIds(calendarId));
+  return (await listPeople(userId)).filter((person) => inviteableIds.has(person.id));
 }
 
 export async function getEvent(id: string, userId: string) {
@@ -150,18 +157,25 @@ export async function listEventAttendees(eventId: string, userId: string) {
   const event = await getEvent(eventId, userId);
   const attendees = await repo.listAttendeesByEvent(event.parent_event_id ?? eventId);
   const people = await listPeople(userId);
-  if (!event.can_edit && (!event.participants_visible || event.visibility !== 'full')) {
-    const managedIds = new Set(people.filter((person) => person.can_manage).map((person) => person.id));
-    return attendees.filter((attendee) => attendee.user_id === userId || managedIds.has(attendee.user_id));
-  }
-  const visible = new Set(people.map((person) => person.id));
-  return attendees.filter((attendee) => visible.has(attendee.user_id));
+  const managedIds = new Set(people.filter((person) => person.can_manage && person.id !== userId).map((person) => person.id));
+  const canSeeRoster = event.visibility === 'full';
+  const visibleIds = canSeeRoster
+    ? new Set(attendees.map((attendee) => attendee.user_id))
+    : new Set([userId, ...managedIds]);
+  return attendees
+    .filter((attendee) => visibleIds.has(attendee.user_id))
+    .map((attendee) => event.can_edit || event.response_status !== null || managedIds.has(attendee.user_id)
+      ? attendee
+      : { ...attendee, response_status: null });
 }
 
 export async function addEventAttendee(eventId: string, userId: string, attendeeUserId: string) {
   const event = await getEvent(eventId, userId);
   if (!event.can_edit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
   await assertVisiblePerson(userId, attendeeUserId);
+  if (!(await repo.listCalendarInviteeIds(event.calendar_id)).includes(attendeeUserId)) {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
+  }
   return repo.addAttendee({ event_id: event.parent_event_id ?? event.id, user_id: attendeeUserId });
 }
 
@@ -260,7 +274,6 @@ export async function createEvent(userId: string, params: {
   pinned?: boolean;
   reminder_offsets?: number[];
   participant_ids?: string[];
-  participants_visible?: boolean;
 }) {
   const sql = getDb();
   const [userDefaults] = await sql<{ default_event_calendar_id: string | null }[]>`
@@ -274,7 +287,11 @@ export async function createEvent(userId: string, params: {
   const calendar = await findCalendarById(calendarId);
   const participantIds = new Set(params.participant_ids ?? []);
   if (calendar?.owner_id && params.participant_ids?.length !== 0) participantIds.add(calendar.owner_id);
-  for (const personId of participantIds) await assertVisiblePerson(userId, personId);
+  const inviteableIds = new Set(await repo.listCalendarInviteeIds(calendarId));
+  for (const personId of participantIds) {
+    await assertVisiblePerson(userId, personId);
+    if (!inviteableIds.has(personId)) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
+  }
   const event = await repo.createEvent({
     calendar_id: calendarId,
     created_by: userId,
@@ -290,7 +307,6 @@ export async function createEvent(userId: string, params: {
     recurrence_until: params.recurrence_until ? new Date(params.recurrence_until) : null,
     status: params.status,
     pinned: params.pinned,
-    participants_visible: params.participants_visible,
   });
   for (const personId of participantIds) {
     await repo.addAttendee({ event_id: event.id, user_id: personId });
@@ -315,8 +331,6 @@ export async function updateEvent(
   const existing = await repo.findEventById(id);
   if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Event not found", 404);
   await assertEventEdit(existing, userId);
-  if (params.participants_visible !== undefined) await assertPolicyOwner(id, userId);
-
   const targetCalendarId = typeof params.calendar_id === "string" ? params.calendar_id : undefined;
   if (targetCalendarId && targetCalendarId !== existing.calendar_id) {
     if (scope !== "all" && (existing.recurrence_rule || existing.parent_event_id)) {
@@ -375,7 +389,6 @@ export async function updateEvent(
         recurrence_until: null,
         status: (params.status as string | undefined) ?? existing.status,
         pinned: (params.pinned as boolean | undefined) ?? existing.pinned,
-        participants_visible: (params.participants_visible as boolean | undefined) ?? existing.participants_visible,
       });
       const offsets = Array.isArray(params.reminder_offsets)
         ? params.reminder_offsets as number[]
@@ -406,7 +419,6 @@ export async function updateEvent(
           : existing.recurrence_until,
         status: (params.status as string | undefined) ?? existing.status,
         pinned: (params.pinned as boolean | undefined) ?? existing.pinned,
-        participants_visible: (params.participants_visible as boolean | undefined) ?? existing.participants_visible,
       });
       await accessRepo.copyParticipation(existing.id, created.id);
       await repo.reparentOverrides(id, created.id, originalOccurrence);
@@ -436,8 +448,6 @@ export async function updateEvent(
   if (params.recurrence_until !== undefined) updateParams.recurrence_until = params.recurrence_until ? new Date(params.recurrence_until as string) : null;
   if (params.status !== undefined) updateParams.status = params.status as string;
   if (params.pinned !== undefined) updateParams.pinned = params.pinned as boolean;
-  if (params.participants_visible !== undefined) updateParams.participants_visible = params.participants_visible as boolean;
-
   const updated = await repo.updateEventWithVersionCheck(id, version, updateParams);
   if (!updated) throwEventConflict(params, await repo.findEventById(id));
   if (Array.isArray(params.reminder_offsets)) {

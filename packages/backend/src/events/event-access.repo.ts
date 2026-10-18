@@ -71,7 +71,7 @@ export async function eventAccess(userId: string, events: DbEvent[], includeMana
   }));
 }
 
-export async function candidateEventsForPeople(userId: string, personIds: string[], start: Date, end: Date, match: 'any' | 'all'): Promise<DbEvent[]> {
+export async function candidateEventsForPeople(personIds: string[], start: Date, end: Date, match: 'any' | 'all'): Promise<DbEvent[]> {
   const sql = getDb();
   const required = match === 'all' ? new Set(personIds).size : 1;
   return sql<DbEvent[]>`
@@ -81,21 +81,8 @@ export async function candidateEventsForPeople(userId: string, personIds: string
         OR (e.recurrence_rule IS NOT NULL AND e.start_at < ${end} AND (e.recurrence_until IS NULL OR e.recurrence_until >= ${start})))
       AND (SELECT COUNT(DISTINCT ea.user_id) FROM event_attendees ea
         WHERE ea.event_id = COALESCE(e.parent_event_id, e.id)
-          AND ea.user_id = ANY(${personIds}::uuid[]) AND ea.response_status <> 'declined'
-          AND (
-            ea.user_id = ${userId} OR e.created_by = ${userId} OR c.owner_id = ${userId}
-            OR EXISTS (SELECT 1 FROM person_managers pm WHERE pm.manager_id = ${userId}
-              AND pm.person_id IN (ea.user_id, e.created_by, c.owner_id))
-            OR EXISTS (SELECT 1 FROM person_shares ps WHERE ps.person_id = ea.user_id AND ps.recipient_id = ${userId} AND ps.visibility <> 'none')
-            OR EXISTS (SELECT 1 FROM event_permissions ep WHERE ep.event_id = COALESCE(e.parent_event_id, e.id) AND ep.person_id = ${userId} AND ep.can_edit)
-            OR (e.participants_visible AND (
-              EXISTS (SELECT 1 FROM event_permissions ep WHERE ep.event_id = COALESCE(e.parent_event_id, e.id) AND ep.person_id = ${userId} AND ep.visibility = 'full')
-              OR (c.default_visibility = 'full' AND (
-                EXISTS (SELECT 1 FROM calendar_members cm WHERE cm.calendar_id = c.id AND cm.user_id = ${userId} AND cm.accepted_at IS NOT NULL)
-                OR EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = c.group_id AND gm.person_id = ${userId} AND gm.accepted_at IS NOT NULL)
-              ))
-            ))
-          )) >= ${required}
+          AND ea.user_id = ANY(${personIds}::uuid[])
+          AND ea.response_status <> 'declined') >= ${required}
     ORDER BY e.start_at, e.id
   `;
 }

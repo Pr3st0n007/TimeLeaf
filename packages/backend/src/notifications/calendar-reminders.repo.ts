@@ -93,7 +93,7 @@ export async function subscriptions() {
 export async function events(calendarId: string, from: Date, to: Date): Promise<DbEvent[]> {
   return getDb()<DbEvent[]>`SELECT id, calendar_id, created_by, title, description, start_at, end_at, all_day,
       location, label_color, url, recurrence_rule, recurrence_until, parent_event_id, status, pinned,
-      participants_visible, version, created_at, updated_at, deleted_at, recurrence_exceptions
+      version, created_at, updated_at, deleted_at, recurrence_exceptions
     FROM events WHERE calendar_id = ${calendarId} AND deleted_at IS NULL AND status <> 'cancelled'
       AND (recurrence_rule IS NOT NULL OR (start_at >= ${from} AND start_at <= ${to}))`;
 }

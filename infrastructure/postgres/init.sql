@@ -262,7 +262,6 @@ CREATE TABLE IF NOT EXISTS events (
   parent_event_id UUID REFERENCES events(id),
   status VARCHAR(16) NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'tentative', 'cancelled')),
   pinned BOOLEAN NOT NULL DEFAULT FALSE,
-  participants_visible BOOLEAN NOT NULL DEFAULT FALSE,
   version INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -276,6 +275,7 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16);
 ALTER TABLE events ADD COLUMN IF NOT EXISTS url TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS recurrence_exceptions TIMESTAMPTZ[] NOT NULL DEFAULT '{}';
+ALTER TABLE events DROP COLUMN IF EXISTS participants_visible;
 
 CREATE TABLE IF NOT EXISTS calendar_reminder_settings (
   calendar_id UUID PRIMARY KEY REFERENCES calendars(id) ON DELETE CASCADE,

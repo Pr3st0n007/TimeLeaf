@@ -42,6 +42,11 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     return { data: await service.listPeopleEvents(request.user.sub, query.person_ids, query.start, query.end, query.match), error: null };
   });
 
+  fastify.get('/api/v1/events/invitees', async (request) => {
+    const query = z.object({ calendar_id: z.string().uuid() }).parse(request.query);
+    return { data: await service.listEventInvitees(query.calendar_id, request.user.sub), error: null };
+  });
+
   fastify.get('/api/v1/events/:id/permissions', async (request) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
     return { data: await service.listEventPermissions(id, request.user.sub), error: null };
