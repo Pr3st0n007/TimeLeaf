@@ -70,6 +70,8 @@ import com.timeleaf.ui.calendar.CalendarFilterPrefs
 import com.timeleaf.ui.calendar.CalendarViewMenu
 import com.timeleaf.ui.calendar.ViewMode
 import com.timeleaf.ui.tasks.TaskCard
+import com.timeleaf.ui.tasks.TaskDueDateFilter
+import com.timeleaf.ui.tasks.TaskFilterRows
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.widgets.MonthWidgetContent
 import com.timeleaf.ui.widgets.MonthWidgetContentPicker
@@ -293,6 +295,29 @@ class DesignRenderingTest {
         compose.runOnIdle { assertTrue(navigation.popBackStack()) }
         compose.onNodeWithText("Calendar content").assertIsDisplayed()
         compose.runOnIdle { assertEquals(Screen.Calendar.route, navigation.currentDestination?.route) }
+    }
+
+    @Test
+    fun taskDueDateFiltersCanBeSelected() {
+        content(dark = false, fontScale = 1f) {
+            var dueDateFilter by remember { mutableStateOf(TaskDueDateFilter.ALL) }
+            TaskFilterRows(
+                filter = setOf(TaskStatus.OPEN),
+                dueDateFilter = dueDateFilter,
+                onStatusToggle = {},
+                onDueDateFilterChange = { dueDateFilter = it },
+            )
+        }
+
+        compose.onNodeWithText("To Do").assertIsSelected()
+        compose.onNodeWithText("All due dates").assertIsSelected()
+        compose.onNodeWithText("Today").performScrollTo().performClick()
+        compose.onNodeWithText("Today").assertIsSelected()
+        compose.onNodeWithText("No due date").performScrollTo().performClick()
+        compose.onNodeWithText("No due date").assertIsSelected()
+        compose.onNodeWithText("Overdue").assertIsDisplayed()
+        compose.onNodeWithText("Next 7 days").assertIsDisplayed()
+        screenshot("task-due-date-filters", dark = false, width = 360, height = 800, fontScale = 1f)
     }
 
     private fun content(dark: Boolean, fontScale: Float, body: @Composable () -> Unit) {

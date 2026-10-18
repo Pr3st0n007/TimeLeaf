@@ -88,6 +88,11 @@
     <string name="tasks_filter_in_progress">In Progress</string>
     <string name="tasks_filter_done">Done</string>
     <string name="tasks_filter_cancelled">Cancelled</string>
+    <string name="tasks_due_filter_all">All due dates</string>
+    <string name="tasks_due_filter_today">Today</string>
+    <string name="tasks_due_filter_next_7_days">Next 7 days</string>
+    <string name="tasks_due_filter_overdue">Overdue</string>
+    <string name="tasks_due_filter_no_due_date">No due date</string>
     <string name="tasks_priority_low">Low</string>
     <string name="tasks_priority_medium">Medium</string>
     <string name="tasks_priority_high">High</string>

@@ -31,9 +31,28 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import javax.inject.Inject
 
+enum class TaskDueDateFilter {
+    ALL,
+    TODAY,
+    NEXT_7_DAYS,
+    OVERDUE,
+    NO_DUE_DATE,
+    ;
+
+    fun matches(dueDate: LocalDate?, today: LocalDate): Boolean = when (this) {
+        ALL -> true
+        TODAY -> dueDate == today
+        NEXT_7_DAYS -> dueDate != null &&
+            dueDate >= today.plusDays(1) && dueDate <= today.plusDays(7)
+        OVERDUE -> dueDate != null && dueDate < today
+        NO_DUE_DATE -> dueDate == null
+    }
+}
+
 data class TaskListUiState(
     val tasks: List<Task> = emptyList(),
     val filter: Set<TaskStatus> = setOf(TaskStatus.OPEN),
+    val dueDateFilter: TaskDueDateFilter = TaskDueDateFilter.ALL,
     val query: String = "",
     val isLoading: Boolean = true,
     val error: String? = null,
@@ -49,6 +68,7 @@ class TaskListViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val filter = MutableStateFlow<Set<TaskStatus>>(setOf(TaskStatus.OPEN))
+    private val dueDateFilter = MutableStateFlow(TaskDueDateFilter.ALL)
     private val rawQuery = MutableStateFlow("")
     private val isLoading = MutableStateFlow(true)
     private val error = MutableStateFlow<String?>(null)
@@ -81,16 +101,21 @@ class TaskListViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+        private val dueDateFilterAndLoading = combine(dueDateFilter, isLoading, ::Pair)
+
     val uiState: StateFlow<TaskListUiState> = combine(
         tasksFlow,
         filter,
         rawQuery,
-        isLoading,
+            dueDateFilterAndLoading,
         error,
-    ) { tasks, currentFilter, currentQuery, loading, err ->
+        ) { tasks, currentFilter, currentQuery, dateFilterAndLoading, err ->
+            val (currentDueDateFilter, loading) = dateFilterAndLoading
+        val today = LocalDate.now()
         TaskListUiState(
-            tasks = tasks,
+            tasks = tasks.filter { currentDueDateFilter.matches(it.dueDate, today) },
             filter = currentFilter,
+            dueDateFilter = currentDueDateFilter,
             query = currentQuery,
             isLoading = loading,
             error = err,
@@ -159,6 +184,10 @@ class TaskListViewModel @Inject constructor(
 
     fun setFilter(statuses: Set<TaskStatus>) {
         filter.value = statuses
+    }
+
+    fun setDueDateFilter(value: TaskDueDateFilter) {
+        dueDateFilter.value = value
     }
 
     fun clearError() {

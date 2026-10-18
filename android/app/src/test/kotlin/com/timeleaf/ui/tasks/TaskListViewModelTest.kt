@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TaskListViewModelTest {
@@ -41,6 +42,7 @@ class TaskListViewModelTest {
         id: String = "t1",
         title: String = "Test task",
         status: TaskStatus = TaskStatus.OPEN,
+        dueDate: LocalDate? = null,
     ): Task = Task(
         id = id,
         calendarId = null,
@@ -49,7 +51,7 @@ class TaskListViewModelTest {
         title = title,
         description = null,
         priority = TaskPriority.MEDIUM,
-        dueDate = null,
+        dueDate = dueDate,
         status = status,
         version = 1,
     )
@@ -96,6 +98,69 @@ class TaskListViewModelTest {
         vm.toggleFilter(TaskStatus.OPEN)
         advanceUntilIdle()
         assertThat(vm.uiState.value.filter).containsExactly(TaskStatus.DONE)
+    }
+
+    @Test
+    fun `today due date filter only includes tasks due today`() = runTest(testDispatcher) {
+        val today = LocalDate.now()
+        coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(
+            listOf(
+                sampleTask(id = "today", dueDate = today),
+                sampleTask(id = "tomorrow", dueDate = today.plusDays(1)),
+                sampleTask(id = "no-date"),
+            ),
+        )
+
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver)
+        advanceUntilIdle()
+        vm.setDueDateFilter(TaskDueDateFilter.TODAY)
+        advanceUntilIdle()
+
+        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("today")
+        assertThat(vm.uiState.value.dueDateFilter).isEqualTo(TaskDueDateFilter.TODAY)
+    }
+
+    @Test
+    fun `next seven days excludes today and the eighth day`() = runTest(testDispatcher) {
+        val today = LocalDate.now()
+        coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(
+            listOf(
+                sampleTask(id = "today", dueDate = today),
+                sampleTask(id = "tomorrow", dueDate = today.plusDays(1)),
+                sampleTask(id = "seventh-day", dueDate = today.plusDays(7)),
+                sampleTask(id = "eighth-day", dueDate = today.plusDays(8)),
+            ),
+        )
+
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver)
+        advanceUntilIdle()
+        vm.setDueDateFilter(TaskDueDateFilter.NEXT_7_DAYS)
+        advanceUntilIdle()
+
+        assertThat(vm.uiState.value.tasks.map { it.id })
+            .containsExactly("tomorrow", "seventh-day")
+    }
+
+    @Test
+    fun `overdue and no due date filters select their respective tasks`() = runTest(testDispatcher) {
+        val today = LocalDate.now()
+        coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(
+            listOf(
+                sampleTask(id = "yesterday", dueDate = today.minusDays(1)),
+                sampleTask(id = "today", dueDate = today),
+                sampleTask(id = "no-date"),
+            ),
+        )
+
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver)
+        advanceUntilIdle()
+        vm.setDueDateFilter(TaskDueDateFilter.OVERDUE)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("yesterday")
+
+        vm.setDueDateFilter(TaskDueDateFilter.NO_DUE_DATE)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("no-date")
     }
 
     @Test

@@ -125,27 +125,12 @@ fun TaskBoardScreen(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TaskStatus.entries.forEach { status ->
-                    val selected = status in uiState.filter
-                    FilterChip(
-                        selected = selected,
-                        onClick = { viewModel.toggleFilter(status) },
-                        label = {
-                            Text(taskStatusLabel(status))
-                        },
-                        leadingIcon = if (selected) {
-                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        } else null,
-                    )
-                }
-            }
+            TaskFilterRows(
+                filter = uiState.filter,
+                dueDateFilter = uiState.dueDateFilter,
+                onStatusToggle = viewModel::toggleFilter,
+                onDueDateFilterChange = viewModel::setDueDateFilter,
+            )
 
             HorizontalDivider()
 
@@ -181,7 +166,10 @@ fun TaskBoardScreen(
                         )
                         Text(
                             stringResource(
-                                if (uiState.filter.isNotEmpty() || uiState.query.isNotBlank())
+                                if (uiState.filter.isNotEmpty() ||
+                                    uiState.dueDateFilter != TaskDueDateFilter.ALL ||
+                                    uiState.query.isNotBlank()
+                                )
                                     R.string.tasks_empty_with_filters
                                 else R.string.tasks_empty_default
                             ),
@@ -282,6 +270,62 @@ fun TaskBoardScreen(
         )
     }
 }
+
+@Composable
+internal fun TaskFilterRows(
+    filter: Set<TaskStatus>,
+    dueDateFilter: TaskDueDateFilter,
+    onStatusToggle: (TaskStatus) -> Unit,
+    onDueDateFilterChange: (TaskDueDateFilter) -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TaskStatus.entries.forEach { status ->
+                val selected = status in filter
+                FilterChip(
+                    selected = selected,
+                    onClick = { onStatusToggle(status) },
+                    label = { Text(taskStatusLabel(status)) },
+                    leadingIcon = if (selected) {
+                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    } else null,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TaskDueDateFilter.entries.forEach { dueDateFilterOption ->
+                FilterChip(
+                    selected = dueDateFilter == dueDateFilterOption,
+                    onClick = { onDueDateFilterChange(dueDateFilterOption) },
+                    label = { Text(taskDueDateFilterLabel(dueDateFilterOption)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun taskDueDateFilterLabel(filter: TaskDueDateFilter): String = stringResource(
+    when (filter) {
+        TaskDueDateFilter.ALL -> R.string.tasks_due_filter_all
+        TaskDueDateFilter.TODAY -> R.string.tasks_due_filter_today
+        TaskDueDateFilter.NEXT_7_DAYS -> R.string.tasks_due_filter_next_7_days
+        TaskDueDateFilter.OVERDUE -> R.string.tasks_due_filter_overdue
+        TaskDueDateFilter.NO_DUE_DATE -> R.string.tasks_due_filter_no_due_date
+    },
+)
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
