@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.StickyNote2
@@ -23,12 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -102,6 +102,7 @@ fun KeepScreen(
                 enabled = uiState.selectedCalendarId != null && !uiState.isSending,
                 isSending = uiState.isSending,
                 onAdd = { viewModel.addMemo(composerText) { composerText = "" } },
+                focusRequester = composerFocus,
                 modifier = Modifier.imePadding(),
             )
         },
@@ -207,7 +208,6 @@ fun KeepScreen(
                     }
                 }
             }
-
         }
     }
 
@@ -288,6 +288,7 @@ internal fun MemoComposer(
     enabled: Boolean,
     isSending: Boolean,
     onAdd: () -> Unit,
+    focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -306,7 +307,7 @@ internal fun MemoComposer(
                 supportingText = {
                     if (text.isNotEmpty()) Text("${text.length} / $MEMO_MAX_LENGTH")
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).focusRequester(focusRequester),
                 maxLines = 4,
                 minLines = 1,
                 enabled = enabled,
