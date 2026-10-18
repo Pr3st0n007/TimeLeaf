@@ -17,6 +17,7 @@ import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.io.IOException
 import javax.inject.Singleton
 
 private val AUTH_ENDPOINT_SUFFIXES = listOf(
@@ -90,10 +91,17 @@ object NetworkModule {
             .authenticator { _, response ->
                 val path = response.request.url.encodedPath
                 if (AUTH_ENDPOINT_SUFFIXES.any { path.endsWith(it) }) return@authenticator null
-                if (responseCount(response) >= 2) return@authenticator null
+                if (responseCount(response) >= 2) {
+                    throw IOException("The session could not be renewed. Please sign in again.")
+                }
                 val staleToken = response.request.header("Authorization")?.removePrefix("Bearer ")
                 val newToken = tokenRefreshCoordinator.refreshBlocking(staleToken)
-                    ?: return@authenticator null
+                if (newToken == null) {
+                    if (SessionStore.hasSession(context)) {
+                        throw IOException("Unable to refresh session. Check your connection and try again.")
+                    }
+                    throw IOException("The session has expired. Please sign in again.")
+                }
                 response.request.newBuilder()
                     .header("Authorization", "Bearer $newToken")
                     .build()
