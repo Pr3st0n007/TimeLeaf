@@ -860,7 +860,7 @@ private fun MonthDayCell(
         val visibleTasks = tasks.take((visibleCount - visibleEvents.size).coerceAtLeast(0))
         val hiddenCount = itemCount - visibleCount + hiddenSpans
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
             Box(
                 modifier = Modifier
                     .size(24.dp)
@@ -1033,10 +1033,12 @@ private fun MonthEventBar(
             .clip(RoundedCornerShape(4.dp))
             .background(backgroundColor)
             .padding(horizontal = 5.dp, vertical = 1.dp),
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = title,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
             color = textColor,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 11.sp,

@@ -37,6 +37,25 @@ for (const width of [1440, 390]) {
     expect(dayButton!.x + dayButton!.width).toBeLessThanOrEqual(width);
     const dateWidth = await page.getByRole('gridcell', { name: 'October 14, 2026', exact: true }).evaluate(node => node.getBoundingClientRect().width);
     expect((await trip.first().boundingBox())!.width).toBeGreaterThan(dateWidth * 3);
+    const emptyDay = page.getByRole('gridcell', { name: 'October 14, 2026', exact: true });
+    const occupiedDay = page.getByRole('gridcell', { name: /October 15, 2026/ });
+    const dateOffsets = await Promise.all([emptyDay, occupiedDay].map(cell => cell.evaluate(node => {
+      const number = node.querySelector('.fc-daygrid-day-number')!;
+      return number.getBoundingClientRect().left - node.getBoundingClientRect().left;
+    })));
+    expect(dateOffsets[0]).toBeLessThanOrEqual(6);
+    expect(Math.abs(dateOffsets[0] - dateOffsets[1])).toBeLessThan(1);
+    const assertCenteredTripTitle = async () => {
+      const offset = await trip.first().getByText('Family trip', { exact: true }).evaluate(node => {
+        const clip = node.closest('.fc-event')!.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const text = range.getBoundingClientRect();
+        return Math.abs(text.left + text.width / 2 - clip.left - clip.width / 2);
+      });
+      expect(offset).toBeLessThan(2);
+    };
+    await assertCenteredTripTitle();
     await expect(page.getByLabel(/^Midnight ending:/)).toHaveCount(1);
     await expect(page.getByRole('gridcell', { name: /October 19, 2026/ })).not.toContainText('Midnight ending');
     await trip.first().click();
@@ -57,6 +76,7 @@ for (const width of [1440, 390]) {
     await expect(page.locator('.fc-timegrid-body').getByText('Family trip', { exact: true })).toHaveCount(0);
     await expect(page.locator('.fc-daygrid-body').getByText('Family trip', { exact: true })).toHaveCount(1);
     await expect(trip).not.toHaveClass(/fc-event-draggable/);
+    await assertCenteredTripTitle();
     await page.screenshot({ path: testInfo.outputPath('week-spanning.png'), fullPage: true });
 
     await page.getByRole('button', { name: '3 Days', exact: true }).click();

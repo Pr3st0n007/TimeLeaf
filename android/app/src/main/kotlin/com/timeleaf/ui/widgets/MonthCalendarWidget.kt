@@ -498,15 +498,16 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 }
                 canvas.drawPath(path, paint)
                 canvas.save()
-                canvas.clipRect(left + 4f, top, right - 4f, top + 22f)
+                canvas.clipRect(left + 12f, top, right - 12f, top + 22f)
                 paint.color = if (android.graphics.Color.luminance(color) > 0.55) android.graphics.Color.BLACK else android.graphics.Color.WHITE
                 paint.textSize = 17f * context.resources.configuration.fontScale
-                val title = (if (span.continuesBefore) "\u2039 " else "") + span.item.title
-                val text = android.text.TextUtils.ellipsize(title, android.text.TextPaint(paint),
-                    (right - left - 12f).coerceAtLeast(0f), android.text.TextUtils.TruncateAt.END).toString()
-                canvas.drawText(text, left + 5f, top + 11f - (paint.ascent() + paint.descent()) / 2, paint)
+                val text = android.text.TextUtils.ellipsize(span.item.title, android.text.TextPaint(paint),
+                    (right - left - 24f).coerceAtLeast(0f), android.text.TextUtils.TruncateAt.END).toString()
+                val baseline = top + 11f - (paint.ascent() + paint.descent()) / 2
+                canvas.drawText(text, (left + right - paint.measureText(text)) / 2, baseline, paint)
                 canvas.restore()
-                if (span.continuesAfter) canvas.drawText("\u203a", right - 12f, top + 17f, paint)
+                if (span.continuesBefore) canvas.drawText("\u2039", left + 2f, baseline, paint)
+                if (span.continuesAfter) canvas.drawText("\u203a", right - 12f, baseline, paint)
             }
             return bitmap
         }

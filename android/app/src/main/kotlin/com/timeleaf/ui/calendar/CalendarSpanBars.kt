@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,17 +67,27 @@ internal fun CalendarSpanBars(
                             onClick { onClick(event, span.startDay); true }
                         }
                         .padding(horizontal = 4.dp),
-                    contentAlignment = Alignment.CenterStart,
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = (if (span.continuesBefore) "\u2039 " else "") +
-                            (if (event.pinned) "\uD83D\uDCCC " else "") + event.title +
-                            (if (span.continuesAfter) " \u203a" else ""),
+                        text = (if (event.pinned) "\uD83D\uDCCC " else "") + event.title,
                         color = if (color.luminance() > 0.55f) Color(0xFF111827) else Color.White,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (span.continuesBefore) {
+                        Text("\u2039", modifier = Modifier.align(Alignment.CenterStart),
+                            color = if (color.luminance() > 0.55f) Color(0xFF111827) else Color.White,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
+                    }
+                    if (span.continuesAfter) {
+                        Text("\u203a", modifier = Modifier.align(Alignment.CenterEnd),
+                            color = if (color.luminance() > 0.55f) Color(0xFF111827) else Color.White,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
+                    }
                 }
             }
         },

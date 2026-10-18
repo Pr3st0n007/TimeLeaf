@@ -47,6 +47,10 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -161,6 +165,21 @@ class DesignRenderingTest {
     fun compactLightSpanningCalendars() = spanningCalendars(false, 360, 800)
 
     @Test
+    fun compactLightSpanningCalendarsWithLargeText() = spanningCalendars(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkSpanningCalendarsWithLargeText() = spanningCalendars(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightSpanningCalendarsWithNormalText() = spanningCalendars(false, 480, 900)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkSpanningCalendarsWithNormalText() = spanningCalendars(true, 480, 900)
+
+    @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
     fun compactDarkSpanningCalendars() = spanningCalendars(true, 360, 800)
 
@@ -218,6 +237,24 @@ class DesignRenderingTest {
         }
         val monthBars = compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true)
         monthBars.assertCountEquals(2)
+        fun assertCenteredTitle() {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(layouts) }
+            val layout = layouts.single()
+            assertEquals(TextAlign.Center, layout.layoutInput.style.textAlign)
+            assertEquals("Title glyphs must be centered within their text box", layout.size.width / 2f,
+                (layout.getLineLeft(0) + layout.getLineRight(0)) / 2f, 1f)
+            assertEquals(1, layout.lineCount)
+        }
+        assertCenteredTitle()
+        for (date in listOf(firstDay, firstDay.minusDays(2))) {
+            val cell = compose.onNodeWithContentDescription(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
+                .fetchSemanticsNode().boundsInRoot
+            val number = compose.onNodeWithText(date.dayOfMonth.toString(), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue("Date numbers stay near the start regardless of events", number.center.x - cell.left < cell.width * 0.4f)
+        }
         val clickableBars = compose.onAllNodesWithContentDescription("Family trip", substring = true)
         val bounds = clickableBars.fetchSemanticsNodes().first().boundsInRoot
         assertTrue("A multi-day bar must be wider than one date cell", bounds.width > width / 7f * 2)
@@ -225,6 +262,7 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(firstDay.plusDays(1), selected) }
         screenshot("month-spanning", dark, width, height, fontScale)
         compose.onNodeWithText("Week", useUnmergedTree = true).performClick()
+        assertCenteredTitle()
         compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()
             .assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(trip, clicked) }

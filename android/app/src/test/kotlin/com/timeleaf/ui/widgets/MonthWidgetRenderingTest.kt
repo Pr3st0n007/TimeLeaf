@@ -103,8 +103,12 @@ class MonthWidgetRenderingTest {
         val compactGrid = compact.findViewById<LinearLayout>(R.id.widget_month_grid)
         for (weekIndex in 0 until compactGrid.childCount) {
             val week = compactGrid.getChildAt(weekIndex)
+            val dateRow = week.findViewById<LinearLayout>(R.id.widget_week_row)
+            for (dayIndex in 0 until dateRow.childCount) {
+                val number = dateRow.getChildAt(dayIndex).findViewById<TextView>(R.id.widget_day_number)
+                assertEquals("Dates stay start-aligned with or without events", 0, number.left)
+            }
             if (week.findViewById<View>(R.id.widget_week_spans).visibility == View.VISIBLE) {
-                val dateRow = week.findViewById<LinearLayout>(R.id.widget_week_row)
                 val number = dateRow.getChildAt(0).findViewById<TextView>(R.id.widget_day_number)
                 assertTrue("Date numbers must fit above spanning bars", dateRow.height >= number.height)
             }

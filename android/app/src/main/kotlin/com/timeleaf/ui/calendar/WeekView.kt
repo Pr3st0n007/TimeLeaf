@@ -303,7 +303,7 @@ private fun WeekPage(
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    horizontalAlignment = Alignment.Start,
                 ) {
                     Text(
                         day.dayOfWeek
@@ -605,14 +605,18 @@ private fun DayColumn(
                             .clickable { onEventClick(item.event) }
                             .semantics { contentDescription = item.event.title }
                             .padding(horizontal = 4.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 item.event.title.ifBlank { "(no title)" },
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
+                                maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             val durationMin = item.endMinutes - item.startMinutes
