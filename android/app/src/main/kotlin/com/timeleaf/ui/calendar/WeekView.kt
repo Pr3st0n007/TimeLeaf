@@ -1,11 +1,12 @@
 package com.timeleaf.ui.calendar
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -31,10 +32,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,7 +64,6 @@ private val TIME_GUTTER_WIDTH_DP = 44.dp
 private val ALL_DAY_ROW_HEIGHT_DP = 22.dp
 private const val ALL_DAY_MAX_ROWS = 3
 private const val MINUTES_PER_DAY = 24 * 60
-private val TASK_CHIP_COLOR = Color(0xFF6B7280)
 
 // Anchor Monday: 1969-12-29 is a Monday close to the epoch. Weeks before this
 // give negative indices, which is exactly what we want for a bidirectional pager.
@@ -273,7 +277,7 @@ private fun WeekPage(
     val today = remember { LocalDate.now() }
     val configuration = LocalConfiguration.current
     val locale = remember(configuration) { configuration.locales.get(0) ?: Locale.getDefault() }
-    val outline = MaterialTheme.colorScheme.outlineVariant
+    val outline = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val onSurface = MaterialTheme.colorScheme.onSurface
     val accent = MaterialTheme.colorScheme.primary
@@ -283,7 +287,8 @@ private fun WeekPage(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp),
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
@@ -314,7 +319,7 @@ private fun WeekPage(
                             day.dayOfMonth.toString(),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isToday) Color.White else onSurface,
+                            color = if (isToday) MaterialTheme.colorScheme.onPrimary else onSurface,
                         )
                     }
                 }
@@ -405,18 +410,19 @@ private fun AllDayStrip(
                             .fillMaxWidth()
                             .height(ALL_DAY_ROW_HEIGHT_DP)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(color.copy(alpha = 0.85f))
-                            .pointerInput(ev.id) {
-                                detectTapGestures(onTap = { onEventClick(ev) })
-                            }
+                            .background(color.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.surface))
+                            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                            .clickable { onEventClick(ev) }
+                            .semantics { contentDescription = ev.title }
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(
                             ev.title.ifBlank { "(no title)" },
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -426,18 +432,18 @@ private fun AllDayStrip(
                             .fillMaxWidth()
                             .height(ALL_DAY_ROW_HEIGHT_DP)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(TASK_CHIP_COLOR)
-                            .pointerInput(task.id) {
-                                detectTapGestures(onTap = { onTaskClick(task) })
-                            }
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { onTaskClick(task) }
+                            .semantics { contentDescription = task.title }
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(
                             "\u2611 ${task.title}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -537,7 +543,8 @@ private fun DayColumn(
 
     Box(
         modifier = modifier
-            .background(MaterialTheme.colorScheme.surface)
+            .background(if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.035f)
+                .compositeOver(MaterialTheme.colorScheme.surface) else MaterialTheme.colorScheme.surface)
             .pointerInput(day) {
                 detectTapGestures(
                     onLongPress = { offset ->
@@ -592,19 +599,20 @@ private fun DayColumn(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(color.copy(alpha = 0.85f))
-                            .pointerInput(item.event.id) {
-                                detectTapGestures(onTap = { onEventClick(item.event) })
-                            }
+                            .background(color.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surface))
+                            .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                            .clickable { onEventClick(item.event) }
+                            .semantics { contentDescription = item.event.title }
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                     ) {
                         Column {
                             Text(
                                 item.event.title.ifBlank { "(no title)" },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             val durationMin = item.endMinutes - item.startMinutes
                             if (durationMin >= 45) {
@@ -612,7 +620,7 @@ private fun DayColumn(
                                 Text(
                                     start.format(DateTimeFormatter.ofPattern("HH:mm")),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.9f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                 )
                             }

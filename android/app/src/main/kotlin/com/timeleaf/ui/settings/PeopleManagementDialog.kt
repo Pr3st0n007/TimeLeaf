@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
@@ -32,10 +33,14 @@ internal fun <Value> ApiResponse<Value>.requiredData(): Value {
 @Composable
 internal fun SettingChoice(label: String, value: String, choices: List<Pair<String, String>>, enabled: Boolean = true, onChange: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Column {
-        Text(label, style = MaterialTheme.typography.labelMedium)
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box {
-            TextButton(enabled = enabled, onClick = { expanded = true }) { Text(choices.firstOrNull { it.first == value }?.second ?: "Select") }
+            OutlinedButton(enabled = enabled, onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
+                Text(choices.firstOrNull { it.first == value }?.second ?: "Select", modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+            }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 choices.forEach { (id, name) -> DropdownMenuItem(enabled = enabled, text = { Text(name) }, onClick = { expanded = false; onChange(id) }) }
             }
@@ -152,7 +157,7 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
     Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-                TopAppBar(title = { Text("Management") }, navigationIcon = {
+                TopAppBar(title = { Text("People and calendars") }, navigationIcon = {
                     IconButton(enabled = !busy, onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close management") }
                 })
                 PrimaryTabRow(selectedTabIndex = tab) {

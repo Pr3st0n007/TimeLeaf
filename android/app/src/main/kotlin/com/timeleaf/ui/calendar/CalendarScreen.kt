@@ -23,6 +23,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.*
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.format.TextStyle as DateTextStyle
 import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
@@ -232,27 +236,28 @@ fun CalendarScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+            Column {
             TopAppBar(
                 title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { showViewModePicker = true }
+                    Column(
+                        modifier = Modifier.clickable(onClickLabel = "Choose calendar view", role = Role.Button) { showViewModePicker = true }
                     ) {
                         Text(
-                            when (viewMode) {
-                                ViewMode.MONTH -> selectedDate.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
-                                ViewMode.WEEK -> "Week ${selectedDate.format(DateTimeFormatter.ofPattern("w, MMM yyyy"))}"
-                                ViewMode.DAY -> selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy"))
-                            },
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                            selectedDate.format(DateTimeFormatter.ofPattern("MMMM")),
+                            style = MaterialTheme.typography.headlineSmall,
                             maxLines = 1,
-                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Icon(
-                            Icons.Default.ArrowDropDown,
-                            contentDescription = "Select calendar",
-                            modifier = Modifier.padding(start = 4.dp)
+                        Text(
+                            when (viewMode) {
+                                ViewMode.MONTH -> selectedDate.format(DateTimeFormatter.ofPattern("yyyy"))
+                                ViewMode.WEEK -> "Week ${selectedDate.format(DateTimeFormatter.ofPattern("w · yyyy"))}"
+                                ViewMode.DAY -> selectedDate.format(DateTimeFormatter.ofPattern("EEEE, d · yyyy"))
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -283,12 +288,28 @@ fun CalendarScreen(
                     IconButton(onClick = { showSearch = true }) {
                         Icon(Icons.Default.Search, contentDescription = "Search events")
                     }
-                    IconButton(onClick = { showViewModePicker = true }) {
-                        Icon(Icons.Default.ViewWeek, contentDescription = "View mode")
-                    }
                 },
                 windowInsets = WindowInsets(0, 0, 0, 0),
             )
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    ViewMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = viewMode == mode,
+                            onClick = { viewMode = mode },
+                            shape = SegmentedButtonDefaults.itemShape(index, ViewMode.entries.size),
+                            label = {
+                                Text(when (mode) {
+                                    ViewMode.MONTH -> "Month"
+                                    ViewMode.WEEK -> "Week"
+                                    ViewMode.DAY -> "Day"
+                                })
+                            },
+                        )
+                    }
+                }
+            }
         },
         floatingActionButton = {
             FloatingActionButton(
@@ -307,17 +328,27 @@ fun CalendarScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (people.isNotEmpty()) Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("People", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 people.forEach { person ->
                     FilterChip(selected = person.id in selectedPeople, onClick = {
                         personEvents = emptyList()
                         selectedPeople = if (person.id in selectedPeople) selectedPeople - person.id else selectedPeople + person.id
-                    }, label = { Text(person.display_name) })
+                    }, label = { Text(person.display_name, maxLines = 1) },
+                        leadingIcon = {
+                            Icon(if (person.id in selectedPeople) Icons.Default.Check else Icons.Default.PersonOutline,
+                                contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                    )
                 }
             }
-            if (selectedPeople.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selectedPeople.isNotEmpty()) Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = matchAllPeople, onCheckedChange = { matchAllPeople = it; personEvents = emptyList() })
-                Text("All selected people")
+                Text("All selected people", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = { selectedPeople = emptySet() }) { Text("Calendars") }
             }
             peopleError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
@@ -335,6 +366,7 @@ fun CalendarScreen(
                     },
                 )
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             when (viewMode) {
                 ViewMode.MONTH -> {
                     // TimeTree-style month pager: swipe horizontally between months.
@@ -619,10 +651,11 @@ private fun CalendarFilterRow(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Text("Calendars", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         calendars.forEach { cal ->
             val color = parseHexColor(cal.color, fallbackColor)
             val visible = cal.id !in hiddenIds
@@ -671,12 +704,12 @@ fun MonthView(
     modifier: Modifier = Modifier,
 ) {
     val zone = remember { ZoneId.systemDefault() }
-    val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val today = LocalDate.now()
 
     Column(modifier = modifier.fillMaxSize()) {
         // Weekday headers (locale-aware, starting Monday).
-        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Text(
                 "Wk",
                 modifier = Modifier.width(28.dp),
@@ -776,7 +809,9 @@ private fun MonthDayCell(
 
     BoxWithConstraints(
         modifier = modifier
+            .background(if (inMonth) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onClick)
+            .semantics { contentDescription = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) }
             .padding(horizontal = 1.5.dp, vertical = 2.dp),
     ) {
         val itemCount = events.size + tasks.size
@@ -789,7 +824,7 @@ private fun MonthDayCell(
             } else {
                 0.dp
             }
-            val contentHeight = if (itemCount > 0) 22.dp else 20.dp
+            val contentHeight = if (itemCount > 0) 26.dp else 24.dp
             contentHeight + chipHeight + chipSpacing + overflowHeight <= maxHeight
         }
         val visibleEvents = events.take(visibleCount)
@@ -799,7 +834,7 @@ private fun MonthDayCell(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(20.dp)
+                    .size(24.dp)
                     .clip(CircleShape)
                     .background(
                         if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent
@@ -892,35 +927,28 @@ private fun DayEventsSheet(
                     )
                     Text(
                         date.format(DateTimeFormatter.ofPattern("MMMM d, yyyy")),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
                 FilledIconButton(onClick = onAddEvent) {
                     Icon(Icons.Default.Add, contentDescription = "Add event on this day")
                 }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Close day agenda")
+                }
             }
             Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             if (events.isEmpty() && tasks.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "No events or tasks",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
+                EmptyDayAgenda("No events or tasks")
             } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 420.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     items(events) { event ->
                         EventCard(
@@ -940,6 +968,20 @@ private fun DayEventsSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EmptyDayAgenda(label: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Default.EventAvailable, contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
     }
 }
 
@@ -993,23 +1035,17 @@ fun DayView(
     
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
+        item {
+            Text(currentDate.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(bottom = 12.dp))
+        }
         if (dayEvents.isEmpty() && dayTasks.isEmpty()) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "No events or tasks on this day",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                }
+                EmptyDayAgenda("No events or tasks on this day")
             }
         } else {
             items(dayEvents) { event ->
@@ -1037,10 +1073,11 @@ private fun CalendarTaskCard(task: Task, onClick: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        shape = MaterialTheme.shapes.small,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -1075,12 +1112,26 @@ fun EventCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = MaterialTheme.shapes.small,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Column(modifier = Modifier.width(64.dp).padding(end = 8.dp)) {
+                Text(
+                    if (event.allDay) stringResource(R.string.event_all_day)
+                    else event.startAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (!event.allDay) Text(
+                    event.endAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Box(
                 modifier = Modifier
                     .width(4.dp)
@@ -1097,16 +1148,11 @@ fun EventCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                Text(
-                    eventTimeLabel(event, ZoneId.systemDefault(), stringResource(R.string.event_all_day)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 calendarName?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.labelSmall,
-                        color = accentColor,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 event.location?.let {

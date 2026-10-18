@@ -1,19 +1,29 @@
 package com.timeleaf.ui.auth
 
 import android.util.Log
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
@@ -40,6 +50,7 @@ fun LoginScreen(navController: NavController) {
 
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
 
@@ -58,26 +69,32 @@ fun LoginScreen(navController: NavController) {
     }
 
     Scaffold { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(24.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .imePadding(),
+            contentAlignment = Alignment.TopCenter,
         ) {
+            Column(
+                modifier = Modifier.widthIn(max = 440.dp).fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.TopEnd,
             ) {
                 Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
-                    IconButton(onClick = { serverMenuOpen = true }) {
+                    TextButton(onClick = { serverMenuOpen = true }) {
                         Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = "Server wechseln",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
                         )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Server wechseln")
                     }
                     DropdownMenu(
                         expanded = serverMenuOpen,
@@ -101,15 +118,15 @@ fun LoginScreen(navController: NavController) {
                 }
             }
 
+            Spacer(Modifier.height(16.dp))
+            AuthBrand()
+            Spacer(modifier = Modifier.height(32.dp))
+            Text("Anmelden", style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() })
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                "🌿 TimeLeaf",
-                style = MaterialTheme.typography.displayMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Anmeldung bei $currentServerLabel",
-                style = MaterialTheme.typography.titleMedium,
+                text = currentServerLabel,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(32.dp))
@@ -120,21 +137,35 @@ fun LoginScreen(navController: NavController) {
                 label = { Text("Benutzername oder E-Mail") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                shape = MaterialTheme.shapes.small,
             )
             Spacer(modifier = Modifier.height(12.dp))
 
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it; error = null },
-                label = { Text("Password") },
-                visualTransformation = PasswordVisualTransformation(),
+                label = { Text("Passwort") },
+                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Icon(
+                            if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (passwordVisible) "Passwort verbergen" else "Passwort anzeigen",
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
 
             if (error != null) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(error!!, color = MaterialTheme.colorScheme.error)
+                Text(error!!, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -215,10 +246,16 @@ fun LoginScreen(navController: NavController) {
                         }
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 enabled = !loading,
+                shape = MaterialTheme.shapes.small,
             ) {
-                Text(if (loading) "Signing in..." else "Sign In")
+                if (loading) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary)
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(if (loading) "Anmeldung läuft..." else "Anmelden")
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -236,7 +273,8 @@ fun LoginScreen(navController: NavController) {
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Don't have an account? Create one")
+                Text("Konto erstellen")
+            }
             }
         }
     }
@@ -249,7 +287,8 @@ fun LoginScreen(navController: NavController) {
             },
             title = { Text("Server wechseln") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Aktuell: $currentServerLabel",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -264,6 +303,7 @@ fun LoginScreen(navController: NavController) {
                         supportingText = { Text("Beispiel: http://timeleaf.home.local:3000") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     )
                     if (serverDialogError != null) {
                         Text(
@@ -318,6 +358,24 @@ fun LoginScreen(navController: NavController) {
                 }
             },
         )
+    }
+}
+
+@Composable
+internal fun AuthBrand() {
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(
+            modifier = Modifier.size(44.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("T", style = MaterialTheme.typography.displayLarge.copy(fontSize = 30.sp),
+                color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Text("TimeLeaf", modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.displayLarge.copy(fontSize = 38.sp),
+            color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

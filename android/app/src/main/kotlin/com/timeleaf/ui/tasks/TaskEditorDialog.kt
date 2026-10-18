@@ -7,6 +7,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -178,20 +185,39 @@ fun TaskEditorDialog(
         modifier = Modifier
             .padding(16.dp)
             .fillMaxHeight(0.95f),
-        title = { Text(stringResource(if (isEdit) R.string.tasks_edit else R.string.tasks_new)) },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium,
+        title = {
+            Text(
+                stringResource(if (isEdit) R.string.tasks_edit else R.string.tasks_new),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        },
         text = {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item { loadError?.let { Text(it, color = MaterialTheme.colorScheme.error) } }
+                item {
+                    loadError?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.errorContainer, MaterialTheme.shapes.small)
+                                .padding(12.dp),
+                        )
+                    }
+                }
 
                 item {
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
                         label = { Text(stringResource(R.string.tasks_field_title)) },
-                        singleLine = true,
+                        textStyle = MaterialTheme.typography.titleLarge,
+                        maxLines = 3,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -204,6 +230,11 @@ fun TaskEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
                     )
+                }
+
+                item {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Text("Organization", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 }
 
                 item {
@@ -304,6 +335,11 @@ fun TaskEditorDialog(
                 }
 
                 item {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Text("Schedule", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                }
+
+                item {
                     Text(stringResource(R.string.tasks_field_due_date), style = MaterialTheme.typography.labelMedium)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -311,12 +347,15 @@ fun TaskEditorDialog(
                     ) {
                         OutlinedButton(
                             onClick = { showDate(dueDate ?: LocalDate.now()) { dueDate = it } },
+                            modifier = Modifier.weight(1f),
                         ) {
-                            Text(dueDate?.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")) ?: "—")
+                            Icon(Icons.Default.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(dueDate?.format(dateFmt) ?: stringResource(R.string.tasks_field_due_date), maxLines = 2)
                         }
-                        if (dueDate != null) {
-                            TextButton(onClick = { dueDate = null }) {
-                                Text(stringResource(R.string.tasks_field_due_date_clear))
+                        if (dueDate != null && !repeatEnabled) {
+                            IconButton(onClick = { dueDate = null }) {
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.tasks_field_due_date_clear))
                             }
                         }
                     }
@@ -387,10 +426,12 @@ fun TaskEditorDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(stringResource(R.string.tasks_field_repeat), style = MaterialTheme.typography.labelMedium)
-                            Checkbox(
+                            Switch(
                                 checked = repeatEnabled,
+                                modifier = Modifier.semantics { contentDescription = "Repeat task" },
                                 onCheckedChange = {
                                     repeatEnabled = it
+                                    if (it && dueDate == null) dueDate = LocalDate.now()
                                     if (it && recurrenceValue == null) showRecurrenceDialog = true
                                 }
                             )
@@ -409,9 +450,10 @@ fun TaskEditorDialog(
                 // STEP 21: Subtasks UI (edit mode only)
                 if (isEdit && existingTask?.id != null) {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                             Column(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 val doneCnt = subtasks.count { it.isDone }
@@ -428,6 +470,7 @@ fun TaskEditorDialog(
                                     ) {
                                         Checkbox(
                                             checked = subtask.isDone,
+                                            modifier = Modifier.semantics { contentDescription = subtask.title },
                                             onCheckedChange = {
                                                 scope.launch {
                                                     subtaskRepository.toggleDone(subtask)
@@ -447,9 +490,9 @@ fun TaskEditorDialog(
                                                     subtaskRepository.deleteSubtask(subtask)
                                                 }
                                             },
-                                            modifier = Modifier.size(24.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
-                                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete subtask: ${subtask.title}", modifier = Modifier.size(20.dp))
                                         }
                                     }
                                 }
@@ -466,7 +509,8 @@ fun TaskEditorDialog(
                                         modifier = Modifier.weight(1f),
                                         singleLine = true,
                                     )
-                                    Button(
+                                    FilledIconButton(
+                                        enabled = newSubtaskTitle.isNotBlank(),
                                         onClick = {
                                             if (newSubtaskTitle.isNotBlank() && existingTask.id != null) {
                                                 scope.launch {
@@ -481,7 +525,7 @@ fun TaskEditorDialog(
                                         },
                                         modifier = Modifier.size(48.dp)
                                     ) {
-                                        Text("+")
+                                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.tasks_field_add_subtask))
                                     }
                                 }
                             }
@@ -492,9 +536,10 @@ fun TaskEditorDialog(
                 // STEP 22: Task comments UI (edit mode only)
                 if (isEdit && existingTask?.id != null) {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                             Column(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
@@ -502,15 +547,21 @@ fun TaskEditorDialog(
                                     style = MaterialTheme.typography.titleSmall
                                 )
 
+                                if (commentsState.value.isLoading) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                                commentsState.value.error?.let { error ->
+                                    Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                                    TextButton(onClick = { commentsViewModel.loadComments(existingTask.id) }) {
+                                        Text("Retry")
+                                    }
+                                }
+
                                 commentsState.value.comments.forEach { comment ->
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(
-                                                MaterialTheme.colorScheme.surfaceVariant,
-                                                shape = MaterialTheme.shapes.small
-                                            )
-                                            .padding(8.dp),
+                                            .padding(vertical = 8.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Row(
@@ -536,17 +587,17 @@ fun TaskEditorDialog(
                                                             editingCommentId = comment.id
                                                             editingCommentBody = comment.body
                                                         },
-                                                        modifier = Modifier.size(24.dp)
+                                                        modifier = Modifier.size(48.dp)
                                                     ) {
-                                                        Text("✏️", modifier = Modifier.size(18.dp))
+                                                        Icon(Icons.Default.Edit, contentDescription = "Edit comment", modifier = Modifier.size(20.dp))
                                                     }
                                                     IconButton(
                                                         onClick = {
                                                             commentsViewModel.deleteComment(existingTask.id, comment.id)
                                                         },
-                                                        modifier = Modifier.size(24.dp)
+                                                        modifier = Modifier.size(48.dp)
                                                     ) {
-                                                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        Icon(Icons.Default.Delete, contentDescription = "Delete comment", modifier = Modifier.size(20.dp))
                                                     }
                                                 }
                                             }
@@ -564,7 +615,7 @@ fun TaskEditorDialog(
                                                     commentsViewModel.editComment(existingTask.id, comment.id, editingCommentBody)
                                                     editingCommentId = null
                                                     editingCommentBody = ""
-                                                }, modifier = Modifier.weight(1f)) {
+                                                }, enabled = editingCommentBody.isNotBlank(), modifier = Modifier.weight(1f)) {
                                                     Text(stringResource(R.string.tasks_field_save))
                                                 }
                                                 TextButton(onClick = {
@@ -575,7 +626,7 @@ fun TaskEditorDialog(
                                                 }
                                             }
                                         } else {
-                                            Text(comment.body, style = MaterialTheme.typography.bodySmall)
+                                            Text(comment.body, style = MaterialTheme.typography.bodyMedium)
                                         }
                                     }
                                 }
@@ -588,6 +639,7 @@ fun TaskEditorDialog(
                                     minLines = 2,
                                 )
                                 Button(
+                                    enabled = newCommentBody.isNotBlank() && !commentsState.value.isLoading,
                                     onClick = {
                                         commentsViewModel.postComment(existingTask.id, newCommentBody) {
                                             newCommentBody = ""
@@ -595,6 +647,8 @@ fun TaskEditorDialog(
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
+                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
                                     Text(stringResource(R.string.tasks_field_post))
                                 }
                             }
@@ -615,7 +669,7 @@ fun TaskEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = selectedCalendar != null && title.isNotBlank() && (!repeatEnabled || (dueDate != null && recurrenceValue != null)),
                 onClick = {
                     if (existingTask?.recurrenceRule != null && status != TaskStatus.DONE) {

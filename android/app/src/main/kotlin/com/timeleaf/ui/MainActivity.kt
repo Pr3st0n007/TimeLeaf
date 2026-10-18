@@ -13,10 +13,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.StickyNote2
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -331,68 +336,49 @@ fun BottomNavigationBar(
     navController: NavController,
     currentRoute: String?,
 ) {
+    val selectedRoute = when {
+        currentRoute?.startsWith("settings") == true || currentRoute?.startsWith("calendar_detail/") == true -> Screen.Settings.route
+        currentRoute?.startsWith("calendar") == true || currentRoute?.startsWith("event") == true -> Screen.Calendar.route
+        else -> currentRoute
+    }
+    val destinations = listOf(
+        Triple(Screen.Calendar, "Calendar", if (selectedRoute == Screen.Calendar.route) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth),
+        Triple(Screen.Tasks, "Tasks", if (selectedRoute == Screen.Tasks.route) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle),
+        Triple(Screen.Keep, "Notes", Icons.AutoMirrored.Filled.StickyNote2),
+        Triple(Screen.Notifications, "Inbox", if (selectedRoute == Screen.Notifications.route) Icons.Filled.Notifications else Icons.Outlined.Notifications),
+        Triple(Screen.Settings, "Settings", if (selectedRoute == Screen.Settings.route) Icons.Filled.Settings else Icons.Outlined.Settings),
+    )
+    Column {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     NavigationBar(
         containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 8.dp,
+        tonalElevation = 0.dp,
     ) {
+        destinations.forEach { (screen, label, icon) ->
         NavigationBarItem(
-            selected = currentRoute == Screen.Calendar.route,
-            onClick = { navController.navigate(Screen.Calendar.route) { launchSingleTop = true } },
-            icon = { Icon(Icons.Default.CalendarMonth, contentDescription = "Calendar") },
-            label = { Text("Calendar") },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.primary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-            ),
-        )
-        NavigationBarItem(
-            selected = currentRoute == Screen.Tasks.route,
-            onClick = { navController.navigate(Screen.Tasks.route) { launchSingleTop = true } },
-            icon = { Icon(Icons.Default.CheckCircle, contentDescription = "Tasks") },
-            label = { Text("Tasks") },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.primary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-            ),
-        )
-        NavigationBarItem(
-            selected = currentRoute == Screen.Keep.route,
-            onClick = { navController.navigate(Screen.Keep.route) { launchSingleTop = true } },
-            icon = { Icon(Icons.AutoMirrored.Filled.StickyNote2, contentDescription = "Keep") },
-            label = { Text("Keep") },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.primary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-            ),
-        )
-        NavigationBarItem(
-            selected = currentRoute == Screen.Notifications.route,
-            onClick = { navController.navigate(Screen.Notifications.route) { launchSingleTop = true } },
-            icon = {
-                BadgedBox(badge = { /* unread count badge handled in NotificationsScreen */ }) {
-                    Icon(Icons.Default.Notifications, contentDescription = "Notifications")
+            selected = selectedRoute == screen.route,
+            onClick = {
+                if (currentRoute != screen.route) {
+                    navController.navigate(screen.route) {
+                        popUpTo(Screen.Calendar.route) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
                 }
             },
-            label = { Text("Notifications") },
+            icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
+            label = {
+                Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = MaterialTheme.colorScheme.primary,
                 selectedTextColor = MaterialTheme.colorScheme.primary,
                 indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         )
-        NavigationBarItem(
-            selected = currentRoute == Screen.Settings.route,
-            onClick = { navController.navigate(Screen.Settings.route) { launchSingleTop = true } },
-            icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
-            label = { Text("Settings") },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.primary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-            ),
-        )
+        }
+    }
     }
 }

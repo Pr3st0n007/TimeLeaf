@@ -1,17 +1,18 @@
 package com.timeleaf.ui.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,7 +23,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewModelScope
@@ -173,7 +173,7 @@ fun CalendarsScreen(navController: NavController) {
                 title = { Text(stringResource(R.string.calendars_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
-                        Text(stringResource(R.string.common_back), color = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -192,7 +192,7 @@ fun CalendarsScreen(navController: NavController) {
                     if (state.pendingInvites.isNotEmpty()) {
                         BadgedBox(
                             badge = {
-                                Badge(containerColor = TimeTreeOrange) {
+                                Badge(containerColor = MaterialTheme.colorScheme.tertiary) {
                                     Text(state.pendingInvites.size.toString())
                                 }
                             },
@@ -227,43 +227,43 @@ fun CalendarsScreen(navController: NavController) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
-                        ElevatedCard(
-                            colors = CardDefaults.elevatedCardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            ),
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Column(modifier = Modifier.padding(18.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = stringResource(R.string.calendars_manage_title),
+                                    text = stringResource(R.string.calendars_list_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = stringResource(R.string.calendars_manage_subtitle),
+                                    text = "${state.calendars.size} calendars",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Spacer(Modifier.height(16.dp))
-                                Button(onClick = { showCreateDialog = true }) {
-                                    Icon(
-                                        Icons.Default.Add,
-                                        contentDescription = null,
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.calendars_create_action))
-                                }
+                            }
+                            FilledTonalButton(onClick = { showCreateDialog = true }) {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.calendars_create_action))
                             }
                         }
                     }
 
                     if (state.error != null) {
                         item {
-                            AssistChip(
-                                onClick = { vm.refresh() },
-                                label = { Text(state.error ?: "") },
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = { vm.refresh() }) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Retry")
+                                }
+                            }
                         }
                     }
 
@@ -271,14 +271,6 @@ fun CalendarsScreen(navController: NavController) {
                         item {
                             Text(
                                 stringResource(R.string.calendars_empty),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        item {
-                            Text(
-                                text = stringResource(R.string.calendars_list_title),
-                                style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -353,21 +345,20 @@ private fun CalendarRow(
 ) {
     val color = runCatching { Color(android.graphics.Color.parseColor(calendar.color)) }
         .getOrDefault(MaterialTheme.colorScheme.primary)
-    ElevatedCard(
+    Surface(
         onClick = onClick,
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-        ),
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.small,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(16.dp)
+                    .width(4.dp).height(40.dp)
                     .clip(CircleShape)
                     .background(color),
             )
@@ -377,37 +368,32 @@ private fun CalendarRow(
                     calendar.name,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 17.sp,
+                    style = MaterialTheme.typography.titleSmall,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = calendar.description?.takeIf { it.isNotBlank() }
                         ?: stringResource(R.string.calendars_no_description),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AssistChip(
-                        onClick = onClick,
-                        label = {
-                            Text(
-                                stringResource(
-                                    if (calendar.is_default) R.string.calendars_label_default
-                                    else R.string.calendars_label_custom,
-                                ),
-                            )
-                        },
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        stringResource(
+                            if (calendar.is_default) R.string.calendars_label_default
+                            else R.string.calendars_label_custom,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (hasPendingInvite) {
-                        Spacer(Modifier.width(8.dp))
-                        AssistChip(
-                            onClick = onClick,
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = TimeTreeOrange.copy(alpha = 0.18f),
-                                labelColor = TimeTreeOrange,
-                            ),
-                            label = { Text(stringResource(R.string.calendars_label_invites)) },
+                        Text(
+                            stringResource(R.string.calendars_label_invites),
+                            color = MaterialTheme.colorScheme.tertiary,
+                            style = MaterialTheme.typography.labelSmall,
                         )
                     }
                 }
@@ -417,7 +403,7 @@ private fun CalendarRow(
                 IconButton(onClick = onDelete) {
                     Icon(
                         Icons.Default.DeleteOutline,
-                        contentDescription = stringResource(R.string.calendars_delete_action),
+                        contentDescription = stringResource(R.string.calendars_delete_action) + ": " + calendar.name,
                         tint = MaterialTheme.colorScheme.error,
                     )
                 }

@@ -1,0 +1,330 @@
+package com.timeleaf.ui.design
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.timeleaf.R
+import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.domain.model.Task
+import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.domain.model.TaskPriority
+import com.timeleaf.domain.model.TaskStatus
+import com.timeleaf.ui.BottomNavigationBar
+import com.timeleaf.ui.Screen
+import com.timeleaf.ui.auth.LoginScreen
+import com.timeleaf.ui.calendar.MonthView
+import com.timeleaf.ui.tasks.TaskCard
+import com.timeleaf.ui.theme.TimeLeafTheme
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h800dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class DesignRenderingTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun setUp() {
+        mockkObject(SessionStore)
+        every { SessionStore.serverBaseUrl(any(), any()) } returns "https://example.invalid/"
+        compose.runOnUiThread {
+            val window = compose.activity.window
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            WindowInsetsControllerCompat(window, window.decorView)
+                .hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    @After
+    fun tearDown() {
+        unmockkObject(SessionStore)
+    }
+
+    @Test
+    fun compactLightLogin() = login(dark = false, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkLogin() = login(dark = true, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightLoginWithLargeText() = login(dark = false, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkLoginWithLargeText() = login(dark = true, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    fun compactLightTaskAndNavigation() = tasks(dark = false, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkTaskAndNavigation() = tasks(dark = true, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightTaskAndNavigationWithLargeText() = tasks(dark = false, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkTaskAndNavigationWithLargeText() = tasks(dark = true, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    fun compactLightCalendar() = calendar(dark = false, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkCalendar() = calendar(dark = true, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightCalendarWithLargeText() = calendar(dark = false, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkCalendarWithLargeText() = calendar(dark = true, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    fun tabSwitchingRestoresNestedSettingsAndKeepsBackStackBounded() {
+        lateinit var navigation: androidx.navigation.NavHostController
+        content(dark = false, fontScale = 1f) {
+            val controller = rememberNavController()
+            navigation = controller
+            val entry by controller.currentBackStackEntryAsState()
+            Scaffold(bottomBar = { BottomNavigationBar(controller, entry?.destination?.route) }) { padding ->
+                NavHost(controller, startDestination = Screen.Calendar.route, modifier = Modifier.padding(padding)) {
+                    composable(Screen.Calendar.route) { Text("Calendar content") }
+                    composable(Screen.Tasks.route) { Text("Task content") }
+                    composable(Screen.Settings.route) {
+                        TextButton(onClick = { controller.navigate(Screen.Profile.route) }) { Text("Open profile") }
+                    }
+                    composable(Screen.Profile.route) { Text("Profile content") }
+                }
+            }
+        }
+        compose.onNode(hasText("Settings") and hasClickAction()).performClick()
+        compose.onNodeWithText("Open profile").performClick()
+        compose.onNodeWithText("Profile content").assertIsDisplayed()
+        compose.onNode(hasText("Settings") and hasClickAction()).assertIsSelected()
+        compose.onNode(hasText("Tasks") and hasClickAction()).performClick()
+        compose.onNodeWithText("Task content").assertIsDisplayed()
+        compose.onNode(hasText("Settings") and hasClickAction()).performClick()
+        compose.onNodeWithText("Profile content").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(navigation.popBackStack()) }
+        compose.onNodeWithText("Open profile").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(navigation.popBackStack()) }
+        compose.onNodeWithText("Calendar content").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(Screen.Calendar.route, navigation.currentDestination?.route) }
+    }
+
+    private fun content(dark: Boolean, fontScale: Float, body: @Composable () -> Unit) {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                TimeLeafTheme(darkTheme = dark) {
+                    Surface(modifier = Modifier.fillMaxSize().testTag("design-root")) {
+                        body()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun login(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
+        content(dark, fontScale) {
+            LoginScreen(rememberNavController())
+        }
+        compose.onNodeWithText("Benutzername oder E-Mail").assertIsDisplayed()
+        compose.onNodeWithText("Passwort").assertIsDisplayed()
+        compose.onNodeWithText("Konto erstellen").performScrollTo()
+            .assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithContentDescription("Passwort anzeigen")
+            .performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Passwort verbergen")
+            .assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Passwort anzeigen").assertIsDisplayed()
+        screenshot("login", dark, width, height, fontScale)
+
+        compose.onNode(hasText("Anmelden") and hasClickAction())
+            .performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithText("Bitte Benutzername oder E-Mail und Passwort eingeben.")
+            .performScrollTo().assertIsDisplayed()
+        screenshot("login-validation", dark, width, height, fontScale)
+    }
+
+    private fun tasks(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
+        var edits = 0
+        content(dark, fontScale) {
+            var task by remember { mutableStateOf(sampleTask()) }
+            Scaffold(
+                bottomBar = { BottomNavigationBar(rememberNavController(), Screen.Tasks.route) },
+            ) { padding ->
+                Box(modifier = Modifier.padding(padding).padding(16.dp)) {
+                    TaskCard(
+                        task = task,
+                        onStatusChange = { task = task.copy(status = it) },
+                        onEdit = { edits += 1 },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Wochenplan").assertIsDisplayed()
+        compose.onNodeWithText("Essen gemeinsam planen").assertIsDisplayed()
+        val dueLabel = compose.activity.getString(R.string.tasks_due_prefix, "2026-10-20")
+        compose.onNodeWithText(dueLabel).assertIsDisplayed()
+        val editLabel = compose.activity.getString(R.string.tasks_edit)
+        val statusLabel = compose.activity.getString(R.string.tasks_field_status)
+        compose.onNodeWithContentDescription("$editLabel / $statusLabel: Wochenplan")
+            .assertIsDisplayed().performClick()
+        compose.onNodeWithText(editLabel).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("Edit must reach the caller", 1, edits) }
+
+        val checkbox = compose.onNode(
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox),
+        )
+        checkbox.assertIsOff()
+        for (label in listOf("Calendar", "Tasks", "Notes", "Inbox", "Settings")) {
+            val destination = compose.onNode(hasText(label) and hasClickAction())
+            destination.assertIsDisplayed().assertHasClickAction()
+            if (label == "Tasks") destination.assertIsSelected() else destination.assertIsNotSelected()
+        }
+        screenshot("task-navigation", dark, width, height, fontScale)
+        checkbox.performClick().assertIsOn()
+        screenshot("task-done-navigation", dark, width, height, fontScale)
+        checkbox.performClick().assertIsOff()
+    }
+
+    private fun calendar(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
+        val day = LocalDate.of(2026, 10, 20)
+        val start = day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        var selected: LocalDate? = null
+        content(dark, fontScale) {
+            Scaffold(bottomBar = { BottomNavigationBar(rememberNavController(), Screen.Calendar.route) }) { padding ->
+                MonthView(
+                    month = YearMonth.from(day),
+                    events = listOf(Event(
+                        id = "lunch", calendarId = "family", createdBy = "alex", title = "Team lunch",
+                        description = null, startAt = start, endAt = start.plusSeconds(3600),
+                        allDay = false, location = null, recurrenceRule = null,
+                        status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false,
+                    )),
+                    tasks = listOf(sampleTask()),
+                    calendarsById = emptyMap(),
+                    fallbackColor = MaterialTheme.colorScheme.primary,
+                    onDateClick = { selected = it },
+                    modifier = Modifier.padding(padding),
+                )
+            }
+        }
+        compose.onNodeWithText("Team lunch", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription(day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
+            .assertHasClickAction().performClick()
+        compose.runOnIdle { assertEquals("Day selection must preserve the absolute date", day, selected) }
+        screenshot("month-calendar", dark, width, height, fontScale)
+    }
+
+    private fun screenshot(surface: String, dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        compose.waitForIdle()
+        lateinit var bitmap: Bitmap
+        compose.runOnIdle {
+            val view = compose.activity.findViewById<View>(android.R.id.content)
+            bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+        }
+        assertEquals("Screenshot width", width, bitmap.width)
+        assertEquals("Screenshot height", height, bitmap.height)
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        assertTrue("Compose capture must be opaque", pixels.all { (it ushr 24) == 255 })
+        val background = pixels.first()
+        assertTrue(
+            "Compose capture must contain visible UI, not a blank surface",
+            pixels.count { it != background } > pixels.size / 100,
+        )
+        val theme = if (dark) "dark" else "light"
+        val output = File("build/reports/design/$surface-${width}x$height-$theme-font$fontScale.png")
+        assertTrue("Create screenshot directory", output.parentFile!!.let { it.isDirectory || it.mkdirs() })
+        output.outputStream().use { stream ->
+            assertTrue("Encode screenshot PNG", bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+        }
+    }
+
+    private fun sampleTask() = Task(
+        id = "design-task",
+        calendarId = "family",
+        createdBy = "alex",
+        assignedTo = "alex",
+        title = "Wochenplan",
+        description = "Essen gemeinsam planen",
+        priority = TaskPriority.MEDIUM,
+        dueDate = LocalDate.of(2026, 10, 20),
+        status = TaskStatus.OPEN,
+        version = 1,
+    )
+}

@@ -149,14 +149,5 @@ fun CalendarRemindersDialog(calendarId: String? = null, eventId: String? = null,
 
 @Composable
 private fun ReminderOption(label: String, value: String, choices: List<Pair<String, String>>, enabled: Boolean, onChange: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Column {
-        Text(label, style = MaterialTheme.typography.labelMedium)
-        Box {
-            OutlinedButton(onClick = { expanded = true }, enabled = enabled) { Text(choices.firstOrNull { it.first == value }?.second ?: value) }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                choices.forEach { (key, text) -> DropdownMenuItem(text = { Text(text) }, onClick = { expanded = false; onChange(key) }) }
-            }
-        }
-    }
+    SettingChoice(label, value, choices, enabled, onChange)
 }
