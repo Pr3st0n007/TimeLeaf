@@ -1,6 +1,8 @@
 package com.timeleaf.ui.settings
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -11,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.work.WorkManager
@@ -58,25 +61,25 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             // Profile header
-            Surface(modifier = Modifier.fillMaxWidth(), tonalElevation = 1.dp) {
+            Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.background) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
                 ) {
                     Surface(
-                        shape = MaterialTheme.shapes.extraLarge,
+                        shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
-                        Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.size(56.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 initials,
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         }
                     }
                     Spacer(modifier = Modifier.width(16.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(displayName, style = MaterialTheme.typography.titleLarge)
                         Text(
                             userEmail,
@@ -93,7 +96,7 @@ fun SettingsScreen(
                 SettingsItem(
                     icon = Icons.Default.Person,
                     title = "Profile",
-                    subtitle = "Display name, timezone",
+                    subtitle = "Account, defaults and security",
                     onClick = { navController.navigate(Screen.Profile.route) },
                 )
                 SettingsItem(
@@ -106,8 +109,8 @@ fun SettingsScreen(
             SettingsSection(title = "Calendars") {
                 SettingsItem(
                     icon = Icons.Default.CalendarMonth,
-                    title = "Manage Calendars",
-                    subtitle = "Create, rename, recolor",
+                    title = "Manage calendars",
+                    subtitle = "Calendars, members and invitations",
                     onClick = { navController.navigate(Screen.Calendars.route) },
                 )
             }
@@ -128,7 +131,7 @@ fun SettingsScreen(
             SettingsSection(title = "Advanced") {
                 SettingsItem(
                     icon = Icons.Default.Sync,
-                    title = "Sync Now",
+                    title = "Sync now",
                     subtitle = "Fetch latest changes from server",
                     onClick = {
                         WorkManager.getInstance(context).enqueue(
@@ -150,12 +153,11 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Button(
+            OutlinedButton(
                 onClick = { showLogoutDialog = true },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 48.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
                 ),
             ) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
@@ -180,14 +182,16 @@ fun SettingsScreen(
                     ThemeMode.entries.forEach { mode ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                                .selectable(selected = themeMode == mode, role = Role.RadioButton, onClick = {
+                                    onThemeModeChange(mode)
+                                    showThemeDialog = false
+                                })
+                                .padding(vertical = 8.dp),
                         ) {
                             RadioButton(
                                 selected = themeMode == mode,
-                                onClick = {
-                                    onThemeModeChange(mode)
-                                    showThemeDialog = false
-                                },
+                                onClick = null,
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
@@ -247,16 +251,14 @@ private fun SettingsSection(
     title: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column {
+    Column(modifier = Modifier.padding(bottom = 16.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         )
-        Surface(modifier = Modifier.fillMaxWidth(), tonalElevation = 1.dp) {
-            Column { content() }
-        }
+        Column { content() }
     }
 }
 
@@ -269,12 +271,16 @@ private fun SettingsItem(
 ) {
     Surface(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.heightIn(min = 72.dp).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                }
+            }
             Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge)
                 subtitle?.let {
                     Text(

@@ -383,6 +383,11 @@ export async function addAttendee(params: {
   return rows[0];
 }
 
+export async function removeAttendee(eventId: string, userId: string): Promise<void> {
+  const sql = getDb();
+  await sql`DELETE FROM event_attendees WHERE event_id = ${eventId} AND user_id = ${userId}`;
+}
+
 export async function updateAttendeeResponse(eventId: string, userId: string, responseStatus: string): Promise<DbEventAttendee | null> {
   const sql = getDb();
   const rows = await sql<DbEventAttendee[]>`

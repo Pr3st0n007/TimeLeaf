@@ -223,6 +223,19 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
+  fastify.delete<{ Params: { id: string; personId: string } }>("/api/v1/events/:id/attendees/:personId", async (request, reply) => {
+    const { id, personId } = z.object({ id: z.string().uuid(), personId: z.string().uuid() }).parse(request.params);
+    try {
+      const data = await service.removeEventAttendee(id, request.user.sub, personId);
+      const event = await service.getEvent(id, request.user.sub);
+      void broadcastEventUpdate(event.calendar_id, null);
+      return reply.send({ data, error: null });
+    } catch (err) {
+      if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
   fastify.patch<{ Params: { id: string } }>("/api/v1/events/:id/attendees/me", async (request, reply) => {
     const parsed = UpdateAttendeeResponseSchema.safeParse(request.body);
     if (!parsed.success) {

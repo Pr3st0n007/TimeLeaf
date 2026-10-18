@@ -2,6 +2,7 @@ import { RRule } from "rrule";
 import * as repo from "./notifications.repo.js";
 import { dispatchPushToUser } from "./ntfy.js";
 import { getEvent } from '../events/events.service.js';
+import { dispatchCalendarReminders } from './calendar-reminders.service.js';
 
 const DISPATCH_INTERVAL_MS = 30_000;
 const EVENT_REMINDER_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -53,6 +54,7 @@ export async function dispatchDueNotifications(): Promise<void> {
   if (dispatchInProgress) return;
   dispatchInProgress = true;
   try {
+    await dispatchCalendarReminders();
     const dueNotifications = await repo.listDueNotifications();
     for (const candidate of dueNotifications) {
       const notification = await repo.claimNotificationDelivery(candidate.id);

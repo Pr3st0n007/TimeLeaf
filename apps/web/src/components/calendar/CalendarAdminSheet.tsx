@@ -7,6 +7,7 @@ import { useI18n } from '@/lib/useI18n';
 import type { Visibility } from '@timeleaf/shared';
 import type { User } from '@timeleaf/shared';
 import { visibilityLabels } from '../settings/PeopleSettings';
+import { CalendarReminderSettings } from './CalendarReminderSettings';
 
 const USER_SEARCH_DEBOUNCE_MS = 250;
 
@@ -302,6 +303,8 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
               />
             </label>
           </div>
+
+          <CalendarReminderSettings calendarId={calendar.id} isOwner={isOwner} />
 
           {/* Members */}
           <div className="pt-2">

@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.map
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.google.gson.Gson
+import com.google.gson.JsonParser
 
 /** Domain model exposed to the UI layer. */
 data class Notification(
@@ -20,6 +22,10 @@ data class Notification(
     val readAt: Long?,
     val eventId: String?,
     val calendarId: String?,
+    val calendarReminder: Boolean = false,
+    val confirmedAt: Long? = null,
+    val nextReminderAt: Long? = null,
+    val occurrenceStart: Long? = null,
 ) {
     val isUnread: Boolean get() = readAt == null
 }
@@ -29,6 +35,7 @@ class NotificationRepository @Inject constructor(
     private val dao: NotificationDao,
     private val api: TimeLeafApi,
 ) {
+    private val gson = Gson()
     fun observeAll(): Flow<List<Notification>> =
         dao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
@@ -41,6 +48,7 @@ class NotificationRepository @Inject constructor(
      */
     suspend fun sync(): Int {
         val response = api.getNotifications()
+        check(response.error == null) { response.error?.message ?: "Notification sync failed" }
         val dtos = response.data ?: return 0
         dao.removeHiddenEventNotifications(dtos.map { it.id })
         if (dtos.isNotEmpty()) {
@@ -79,22 +87,39 @@ class NotificationRepository @Inject constructor(
         }
     }
 
-    private fun NotificationEntity.toDomain() = Notification(
-        id = id,
-        type = type,
-        title = title,
-        body = body,
-        createdAt = createdAt,
-        readAt = readAt,
-        eventId = eventId,
-        calendarId = calendarId,
-    )
+    suspend fun confirm(id: String) {
+        val response = api.confirmReminder(id)
+        check(response.error == null && response.data?.get("success") == true) { response.error?.message ?: "Confirmation failed" }
+        sync()
+    }
+
+    suspend fun snooze(id: String, until: Instant) {
+        val response = api.snoozeReminder(id, mapOf("until" to until.toString()))
+        check(response.error == null && response.data?.get("success") == true) { response.error?.message ?: "Snooze failed" }
+        sync()
+    }
+
+    private fun NotificationEntity.toDomain(): Notification {
+        val payload = runCatching { JsonParser.parseString(payloadJson).asJsonObject }.getOrNull()
+        fun timestamp(key: String): Long? = payload?.get(key)?.takeUnless { it.isJsonNull }?.asString?.let { parseInstantOrNull(it) }
+        return Notification(
+            id = id,
+            type = type,
+            title = title,
+            body = body,
+            createdAt = createdAt,
+            readAt = readAt,
+            eventId = eventId,
+            calendarId = calendarId,
+            calendarReminder = payload?.get("calendar_reminder")?.takeUnless { it.isJsonNull }?.asBoolean == true,
+            confirmedAt = timestamp("confirmed_at"),
+            nextReminderAt = timestamp("next_reminder_at"),
+            occurrenceStart = timestamp("occurrence_start"),
+        )
+    }
 
     private fun NotificationDto.toEntity(): NotificationEntity {
         val payloadMap = payload ?: emptyMap()
-        val payloadJson = payloadMap.entries.joinToString(
-            prefix = "{", postfix = "}", separator = ","
-        ) { (k, v) -> "\"$k\":\"${v?.toString()?.replace("\"", "\\\"")}\"" }
         val refType = reference_type
         val refId = reference_id
         val eventId = when (refType) { "event" -> refId; else -> null }
@@ -109,7 +134,7 @@ class NotificationRepository @Inject constructor(
             type = type,
             title = title,
             body = body,
-            payloadJson = payloadJson,
+            payloadJson = gson.toJson(payloadMap),
             readAt = read_at?.let { parseInstantOrNull(it) },
             createdAt = parseInstantOrNull(created_at) ?: System.currentTimeMillis(),
             eventId = eventId,

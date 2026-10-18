@@ -22,10 +22,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
@@ -37,7 +42,9 @@ import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.eventDetailRoute
 import com.timeleaf.ui.tasks.TaskEditorDialog
+import com.timeleaf.R
 import com.timeleaf.ui.uiDeps
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -45,8 +52,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.*
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.format.TextStyle as DateTextStyle
 import java.time.temporal.ChronoUnit
+import java.time.temporal.WeekFields
 import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,8 +92,8 @@ fun CalendarScreen(
 
     // Calendars observed from the local DB so events from every calendar can be
     // shown in their own colour. The DB is populated by the refresh effect below.
-    val calendars by deps.calendarDao().getAllCalendars()
-        .collectAsState(initial = emptyList())
+    val calendarFlow = remember(deps) { deps.calendarDao().getAllCalendars() }
+    val calendars by calendarFlow.collectAsState(initial = emptyList())
     val calendarsById = remember(calendars) { calendars.associateBy { it.id } }
 
     // Hidden calendar IDs (user-selected filter). Persisted across launches.
@@ -112,12 +121,12 @@ fun CalendarScreen(
     }
 
     var refreshTick by remember { mutableIntStateOf(0) }
-    val allEvents by deps.eventRepository()
-        .getEventsInRange(window.first, window.second)
-        .collectAsState(initial = emptyList())
-    val allTasks by deps.taskRepository()
-        .getAllTasks()
-        .collectAsState(initial = emptyList())
+    val eventFlow = remember(deps, window) {
+        deps.eventRepository().getEventsInRange(window.first, window.second)
+    }
+    val allEvents by eventFlow.collectAsState(initial = emptyList())
+    val taskFlow = remember(deps) { deps.taskRepository().getAllTasks() }
+    val allTasks by taskFlow.collectAsState(initial = emptyList())
 
     // Apply the user's calendar filter for display.
     val events = remember(allEvents, hiddenCalendarIds, selectedPeople, personEvents) {
@@ -125,15 +134,28 @@ fun CalendarScreen(
         else if (hiddenCalendarIds.isEmpty()) allEvents
         else allEvents.filter { it.calendarId !in hiddenCalendarIds }
     }
-    LaunchedEffect(window, refreshTick, selectedPeople, matchAllPeople, allEvents) {
+    LaunchedEffect(refreshTick) {
         try {
             val peopleResponse = deps.api().getPeople()
             check(peopleResponse.error == null) { peopleResponse.error?.message.orEmpty() }
             people = peopleResponse.data.orEmpty()
-            if (selectedPeople.isNotEmpty()) {
-                personEvents = deps.eventRepository().eventsForPeople(selectedPeople, window.first, window.second, if (matchAllPeople) "all" else "any")
-            }
             peopleError = null
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            peopleError = failure.message ?: "Could not load people"
+        }
+    }
+    LaunchedEffect(window, refreshTick, selectedPeople, matchAllPeople, allEvents) {
+        if (selectedPeople.isEmpty()) {
+            personEvents = emptyList()
+            return@LaunchedEffect
+        }
+        try {
+            personEvents = deps.eventRepository().eventsForPeople(selectedPeople, window.first, window.second, if (matchAllPeople) "all" else "any")
+            peopleError = null
+        } catch (failure: CancellationException) {
+            throw failure
         } catch (failure: Exception) {
             personEvents = emptyList()
             peopleError = failure.message ?: "Could not load people"
@@ -173,6 +195,8 @@ fun CalendarScreen(
                     deps.syncRepository().pullTasks(updatedAfter = null)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.e("CalendarScreen", "Failed to refresh events", e)
         }
@@ -210,24 +234,30 @@ fun CalendarScreen(
     val fallbackColor = MaterialTheme.colorScheme.primary
     
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+            Column {
             TopAppBar(
                 title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { showViewModePicker = true }
+                    Column(
+                        modifier = Modifier.clickable(onClickLabel = "Choose calendar view", role = Role.Button) { showViewModePicker = true }
                     ) {
                         Text(
-                            when (viewMode) {
-                                ViewMode.MONTH -> selectedDate.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
-                                ViewMode.WEEK -> "Week ${selectedDate.format(DateTimeFormatter.ofPattern("w, MMM yyyy"))}"
-                                ViewMode.DAY -> selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy"))
-                            }
+                            selectedDate.format(DateTimeFormatter.ofPattern("MMMM")),
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Icon(
-                            Icons.Default.ArrowDropDown,
-                            contentDescription = "Select calendar",
-                            modifier = Modifier.padding(start = 4.dp)
+                        Text(
+                            when (viewMode) {
+                                ViewMode.MONTH -> selectedDate.format(DateTimeFormatter.ofPattern("yyyy"))
+                                ViewMode.WEEK -> "Week ${selectedDate.format(DateTimeFormatter.ofPattern("w · yyyy"))}"
+                                ViewMode.DAY -> selectedDate.format(DateTimeFormatter.ofPattern("EEEE, d · yyyy"))
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -258,11 +288,28 @@ fun CalendarScreen(
                     IconButton(onClick = { showSearch = true }) {
                         Icon(Icons.Default.Search, contentDescription = "Search events")
                     }
-                    IconButton(onClick = { showViewModePicker = true }) {
-                        Icon(Icons.Default.ViewWeek, contentDescription = "View mode")
+                },
+                windowInsets = WindowInsets(0, 0, 0, 0),
+            )
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    ViewMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = viewMode == mode,
+                            onClick = { viewMode = mode },
+                            shape = SegmentedButtonDefaults.itemShape(index, ViewMode.entries.size),
+                            label = {
+                                Text(when (mode) {
+                                    ViewMode.MONTH -> "Month"
+                                    ViewMode.WEEK -> "Week"
+                                    ViewMode.DAY -> "Day"
+                                })
+                            },
+                        )
                     }
                 }
-            )
+            }
         },
         floatingActionButton = {
             FloatingActionButton(
@@ -281,17 +328,27 @@ fun CalendarScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (people.isNotEmpty()) Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("People", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 people.forEach { person ->
                     FilterChip(selected = person.id in selectedPeople, onClick = {
                         personEvents = emptyList()
                         selectedPeople = if (person.id in selectedPeople) selectedPeople - person.id else selectedPeople + person.id
-                    }, label = { Text(person.display_name) })
+                    }, label = { Text(person.display_name, maxLines = 1) },
+                        leadingIcon = {
+                            Icon(if (person.id in selectedPeople) Icons.Default.Check else Icons.Default.PersonOutline,
+                                contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                    )
                 }
             }
-            if (selectedPeople.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selectedPeople.isNotEmpty()) Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = matchAllPeople, onCheckedChange = { matchAllPeople = it; personEvents = emptyList() })
-                Text("All selected people")
+                Text("All selected people", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = { selectedPeople = emptySet() }) { Text("Calendars") }
             }
             peopleError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
@@ -309,6 +366,7 @@ fun CalendarScreen(
                     },
                 )
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             when (viewMode) {
                 ViewMode.MONTH -> {
                     // TimeTree-style month pager: swipe horizontally between months.
@@ -593,10 +651,11 @@ private fun CalendarFilterRow(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Text("Calendars", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         calendars.forEach { cal ->
             val color = parseHexColor(cal.color, fallbackColor)
             val visible = cal.id !in hiddenIds
@@ -645,12 +704,24 @@ fun MonthView(
     modifier: Modifier = Modifier,
 ) {
     val zone = remember { ZoneId.systemDefault() }
-    val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val today = LocalDate.now()
 
     Column(modifier = modifier.fillMaxSize()) {
         // Weekday headers (locale-aware, starting Monday).
-        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Text(
+                "Wk",
+                modifier = Modifier.width(28.dp),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            VerticalDivider(
+                thickness = 0.5.dp,
+                color = gridLine,
+                modifier = Modifier.height(16.dp),
+            )
             (0..6).forEach { offset ->
                 val dayOfWeek = DayOfWeek.MONDAY.plus(offset.toLong())
                 Text(
@@ -672,6 +743,23 @@ fun MonthView(
 
         for (week in 0 until weekCount) {
             Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                val weekStart = gridStart.plusDays((week * 7).toLong())
+                Box(
+                    modifier = Modifier.width(28.dp).fillMaxHeight(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Text(
+                        weekStart.get(WeekFields.ISO.weekOfWeekBasedYear()).toString(),
+                        modifier = Modifier.padding(top = 5.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                VerticalDivider(
+                    thickness = 0.5.dp,
+                    color = gridLine,
+                    modifier = Modifier.fillMaxHeight(),
+                )
                 for (dayIndex in 0..6) {
                     val date = gridStart.plusDays((week * 7 + dayIndex).toLong())
                     val dayStart = date.atStartOfDay(zone).toInstant()
@@ -717,69 +805,84 @@ private fun MonthDayCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val maxVisibleEvents = 4
-    val visibleEvents = events.take(maxVisibleEvents)
-    val visibleTasks = tasks.take((maxVisibleEvents - visibleEvents.size).coerceAtLeast(0))
-    val hiddenCount = (events.size + tasks.size - visibleEvents.size - visibleTasks.size)
-        .coerceAtLeast(0)
     val accent = weekdayAccent(date.dayOfWeek, MaterialTheme.colorScheme.onSurface)
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
+            .background(if (inMonth) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onClick)
+            .semantics { contentDescription = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) }
             .padding(horizontal = 1.5.dp, vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(
-                    if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                date.dayOfMonth.toString(),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                color = when {
-                    isToday -> MaterialTheme.colorScheme.onPrimary
-                    !inMonth -> accent.copy(alpha = 0.35f)
-                    else -> accent
-                },
-            )
+        val itemCount = events.size + tasks.size
+        val visibleCount = (itemCount.coerceAtMost(3) downTo 0).first { count ->
+            val hiddenCount = itemCount - count
+            val chipHeight = 18.dp * count.toFloat()
+            val chipSpacing = 1.5.dp * (count - 1).coerceAtLeast(0).toFloat()
+            val overflowHeight = if (hiddenCount > 0) {
+                14.dp + (if (count > 0) 1.5.dp else 0.dp)
+            } else {
+                0.dp
+            }
+            val contentHeight = if (itemCount > 0) 26.dp else 24.dp
+            contentHeight + chipHeight + chipSpacing + overflowHeight <= maxHeight
         }
-        if (visibleEvents.isNotEmpty() || visibleTasks.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(2.dp))
-            Column(
-                verticalArrangement = Arrangement.spacedBy(1.5.dp),
-                modifier = Modifier.fillMaxWidth(),
+        val visibleEvents = events.take(visibleCount)
+        val visibleTasks = tasks.take((visibleCount - visibleEvents.size).coerceAtLeast(0))
+        val hiddenCount = itemCount - visibleCount
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
-                visibleEvents.forEach { event ->
-                    val eventColor = parseHexColor(
-                        calendarsById[event.calendarId]?.color,
-                        fallbackColor,
-                    )
-                    MonthEventBar(
-                        title = if (event.pinned) "\uD83D\uDCCC ${event.title}" else event.title,
-                        backgroundColor = if (inMonth) eventColor else eventColor.copy(alpha = 0.45f),
-                    )
-                }
-                visibleTasks.forEach { task ->
-                    MonthEventBar(
-                        title = "\u2611 ${task.title}",
-                        backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
-                    )
-                }
-                if (hiddenCount > 0) {
-                    Text(
-                        text = "+$hiddenCount",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 2.dp),
-                    )
+                Text(
+                    date.dayOfMonth.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                    color = when {
+                        isToday -> MaterialTheme.colorScheme.onPrimary
+                        !inMonth -> accent.copy(alpha = 0.35f)
+                        else -> accent
+                    },
+                )
+            }
+            if (itemCount > 0) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(1.5.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    visibleEvents.forEach { event ->
+                        val eventColor = parseHexColor(
+                            calendarsById[event.calendarId]?.color,
+                            fallbackColor,
+                        )
+                        MonthEventBar(
+                            title = if (event.pinned) "\uD83D\uDCCC ${event.title}" else event.title,
+                            backgroundColor = if (inMonth) eventColor else eventColor.copy(alpha = 0.45f),
+                        )
+                    }
+                    visibleTasks.forEach { task ->
+                        MonthEventBar(
+                            title = "\u2611 ${task.title}",
+                            backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
+                        )
+                    }
+                    if (hiddenCount > 0) {
+                        Text(
+                            text = "+$hiddenCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 2.dp),
+                        )
+                    }
                 }
             }
         }
@@ -824,35 +927,28 @@ private fun DayEventsSheet(
                     )
                     Text(
                         date.format(DateTimeFormatter.ofPattern("MMMM d, yyyy")),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
                 FilledIconButton(onClick = onAddEvent) {
                     Icon(Icons.Default.Add, contentDescription = "Add event on this day")
                 }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Close day agenda")
+                }
             }
             Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             if (events.isEmpty() && tasks.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "No events or tasks",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
+                EmptyDayAgenda("No events or tasks")
             } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 420.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     items(events) { event ->
                         EventCard(
@@ -875,6 +971,20 @@ private fun DayEventsSheet(
     }
 }
 
+@Composable
+private fun EmptyDayAgenda(label: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Default.EventAvailable, contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    }
+}
+
 
 @Composable
 private fun MonthEventBar(
@@ -885,17 +995,23 @@ private fun MonthEventBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .height(18.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(backgroundColor)
             .padding(horizontal = 5.dp, vertical = 1.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             text = title,
             color = textColor,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            ),
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
         )
     }
 }
@@ -919,23 +1035,17 @@ fun DayView(
     
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
+        item {
+            Text(currentDate.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(bottom = 12.dp))
+        }
         if (dayEvents.isEmpty() && dayTasks.isEmpty()) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "No events or tasks on this day",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                }
+                EmptyDayAgenda("No events or tasks on this day")
             }
         } else {
             items(dayEvents) { event ->
@@ -963,10 +1073,11 @@ private fun CalendarTaskCard(task: Task, onClick: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        shape = MaterialTheme.shapes.small,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -1001,12 +1112,26 @@ fun EventCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = MaterialTheme.shapes.small,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Column(modifier = Modifier.width(64.dp).padding(end = 8.dp)) {
+                Text(
+                    if (event.allDay) stringResource(R.string.event_all_day)
+                    else event.startAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (!event.allDay) Text(
+                    event.endAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Box(
                 modifier = Modifier
                     .width(4.dp)
@@ -1023,16 +1148,11 @@ fun EventCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                Text(
-                    "${event.startAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))} - ${event.endAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 calendarName?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.labelSmall,
-                        color = accentColor,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 event.location?.let {
@@ -1064,6 +1184,10 @@ fun EventCard(
         }
     }
 }
+
+internal fun eventTimeLabel(event: Event, zone: ZoneId, allDayLabel: String): String =
+    if (event.allDay) allDayLabel
+    else "${event.startAt.atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))} - ${event.endAt.atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))}"
 
 enum class ViewMode {
     MONTH, WEEK, DAY

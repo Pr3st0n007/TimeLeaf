@@ -11,6 +11,7 @@ import { useAuthStore } from '@/store/auth.store';
 import { usePreferences } from '@/lib/usePreferences';
 import { formatDate, formatDateTime } from '@/lib/formatting';
 import { EventAccessPanel } from './EventAccessPanel';
+import { EventCalendarReminder } from './CalendarReminderSettings';
 import type { Person } from '@timeleaf/shared';
 import type {
   Event,
@@ -226,7 +227,7 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
 
   const eventColor = event.label_color ?? calendar?.color ?? '#2E6F40';
   const whenLabel = event.all_day
-    ? `${formatDate(event.start_at, fmtOpts)} – ${formatDate(event.end_at, fmtOpts)} (all day)`
+    ? `${formatDate(event.start_at, fmtOpts)} – ${formatDate(new Date(new Date(event.end_at).getTime() - 1), fmtOpts)} (all day)`
     : `${formatDateTime(event.start_at, fmtOpts)} – ${formatDateTime(event.end_at, fmtOpts)}`;
 
   if (eventQuery.isPending || eventQuery.isError) return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"><div role="dialog" aria-label="Event details" className="w-full max-w-lg rounded-lg bg-white p-6"><p role={eventQuery.isError ? 'alert' : 'status'}>{eventQuery.error?.message ?? 'Loading event...'}</p><button type="button" onClick={onClose} className="mt-3 text-green-700">Close</button></div></div>;
@@ -278,6 +279,7 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
           {/* Scrollable body */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             {error && <p className="rounded bg-red-50 p-2 text-sm text-red-500">{error}</p>}
+            <EventCalendarReminder eventId={event.id} />
 
             {/* Event fields */}
             <dl className="space-y-2 text-sm">

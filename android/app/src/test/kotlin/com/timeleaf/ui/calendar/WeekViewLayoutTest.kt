@@ -106,6 +106,12 @@ class WeekViewLayoutTest {
     }
 
     @Test
+    fun `all-day event card does not display timestamp hours`() {
+        val allDay = event("ad", LocalTime.MIDNIGHT, LocalTime.of(23, 59), allDay = true)
+        assertEquals("All day", eventTimeLabel(allDay, zone, "All day"))
+    }
+
+    @Test
     fun `event crossing midnight is clipped to the day boundary`() {
         // 23:00 today to 02:00 next day.
         val startInstant = day.atTime(LocalTime.of(23, 0)).atZone(zone).toInstant()

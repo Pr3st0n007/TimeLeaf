@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -78,17 +80,23 @@ import com.timeleaf.R
 import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.domain.model.EventComment
+import com.timeleaf.ui.settings.CalendarRemindersDialog
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-private val TimeTreeGreen = Color(0xFF2F855A)
-private val SurfaceBg = Color(0xFFFAFAFA)
-private val Divider = Color(0xFFEEEEEE)
-private val TextHigh = Color(0xFF1A1A1A)
-private val TextMid = Color(0xFF6B7280)
+private val TimeTreeGreen: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
+private val SurfaceBg: Color
+    @Composable get() = MaterialTheme.colorScheme.background
+private val Divider: Color
+    @Composable get() = MaterialTheme.colorScheme.outlineVariant
+private val TextHigh: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurface
+private val TextMid: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 /**
  * TimeTree-styled event detail screen (T-D1). Renders the event title at
@@ -115,6 +123,8 @@ fun EventDetailScreen(
     val attachmentsLoading by viewModel.attachmentsLoading.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var showCollaboration by remember { mutableStateOf(false) }
+    var showReminderSettings by remember { mutableStateOf(false) }
+    if (showReminderSettings) CalendarRemindersDialog(eventId = eventId, onDismiss = { showReminderSettings = false })
     if (showCollaboration) EventCollaborationDialog(eventId = eventId, onDismiss = { showCollaboration = false })
 
     LaunchedEffect(state.error) {
@@ -144,7 +154,7 @@ fun EventDetailScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.White,
+                    containerColor = MaterialTheme.colorScheme.surface,
                     titleContentColor = TextHigh,
                     navigationIconContentColor = TimeTreeGreen,
                 ),
@@ -174,6 +184,7 @@ fun EventDetailScreen(
             )
             HorizontalDivider(color = Divider)
             if (event != null) TextButton(onClick = { showCollaboration = true }) { Text("Participation and privacy") }
+            if (event != null) TextButton(onClick = { showReminderSettings = true }) { Text(stringResource(R.string.reminder_event_mode)) }
             if (event?.visibility == "full") {
             ReactionsBar(
                 aggregates = reactionsState.aggregates,
@@ -207,7 +218,7 @@ private fun EventDetailsSection(
 ) {
     val uriHandler = LocalUriHandler.current
     
-    Surface(color = Color.White, modifier = modifier) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -236,7 +247,7 @@ private fun EventDetailsSection(
             item {
                 Text(
                     text = event.title,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                     color = TextHigh,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -342,8 +353,8 @@ private fun AttachmentRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .clickable { onOpen("/events/${attachment.event_id}/attachments/${attachment.id}/download") }
-            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp)),
-        color = Color(0xFFFAFAFA),
+            .border(1.dp, Divider, RoundedCornerShape(8.dp)),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
             modifier = Modifier
@@ -484,8 +495,8 @@ private fun CommentRow(
     var editValue by remember { mutableStateOf(comment.body) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    val bubbleColor = if (isOwn) TimeTreeGreen else Color.White
-    val textColor = if (isOwn) Color.White else TextHigh
+    val bubbleColor = if (isOwn) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+    val textColor = if (isOwn) MaterialTheme.colorScheme.onPrimaryContainer else TextHigh
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -536,7 +547,7 @@ private fun CommentRow(
                     Box {
                         IconButton(
                             onClick = { showMenu = true },
-                            modifier = Modifier.size(28.dp).testTag("comment_overflow_${comment.id}"),
+                            modifier = Modifier.size(48.dp).testTag("comment_overflow_${comment.id}"),
                         ) {
                             Icon(
                                 Icons.Filled.MoreVert,
@@ -604,7 +615,7 @@ private fun CommentRow(
 }
 
 @Composable
-private fun AvatarCircle(seed: String, color: Color = Color(0xFFB0BEC5)) {
+private fun AvatarCircle(seed: String, color: Color = MaterialTheme.colorScheme.secondaryContainer) {
     val initial = seed.firstOrNull()?.uppercaseChar()?.toString().orEmpty()
     Box(
         modifier = Modifier
@@ -613,7 +624,7 @@ private fun AvatarCircle(seed: String, color: Color = Color(0xFFB0BEC5)) {
             .background(color),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = initial, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(text = initial, color = if (color.luminance() > 0.5f) Color(0xFF18251D) else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -623,7 +634,7 @@ private fun CommentInputBar(
     onSend: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
-    Surface(color = Color.White, shadowElevation = 2.dp) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.imePadding()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -642,22 +653,22 @@ private fun CommentInputBar(
                 maxLines = 4,
                 enabled = enabled,
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color(0xFFF3F4F6),
-                    unfocusedContainerColor = Color(0xFFF3F4F6),
-                    disabledContainerColor = Color(0xFFF3F4F6),
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                     disabledIndicatorColor = Color.Transparent,
                 ),
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.small,
             )
             Spacer(Modifier.width(8.dp))
             val canSend = enabled && text.isNotBlank()
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(if (canSend) TimeTreeGreen else Color(0xFFCBD5E0)),
+                    .background(if (canSend) TimeTreeGreen else MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
                 IconButton(
@@ -673,7 +684,7 @@ private fun CommentInputBar(
                     Icon(
                         Icons.AutoMirrored.Filled.Send,
                         contentDescription = stringResource(R.string.comment_send_cd),
-                        tint = Color.White,
+                        tint = if (canSend) MaterialTheme.colorScheme.onPrimary else TextMid,
                     )
                 }
             }
@@ -724,7 +735,7 @@ private fun ReactionsBar(
 ) {
     var showSheet by remember { mutableStateOf(false) }
     val scrollState = androidx.compose.foundation.rememberScrollState()
-    Surface(color = Color.White) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -762,12 +773,13 @@ private fun ReactionChip(
     onClick: () -> Unit,
 ) {
     val mine = aggregate.reactedByMe
-    val container = if (mine) Color(0xFFE6F4EA) else Color(0xFFF3F4F6)
-    val border = if (mine) TimeTreeGreen else Color(0xFFE5E7EB)
+    val container = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
+    val border = if (mine) TimeTreeGreen else Divider
     val textColor = if (mine) TimeTreeGreen else TextHigh
     val cd = stringResource(R.string.reaction_chip_cd, aggregate.emoji, aggregate.count)
     Row(
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(container)
             .border(width = if (mine) 1.5.dp else 1.dp, color = border, shape = RoundedCornerShape(16.dp))
@@ -793,10 +805,10 @@ private fun AddReactionChip(enabled: Boolean, onClick: () -> Unit) {
     val cd = stringResource(R.string.reaction_add_cd)
     Box(
         modifier = Modifier
-            .size(32.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .background(Color(0xFFF3F4F6))
-            .border(1.dp, Color(0xFFE5E7EB), CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, Divider, CircleShape)
             .clickable(enabled = enabled) { onClick() }
             .testTag("reaction_add")
             .semantics { contentDescription = cd },
@@ -824,7 +836,7 @@ private fun ReactionPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color.White,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
@@ -834,16 +846,16 @@ private fun ReactionPickerSheet(
             )
             Spacer(Modifier.height(12.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 for (emoji in DEFAULT_REACTION_EMOJIS) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF3F4F6))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
                             .clickable {
                                 scope.launch { sheetState.hide() }
                                 onPick(emoji)

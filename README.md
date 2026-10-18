@@ -16,6 +16,40 @@ A self-hosted shared calendar and task management app for families and small tea
 | Realtime           | SSE + polling fallback                           |
 | Push Notifications | ntfy.sh (self-hosted) + UnifiedPush              |
 
+## Calendar Reminders
+
+Web calendar settings and Android calendar details offer default event reminders:
+days before the occasion, a local time for all-day events, and an optional hourly,
+daily or weekly repeat until confirmed. Calendar owners manage these defaults;
+each member must enable reminders personally. Existing and new events inherit the
+defaults. Personal event settings can inherit, disable or override them.
+
+Reminders do not require event participation. An explicit empty `participant_ids`
+array creates an event without participants; omitting the field retains the
+existing automatic calendar-owner participation.
+
+The notification center offers **Confirm** and **Remind me later** (one hour,
+one day or one week). Read status is independent from confirmation. Confirmation
+applies only to the current user and occurrence, not the next annual occasion.
+Snoozing changes the next delivery; subsequent deliveries use the configured
+repeat interval. Repeats continue after the occasion until confirmed. Deleted or
+cancelled events and revoked calendar access stop delivery.
+
+All-day reminders use calendar days and the personal timezone, including daylight
+saving changes. Timed events use their start time minus the configured number of
+days. Enabling reminders late catches upcoming occasions without replaying old
+occasions. Confirmation and snoozing require a server connection; unsuccessful
+requests remain actionable rather than being marked complete locally.
+
+State is stored on the server. Web uses SSE with a 30-second inbox refresh;
+Android refreshes the open notification center every 30 seconds and on manual
+refresh. Push uses the existing registered ntfy/UnifiedPush endpoints, with the
+in-app inbox available even without push registration.
+
+The additive schema is applied by backend startup from
+`infrastructure/postgres/init.sql`; restart or redeploy the backend before using
+updated clients. No database reset is required.
+
 ## Project Structure
 
 ```

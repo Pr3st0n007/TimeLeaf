@@ -1,6 +1,13 @@
 package com.timeleaf.data.network
 
 abstract class TimeLeafApiStub : TimeLeafApi {
+    override suspend fun getCalendarReminders(id: String): ApiResponse<CalendarReminderSettingsDto> = error("Unexpected reminders request")
+    override suspend fun saveCalendarReminders(id: String, body: Map<String, Any?>): ApiResponse<CalendarReminderDefaultsDto> = error("Unexpected reminder defaults update")
+    override suspend fun subscribeCalendarReminders(id: String, body: ReminderSubscriptionDto): ApiResponse<ReminderSubscriptionDto> = error("Unexpected reminder subscription")
+    override suspend fun getEventCalendarReminder(id: String): ApiResponse<EventReminderPreferenceDto> = error("Unexpected event reminder request")
+    override suspend fun saveEventCalendarReminder(id: String, body: Map<String, Any?>): ApiResponse<EventReminderPreferenceDto> = error("Unexpected event reminder update")
+    override suspend fun confirmReminder(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected reminder confirmation")
+    override suspend fun snoozeReminder(id: String, body: Map<String, String>): ApiResponse<Map<String, Boolean>> = error("Unexpected reminder snooze")
     override suspend fun releasePerson(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected profile release")
     override suspend fun renamePerson(id: String, body: Map<String, String>): ApiResponse<PersonDto> = error("Unexpected profile rename")
     override suspend fun deletePerson(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected profile deletion")
@@ -26,6 +33,7 @@ abstract class TimeLeafApiStub : TimeLeafApi {
     override suspend fun getEvent(id: String): ApiResponse<EventDto> = error("Unexpected event request")
     override suspend fun getEventAttendees(id: String): ApiResponse<List<EventAttendeeDto>> = error("Unexpected attendees request")
     override suspend fun inviteEventPerson(id: String, body: Map<String, String>): ApiResponse<EventAttendeeDto> = error("Unexpected event invitation")
+    override suspend fun removeEventPerson(id: String, personId: String): ApiResponse<Map<String, Boolean>> = error("Unexpected event participant removal")
     override suspend fun respondEvent(id: String, personId: String, body: Map<String, String>): ApiResponse<EventAttendeeDto> = error("Unexpected event response")
     override suspend fun getEventPermissions(id: String): ApiResponse<List<EventPermissionDto>> = error("Unexpected permissions request")
     override suspend fun setEventPermission(id: String, body: Map<String, Any?>): ApiResponse<EventPermissionDto> = error("Unexpected permission update")

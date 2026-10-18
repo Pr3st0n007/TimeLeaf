@@ -64,7 +64,8 @@ fun InvitesScreen(onDone: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp),
+            .navigationBarsPadding()
+            .padding(20.dp),
     ) {
         Text(
             stringResource(R.string.invites_title),
@@ -79,7 +80,7 @@ fun InvitesScreen(onDone: () -> Unit) {
                 error ?: stringResource(R.string.invites_empty),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            else -> LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(invites, key = { it.id }) { invite ->
                     InviteCard(
                         invite = invite,
@@ -123,7 +124,7 @@ private fun InviteCard(
     val color = runCatching { Color(android.graphics.Color.parseColor(invite.calendar_color)) }
         .getOrDefault(MaterialTheme.colorScheme.primary)
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -137,6 +138,7 @@ private fun InviteCard(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     invite.calendar_name,
+                    modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
                 )

@@ -11,11 +11,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import java.time.Instant
 
 data class NotificationsUiState(
     val items: List<Notification> = emptyList(),
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
+    val actionPending: Boolean = false,
 )
 
 @HiltViewModel
@@ -51,5 +53,17 @@ class NotificationsViewModel @Inject constructor(
 
     fun markAllRead() {
         viewModelScope.launch { repository.markAllRead() }
+    }
+
+    fun reminderAction(id: String, minutes: Long? = null) {
+        if (_ui.value.actionPending) return
+        viewModelScope.launch {
+            _ui.value = _ui.value.copy(actionPending = true, errorMessage = null)
+            runCatching {
+                if (minutes == null) repository.confirm(id)
+                else repository.snooze(id, Instant.now().plusSeconds(minutes * 60))
+            }.onFailure { _ui.value = _ui.value.copy(errorMessage = it.message ?: "Request failed") }
+            _ui.value = _ui.value.copy(actionPending = false)
+        }
     }
 }

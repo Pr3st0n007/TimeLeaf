@@ -12,13 +12,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.StickyNote2
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +58,8 @@ fun KeepScreen(
     var editingMemo by remember { mutableStateOf<Memo?>(null) }
     var deletingMemo by remember { mutableStateOf<Memo?>(null) }
     var defaultApplied by remember { mutableStateOf(false) }
+    val composerFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(calendars, uiState.selectedCalendarId) {
         val selectionUnavailable = uiState.selectedCalendarId != null && calendars.none { it.id == uiState.selectedCalendarId }
@@ -70,7 +77,16 @@ fun KeepScreen(
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Keep") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Keep", style = MaterialTheme.typography.headlineMedium) },
+                actions = {
+                    IconButton(onClick = viewModel::refresh, enabled = !uiState.isLoading && uiState.selectedCalendarId != null) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh memos")
+                    }
+                },
+            )
+        },
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -84,7 +100,7 @@ fun KeepScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -94,7 +110,7 @@ fun KeepScreen(
                         FilterChip(
                             selected = selected,
                             onClick = { viewModel.selectCalendar(cal.id) },
-                            label = { Text(cal.name, maxLines = 1) },
+                            label = { Text(cal.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)) },
                             leadingIcon = {
                                 Box(
                                     modifier = Modifier
@@ -107,15 +123,34 @@ fun KeepScreen(
                         )
                     }
                 }
-                HorizontalDivider()
             }
 
-            uiState.error?.let { err ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
-                    err,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(16.dp),
+                    calendars.firstOrNull { it.id == uiState.selectedCalendarId }?.name ?: "Memos",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Text(
+                    "${uiState.memos.size} ${if (uiState.memos.size == 1) "memo" else "memos"}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            uiState.error?.let { err ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(start = 20.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(err, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = viewModel::refresh, enabled = !uiState.isLoading) { Text("Retry") }
+                }
             }
 
             Box(modifier = Modifier.weight(1f)) {
@@ -125,26 +160,32 @@ fun KeepScreen(
                     }
                 } else if (uiState.memos.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
                                 Icons.AutoMirrored.Filled.StickyNote2,
                                 contentDescription = null,
-                                modifier = Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.size(40.dp),
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                "No memos yet",
-                                style = MaterialTheme.typography.bodyLarge,
+                                if (calendars.isEmpty()) "No calendars available" else "No memos yet",
+                                style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (uiState.selectedCalendarId != null) {
+                                TextButton(onClick = {
+                                    composerFocus.requestFocus()
+                                    keyboard?.show()
+                                }) { Text("New memo") }
+                            }
                         }
                     }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(uiState.memos, key = { it.id }) { memo ->
                             MemoCard(
@@ -163,7 +204,8 @@ fun KeepScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .imePadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -172,12 +214,17 @@ fun KeepScreen(
                     onValueChange = { input ->
                         composerText = input.take(MEMO_MAX_LENGTH)
                     },
+                    label = { Text("New memo") },
                     placeholder = { Text("Add a memo…") },
-                    modifier = Modifier.weight(1f),
+                    supportingText = {
+                        if (composerText.isNotEmpty()) Text("${composerText.length} / $MEMO_MAX_LENGTH")
+                    },
+                    modifier = Modifier.weight(1f).focusRequester(composerFocus),
                     maxLines = 4,
                     enabled = uiState.selectedCalendarId != null && !uiState.isSending,
                 )
                 FilledIconButton(
+                    modifier = Modifier.padding(bottom = 24.dp).size(48.dp),
                     onClick = {
                         viewModel.addMemo(composerText)
                         composerText = ""
@@ -201,6 +248,7 @@ fun KeepScreen(
             text = {
                 OutlinedTextField(
                     value = editText,
+                    label = { Text("Memo") },
                     onValueChange = { input -> editText = input.take(MEMO_MAX_LENGTH) },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
@@ -259,16 +307,13 @@ private fun MemoCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         memo.authorName,
                         style = MaterialTheme.typography.titleSmall,
@@ -280,10 +325,10 @@ private fun MemoCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     memo.body,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                 )
             }
             if (isOwn) {

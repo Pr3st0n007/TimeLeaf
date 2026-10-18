@@ -120,6 +120,14 @@ export function wallDateToUtc(date: string, hour: number, minute: number, tz: st
   return wallClockToUtc(local, tz || 'UTC');
 }
 
+export function shiftWallDate(date: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!match) throw new Error(`Invalid date: ${date}`);
+  const shifted = new Date(0);
+  shifted.setUTCFullYear(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days);
+  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
+}
+
 // --- Display-timezone resolution & view override (LocalStorage) ---
 
 const VIEW_TZ_STORAGE_KEY = 'tl.viewTz';

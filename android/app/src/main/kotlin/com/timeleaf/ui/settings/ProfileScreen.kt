@@ -98,7 +98,7 @@ fun ProfileScreen(navController: NavController) {
                 .padding(padding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (loading) {
@@ -112,12 +112,13 @@ fun ProfileScreen(navController: NavController) {
                 TextButton(enabled = !loading && !saving, onClick = { scope.launch { loadProfile() } }) { Text("Reload profile") }
             }
 
+            Text("Account", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             OutlinedTextField(
                 value = email,
                 onValueChange = {},
                 label = { Text("Email") },
                 readOnly = true,
-                enabled = false,
+                enabled = true,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -130,10 +131,12 @@ fun ProfileScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text("Time and location", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Use device timezone", modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
                 Switch(checked = useBrowserTimezone, enabled = !loading && !saving, onCheckedChange = { useBrowserTimezone = it })
-                Spacer(Modifier.width(8.dp))
-                Text("Use device timezone")
             }
 
             ExposedDropdownMenuBox(
@@ -166,6 +169,8 @@ fun ProfileScreen(navController: NavController) {
                 }
             }
 
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text("Default calendars", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             DefaultCalendarPicker(
                 label = "Default calendar for events",
                 calendars = calendars,

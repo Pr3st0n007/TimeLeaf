@@ -54,11 +54,13 @@ import {
   utcToWallClock,
   wallClockToUtc,
   wallDateToUtc,
+  shiftWallDate,
 } from '@/lib/timezones';
 import { usePreferences } from '@/lib/usePreferences';
 import { WallTimePicker } from './WallTimePicker';
 import { WallDatePicker } from './WallDatePicker';
 import { RecurrenceEditor } from './RecurrenceEditor';
+import { EventCalendarReminder } from './CalendarReminderSettings';
 
 
 interface Calendar {
@@ -188,7 +190,10 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   });
   const [endAt, setEndAt] = useState(() => {
     const iso = event?.end_at ?? defaultEnd ?? new Date(Date.now() + 3600_000).toISOString();
-    return utcToWallClock(iso, tz);
+    const wallClock = utcToWallClock(iso, tz);
+    return event?.all_day && wallClock.endsWith('T00:00')
+      ? `${shiftWallDate(wallClock.slice(0, 10), -1)}${wallClock.slice(10)}`
+      : wallClock;
   });
   // Tracks whether the user has manually edited the end time. While false, we
   // auto-shift the end by the same delta as the start so the duration stays
@@ -279,7 +284,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         ? wallDateToUtc(startAt.slice(0, 10), 0, 0, tz)
         : wallClockToUtc(startAt, tz);
       const endIso = allDay
-        ? wallDateToUtc(endAt.slice(0, 10), 23, 59, tz)
+        ? wallDateToUtc(shiftWallDate(endAt.slice(0, 10), 1), 0, 0, tz)
         : wallClockToUtc(endAt, tz);
       if (!allDay && new Date(endIso).getTime() <= new Date(startIso).getTime()) {
         throw new ApiEnvelopeError("End time must be after the start time.");
@@ -1003,6 +1008,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           )}
 
           <div>
+            {event?.id && <EventCalendarReminder eventId={event.id} />}
             <label className="block text-xs font-medium text-gray-600 mb-1">Reminder</label>
             <select
               value={reminderOffset}

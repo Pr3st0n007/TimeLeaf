@@ -3,6 +3,10 @@ package com.timeleaf.ui.auth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,14 +16,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,13 +37,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -45,19 +49,12 @@ import androidx.navigation.NavController
 import com.timeleaf.R
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import com.timeleaf.data.sync.SseService
 import com.timeleaf.ui.uiDeps
-
-// TimeTree-inspired palette: dark background with green accents and rounded
-// fields. Kept private to this screen to avoid leaking ad-hoc colors.
-private val BackgroundColor = Color(0xFF101417)
-private val SurfaceColor = Color(0xFF1B2024)
-private val PrimaryGreen = Color(0xFF2EBD6B)
-private val PrimaryGreenPressed = Color(0xFF26A45D)
-private val TextPrimary = Color(0xFFEDEFF1)
-private val TextSecondary = Color(0xFF9AA3AB)
-private val ErrorColor = Color(0xFFFF6B6B)
-private val FieldShape = RoundedCornerShape(14.dp)
 
 @Composable
 fun RegisterScreen(
@@ -89,30 +86,29 @@ fun RegisterScreen(
         }
     }
 
+    Box(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .safeDrawingPadding().imePadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
     Column(
         modifier = Modifier
+            .widthIn(max = 440.dp)
             .fillMaxSize()
-            .background(BackgroundColor)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.Center,
     ) {
-        Spacer(Modifier.height(24.dp))
+        AuthBrand()
+        Spacer(Modifier.height(32.dp))
         Text(
             text = stringResource(R.string.register_title),
-            color = TextPrimary,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.semantics { heading() },
         )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.register_subtitle),
-            color = TextSecondary,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(24.dp))
 
         AuthOutlinedTextField(
             value = displayName,
@@ -173,10 +169,9 @@ fun RegisterScreen(
             Spacer(Modifier.height(12.dp))
             Text(
                 text = errorText(genericError),
-                color = ErrorColor,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
 
@@ -187,18 +182,12 @@ fun RegisterScreen(
                 .fillMaxWidth()
                 .heightIn(min = 52.dp),
             enabled = !isLoading,
-            shape = FieldShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = PrimaryGreen,
-                contentColor = Color.White,
-                disabledContainerColor = PrimaryGreenPressed.copy(alpha = 0.5f),
-                disabledContentColor = Color.White.copy(alpha = 0.7f),
-            ),
+            shape = MaterialTheme.shapes.small,
             contentPadding = PaddingValues(vertical = 14.dp),
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onPrimary,
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(22.dp),
                 )
@@ -219,13 +208,14 @@ fun RegisterScreen(
                 }
             },
             enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
                 text = stringResource(R.string.register_have_account),
-                color = TextSecondary,
-                fontSize = 14.sp,
+                style = MaterialTheme.typography.labelLarge,
             )
         }
+    }
     }
 }
 
@@ -239,6 +229,7 @@ private fun AuthOutlinedTextField(
     isPassword: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
+    var passwordVisible by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = value,
@@ -247,36 +238,29 @@ private fun AuthOutlinedTextField(
             singleLine = true,
             enabled = enabled,
             isError = error != null,
-            shape = FieldShape,
-            visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-            keyboardOptions = keyboardOptions,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = PrimaryGreen,
-                unfocusedBorderColor = TextSecondary.copy(alpha = 0.4f),
-                focusedLabelColor = PrimaryGreen,
-                unfocusedLabelColor = TextSecondary,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                disabledTextColor = TextPrimary.copy(alpha = 0.6f),
-                disabledBorderColor = TextSecondary.copy(alpha = 0.2f),
-                disabledLabelColor = TextSecondary.copy(alpha = 0.6f),
-                cursorColor = PrimaryGreen,
-                errorBorderColor = ErrorColor,
-                errorLabelColor = ErrorColor,
-                focusedContainerColor = SurfaceColor,
-                unfocusedContainerColor = SurfaceColor,
-                disabledContainerColor = SurfaceColor,
-                errorContainerColor = SurfaceColor,
-            ),
+            shape = MaterialTheme.shapes.small,
+            visualTransformation = if (isPassword && !passwordVisible) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardOptions = if (isPassword) KeyboardOptions(keyboardType = KeyboardType.Password) else keyboardOptions,
+            trailingIcon = if (isPassword) {
+                {
+                    IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = enabled) {
+                        Icon(
+                            if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (passwordVisible) "Passwort verbergen" else "Passwort anzeigen",
+                        )
+                    }
+                }
+            } else null,
             modifier = Modifier.fillMaxWidth(),
         )
         if (error != null) {
             Text(
                 text = error,
-                color = ErrorColor,
-                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite }
                     .padding(start = 4.dp, top = 4.dp),
             )
         }

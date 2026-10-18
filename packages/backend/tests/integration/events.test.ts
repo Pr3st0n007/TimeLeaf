@@ -331,6 +331,28 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
     });
     expect(ownResponse.statusCode).toBe(200);
 
+    const removed = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/events/${eventId}/attendees/${member.id}`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+    });
+    expect(removed.statusCode).toBe(200);
+    const remaining = await app.inject({
+      method: "GET",
+      url: `/api/v1/events/${eventId}/attendees`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+    });
+    expect(JSON.parse(remaining.body).data).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: member.id }),
+    ]));
+
+    const forbiddenRemove = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/events/${eventId}/attendees/${owner.id}`,
+      headers: { authorization: ["Bearer", outsiderToken].join(" ") },
+    });
+    expect(forbiddenRemove.statusCode).toBe(404);
+
     const forbidden = await app.inject({
       method: "GET",
       url: `/api/v1/events/${eventId}/attendees`,

@@ -1,8 +1,11 @@
 package com.timeleaf.ui.tasks
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -11,21 +14,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
-import com.timeleaf.data.sync.ConflictEventBus
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
-import com.timeleaf.ui.uiDeps
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -46,7 +49,28 @@ fun TaskBoardScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.tasks_title)) },
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.tasks_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (!uiState.isLoading) {
+                            Text(
+                                uiState.tasks.size.toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
                 actions = {
                     IconButton(onClick = {
                         searchOpen = !searchOpen
@@ -101,11 +125,11 @@ fun TaskBoardScreen(
                 )
             }
 
-            // Status filter chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TaskStatus.entries.forEach { status ->
@@ -114,14 +138,7 @@ fun TaskBoardScreen(
                         selected = selected,
                         onClick = { viewModel.toggleFilter(status) },
                         label = {
-                            Text(
-                                when (status) {
-                                    TaskStatus.OPEN -> stringResource(R.string.tasks_filter_open)
-                                    TaskStatus.IN_PROGRESS -> stringResource(R.string.tasks_filter_in_progress)
-                                    TaskStatus.DONE -> stringResource(R.string.tasks_filter_done)
-                                    TaskStatus.CANCELLED -> stringResource(R.string.tasks_filter_cancelled)
-                                },
-                            )
+                            Text(taskStatusLabel(status))
                         },
                         leadingIcon = if (selected) {
                             { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
@@ -149,14 +166,19 @@ fun TaskBoardScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        modifier = Modifier
+                            .padding(horizontal = 32.dp)
+                            .padding(bottom = 88.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
                         Icon(
                             Icons.Default.CheckCircle,
                             contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.size(40.dp),
+                            tint = MaterialTheme.colorScheme.primary,
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             stringResource(
                                 if (uiState.filter.isNotEmpty() || uiState.query.isNotBlank())
@@ -165,14 +187,28 @@ fun TaskBoardScreen(
                             ),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
                         )
+                        Button(onClick = {
+                            editingTask = null
+                            showEditor = true
+                        }) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.tasks_create_action))
+                        }
+                        if (uiState.query.isNotEmpty()) {
+                            TextButton(onClick = { viewModel.setQuery("") }) {
+                                Text(stringResource(R.string.tasks_clear_search))
+                            }
+                        }
                     }
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(uiState.tasks, key = { it.id }) { task ->
                         TaskCard(
@@ -182,6 +218,10 @@ fun TaskBoardScreen(
                                 editingTask = task
                                 showEditor = true
                             },
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 64.dp, end = 12.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant,
                         )
                     }
                 }
@@ -243,12 +283,25 @@ fun TaskBoardScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TaskCard(
     task: Task,
     onStatusChange: (TaskStatus) -> Unit,
     onEdit: () -> Unit,
 ) {
+    var menuExpanded by remember(task.id) { mutableStateOf(false) }
+    val statusLabel = taskStatusLabel(task.status)
+    val editLabel = stringResource(R.string.tasks_edit)
+    val statusFieldLabel = stringResource(R.string.tasks_field_status)
+    val priorityLabel = stringResource(
+        when (task.priority) {
+            TaskPriority.LOW -> R.string.tasks_priority_low
+            TaskPriority.MEDIUM -> R.string.tasks_priority_medium
+            TaskPriority.HIGH -> R.string.tasks_priority_high
+            TaskPriority.URGENT -> R.string.tasks_priority_urgent
+        },
+    )
     val priorityColor = when (task.priority) {
         TaskPriority.URGENT -> MaterialTheme.colorScheme.error
         TaskPriority.HIGH -> MaterialTheme.colorScheme.tertiary
@@ -258,63 +311,93 @@ fun TaskCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Checkbox(
                 checked = task.status == TaskStatus.DONE,
                 onCheckedChange = { checked ->
                     onStatusChange(if (checked) TaskStatus.DONE else TaskStatus.OPEN)
                 },
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { contentDescription = task.title },
             )
 
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        task.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    if (task.priority != TaskPriority.LOW) {
-                        AssistChip(
-                            onClick = { },
-                            label = {
-                                Text(
-                                    task.priority.name.lowercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = priorityColor.copy(alpha = 0.2f),
-                                labelColor = priorityColor,
-                            ),
-                            modifier = Modifier.height(24.dp),
-                        )
-                    }
-                }
+            Column(
+                modifier = Modifier.weight(1f).padding(top = 10.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    task.title,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (task.status == TaskStatus.DONE || task.status == TaskStatus.CANCELLED)
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface,
+                )
 
                 task.description?.let {
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        statusLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (task.status == TaskStatus.IN_PROGRESS)
+                            MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(
+                            Icons.Default.Flag,
+                            contentDescription = stringResource(R.string.tasks_field_priority),
+                            modifier = Modifier.size(16.dp),
+                            tint = priorityColor,
+                        )
+                        Text(
+                            priorityLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = priorityColor,
+                        )
+                    }
+                    if (!task.recurrenceRule.isNullOrBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(
+                                Icons.Default.Repeat,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                stringResource(R.string.tasks_field_repeat),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
                 task.dueDate?.let { date ->
-                    Spacer(modifier = Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Default.CalendarMonth,
@@ -335,13 +418,65 @@ fun TaskCard(
                 }
             }
 
-            IconButton(onClick = onEdit) {
-                Icon(
-                    Icons.Default.Edit,
-                    contentDescription = stringResource(R.string.tasks_edit),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Box {
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                    tooltip = { PlainTooltip { Text("$editLabel / $statusFieldLabel") } },
+                    state = rememberTooltipState(),
+                ) {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "$editLabel / $statusFieldLabel: ${task.title}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(editLabel) },
+                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onEdit()
+                        },
+                    )
+                    HorizontalDivider()
+                    TaskStatus.entries.forEach { status ->
+                        DropdownMenuItem(
+                            text = { Text(taskStatusLabel(status)) },
+                            leadingIcon = {
+                                if (task.status == status) {
+                                    Icon(Icons.Default.Check, contentDescription = null)
+                                } else {
+                                    Spacer(Modifier.size(24.dp))
+                                }
+                            },
+                            enabled = task.status != status,
+                            onClick = {
+                                menuExpanded = false
+                                onStatusChange(status)
+                            },
+                        )
+                    }
+                }
             }
         }
     }
 }
+
+@Composable
+private fun taskStatusLabel(status: TaskStatus): String = stringResource(
+    when (status) {
+        TaskStatus.OPEN -> R.string.tasks_filter_open
+        TaskStatus.IN_PROGRESS -> R.string.tasks_filter_in_progress
+        TaskStatus.DONE -> R.string.tasks_filter_done
+        TaskStatus.CANCELLED -> R.string.tasks_filter_cancelled
+    },
+)

@@ -5,9 +5,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,6 +20,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -211,6 +214,8 @@ fun CalendarDetailScreen(navController: NavController) {
     val isPersonal = cal?.personal_user_id != null
     var pendingMemberRemoval by remember { mutableStateOf<CalendarMemberDto?>(null) }
     var showGroupManagement by remember { mutableStateOf(false) }
+    var showReminders by remember { mutableStateOf(false) }
+    if (showReminders) CalendarRemindersDialog(calendarId = cal?.id, isOwner = isOwner, onDismiss = { showReminders = false })
     if (showGroupManagement) PeopleManagementDialog(initialGroupId = cal?.group_id, onOpenCalendar = { id -> showGroupManagement = false; navController.navigate("calendar_detail/$id") }, onDismiss = { showGroupManagement = false; vm.refresh() })
 
     Scaffold(
@@ -222,15 +227,20 @@ fun CalendarDetailScreen(navController: NavController) {
                         cal?.name ?: stringResource(R.string.calendar_detail_loading),
                         color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {
-                    TextButton(onClick = { navController.popBackStack() }) {
-                        Text(stringResource(R.string.common_back), color = MaterialTheme.colorScheme.primary)
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 actions = {
                     if (isOwner) {
+                        if (cal != null) IconButton(onClick = { if (cal.group_id != null) showGroupManagement = true else vm.openInviteDialog() }) {
+                            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.calendar_detail_invite))
+                        }
                         TextButton(onClick = { vm.openEditDialog() }) {
                             Text(stringResource(R.string.calendar_detail_edit), color = MaterialTheme.colorScheme.primary)
                         }
@@ -241,17 +251,6 @@ fun CalendarDetailScreen(navController: NavController) {
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
             )
-        },
-        floatingActionButton = {
-            if (isOwner && cal != null) {
-                FloatingActionButton(
-                    onClick = { if (cal.group_id != null) showGroupManagement = true else vm.openInviteDialog() },
-                    containerColor = TimeTreeGreen,
-                    contentColor = Color.White,
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.calendar_detail_invite))
-                }
-            }
         },
     ) { padding ->
         Column(
@@ -267,7 +266,7 @@ fun CalendarDetailScreen(navController: NavController) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
+                    .height(3.dp)
                     .background(colorParsed),
             )
 
@@ -278,26 +277,35 @@ fun CalendarDetailScreen(navController: NavController) {
                 return@Column
             }
             if (cal == null) {
-                Text(
-                    state.error ?: stringResource(R.string.common_error_generic),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(16.dp),
-                )
+                Column(Modifier.padding(20.dp)) {
+                    Text(
+                        state.error ?: stringResource(R.string.common_error_generic),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = vm::refresh) { Text("Retry") }
+                }
                 return@Column
             }
 
-            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
-
-            // Description card (clickable for owner)
-            Card(
+            LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
+            item {
+            state.error?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
+                TextButton(onClick = vm::refresh) { Text("Retry") }
+            }
+            Surface(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(12.dp),
-                onClick = { if (isOwner) vm.openEditDialog() },
+                    .fillMaxWidth(),
+                color = MaterialTheme.colorScheme.background,
+                enabled = isOwner,
+                onClick = { vm.openEditDialog() },
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (isPersonal) "Personal calendar" else "Shared calendar",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Text(
                         cal.description?.takeIf { it.isNotBlank() }
                             ?: stringResource(R.string.calendar_detail_description_hint),
@@ -310,15 +318,19 @@ fun CalendarDetailScreen(navController: NavController) {
                 }
             }
 
-            Text(
-                stringResource(R.string.calendar_detail_members),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp),
-            )
-
-            LazyColumn(modifier = Modifier.weight(1f)) {
+                    TextButton(onClick = { showReminders = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                        Icon(Icons.Default.NotificationsNone, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.reminder_settings_title))
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(
+                        stringResource(R.string.calendar_detail_members) + " · ${state.members.size}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    )
+                }
                 items(state.members, key = { it.id }) { m ->
                     MemberRow(
                         member = m,
@@ -425,13 +437,13 @@ private fun MemberRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary),
+                .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            Text(monogram, color = Color.White, fontWeight = FontWeight.Bold)
+            Text(monogram, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 member.display_name ?: member.email ?: "?",
                 color = MaterialTheme.colorScheme.onSurface,
@@ -440,14 +452,14 @@ private fun MemberRow(
             member.email?.let {
                 Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
+            RoleChip(member.role)
         }
-        RoleChip(member.role)
         if (showOwnerActions && (canTransferOwnership || canRemoveMember)) {
             Box {
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
                         Icons.Default.MoreVert,
-                        contentDescription = stringResource(R.string.member_actions_label),
+                        contentDescription = stringResource(R.string.member_actions_label) + ": " + (member.display_name ?: member.email ?: "?"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -486,7 +498,7 @@ private fun RoleChip(role: String) {
     }
     Surface(
         color = color.copy(alpha = 0.15f),
-        shape = RoundedCornerShape(50),
+        shape = MaterialTheme.shapes.small,
     ) {
         Text(
             label,
@@ -585,7 +597,7 @@ private fun EditCalendarDialog(
         textContentColor = MaterialTheme.colorScheme.onSurface,
         title = { Text(stringResource(R.string.edit_dialog_title)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },

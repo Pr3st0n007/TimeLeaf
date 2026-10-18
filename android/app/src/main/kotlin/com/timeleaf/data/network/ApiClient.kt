@@ -242,6 +242,11 @@ data class NotificationDto(
 
 data class UnreadCountDto(val count: Int)
 
+data class CalendarReminderDefaultsDto(val days_before: Int?, val time_of_day: String, val repeat_minutes: Int?)
+data class ReminderSubscriptionDto(val enabled: Boolean, val timezone: String)
+data class CalendarReminderSettingsDto(val defaults: CalendarReminderDefaultsDto, val subscription: ReminderSubscriptionDto)
+data class EventReminderPreferenceDto(val mode: String, val days_before: Int, val time_of_day: String, val repeat_minutes: Int?)
+
 data class PushDeviceUpsertRequest(val endpoint: String, val instanceId: String)
 
 data class PushDeviceDto(
@@ -398,6 +403,9 @@ interface TimeLeafApi {
 
     @POST("api/v1/events/{id}/attendees")
     suspend fun inviteEventPerson(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<EventAttendeeDto>
+
+    @DELETE("api/v1/events/{id}/attendees/{personId}")
+    suspend fun removeEventPerson(@Path("id") id: String, @Path("personId") personId: String): ApiResponse<Map<String, Boolean>>
 
     @PATCH("api/v1/events/{id}/attendees/{personId}")
     suspend fun respondEvent(@Path("id") id: String, @Path("personId") personId: String,
@@ -580,6 +588,27 @@ interface TimeLeafApi {
 
     @GET("api/v1/notifications")
     suspend fun getNotifications(): ApiResponse<List<NotificationDto>>
+
+    @GET("api/v1/calendars/{id}/reminders")
+    suspend fun getCalendarReminders(@Path("id") id: String): ApiResponse<CalendarReminderSettingsDto>
+
+    @PUT("api/v1/calendars/{id}/reminders")
+    suspend fun saveCalendarReminders(@Path("id") id: String, @Body body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<CalendarReminderDefaultsDto>
+
+    @PUT("api/v1/calendars/{id}/reminders/subscription")
+    suspend fun subscribeCalendarReminders(@Path("id") id: String, @Body body: ReminderSubscriptionDto): ApiResponse<ReminderSubscriptionDto>
+
+    @GET("api/v1/events/{id}/calendar-reminder")
+    suspend fun getEventCalendarReminder(@Path("id") id: String): ApiResponse<EventReminderPreferenceDto>
+
+    @PUT("api/v1/events/{id}/calendar-reminder")
+    suspend fun saveEventCalendarReminder(@Path("id") id: String, @Body body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<EventReminderPreferenceDto>
+
+    @POST("api/v1/notifications/{id}/confirm")
+    suspend fun confirmReminder(@Path("id") id: String): ApiResponse<Map<String, Boolean>>
+
+    @POST("api/v1/notifications/{id}/snooze")
+    suspend fun snoozeReminder(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<Map<String, Boolean>>
 
     @PATCH("api/v1/notifications/{id}/read")
     suspend fun markNotificationRead(@Path("id") id: String): ApiResponse<NotificationDto>

@@ -10,15 +10,17 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.EventDraft
@@ -200,13 +202,9 @@ fun EventEditorDialog(
     val prefilledStart = initialStartTime
     val prefilledEnd = initialEndTime
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val isEdit = existingEvent != null
     val zone = remember { ZoneId.systemDefault() }
-    val contentMaxHeight = remember(configuration.screenHeightDp) {
-        (configuration.screenHeightDp.dp * 0.62f)
-    }
 
     var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
     var selectedCalendar by remember { mutableStateOf<CalendarDto?>(null) }
@@ -215,18 +213,36 @@ fun EventEditorDialog(
     var loadError by remember { mutableStateOf<String?>(null) }
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var participantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var originalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var participantsLoaded by remember { mutableStateOf(existingEvent == null) }
+    var loadingParticipants by remember { mutableStateOf(existingEvent != null) }
     var participantsVisible by remember { mutableStateOf(false) }
     var groupParticipantIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var participantError by remember { mutableStateOf<String?>(null) }
     var loadingGroupMembers by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (!isEdit) try {
+    suspend fun loadParticipants() {
+        loadingParticipants = true
+        participantError = null
+        try {
             val response = context.uiDeps().api().getPeople()
             check(response.error == null) { response.error?.message.orEmpty() }
             people = response.data.orEmpty()
-        } catch (failure: Exception) { participantError = failure.message }
+            if (existingEvent != null) {
+                val attendeeResponse = context.uiDeps().api().getEventAttendees(existingEvent.id)
+                check(attendeeResponse.error == null) { attendeeResponse.error?.message.orEmpty() }
+                val selected = attendeeResponse.data.orEmpty().mapTo(mutableSetOf()) { it.user_id }
+                participantIds = selected
+                originalParticipantIds = selected
+            }
+            participantsLoaded = true
+        } catch (failure: Exception) {
+            participantError = failure.message
+        } finally {
+            loadingParticipants = false
+        }
     }
+    LaunchedEffect(existingEvent?.id) { loadParticipants() }
     LaunchedEffect(selectedCalendar?.group_id) {
         groupParticipantIds = emptyList()
         val groupId = selectedCalendar?.group_id ?: return@LaunchedEffect
@@ -491,13 +507,28 @@ fun EventEditorDialog(
                 status = existingEvent.status,
                 pinned = pinned,
             )
-            withContext(Dispatchers.IO) {
+            val updatedEventId = withContext(Dispatchers.IO) {
                 context.uiDeps().eventRepository().updateEvent(
                     eventId = existingEvent.id,
                     draft = draft,
                     scope = effectiveScope,
                     occurrenceStart = occurrenceAnchorFor(effectiveScope),
                 )
+            }
+            if (updatedEventId != null && participantsLoaded) {
+                val api = context.uiDeps().api()
+                for (personId in participantIds - originalParticipantIds) {
+                    val response = withContext(Dispatchers.IO) {
+                        api.inviteEventPerson(updatedEventId, mapOf("user_id" to personId))
+                    }
+                    check(response.error == null) { response.error?.message ?: "Failed to add participant" }
+                }
+                for (personId in originalParticipantIds - participantIds) {
+                    val response = withContext(Dispatchers.IO) {
+                        api.removeEventPerson(updatedEventId, personId)
+                    }
+                    check(response.error == null) { response.error?.message ?: "Failed to remove participant" }
+                }
             }
             existingEvent.id
         }
@@ -522,19 +553,31 @@ fun EventEditorDialog(
         }
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier.padding(16.dp),
-        title = { Text(if (isEdit) "Edit event" else "New event") },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (isEdit) "Edit event" else "New event",
+                        style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismiss, enabled = !saving && !deleting && !uploadingAttachments) {
+                        Icon(Icons.Default.Close, contentDescription = "Close event editor")
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Box(modifier = Modifier.weight(1f)) {
             val scrollState = rememberScrollState()
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = contentMaxHeight)
-                    .verticalScroll(scrollState),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 if (loadError != null) {
                     Text(loadError!!, color = MaterialTheme.colorScheme.error)
@@ -543,6 +586,7 @@ fun EventEditorDialog(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("Title") },
+                    textStyle = MaterialTheme.typography.titleLarge,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -575,20 +619,30 @@ fun EventEditorDialog(
                     }
                 }
 
-                if (!isEdit) {
-                    Text("Participants", style = MaterialTheme.typography.labelMedium)
-                    participantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    if (selectedCalendar?.group_id != null) TextButton(enabled = !loadingGroupMembers, onClick = {
-                        participantIds = participantIds + groupParticipantIds
-                    }) { Text("Add current group members") }
-                    people.forEach { person ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = person.id in participantIds, onCheckedChange = { checked ->
-                                participantIds = if (checked) participantIds + person.id else participantIds - person.id
-                            })
-                            Text(person.display_name, modifier = Modifier.weight(1f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Text("Participants", style = MaterialTheme.typography.titleSmall)
+                participantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (!participantsLoaded) {
+                    if (loadingParticipants) {
+                        Text("Loading participants…", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        TextButton(onClick = { scope.launch { loadParticipants() } }) {
+                            Text("Retry loading participants")
                         }
                     }
+                }
+                if (selectedCalendar?.group_id != null) TextButton(enabled = participantsLoaded && !loadingGroupMembers, onClick = {
+                    participantIds = participantIds + groupParticipantIds
+                }) { Text("Add current group members") }
+                people.forEach { person ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = person.id in participantIds, enabled = participantsLoaded, onCheckedChange = { checked ->
+                            participantIds = if (checked) participantIds + person.id else participantIds - person.id
+                        })
+                        Text(person.display_name, modifier = Modifier.weight(1f))
+                    }
+                }
+                if (!isEdit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Switch(checked = participantsVisible, onCheckedChange = { participantsVisible = it })
                         Text("Share participant list", modifier = Modifier.weight(1f))
@@ -596,15 +650,13 @@ fun EventEditorDialog(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("All-day", modifier = Modifier.weight(1f))
                     Switch(checked = allDay, onCheckedChange = { allDay = it })
-                    Spacer(Modifier.width(8.dp))
-                    Text("All-day")
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pin event", modifier = Modifier.weight(1f))
                     Switch(checked = pinned, onCheckedChange = { pinned = it })
-                    Spacer(Modifier.width(8.dp))
-                    Text("Pin event")
                 }
 
                 Text("Start", style = MaterialTheme.typography.labelMedium)
@@ -885,14 +937,21 @@ fun EventEditorDialog(
                     Text(saveError!!, color = MaterialTheme.colorScheme.error)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !saving && !deleting && !uploadingAttachments && title.isNotBlank() && selectedCalendar != null,
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss, enabled = !saving && !deleting && !uploadingAttachments) { Text("Cancel") }
+                    Spacer(Modifier.weight(1f))
+            Button(
+                enabled = !saving && !deleting && !uploadingAttachments && (isEdit || participantsLoaded) && title.isNotBlank() && selectedCalendar != null,
                 onClick = {
                     if (isRecurringEdit) {
                         scopeDialog = ScopeDialogMode.SAVE
-                        return@TextButton
+                        return@Button
                     }
                     saving = true
                     saveError = null
@@ -919,11 +978,10 @@ fun EventEditorDialog(
                     }
                 )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !saving && !deleting && !uploadingAttachments) { Text("Cancel") }
-        },
-    )
+                }
+            }
+        }
+    }
 
     if (confirmDelete && existingEvent != null) {
         AlertDialog(
