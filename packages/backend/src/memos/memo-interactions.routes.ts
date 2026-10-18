@@ -46,7 +46,19 @@ export const memoInteractionsRoutes: FastifyPluginAsync = async (fastify) => {
   }));
 
   fastify.post<{ Params: { id: string } }>('/api/v1/memos/:id/reactions', async (request) => ({
-    data: await service.toggleReaction(request.params.id, request.user.sub, request.body),
+    data: await service.addReaction(request.params.id, request.user.sub, request.body),
     error: null,
   }));
+
+  fastify.delete<{ Params: { id: string; emoji: string } }>(
+    '/api/v1/memos/:id/reactions/:emoji',
+    async (request) => ({
+      data: await service.removeReaction(
+        request.params.id,
+        request.user.sub,
+        decodeURIComponent(request.params.emoji),
+      ),
+      error: null,
+    }),
+  );
 };

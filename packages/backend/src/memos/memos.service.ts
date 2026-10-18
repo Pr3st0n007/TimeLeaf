@@ -8,6 +8,7 @@ export interface MemoDto {
   author_id: string;
   author_name: string;
   body: string;
+  comments_count: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -19,6 +20,7 @@ function toDto(memo: repo.DbMemoWithAuthor): MemoDto {
     author_id: memo.author_id,
     author_name: memo.author_name,
     body: memo.body,
+    comments_count: memo.comments_count ?? 0,
     created_at: memo.created_at,
     updated_at: memo.updated_at,
   };

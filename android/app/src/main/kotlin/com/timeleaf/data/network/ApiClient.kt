@@ -295,6 +295,19 @@ data class AddReactionRequest(val emoji: String)
 
 // ---- T-E2: calendar memos (Keep) -------------------------------------------
 
+data class MemoCommentDto(
+    val id: String,
+    val memo_id: String,
+    val author_id: String,
+    val author_name: String,
+    val body: String,
+    val created_at: String,
+    val updated_at: String,
+    val deleted_at: String?,
+)
+
+data class MemoCommentPageDto(val items: List<MemoCommentDto>, val next_cursor: String?)
+
 data class MemoDto(
     val id: String,
     val calendar_id: String,
@@ -303,6 +316,7 @@ data class MemoDto(
     val body: String,
     val created_at: String,
     val updated_at: String,
+    val comments_count: Int = 0,
 )
 
 data class CreateMemoRequest(val body: String)
@@ -712,6 +726,49 @@ interface TimeLeafApi {
 
     @DELETE("api/v1/memos/{id}")
     suspend fun deleteMemo(@Path("id") id: String): retrofit2.Response<Unit>
+
+    @GET("api/v1/memos/{id}/comments")
+    suspend fun getMemoComments(
+        @Path("id") memoId: String,
+        @Query("cursor") cursor: String? = null,
+        @Query("limit") limit: Int? = null,
+    ): ApiResponse<MemoCommentPageDto>
+
+    @POST("api/v1/memos/{id}/comments")
+    suspend fun createMemoComment(
+        @Path("id") memoId: String,
+        @Body request: CreateEventCommentRequest,
+    ): ApiResponse<MemoCommentDto>
+
+    @PATCH("api/v1/memos/{id}/comments/{cid}")
+    suspend fun updateMemoComment(
+        @Path("id") memoId: String,
+        @Path("cid") commentId: String,
+        @Body request: UpdateEventCommentRequest,
+    ): ApiResponse<MemoCommentDto>
+
+    @DELETE("api/v1/memos/{id}/comments/{cid}")
+    suspend fun deleteMemoComment(
+        @Path("id") memoId: String,
+        @Path("cid") commentId: String,
+    ): retrofit2.Response<Unit>
+
+    @GET("api/v1/memos/{id}/reactions")
+    suspend fun getMemoReactions(
+        @Path("id") memoId: String,
+    ): ApiResponse<List<EventReactionAggregateDto>>
+
+    @POST("api/v1/memos/{id}/reactions")
+    suspend fun addMemoReaction(
+        @Path("id") memoId: String,
+        @Body request: AddReactionRequest,
+    ): ApiResponse<List<EventReactionAggregateDto>>
+
+    @DELETE("api/v1/memos/{id}/reactions/{emoji}")
+    suspend fun removeMemoReaction(
+        @Path("id") memoId: String,
+        @Path(value = "emoji", encoded = false) emoji: String,
+    ): ApiResponse<List<EventReactionAggregateDto>>
 }
 
 data class SyncChanges(

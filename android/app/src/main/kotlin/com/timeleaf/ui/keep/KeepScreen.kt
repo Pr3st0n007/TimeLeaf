@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.StickyNote2
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -49,6 +51,7 @@ fun KeepScreen(
     viewModel: KeepViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val discussionState by viewModel.discussion.collectAsStateWithLifecycle()
     val calendars by viewModel.calendars.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val currentUserId = remember { SessionStore.userId(context) }
@@ -60,6 +63,7 @@ fun KeepScreen(
     var defaultApplied by remember { mutableStateOf(false) }
     val composerFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    var discussionMemo by remember { mutableStateOf<Memo?>(null) }
 
     LaunchedEffect(calendars, uiState.selectedCalendarId) {
         val selectionUnavailable = uiState.selectedCalendarId != null && calendars.none { it.id == uiState.selectedCalendarId }
@@ -84,14 +88,15 @@ fun KeepScreen(
                     IconButton(onClick = viewModel::refresh, enabled = !uiState.isLoading && uiState.selectedCalendarId != null) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh memos")
                     }
-                },
+                }
             )
         },
     ) { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
+                .padding(paddingValues)
+                .imePadding(),
         ) {
             // Calendar selector (single-select chips, same styling as the
             // calendar filter row on the calendar screen).
@@ -100,7 +105,7 @@ fun KeepScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -126,20 +131,20 @@ fun KeepScreen(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     calendars.firstOrNull { it.id == uiState.selectedCalendarId }?.name ?: "Memos",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "${uiState.memos.size} ${if (uiState.memos.size == 1) "memo" else "memos"}",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -184,8 +189,8 @@ fun KeepScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(uiState.memos, key = { it.id }) { memo ->
                             MemoCard(
@@ -193,6 +198,10 @@ fun KeepScreen(
                                 isOwn = memo.authorId == currentUserId,
                                 onEdit = { editingMemo = memo },
                                 onDelete = { deletingMemo = memo },
+                                onDiscussion = {
+                                    viewModel.loadDiscussion(memo.id)
+                                    discussionMemo = memo
+                                },
                             )
                         }
                     }
@@ -204,8 +213,7 @@ fun KeepScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -214,20 +222,19 @@ fun KeepScreen(
                     onValueChange = { input ->
                         composerText = input.take(MEMO_MAX_LENGTH)
                     },
-                    label = { Text("New memo") },
                     placeholder = { Text("Add a memo…") },
                     supportingText = {
                         if (composerText.isNotEmpty()) Text("${composerText.length} / $MEMO_MAX_LENGTH")
                     },
                     modifier = Modifier.weight(1f).focusRequester(composerFocus),
                     maxLines = 4,
+                    minLines = 1,
                     enabled = uiState.selectedCalendarId != null && !uiState.isSending,
                 )
                 FilledIconButton(
-                    modifier = Modifier.padding(bottom = 24.dp).size(48.dp),
+                    modifier = Modifier.size(48.dp),
                     onClick = {
-                        viewModel.addMemo(composerText)
-                        composerText = ""
+                        viewModel.addMemo(composerText) { composerText = "" }
                     },
                     enabled = composerText.isNotBlank() &&
                         uiState.selectedCalendarId != null &&
@@ -242,31 +249,32 @@ fun KeepScreen(
     val memoToEdit = editingMemo
     if (memoToEdit != null) {
         var editText by remember(memoToEdit.id) { mutableStateOf(memoToEdit.body) }
-        AlertDialog(
-            onDismissRequest = { editingMemo = null },
-            title = { Text("Edit memo") },
-            text = {
+        ModalBottomSheet(onDismissRequest = { editingMemo = null }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Edit memo", style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(
                     value = editText,
                     label = { Text("Memo") },
                     onValueChange = { input -> editText = input.take(MEMO_MAX_LENGTH) },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
+                    maxLines = 8,
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = editText.isNotBlank(),
-                    onClick = {
-                        viewModel.updateMemo(memoToEdit.id, editText)
-                        editingMemo = null
-                    },
-                ) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingMemo = null }) { Text("Cancel") }
-            },
-        )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { editingMemo = null }) { Text("Cancel") }
+                    TextButton(
+                        enabled = editText.isNotBlank(),
+                        onClick = {
+                            viewModel.updateMemo(memoToEdit.id, editText)
+                            editingMemo = null
+                        },
+                    ) { Text("Save") }
+                }
+            }
+        }
     }
 
     val memoToDelete = deletingMemo
@@ -291,6 +299,20 @@ fun KeepScreen(
             },
         )
     }
+
+    discussionMemo?.let { memo ->
+        MemoDiscussionSheet(
+            memo = memo,
+            state = discussionState,
+            onDismiss = {
+                discussionMemo = null
+                viewModel.clearDiscussion()
+            },
+            onAddComment = viewModel::addComment,
+            onToggleReaction = viewModel::toggleReaction,
+            onRetry = { viewModel.loadDiscussion(memo.id) },
+        )
+    }
 }
 
 @Composable
@@ -299,6 +321,7 @@ private fun MemoCard(
     isOwn: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onDiscussion: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -310,55 +333,228 @@ private fun MemoCard(
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
                         memo.authorName,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Text(
                         relativeTimestamp(memo.createdAt),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (isOwn) {
+                        Box {
+                            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = "Memo actions",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Edit") },
+                                    onClick = { menuOpen = false; onEdit() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Delete") },
+                                    onClick = { menuOpen = false; onDelete() },
+                                )
+                            }
+                        }
+                    }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    memo.body,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+                Text(memo.body, style = MaterialTheme.typography.bodyMedium)
+                TextButton(
+                    onClick = onDiscussion,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("${memo.commentsCount} ${if (memo.commentsCount == 1) "comment" else "comments"}")
+                }
             }
-            if (isOwn) {
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(
-                            Icons.Default.MoreVert,
-                            contentDescription = "Memo actions",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = menuOpen,
-                        onDismissRequest = { menuOpen = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Edit") },
-                            onClick = {
-                                menuOpen = false
-                                onEdit()
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun MemoDiscussionSheet(
+    memo: Memo,
+    state: MemoDiscussionState,
+    onDismiss: () -> Unit,
+    onAddComment: (String, () -> Unit) -> Unit,
+    onToggleReaction: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    var commentText by remember(state.memoId) { mutableStateOf("") }
+    var showReactionMenu by remember { mutableStateOf(false) }
+    val reactionChoices = listOf("👍", "❤️", "😂", "🎉", "🤔", "👏")
+    val visibleReactions = (state.reactions.map { it.emoji } + reactionChoices).distinct()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("Discussion", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = memo.body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    visibleReactions.forEach { emoji ->
+                        val reaction = state.reactions.firstOrNull { it.emoji == emoji }
+                        FilterChip(
+                            selected = reaction?.reactedByMe == true,
+                            onClick = { onToggleReaction(emoji) },
+                            label = {
+                                Text(
+                                    if (reaction == null) emoji else "$emoji ${reaction.count}",
+                                    maxLines = 1,
+                                )
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text("Delete") },
-                            onClick = {
-                                menuOpen = false
-                                onDelete()
-                            },
-                        )
                     }
+                    Box {
+                        IconButton(
+                            onClick = { showReactionMenu = true },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Add reaction")
+                        }
+                        DropdownMenu(
+                            expanded = showReactionMenu,
+                            onDismissRequest = { showReactionMenu = false },
+                        ) {
+                            reactionChoices.forEach { emoji ->
+                                DropdownMenuItem(
+                                    text = { Text(emoji) },
+                                    onClick = {
+                                        showReactionMenu = false
+                                        onToggleReaction(emoji)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+            if (state.error != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        state.error,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onRetry) { Text("Retry") }
+                }
+            }
+            if (state.isLoading) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else if (state.comments.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        "No comments yet. Start the conversation.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    items(state.comments, key = { it.id }) { comment ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(
+                                modifier = Modifier.size(36.dp).clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    comment.authorName.firstOrNull()?.uppercaseChar()?.toString().orEmpty(),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(comment.authorName, style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        relativeTimestamp(comment.createdAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(comment.body, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = commentText,
+                    onValueChange = { commentText = it.take(4000) },
+                    placeholder = { Text("Add a comment…") },
+                    modifier = Modifier.weight(1f),
+                    minLines = 1,
+                    maxLines = 4,
+                    enabled = !state.isSending,
+                )
+                FilledIconButton(
+                    onClick = {
+                        onAddComment(commentText) { commentText = "" }
+                    },
+                    enabled = commentText.isNotBlank() && !state.isSending,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Post comment")
                 }
             }
         }

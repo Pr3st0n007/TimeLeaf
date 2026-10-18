@@ -38,7 +38,7 @@ export async function listComments(memoId: string, userId: string, cursor: strin
 
 export async function createComment(memoId: string, userId: string, input: unknown) {
   const parsed = CreateEventCommentSchema.safeParse(input);
-  if (!parsed.success) {
+  if (!parsed.success || !parsed.data.body.trim()) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Validation failed', 400);
   }
   await loadMemoForMember(memoId, userId);
@@ -47,7 +47,7 @@ export async function createComment(memoId: string, userId: string, input: unkno
 
 export async function updateComment(memoId: string, commentId: string, userId: string, input: unknown) {
   const parsed = UpdateEventCommentSchema.safeParse(input);
-  if (!parsed.success) {
+  if (!parsed.success || !parsed.data.body.trim()) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Validation failed', 400);
   }
   await loadMemoForMember(memoId, userId);
@@ -83,19 +83,22 @@ export async function listReactions(memoId: string, userId: string) {
   return repo.listReactions(memoId, userId);
 }
 
-export async function toggleReaction(memoId: string, userId: string, input: unknown) {
+export async function addReaction(memoId: string, userId: string, input: unknown) {
   const parsed = ReactionAddSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Validation failed', 400);
   }
   await loadMemoForMember(memoId, userId);
-  const existing = (await repo.listReactions(memoId, userId))
-    .find((reaction) => reaction.emoji === parsed.data.emoji);
-  if (existing?.reactedByMe) {
-    await repo.removeReaction(memoId, userId, parsed.data.emoji);
-  } else {
-    await repo.addReaction(memoId, userId, parsed.data.emoji);
+  await repo.addReaction(memoId, userId, parsed.data.emoji);
+  return repo.listReactions(memoId, userId);
+}
+
+export async function removeReaction(memoId: string, userId: string, emoji: string) {
+  if (emoji.length < 1 || emoji.length > 16) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Invalid emoji', 400);
   }
+  await loadMemoForMember(memoId, userId);
+  await repo.removeReaction(memoId, userId, emoji);
   return repo.listReactions(memoId, userId);
 }
 
