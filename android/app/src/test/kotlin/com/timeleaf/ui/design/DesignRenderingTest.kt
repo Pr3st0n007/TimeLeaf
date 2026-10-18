@@ -197,6 +197,64 @@ class DesignRenderingTest {
         taskRecurrenceFields(dark = true, width = 480, height = 900, fontScale = 1.3f)
 
     @Test
+    fun unsupportedTaskRecurrenceRuleIsPreserved() {
+        val originalRule = "FREQ=HOURLY;INTERVAL=2"
+        var currentRule by mutableStateOf<String?>(originalRule)
+        var callbacks = 0
+        content(false, 1f) {
+            TaskRecurrenceFields(
+                startDate = LocalDate.of(2026, 10, 20),
+                initialRule = currentRule,
+                onRuleChange = {
+                    callbacks++
+                    currentRule = it
+                },
+            )
+        }
+
+        compose.onNodeWithText(
+            "This recurrence format can’t be edited here. Turn repetition off to remove it.",
+        ).assertIsDisplayed()
+        compose.onNodeWithText("Weekly").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(originalRule, currentRule)
+            assertEquals(0, callbacks)
+        }
+    }
+
+    @Test
+    fun existingTaskRecurrenceRuleIsPreservedUntilEdited() {
+        val originalRule = "COUNT=7;BYDAY=TU,FR;INTERVAL=2;FREQ=WEEKLY"
+        var currentRule by mutableStateOf<String?>(originalRule)
+        var callbacks = 0
+        content(false, 1f) {
+            Column {
+                TaskRecurrenceFields(
+                    startDate = LocalDate.of(2026, 10, 20),
+                    initialRule = currentRule,
+                    onRuleChange = {
+                        callbacks++
+                        currentRule = it
+                    },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Weekly").assertIsDisplayed()
+        compose.onNodeWithText("After").assertIsSelected()
+        compose.onNodeWithText("Fri").assertIsSelected()
+        compose.runOnIdle {
+            assertEquals(originalRule, currentRule)
+            assertEquals(0, callbacks)
+        }
+        compose.onNodeWithText("Weekly").performClick()
+        compose.onNodeWithText("Daily").performClick()
+        compose.onNodeWithText("Daily").assertIsDisplayed()
+        compose.onNodeWithText("After").assertIsSelected()
+        compose.runOnIdle { assertEquals("FREQ=DAILY;INTERVAL=2;COUNT=7", currentRule) }
+    }
+
+    @Test
     fun compactLightCalendar() = calendar(dark = false, width = 360, height = 800)
 
     @Test
@@ -722,7 +780,7 @@ class DesignRenderingTest {
         height: Int,
         fontScale: Float = 1f,
     ) {
-        var currentRule: String? = null
+        var currentRule by mutableStateOf<String?>(null)
         content(dark, fontScale) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -730,12 +788,16 @@ class DesignRenderingTest {
             ) {
                 TaskRecurrenceFields(
                     startDate = LocalDate.of(2026, 10, 20),
-                    initialRule = null,
+                    initialRule = currentRule,
                     onRuleChange = { currentRule = it },
                 )
             }
         }
 
+        compose.runOnIdle { assertEquals("FREQ=WEEKLY;BYDAY=TU", currentRule) }
+        compose.onNodeWithText(
+            "This recurrence format can’t be edited here. Turn repetition off to remove it.",
+        ).assertDoesNotExist()
         compose.onNodeWithText("Weekly").assertIsDisplayed().performClick()
         compose.onNodeWithText("Daily").performClick()
         compose.onNodeWithText("Daily").assertIsDisplayed()

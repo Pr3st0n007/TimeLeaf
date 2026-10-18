@@ -764,7 +764,10 @@ internal fun TaskRecurrenceFields(
     onRuleChange: (String?) -> Unit,
 ) {
     val context = LocalContext.current
-    val parsedRule = remember { RecurrenceRule.parseOrNull(initialRule) }
+    // Parent callbacks feed the edited rule back in; only initialize once per editor.
+    val originalRule = remember { initialRule }
+    val parsedRule = remember { RecurrenceRule.parseOrNull(originalRule) }
+    val isUnsupportedRule = originalRule != null && parsedRule == null
     var frequency by remember {
         mutableStateOf(TaskRecurrenceFrequency.from(parsedRule?.frequency))
     }
@@ -833,10 +836,12 @@ internal fun TaskRecurrenceFields(
         )
     }
     LaunchedEffect(recurrenceRule) {
-        if (initialRule.isNullOrBlank() || hasEditedRecurrence) onRuleChange(recurrenceRule)
+        if (!isUnsupportedRule && (originalRule == null || hasEditedRecurrence)) {
+            onRuleChange(recurrenceRule)
+        }
     }
 
-    if (initialRule != null && parsedRule == null) {
+    if (isUnsupportedRule) {
         Text(
             "This recurrence format can’t be edited here. Turn repetition off to remove it.",
             style = MaterialTheme.typography.bodySmall,
