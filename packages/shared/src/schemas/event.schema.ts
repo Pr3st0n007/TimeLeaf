@@ -21,6 +21,7 @@ function addEndAfterStartIssue(
 export const EventSchema = z.object({
   id: z.string().uuid(),
   calendar_id: z.string().uuid(),
+  attendee_group_id: z.string().uuid().nullable().optional(),
   created_by: z.string().uuid(),
   title: z.string().min(1).max(200),
   description: z.string().nullable(),
@@ -49,6 +50,7 @@ export const EventSchema = z.object({
 
 export const CreateEventSchema = z.object({
   participant_ids: z.array(z.string().uuid()).max(100).optional(),
+  attendee_group_id: z.string().uuid().optional().nullable(),
   calendar_id: z.string().uuid().optional(),
   title: z.string().min(1).max(200),
   description: z.string().optional().nullable(),
@@ -63,13 +65,19 @@ export const CreateEventSchema = z.object({
   status: EventStatusSchema.optional().default("confirmed"),
   pinned: z.boolean().optional(),
   reminder_offsets: ReminderOffsetsSchema.optional().default([]),
-}).superRefine(addEndAfterStartIssue);
+}).superRefine((value, ctx) => {
+  addEndAfterStartIssue(value, ctx);
+  if (value.attendee_group_id && value.participant_ids?.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['participant_ids'], message: 'Choose a group or individual participants' });
+  }
+});
 
 export const UpdateEventSchema = z.object({
   /** When provided and different from the current value, moves the event
    *  to a different calendar. The user must be an accepted member of both
    *  the source and the target calendar. */
   calendar_id: z.string().uuid().optional(),
+  attendee_group_id: z.string().uuid().nullable().optional(),
   title: z.string().min(1).max(200).optional(),
   description: z.string().nullable().optional(),
   start_at: z.string().datetime().optional(),

@@ -154,6 +154,8 @@ CREATE TABLE IF NOT EXISTS calendars (
   is_default BOOLEAN NOT NULL DEFAULT FALSE,
   default_event_duration_minutes INTEGER NOT NULL DEFAULT 60 CHECK (default_event_duration_minutes > 0 AND default_event_duration_minutes <= 1440),
   default_event_start_hour INTEGER NOT NULL DEFAULT 12 CHECK (default_event_start_hour >= 0 AND default_event_start_hour <= 23),
+    default_event_assignment VARCHAR(8) NOT NULL DEFAULT 'creator' CHECK (default_event_assignment IN ('creator', 'all', 'none')),
+    default_task_assignment VARCHAR(8) NOT NULL DEFAULT 'creator' CHECK (default_task_assignment IN ('creator', 'all', 'none')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   deleted_at TIMESTAMPTZ,
@@ -163,6 +165,19 @@ CREATE TABLE IF NOT EXISTS calendars (
 -- Idempotent additions for existing databases (safe to re-run on upgrades).
 ALTER TABLE calendars ADD COLUMN IF NOT EXISTS default_event_duration_minutes INTEGER NOT NULL DEFAULT 60;
 ALTER TABLE calendars ADD COLUMN IF NOT EXISTS default_event_start_hour INTEGER NOT NULL DEFAULT 12;
+ALTER TABLE calendars ADD COLUMN IF NOT EXISTS default_event_assignment VARCHAR(8);
+ALTER TABLE calendars ADD COLUMN IF NOT EXISTS default_task_assignment VARCHAR(8);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'calendars_default_event_assignment_check') THEN
+    ALTER TABLE calendars ADD CONSTRAINT calendars_default_event_assignment_check
+      CHECK (default_event_assignment IN ('creator', 'all', 'none'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'calendars_default_task_assignment_check') THEN
+    ALTER TABLE calendars ADD CONSTRAINT calendars_default_task_assignment_check
+      CHECK (default_task_assignment IN ('creator', 'all', 'none'));
+  END IF;
+END $$;
 ALTER TABLE calendars DROP COLUMN IF EXISTS timezone;
 ALTER TABLE calendars ADD COLUMN IF NOT EXISTS personal_user_id UUID REFERENCES users(id) ON DELETE CASCADE;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_calendars_personal_user_id
@@ -237,6 +252,28 @@ ON CONFLICT (calendar_id, user_id) DO UPDATE
 SET role = 'owner', accepted_at = COALESCE(calendar_members.accepted_at, now()), updated_at = now();
 
 UPDATE calendars SET is_default = (personal_user_id IS NOT NULL);
+UPDATE calendars SET
+  default_event_assignment = CASE
+    WHEN personal_user_id IS NOT NULL AND default_event_assignment = 'all' THEN 'creator'
+    ELSE COALESCE(default_event_assignment, CASE WHEN personal_user_id IS NOT NULL THEN 'creator' ELSE 'all' END)
+  END,
+  default_task_assignment = CASE
+    WHEN personal_user_id IS NOT NULL AND default_task_assignment = 'all' THEN 'creator'
+    ELSE COALESCE(default_task_assignment, CASE WHEN personal_user_id IS NOT NULL THEN 'creator' ELSE 'all' END)
+  END
+WHERE default_event_assignment IS NULL OR default_task_assignment IS NULL
+   OR (personal_user_id IS NOT NULL AND (default_event_assignment = 'all' OR default_task_assignment = 'all'));
+ALTER TABLE calendars ALTER COLUMN default_event_assignment SET DEFAULT 'creator';
+ALTER TABLE calendars ALTER COLUMN default_event_assignment SET NOT NULL;
+ALTER TABLE calendars ALTER COLUMN default_task_assignment SET DEFAULT 'creator';
+ALTER TABLE calendars ALTER COLUMN default_task_assignment SET NOT NULL;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'calendars_personal_assignment_check') THEN
+    ALTER TABLE calendars ADD CONSTRAINT calendars_personal_assignment_check
+      CHECK (personal_user_id IS NULL OR (default_event_assignment <> 'all' AND default_task_assignment <> 'all'));
+  END IF;
+END $$;
 
 UPDATE users u SET
   default_event_calendar_id = COALESCE(u.default_event_calendar_id, c.id),
@@ -248,6 +285,8 @@ WHERE c.personal_user_id = u.id;
 CREATE TABLE IF NOT EXISTS events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   calendar_id UUID NOT NULL REFERENCES calendars(id),
+  attendee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL,
+  attendee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL,
   created_by UUID NOT NULL REFERENCES users(id),
   title VARCHAR(200) NOT NULL,
   description TEXT,
@@ -275,6 +314,7 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16);
 ALTER TABLE events ADD COLUMN IF NOT EXISTS url TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS recurrence_exceptions TIMESTAMPTZ[] NOT NULL DEFAULT '{}';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS attendee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL;
 ALTER TABLE events DROP COLUMN IF EXISTS participants_visible;
 
 CREATE TABLE IF NOT EXISTS calendar_reminder_settings (
@@ -374,6 +414,8 @@ CREATE INDEX IF NOT EXISTS idx_calendars_group ON calendars(group_id) WHERE dele
 CREATE TABLE IF NOT EXISTS tasks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   calendar_id UUID REFERENCES calendars(id),
+  assignee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL,
+  assignee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL,
   created_by UUID NOT NULL REFERENCES users(id),
   assigned_to UUID REFERENCES users(id),
   title VARCHAR(200) NOT NULL,
@@ -434,6 +476,7 @@ CREATE INDEX IF NOT EXISTS idx_task_assignees_person_id ON task_assignees(person
 
 -- Idempotent additions for existing databases.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurrence_rule TEXT;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assignee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurrence_until TIMESTAMPTZ;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurrence_exceptions TIMESTAMPTZ[] NOT NULL DEFAULT '{}';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS parent_task_id UUID REFERENCES tasks(id) ON DELETE SET NULL;

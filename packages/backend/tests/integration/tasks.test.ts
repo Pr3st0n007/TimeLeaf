@@ -135,6 +135,84 @@ describe('Tasks', () => {
 
   });
 
+  it('applies group defaults dynamically to existing events and tasks', async () => {
+    const owner = await createTestUser();
+    const member = await createTestUser();
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    const ownerHeaders = { authorization: `Bearer ${ownerToken}` };
+    const memberHeaders = { authorization: `Bearer ${memberToken}` };
+    const groupResponse = await app.inject({
+      method: 'POST', url: '/api/v1/groups', headers: ownerHeaders,
+      payload: { name: 'Dynamic family' },
+    });
+    const groupId = groupResponse.json().data.id as string;
+    const calendar = await app.inject({
+      method: 'POST', url: '/api/v1/calendars', headers: ownerHeaders,
+      payload: { group_id: groupId, name: 'Dynamic family calendar' },
+    });
+    const calendarId = calendar.json().data.id as string;
+
+    const event = await app.inject({
+      method: 'POST', url: '/api/v1/events', headers: ownerHeaders,
+      payload: {
+        calendar_id: calendarId,
+        title: 'Family event',
+        start_at: '2026-10-20T10:00:00Z',
+        end_at: '2026-10-20T11:00:00Z',
+      },
+    });
+    expect(event.statusCode).toBe(201);
+    expect(event.json().data.attendee_group_id).toBe(groupId);
+
+    const task = await app.inject({
+      method: 'POST', url: '/api/v1/tasks', headers: ownerHeaders,
+      payload: { calendar_id: calendarId, title: 'Family task' },
+    });
+    expect(task.statusCode).toBe(201);
+    expect(task.json().data.assignee_group_id).toBe(groupId);
+
+    const invitation = await app.inject({
+      method: 'POST', url: `/api/v1/groups/${groupId}/members`, headers: ownerHeaders,
+      payload: { username: member.username, role: 'member' },
+    });
+    expect(invitation.statusCode).toBe(201);
+    const joined = await app.inject({
+      method: 'PATCH', url: `/api/v1/groups/${groupId}/invitation`, headers: memberHeaders,
+      payload: { accept: true },
+    });
+    expect(joined.statusCode).toBe(200);
+
+    const attendees = await app.inject({
+      method: 'GET', url: `/api/v1/events/${event.json().data.id}/attendees`, headers: ownerHeaders,
+    });
+    expect(attendees.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: member.id, response_status: 'pending' }),
+    ]));
+    const listedTasks = await app.inject({ method: 'GET', url: '/api/v1/tasks', headers: ownerHeaders });
+    expect(listedTasks.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: task.json().data.id, assignee_ids: expect.arrayContaining([member.id]) }),
+    ]));
+
+    const groupMembers = await app.inject({
+      method: 'GET', url: `/api/v1/groups/${groupId}/members`, headers: ownerHeaders,
+    });
+    const memberRow = groupMembers.json().data.find((item: { person_id: string }) => item.person_id === member.id);
+    const removed = await app.inject({
+      method: 'DELETE', url: `/api/v1/groups/${groupId}/members/${memberRow.id}`, headers: ownerHeaders,
+    });
+    expect(removed.statusCode).toBe(200);
+    const remainingAttendees = await app.inject({
+      method: 'GET', url: `/api/v1/events/${event.json().data.id}/attendees`, headers: ownerHeaders,
+    });
+    expect(remainingAttendees.json().data).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: member.id }),
+    ]));
+    const remainingTasks = await app.inject({ method: 'GET', url: '/api/v1/tasks', headers: ownerHeaders });
+    expect(remainingTasks.json().data.find((item: { id: string }) => item.id === task.json().data.id).assignee_ids)
+      .not.toContain(member.id);
+  });
+
   it('completes an overdue recurrence once and keeps the next task open', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);

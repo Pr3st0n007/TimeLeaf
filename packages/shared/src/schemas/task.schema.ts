@@ -6,6 +6,7 @@ export const TaskStatusSchema = z.enum(['open', 'in_progress', 'done', 'cancelle
 export const TaskSchema = z.object({
   id: z.string().uuid(),
   calendar_id: z.string().uuid(),
+  assignee_group_id: z.string().uuid().nullable().default(null),
   created_by: z.string().uuid(),
   assigned_to: z.string().uuid().nullable(),
   assignee_ids: z.array(z.string().uuid()).default([]),
@@ -29,6 +30,7 @@ export const TaskSchema = z.object({
 
 export const CreateTaskSchema = z.object({
   calendar_id: z.string().uuid().optional().nullable(),
+  assignee_group_id: z.string().uuid().optional().nullable(),
   assigned_to: z.string().uuid().optional().nullable(),
   assignee_ids: z.array(z.string().uuid()).optional(),
   title: z.string().min(1).max(200),
@@ -42,9 +44,10 @@ export const CreateTaskSchema = z.object({
   recurrence_exceptions: z.array(z.string().datetime()).optional(),
   parent_task_id: z.string().uuid().optional().nullable(),
   reminder_offsets: z.array(z.number().int().min(0)).optional(),
-});
+}).refine((value) => !(value.assignee_group_id && value.assignee_ids?.length), 'Choose a group or individual assignees');
 
 export const UpdateTaskSchema = z.object({
+  assignee_group_id: z.string().uuid().nullable().optional(),
   assigned_to: z.string().uuid().nullable().optional(),
   assignee_ids: z.array(z.string().uuid()).optional(),
   title: z.string().min(1).max(200).optional(),
@@ -62,7 +65,7 @@ export const UpdateTaskSchema = z.object({
   scope: z.enum(['this', 'this_and_future', 'all']).optional(),
   occurrence_due_date: z.string().optional(),
   version: z.number().int().positive(),
-});
+}).refine((value) => !(value.assignee_group_id && value.assignee_ids?.length), 'Choose a group or individual assignees');
 
 export const SubtaskSchema = z.object({
   id: z.string().uuid(),

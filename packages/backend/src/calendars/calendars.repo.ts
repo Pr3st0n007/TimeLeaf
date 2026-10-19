@@ -15,6 +15,8 @@ export interface DbCalendar {
   timezone: string;
   default_event_duration_minutes: number;
   default_event_start_hour: number;
+  default_event_assignment: 'creator' | 'all' | 'none';
+  default_task_assignment: 'creator' | 'all' | 'none';
   created_at: Date;
   updated_at: Date;
   deleted_at: Date | null;
@@ -62,16 +64,20 @@ export async function createCalendar(params: {
   is_default: boolean;
   default_event_duration_minutes: number;
   default_event_start_hour: number;
+  default_event_assignment: 'creator' | 'all' | 'none';
+  default_task_assignment: 'creator' | 'all' | 'none';
 }): Promise<DbCalendar> {
   const sql = getDb();
   const rows = await sql<DbCalendar[]>`
     INSERT INTO calendars (
       owner_id, group_id, default_visibility, name, color, description, is_default,
-      default_event_duration_minutes, default_event_start_hour
+      default_event_duration_minutes, default_event_start_hour,
+      default_event_assignment, default_task_assignment
     )
     VALUES (
       ${params.owner_id}, ${params.group_id ?? null}, ${params.default_visibility ?? 'full'}, ${params.name}, ${params.color}, ${params.description ?? null}, ${params.is_default},
-      ${params.default_event_duration_minutes}, ${params.default_event_start_hour}
+      ${params.default_event_duration_minutes}, ${params.default_event_start_hour},
+      ${params.default_event_assignment}, ${params.default_task_assignment}
     )
     RETURNING *
   `;
@@ -106,6 +112,8 @@ export async function updateCalendar(id: string, params: {
   description?: string | null;
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
+  default_event_assignment?: 'creator' | 'all' | 'none';
+  default_task_assignment?: 'creator' | 'all' | 'none';
 }): Promise<DbCalendar | null> {
   const sql = getDb();
   const rows = await sql<DbCalendar[]>`
@@ -116,6 +124,8 @@ export async function updateCalendar(id: string, params: {
       description = CASE WHEN ${params.description !== undefined}::boolean THEN ${params.description ?? null} ELSE description END,
       default_event_duration_minutes = COALESCE(${params.default_event_duration_minutes ?? null}, default_event_duration_minutes),
       default_event_start_hour = COALESCE(${params.default_event_start_hour ?? null}, default_event_start_hour),
+      default_event_assignment = COALESCE(${params.default_event_assignment ?? null}, default_event_assignment),
+      default_task_assignment = COALESCE(${params.default_task_assignment ?? null}, default_task_assignment),
       updated_at = now()
     WHERE id = ${id} AND deleted_at IS NULL
     RETURNING *

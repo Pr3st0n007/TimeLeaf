@@ -6,6 +6,7 @@ type TaskDatabase = ReturnType<typeof getDb> | postgres.TransactionSql;
 export interface DbTask {
   id: string;
   calendar_id: string;
+  assignee_group_id: string | null;
   created_by: string;
   assigned_to: string | null;
   assignee_ids: string[];
@@ -67,10 +68,14 @@ export async function listTasks(params: {
   return sql<DbTask[]>`
     SELECT
       t.*,
-      COALESCE((
-        SELECT array_agg(ta.person_id ORDER BY ta.created_at, ta.person_id)
-        FROM task_assignees ta WHERE ta.task_id = t.id
-      ), ARRAY[]::uuid[]) AS assignee_ids
+      ARRAY(
+        SELECT DISTINCT assignments.person_id FROM (
+          SELECT ta.person_id FROM task_assignees ta WHERE ta.task_id = t.id
+          UNION ALL
+          SELECT gm.person_id FROM group_members gm
+          WHERE gm.group_id = t.assignee_group_id AND gm.accepted_at IS NOT NULL
+        ) assignments ORDER BY assignments.person_id
+      ) AS assignee_ids
     FROM tasks t
     JOIN calendars c ON c.id = t.calendar_id AND c.deleted_at IS NULL
     LEFT JOIN calendar_members cm ON cm.calendar_id = t.calendar_id AND cm.user_id = ${params.userId}
@@ -85,6 +90,16 @@ export async function listTasks(params: {
           JOIN persons p ON p.id = ta.person_id
           WHERE ta.task_id = t.id
             AND (ta.person_id = ${params.assignee ?? null}::uuid OR p.user_id = ${params.assignee ?? null}::uuid)
+        )
+        OR EXISTS (
+          SELECT 1 FROM group_members gm
+          WHERE gm.group_id = t.assignee_group_id AND gm.accepted_at IS NOT NULL
+            AND gm.person_id = ${params.assignee ?? null}::uuid
+        )
+        OR EXISTS (
+          SELECT 1 FROM group_members gm
+          WHERE gm.group_id = t.assignee_group_id AND gm.accepted_at IS NOT NULL
+            AND gm.person_id = ${params.assignee ?? null}::uuid
         )
       )
       AND (${params.calendarId ?? null}::text IS NULL OR t.calendar_id = ${params.calendarId ?? null}::uuid)
@@ -103,10 +118,14 @@ export async function findTaskById(id: string): Promise<DbTask | null> {
   const rows = await sql<DbTask[]>`
     SELECT
       t.*,
-      COALESCE((
-        SELECT array_agg(ta.person_id ORDER BY ta.created_at, ta.person_id)
-        FROM task_assignees ta WHERE ta.task_id = t.id
-      ), ARRAY[]::uuid[]) AS assignee_ids
+      ARRAY(
+        SELECT DISTINCT assignments.person_id FROM (
+          SELECT ta.person_id FROM task_assignees ta WHERE ta.task_id = t.id
+          UNION ALL
+          SELECT gm.person_id FROM group_members gm
+          WHERE gm.group_id = t.assignee_group_id AND gm.accepted_at IS NOT NULL
+        ) assignments ORDER BY assignments.person_id
+      ) AS assignee_ids
     FROM tasks t
     WHERE t.id = ${id} AND t.deleted_at IS NULL LIMIT 1
   `;
@@ -115,6 +134,7 @@ export async function findTaskById(id: string): Promise<DbTask | null> {
 
 async function insertTask(params: {
   calendar_id?: string | null;
+  assignee_group_id?: string | null;
   created_by: string;
   assigned_to?: string | null;
   assignee_ids?: string[];
@@ -131,16 +151,16 @@ async function insertTask(params: {
   parent_task_id?: string | null;
   reminder_offsets?: number[];
 }, sql: TaskDatabase): Promise<DbTask> {
-  const assigneeIds = [...new Set(params.assignee_ids ?? [])];
+  const assigneeIds = params.assignee_group_id ? [] : [...new Set(params.assignee_ids ?? [])];
   const rows = await sql<DbTask[]>`
     INSERT INTO tasks (
-      calendar_id, created_by, assigned_to, title, description, priority,
+      calendar_id, assignee_group_id, created_by, assigned_to, title, description, priority,
       due_date, due_time, status, linked_event_id,
       recurrence_rule, recurrence_until, recurrence_exceptions,
       parent_task_id, reminder_offsets
     )
     VALUES (
-      ${params.calendar_id ?? null}, ${params.created_by},
+      ${params.calendar_id ?? null}, ${params.assignee_group_id ?? null}, ${params.created_by},
       (SELECT user_id FROM persons WHERE id = ${assigneeIds[0] ?? null}::uuid),
       ${params.title}, ${params.description ?? null}, ${params.priority ?? 'medium'},
       ${params.due_date ?? null}, ${params.due_time ?? null}, ${params.status ?? 'open'},
@@ -160,11 +180,17 @@ async function insertTask(params: {
       ON CONFLICT (task_id, person_id) DO NOTHING
     `;
   }
-  return { ...rows[0], assignee_ids: assigneeIds };
+  const projectedAssigneeIds = params.assignee_group_id
+    ? await sql<{ person_id: string }[]>`
+      SELECT person_id FROM group_members WHERE group_id = ${params.assignee_group_id} AND accepted_at IS NOT NULL ORDER BY person_id
+    `
+    : assigneeIds.map((person_id) => ({ person_id }));
+  return { ...rows[0], assignee_group_id: params.assignee_group_id ?? null, assignee_ids: projectedAssigneeIds.map((person) => person.person_id) };
 }
 
 export async function createTask(params: {
   calendar_id?: string | null;
+  assignee_group_id?: string | null;
   created_by: string;
   assigned_to?: string | null;
   assignee_ids?: string[];
@@ -191,6 +217,7 @@ export async function updateTaskWithVersionCheck(
   params: {
     assigned_to?: string | null;
     assignee_ids?: string[];
+    assignee_group_id?: string | null;
     title?: string;
     description?: string | null;
     priority?: string;
@@ -216,10 +243,12 @@ export async function updateTaskWithVersionCheck(
   const rows = await sql<DbTask[]>`
     UPDATE tasks SET
       assigned_to = CASE
+        WHEN ${params.assignee_group_id !== undefined && params.assignee_group_id !== null}::boolean THEN NULL
         WHEN ${assigneeIds !== undefined}::boolean THEN (SELECT user_id FROM persons WHERE id = ${assigneeIds?.[0] ?? null}::uuid)
         WHEN ${params.assigned_to !== undefined}::boolean THEN ${params.assigned_to ?? null}
         ELSE assigned_to
       END,
+      assignee_group_id = CASE WHEN ${params.assignee_group_id !== undefined}::boolean THEN ${params.assignee_group_id ?? null} ELSE assignee_group_id END,
       title = COALESCE(${params.title ?? null}, title),
       description = CASE WHEN ${params.description !== undefined}::boolean THEN ${params.description ?? null} ELSE description END,
       priority = COALESCE(${params.priority ?? null}, priority),
@@ -247,6 +276,7 @@ export async function updateTaskWithVersionCheck(
       `;
     }
   }
+  if (params.assignee_group_id) await sql`DELETE FROM task_assignees WHERE task_id = ${id}`;
   let currentAssigneeIds: string[];
   if (assigneeIds !== undefined) {
     currentAssigneeIds = assigneeIds;
@@ -258,7 +288,13 @@ export async function updateTaskWithVersionCheck(
     `;
     currentAssigneeIds = assignees.map((assignee) => assignee.person_id);
   }
-  return { ...rows[0], assignee_ids: currentAssigneeIds };
+  const currentGroupId = params.assignee_group_id !== undefined ? params.assignee_group_id : rows[0].assignee_group_id;
+  const projectedAssignees = currentGroupId
+    ? await sql<{ person_id: string }[]>`
+      SELECT person_id FROM group_members WHERE group_id = ${currentGroupId} AND accepted_at IS NOT NULL ORDER BY person_id
+    `
+    : currentAssigneeIds.map((person_id) => ({ person_id }));
+  return { ...rows[0], assignee_group_id: currentGroupId, assignee_ids: projectedAssignees.map((person) => person.person_id) };
 }
 
 export async function completeRecurringTask(
@@ -339,10 +375,14 @@ export async function findTasksByParent(parentId: string): Promise<DbTask[]> {
   return sql<DbTask[]>`
     SELECT
       t.*,
-      COALESCE((
-        SELECT array_agg(ta.person_id ORDER BY ta.created_at, ta.person_id)
-        FROM task_assignees ta WHERE ta.task_id = t.id
-      ), ARRAY[]::uuid[]) AS assignee_ids
+      ARRAY(
+        SELECT DISTINCT assignments.person_id FROM (
+          SELECT ta.person_id FROM task_assignees ta WHERE ta.task_id = t.id
+          UNION ALL
+          SELECT gm.person_id FROM group_members gm
+          WHERE gm.group_id = t.assignee_group_id AND gm.accepted_at IS NOT NULL
+        ) assignments ORDER BY assignments.person_id
+      ) AS assignee_ids
     FROM tasks t
     WHERE t.parent_task_id = ${parentId} AND t.deleted_at IS NULL
     ORDER BY t.due_date ASC

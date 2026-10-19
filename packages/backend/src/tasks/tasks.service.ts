@@ -1,7 +1,7 @@
 import { RRule } from 'rrule';
 import { AppError, ErrorCodes, ConflictError } from '@timeleaf/shared';
 import * as repo from './tasks.repo.js';
-import { findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
+import { findCalendarById, findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
 import { scheduleTaskReminders, cancelTaskReminders } from '../notifications/task-reminders.js';
 import { getDb } from '../db/index.js';
 import { listEventInvitees } from '../events/events.service.js';
@@ -116,6 +116,7 @@ async function validateAssignees(calendarId: string, userId: string, assigneeIds
 
 export async function createTask(userId: string, params: {
   calendar_id?: string | null;
+  assignee_group_id?: string | null;
   assigned_to?: string | null;
   assignee_ids?: string[];
   title: string;
@@ -138,13 +139,34 @@ export async function createTask(userId: string, params: {
   if (!calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Default task calendar not found', 404);
   const member = await findMemberByCalendarAndUser(calendarId, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
-  const assigneeIds = [...new Set(params.assignee_ids ?? (params.assigned_to ? [params.assigned_to] : []))];
+  const calendar = await findCalendarById(calendarId);
+  if (!calendar) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
+  const explicitAssignment = params.assignee_group_id !== undefined || params.assignee_ids !== undefined || params.assigned_to !== undefined;
+  let assigneeGroupId = params.assignee_group_id ?? null;
+  let assigneeIds = [...new Set(params.assignee_ids ?? (params.assigned_to ? [params.assigned_to] : []))];
+  if (!explicitAssignment) {
+    switch (calendar.default_task_assignment) {
+      case 'creator': assigneeIds = [userId]; break;
+      case 'all':
+        if (calendar.group_id) assigneeGroupId = calendar.group_id;
+        else assigneeIds = (await listEventInvitees(calendarId, userId)).map((person) => person.id);
+        break;
+    }
+  }
+  if (assigneeGroupId && assigneeGroupId !== calendar.group_id) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Assignee group must match the calendar group', 400);
+  }
+  if (assigneeGroupId && assigneeIds.length > 0) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Choose a group or individual assignees', 400);
+  }
+  if (assigneeGroupId) assigneeIds = [];
   await validateAssignees(calendarId, userId, assigneeIds);
   const task = await repo.createTask({
     ...params,
     calendar_id: calendarId,
+    assignee_group_id: assigneeGroupId,
     created_by: userId,
-    assigned_to: assigneeIds[0] ?? null,
+    assigned_to: null,
     assignee_ids: assigneeIds,
   });
   if (task.due_date && task.reminder_offsets && task.reminder_offsets.length > 0) {
@@ -167,15 +189,29 @@ export async function updateTask(
   const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
 
-  const assignmentWasProvided = params.assignee_ids !== undefined || params.assigned_to !== undefined;
-  const assigneeIds = [...new Set(
+  const assignmentWasProvided = params.assignee_ids !== undefined || params.assigned_to !== undefined || params.assignee_group_id !== undefined;
+  const projectedAssigneeIds = [...new Set(
     params.assignee_ids !== undefined
       ? params.assignee_ids as string[]
       : params.assigned_to !== undefined
         ? params.assigned_to ? [params.assigned_to as string] : []
         : existing.assignee_ids,
   )];
-  if (assignmentWasProvided) await validateAssignees(existing.calendar_id, userId, assigneeIds);
+  const calendar = await findCalendarById(existing.calendar_id);
+  if (!calendar) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
+  const assigneeGroupId = params.assignee_group_id !== undefined
+    ? params.assignee_group_id as string | null
+    : params.assignee_ids !== undefined || params.assigned_to !== undefined
+      ? null
+      : existing.assignee_group_id;
+  const assigneeIds = assigneeGroupId ? [] : projectedAssigneeIds;
+  if (assigneeGroupId && assigneeGroupId !== calendar.group_id) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Assignee group must match the calendar group', 400);
+  }
+  if (assigneeGroupId && assigneeIds.length > 0) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Choose a group or individual assignees', 400);
+  }
+  if (assignmentWasProvided && !assigneeGroupId) await validateAssignees(existing.calendar_id, userId, assigneeIds);
 
   const completingSeries = Boolean(existing.recurrence_rule && params.status === 'done' && existing.status !== 'done');
   if (existing.recurrence_rule && scope !== "all" && !completingSeries) {
@@ -208,7 +244,8 @@ export async function updateTask(
       const overrideTask = await repo.createTask({
         calendar_id: existing.calendar_id,
         created_by: existing.created_by,
-        assigned_to: assigneeIds[0] ?? null,
+        assignee_group_id: assigneeGroupId,
+        assigned_to: null,
         assignee_ids: assigneeIds,
         title: (params.title as string | undefined) ?? existing.title,
         description: (params.description as string | null | undefined) ?? existing.description,
@@ -250,7 +287,8 @@ export async function updateTask(
       const newMaster = await repo.createTask({
         calendar_id: existing.calendar_id,
         created_by: existing.created_by,
-        assigned_to: assigneeIds[0] ?? null,
+        assignee_group_id: assigneeGroupId,
+        assigned_to: null,
         assignee_ids: assigneeIds,
         title: (params.title as string | undefined) ?? existing.title,
         description: (params.description as string | null | undefined) ?? existing.description,
@@ -275,7 +313,10 @@ export async function updateTask(
   }
 
   const updateParams: Parameters<typeof repo.updateTaskWithVersionCheck>[2] = {};
-  if (assignmentWasProvided) updateParams.assignee_ids = assigneeIds;
+  if (assignmentWasProvided) {
+    updateParams.assignee_ids = assigneeIds;
+    updateParams.assignee_group_id = assigneeGroupId;
+  }
   if (params.title !== undefined) updateParams.title = params.title as string;
   if (params.description !== undefined) updateParams.description = params.description as string | null;
   if (params.priority !== undefined) updateParams.priority = params.priority as string;

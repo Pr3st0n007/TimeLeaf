@@ -2,6 +2,7 @@ import { getDb } from '../db/index.js';
 import { personalCalendarName } from '../calendars/personal-calendar.js';
 import { listCalendarsForUser } from '../calendars/calendars.repo.js';
 import { eventAccess } from '../events/event-access.repo.js';
+import { materializeGroupAssignments, refreshGroupAssignments } from './group-assignments.repo.js';
 import type { DbEvent } from '../events/events.repo.js';
 import type postgres from 'postgres';
 import type { Person, PersonManager, Group, GroupMember, Visibility } from '@timeleaf/shared';
@@ -190,6 +191,7 @@ export async function mutateManagedPerson(actorId: string, personId: string, dis
     await archiveCalendars(tx, calendars.map((calendar) => calendar.id));
     await tx`UPDATE events SET updated_at = now() WHERE id IN (SELECT event_id FROM event_attendees WHERE user_id = ${personId})`;
     await tx`DELETE FROM group_members WHERE person_id = ${personId}`;
+    for (const group of groups) await refreshGroupAssignments(tx, group.id);
     await tx`DELETE FROM person_shares WHERE person_id = ${personId} OR recipient_id = ${personId}`;
     await tx`DELETE FROM person_managers WHERE person_id = ${personId} OR manager_id = ${personId}`;
     await tx`DELETE FROM event_permissions WHERE person_id = ${personId}`;
@@ -211,6 +213,7 @@ export async function mutateGroup(actorId: string, groupId: string, name: string
       await tx`UPDATE groups SET name = ${name}, updated_at = now() WHERE id = ${groupId}`;
     } else {
       const calendars = await tx<{ id: string }[]>`SELECT id FROM calendars WHERE group_id = ${groupId} AND deleted_at IS NULL FOR UPDATE`;
+      await materializeGroupAssignments(tx, groupId);
       await archiveCalendars(tx, calendars.map((calendar) => calendar.id));
       await tx`DELETE FROM group_members WHERE group_id = ${groupId}`;
       await tx`UPDATE groups SET deleted_at = now(), updated_at = now() WHERE id = ${groupId}`;
@@ -321,6 +324,7 @@ export async function addGroupMember(groupId: string, personId: string, role: st
       ON CONFLICT (group_id, person_id) DO NOTHING RETURNING id, person_id, role, accepted_at
     `;
     if (accepted && rows[0]) await updateGroupCalendarAccess(tx, groupId, personId, true);
+    if (accepted && rows[0]) await refreshGroupAssignments(tx, groupId);
     return rows[0] ?? null;
   });
 }
@@ -334,6 +338,7 @@ export async function respondGroup(actorId: string, groupId: string, accept: boo
       const rows = await tx`UPDATE group_members SET accepted_at = now(), updated_at = now()
         WHERE group_id = ${groupId} AND person_id = ${actorId} AND accepted_at IS NULL RETURNING id`;
       if (rows[0]) await updateGroupCalendarAccess(tx, groupId, actorId, true);
+      if (rows[0]) await refreshGroupAssignments(tx, groupId);
       return rows[0] ?? null;
     });
   }
@@ -456,8 +461,11 @@ export async function activatePerson(personId: string, username: string, passwor
     const [user] = await tx`INSERT INTO users (id, username, password_hash, display_name)
       VALUES (${personId}, ${username}, ${passwordHash}, ${person.display_name}) RETURNING id, username`;
     const [calendar] = await tx`
-      INSERT INTO calendars (owner_id, personal_user_id, name, color, is_default)
-      VALUES (${personId}, ${user.id}, ${personalCalendarName(person.display_name, 'en')}, '#2E6F40', TRUE)
+      INSERT INTO calendars (
+        owner_id, personal_user_id, name, color, is_default,
+        default_event_assignment, default_task_assignment
+      )
+      VALUES (${personId}, ${user.id}, ${personalCalendarName(person.display_name, 'en')}, '#2E6F40', TRUE, 'creator', 'creator')
       RETURNING id
     `;
     await tx`INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
@@ -486,6 +494,7 @@ export async function changeGroupMember(groupId: string, memberId: string, role:
     if (role === null) {
       if (target.accepted_at) await updateGroupCalendarAccess(tx, groupId, target.person_id, false);
       await tx`DELETE FROM group_members WHERE id = ${memberId}`;
+      if (target.accepted_at) await refreshGroupAssignments(tx, groupId);
     }
     else await tx`UPDATE group_members SET role = ${role}, updated_at = now() WHERE id = ${memberId}`;
     return 'ok';

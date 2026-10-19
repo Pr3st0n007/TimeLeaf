@@ -3,6 +3,7 @@ import { getDb } from '../db/index.js';
 export interface DbEvent {
   id: string;
   calendar_id: string;
+  attendee_group_id: string | null;
   created_by: string;
   title: string;
   description: string | null;
@@ -109,6 +110,7 @@ export async function searchEvents(params: {
 
 export async function createEvent(params: {
   calendar_id: string;
+  attendee_group_id?: string | null;
   created_by: string;
   parent_event_id?: string | null;
   title: string;
@@ -126,9 +128,9 @@ export async function createEvent(params: {
 }): Promise<DbEvent> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`
-    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, pinned)
+    INSERT INTO events (calendar_id, attendee_group_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, pinned)
     VALUES (
-      ${params.calendar_id}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
+      ${params.calendar_id}, ${params.attendee_group_id ?? null}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
       ${params.start_at}, ${params.end_at}, ${params.all_day ?? false},
       ${params.location ?? null}, ${params.label_color ?? null}, ${params.url ?? null}, ${params.recurrence_rule ?? null}, ${params.recurrence_until ?? null},
       ${params.status ?? 'confirmed'}, ${params.pinned ?? false}
@@ -143,6 +145,7 @@ export async function updateEventWithVersionCheck(
   version: number,
   params: {
     calendar_id?: string;
+    attendee_group_id?: string | null;
     title?: string;
     description?: string | null;
     start_at?: Date;
@@ -161,6 +164,8 @@ export async function updateEventWithVersionCheck(
   const rows = await sql<DbEvent[]>`
     UPDATE events SET
       calendar_id = COALESCE(${params.calendar_id ?? null}, calendar_id),
+      attendee_group_id = CASE WHEN ${params.attendee_group_id !== undefined}::boolean THEN ${params.attendee_group_id ?? null} ELSE attendee_group_id END,
+      attendee_group_id = CASE WHEN ${params.attendee_group_id !== undefined}::boolean THEN ${params.attendee_group_id ?? null} ELSE attendee_group_id END,
       title = COALESCE(${params.title ?? null}, title),
       description = CASE WHEN ${params.description !== undefined}::boolean THEN ${params.description ?? null} ELSE description END,
       start_at = COALESCE(${params.start_at ?? null}, start_at),

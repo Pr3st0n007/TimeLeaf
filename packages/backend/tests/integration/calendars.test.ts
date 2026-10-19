@@ -42,6 +42,36 @@ describe('Calendars', () => {
     expect(body.data.length).toBeGreaterThan(0);
   });
 
+  it('stores independent default attendee and assignee modes for group calendars', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const groupResponse = await app.inject({
+      method: 'POST', url: '/api/v1/groups', headers, payload: { name: 'Family' },
+    });
+    const groupId = groupResponse.json().data.id as string;
+
+    const created = await app.inject({
+      method: 'POST', url: '/api/v1/calendars', headers,
+      payload: { group_id: groupId, name: 'Family calendar' },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().data).toMatchObject({
+      default_event_assignment: 'all',
+      default_task_assignment: 'all',
+    });
+
+    const updated = await app.inject({
+      method: 'PATCH', url: `/api/v1/calendars/${created.json().data.id}`, headers,
+      payload: { default_event_assignment: 'none', default_task_assignment: 'creator' },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().data).toMatchObject({
+      default_event_assignment: 'none',
+      default_task_assignment: 'creator',
+    });
+  });
+
   it('includes calendar creates and deletions in sync changes', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);

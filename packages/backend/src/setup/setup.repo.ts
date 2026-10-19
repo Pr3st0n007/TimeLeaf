@@ -148,9 +148,11 @@ export async function bootstrapInitialSetup(params: {
         color,
         is_default,
         default_event_duration_minutes,
-        default_event_start_hour
+        default_event_start_hour,
+        default_event_assignment,
+        default_task_assignment
       )
-      VALUES (${user.id}, ${user.id}, ${params.calendar_name}, ${params.calendar_color}, TRUE, 60, 12)
+      VALUES (${user.id}, ${user.id}, ${params.calendar_name}, ${params.calendar_color}, TRUE, 60, 12, 'creator', 'creator')
       RETURNING id
     `;
 

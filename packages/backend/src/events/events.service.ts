@@ -6,6 +6,7 @@ import * as accessRepo from './event-access.repo.js';
 import { assertVisiblePerson, assertManage, listPeople } from '../people/people.service.js';
 import type { Visibility } from './event-policy.js';
 import { canManage } from '../people/people.repo.js';
+import { addGroupEventAttendees } from '../people/group-assignments.repo.js';
 import { getDb } from '../db/index.js';
 
 function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
@@ -44,7 +45,8 @@ export async function projectEvents(events: repo.DbEvent[], userId: string) {
     const access = permissions.get(event.id);
     if (!access || access.visibility === 'none') continue;
     const projected = access.visibility === 'full' ? { ...event } : {
-      id: event.id, calendar_id: event.calendar_id, start_at: event.start_at, end_at: event.end_at,
+      id: event.id, calendar_id: event.calendar_id, attendee_group_id: event.attendee_group_id,
+      start_at: event.start_at, end_at: event.end_at,
       all_day: event.all_day, title: access.visibility === 'busy' ? 'Busy' : event.title,
       created_by: '00000000-0000-0000-0000-000000000000', description: null, location: null,
       url: null, label_color: null, recurrence_rule: event.recurrence_rule, recurrence_until: event.recurrence_until, parent_event_id: event.parent_event_id,
@@ -280,6 +282,7 @@ export async function searchEvents(userId: string, query: string, limit: number)
 
 export async function createEvent(userId: string, params: {
   calendar_id?: string;
+  attendee_group_id?: string | null;
   title: string;
   description?: string | null;
   start_at: string;
@@ -305,15 +308,33 @@ export async function createEvent(userId: string, params: {
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
   assertEndAfterStart(new Date(params.start_at), new Date(params.end_at));
   const calendar = await findCalendarById(calendarId);
-  const participantIds = new Set(params.participant_ids ?? []);
-  if (calendar?.owner_id && params.participant_ids?.length !== 0) participantIds.add(calendar.owner_id);
+  if (!calendar) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
   const inviteableIds = new Set(await repo.listCalendarInviteeIds(calendarId));
+  const hasExplicitAssignment = params.attendee_group_id !== undefined || params.participant_ids !== undefined;
+  let attendeeGroupId = params.attendee_group_id ?? null;
+  const participantIds = new Set(params.participant_ids ?? []);
+  if (!hasExplicitAssignment) {
+    switch (calendar.default_event_assignment) {
+      case 'creator': participantIds.add(userId); break;
+      case 'all':
+        if (calendar.group_id) attendeeGroupId = calendar.group_id;
+        else for (const personId of inviteableIds) participantIds.add(personId);
+        break;
+    }
+  }
+  if (attendeeGroupId && attendeeGroupId !== calendar.group_id) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Attendee group must match the calendar group', 400);
+  }
+  if (attendeeGroupId && participantIds.size > 0) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Choose a group or individual participants', 400);
+  }
   for (const personId of participantIds) {
     await assertVisiblePerson(userId, personId);
     if (!inviteableIds.has(personId)) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
   }
   const event = await repo.createEvent({
     calendar_id: calendarId,
+    attendee_group_id: attendeeGroupId,
     created_by: userId,
     title: params.title,
     description: params.description,
@@ -334,6 +355,8 @@ export async function createEvent(userId: string, params: {
       await repo.updateAttendeeResponse(event.id, personId, 'accepted');
     }
   }
+  if (attendeeGroupId) await addGroupEventAttendees(sql, event.id, attendeeGroupId, userId);
+  if (attendeeGroupId) await addGroupEventAttendees(sql, event.id, attendeeGroupId, userId);
   if (params.reminder_offsets && params.reminder_offsets.length > 0) {
     await repo.upsertEventReminders(event.id, userId, params.reminder_offsets);
   }
@@ -352,6 +375,9 @@ export async function updateEvent(
   if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Event not found", 404);
   await assertEventEdit(existing, userId);
   const targetCalendarId = typeof params.calendar_id === "string" ? params.calendar_id : undefined;
+  const effectiveCalendarId = targetCalendarId ?? existing.calendar_id;
+  const targetCalendar = await findCalendarById(effectiveCalendarId);
+  if (!targetCalendar) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Calendar not found", 404);
   if (targetCalendarId && targetCalendarId !== existing.calendar_id) {
     if (scope !== "all" && (existing.recurrence_rule || existing.parent_event_id)) {
       throw new AppError(
@@ -364,8 +390,18 @@ export async function updateEvent(
     if (!targetMember || !targetMember.accepted_at) {
       throw new AppError(ErrorCodes.FORBIDDEN, "You are not a member of the target calendar", 403);
     }
+    const targetCalendar = await findCalendarById(targetCalendarId);
+    if (existing.attendee_group_id && targetCalendar?.group_id !== existing.attendee_group_id) {
+      params.attendee_group_id = null;
+    }
   } else {
     delete params.calendar_id;
+  }
+  if (params.attendee_group_id !== undefined && params.attendee_group_id !== null && params.attendee_group_id !== targetCalendar.group_id) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, "Attendee group must match the calendar group", 400);
+  }
+  if (targetCalendarId && existing.attendee_group_id && existing.attendee_group_id !== targetCalendar.group_id) {
+    params.attendee_group_id = null;
   }
 
   if (existing.parent_event_id && !existing.recurrence_rule && scope !== "this") {
@@ -395,6 +431,7 @@ export async function updateEvent(
       if (!master) throwEventConflict(params, await repo.findEventById(id));
       const created = await repo.createEvent({
         calendar_id: existing.calendar_id,
+        attendee_group_id: existing.attendee_group_id,
         created_by: existing.created_by,
         parent_event_id: id,
         title: (params.title as string | undefined) ?? existing.title,
@@ -423,6 +460,7 @@ export async function updateEvent(
       if (!master) throwEventConflict(params, await repo.findEventById(id));
       const created = await repo.createEvent({
         calendar_id: existing.calendar_id,
+        attendee_group_id: existing.attendee_group_id,
         created_by: existing.created_by,
         parent_event_id: null,
         title: (params.title as string | undefined) ?? existing.title,
@@ -456,6 +494,8 @@ export async function updateEvent(
 
   const updateParams: Parameters<typeof repo.updateEventWithVersionCheck>[2] = {};
   if (params.calendar_id !== undefined) updateParams.calendar_id = params.calendar_id as string;
+  if (params.attendee_group_id !== undefined) updateParams.attendee_group_id = params.attendee_group_id as string | null;
+  if (params.attendee_group_id !== undefined) updateParams.attendee_group_id = params.attendee_group_id as string | null;
   if (params.title !== undefined) updateParams.title = params.title as string;
   if (params.description !== undefined) updateParams.description = params.description as string | null;
   if (params.start_at !== undefined) updateParams.start_at = startAt;
@@ -470,6 +510,9 @@ export async function updateEvent(
   if (params.pinned !== undefined) updateParams.pinned = params.pinned as boolean;
   const updated = await repo.updateEventWithVersionCheck(id, version, updateParams);
   if (!updated) throwEventConflict(params, await repo.findEventById(id));
+  if (updated.attendee_group_id && params.attendee_group_id !== undefined) {
+    await addGroupEventAttendees(getDb(), updated.id, updated.attendee_group_id, updated.created_by);
+  }
   if (Array.isArray(params.reminder_offsets)) {
     await repo.upsertEventReminders(updated.id, userId, params.reminder_offsets as number[]);
   }
@@ -599,6 +642,7 @@ export async function duplicateEvent(id: string, userId: string): Promise<repo.D
 
   const created = await repo.createEvent({
     calendar_id: source.calendar_id,
+    attendee_group_id: source.attendee_group_id,
     created_by: userId,
     parent_event_id: null,
     title: titleCopy,
@@ -620,6 +664,7 @@ export async function duplicateEvent(id: string, userId: string): Promise<repo.D
     for (const ov of overrides) {
       await repo.createEvent({
         calendar_id: ov.calendar_id,
+        attendee_group_id: ov.attendee_group_id,
         created_by: userId,
         parent_event_id: created.id,
         title: ov.title,
