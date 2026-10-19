@@ -240,7 +240,6 @@ class TaskListViewModel @Inject constructor(
         status: TaskStatus,
         dueDate: LocalDate?,
         assigneeIds: List<String>,
-        personAssigneeIds: List<String>,
         createdBy: String,
         recurrenceRule: String? = null,
     ) {
@@ -255,7 +254,6 @@ class TaskListViewModel @Inject constructor(
                         status = status,
                         dueDate = dueDate,
                         assigneeIds = assigneeIds,
-                        personAssigneeIds = personAssigneeIds,
                         createdBy = createdBy,
                         recurrenceRule = recurrenceRule,
                     )
@@ -274,7 +272,6 @@ class TaskListViewModel @Inject constructor(
         status: TaskStatus,
         dueDate: LocalDate?,
         assigneeIds: List<String>,
-        personAssigneeIds: List<String>,
         calendarId: String,
         recurrenceRule: String? = null,
         editScope: String = "this",
@@ -291,7 +288,6 @@ class TaskListViewModel @Inject constructor(
                         status = status,
                         dueDate = dueDate,
                         assigneeIds = assigneeIds,
-                        personAssigneeIds = personAssigneeIds,
                         calendarId = calendarId,
                         recurrenceRule = recurrenceRule,
                         editScope = editScope,

@@ -9,7 +9,6 @@ export interface DbTask {
   created_by: string;
   assigned_to: string | null;
   assignee_ids: string[];
-  person_assignee_ids: string[];
   title: string;
   description: string | null;
   priority: string;
@@ -69,13 +68,9 @@ export async function listTasks(params: {
     SELECT
       t.*,
       COALESCE((
-        SELECT array_agg(ta.user_id ORDER BY ta.created_at, ta.user_id)
+        SELECT array_agg(ta.person_id ORDER BY ta.created_at, ta.person_id)
         FROM task_assignees ta WHERE ta.task_id = t.id
-      ), ARRAY[]::uuid[]) AS assignee_ids,
-      COALESCE((
-        SELECT array_agg(tpa.person_id ORDER BY tpa.created_at, tpa.person_id)
-        FROM task_person_assignees tpa WHERE tpa.task_id = t.id
-      ), ARRAY[]::uuid[]) AS person_assignee_ids
+      ), ARRAY[]::uuid[]) AS assignee_ids
     FROM tasks t
     JOIN calendars c ON c.id = t.calendar_id AND c.deleted_at IS NULL
     LEFT JOIN calendar_members cm ON cm.calendar_id = t.calendar_id AND cm.user_id = ${params.userId}
@@ -87,7 +82,9 @@ export async function listTasks(params: {
         ${params.assignee ?? null}::text IS NULL
         OR EXISTS (
           SELECT 1 FROM task_assignees ta
-          WHERE ta.task_id = t.id AND ta.user_id = ${params.assignee ?? null}::uuid
+          JOIN persons p ON p.id = ta.person_id
+          WHERE ta.task_id = t.id
+            AND (ta.person_id = ${params.assignee ?? null}::uuid OR p.user_id = ${params.assignee ?? null}::uuid)
         )
       )
       AND (${params.calendarId ?? null}::text IS NULL OR t.calendar_id = ${params.calendarId ?? null}::uuid)
@@ -107,13 +104,9 @@ export async function findTaskById(id: string): Promise<DbTask | null> {
     SELECT
       t.*,
       COALESCE((
-        SELECT array_agg(ta.user_id ORDER BY ta.created_at, ta.user_id)
+        SELECT array_agg(ta.person_id ORDER BY ta.created_at, ta.person_id)
         FROM task_assignees ta WHERE ta.task_id = t.id
-      ), ARRAY[]::uuid[]) AS assignee_ids,
-      COALESCE((
-        SELECT array_agg(tpa.person_id ORDER BY tpa.created_at, tpa.person_id)
-        FROM task_person_assignees tpa WHERE tpa.task_id = t.id
-      ), ARRAY[]::uuid[]) AS person_assignee_ids
+      ), ARRAY[]::uuid[]) AS assignee_ids
     FROM tasks t
     WHERE t.id = ${id} AND t.deleted_at IS NULL LIMIT 1
   `;
@@ -125,7 +118,6 @@ async function insertTask(params: {
   created_by: string;
   assigned_to?: string | null;
   assignee_ids?: string[];
-  person_assignee_ids?: string[];
   title: string;
   description?: string | null;
   priority?: string;
@@ -139,8 +131,7 @@ async function insertTask(params: {
   parent_task_id?: string | null;
   reminder_offsets?: number[];
 }, sql: TaskDatabase): Promise<DbTask> {
-  const assigneeIds = [...new Set(params.assignee_ids ?? (params.assigned_to ? [params.assigned_to] : []))];
-  const personAssigneeIds = [...new Set(params.person_assignee_ids ?? [])];
+  const assigneeIds = [...new Set(params.assignee_ids ?? [])];
   const rows = await sql<DbTask[]>`
     INSERT INTO tasks (
       calendar_id, created_by, assigned_to, title, description, priority,
@@ -149,7 +140,8 @@ async function insertTask(params: {
       parent_task_id, reminder_offsets
     )
     VALUES (
-      ${params.calendar_id ?? null}, ${params.created_by}, ${assigneeIds[0] ?? null},
+      ${params.calendar_id ?? null}, ${params.created_by},
+      (SELECT user_id FROM persons WHERE id = ${assigneeIds[0] ?? null}::uuid),
       ${params.title}, ${params.description ?? null}, ${params.priority ?? 'medium'},
       ${params.due_date ?? null}, ${params.due_time ?? null}, ${params.status ?? 'open'},
       ${params.linked_event_id ?? null},
@@ -161,21 +153,14 @@ async function insertTask(params: {
     )
     RETURNING *
   `;
-  for (const userId of assigneeIds) {
+  for (const personId of assigneeIds) {
     await sql`
-      INSERT INTO task_assignees (task_id, user_id)
-      VALUES (${rows[0].id}, ${userId})
-      ON CONFLICT (task_id, user_id) DO NOTHING
-    `;
-  }
-  for (const personId of personAssigneeIds) {
-    await sql`
-      INSERT INTO task_person_assignees (task_id, person_id)
+      INSERT INTO task_assignees (task_id, person_id)
       VALUES (${rows[0].id}, ${personId})
       ON CONFLICT (task_id, person_id) DO NOTHING
     `;
   }
-  return { ...rows[0], assignee_ids: assigneeIds, person_assignee_ids: personAssigneeIds };
+  return { ...rows[0], assignee_ids: assigneeIds };
 }
 
 export async function createTask(params: {
@@ -183,7 +168,6 @@ export async function createTask(params: {
   created_by: string;
   assigned_to?: string | null;
   assignee_ids?: string[];
-  person_assignee_ids?: string[];
   title: string;
   description?: string | null;
   priority?: string;
@@ -207,7 +191,6 @@ export async function updateTaskWithVersionCheck(
   params: {
     assigned_to?: string | null;
     assignee_ids?: string[];
-    person_assignee_ids?: string[];
     title?: string;
     description?: string | null;
     priority?: string;
@@ -230,13 +213,10 @@ export async function updateTaskWithVersionCheck(
   const assigneeIds = params.assignee_ids === undefined
     ? undefined
     : [...new Set(params.assignee_ids)];
-  const personAssigneeIds = params.person_assignee_ids === undefined
-    ? undefined
-    : [...new Set(params.person_assignee_ids)];
   const rows = await sql<DbTask[]>`
     UPDATE tasks SET
       assigned_to = CASE
-        WHEN ${assigneeIds !== undefined}::boolean THEN ${assigneeIds?.[0] ?? null}
+        WHEN ${assigneeIds !== undefined}::boolean THEN (SELECT user_id FROM persons WHERE id = ${assigneeIds?.[0] ?? null}::uuid)
         WHEN ${params.assigned_to !== undefined}::boolean THEN ${params.assigned_to ?? null}
         ELSE assigned_to
       END,
@@ -260,18 +240,9 @@ export async function updateTaskWithVersionCheck(
   if (!rows[0]) return null;
   if (assigneeIds !== undefined) {
     await sql`DELETE FROM task_assignees WHERE task_id = ${id}`;
-    for (const userId of assigneeIds) {
+    for (const personId of assigneeIds) {
       await sql`
-        INSERT INTO task_assignees (task_id, user_id)
-        VALUES (${id}, ${userId})
-      `;
-    }
-  }
-  if (personAssigneeIds !== undefined) {
-    await sql`DELETE FROM task_person_assignees WHERE task_id = ${id}`;
-    for (const personId of personAssigneeIds) {
-      await sql`
-        INSERT INTO task_person_assignees (task_id, person_id)
+        INSERT INTO task_assignees (task_id, person_id)
         VALUES (${id}, ${personId})
       `;
     }
@@ -280,25 +251,14 @@ export async function updateTaskWithVersionCheck(
   if (assigneeIds !== undefined) {
     currentAssigneeIds = assigneeIds;
   } else {
-    const assignees = await sql<{ user_id: string }[]>`
-      SELECT user_id FROM task_assignees
-      WHERE task_id = ${id}
-      ORDER BY created_at, user_id
-    `;
-    currentAssigneeIds = assignees.map((assignee) => assignee.user_id);
-  }
-  let currentPersonAssigneeIds: string[];
-  if (personAssigneeIds !== undefined) {
-    currentPersonAssigneeIds = personAssigneeIds;
-  } else {
     const assignees = await sql<{ person_id: string }[]>`
-      SELECT person_id FROM task_person_assignees
+      SELECT person_id FROM task_assignees
       WHERE task_id = ${id}
       ORDER BY created_at, person_id
     `;
-    currentPersonAssigneeIds = assignees.map((assignee) => assignee.person_id);
+    currentAssigneeIds = assignees.map((assignee) => assignee.person_id);
   }
-  return { ...rows[0], assignee_ids: currentAssigneeIds, person_assignee_ids: currentPersonAssigneeIds };
+  return { ...rows[0], assignee_ids: currentAssigneeIds };
 }
 
 export async function completeRecurringTask(
@@ -380,13 +340,9 @@ export async function findTasksByParent(parentId: string): Promise<DbTask[]> {
     SELECT
       t.*,
       COALESCE((
-        SELECT array_agg(ta.user_id ORDER BY ta.created_at, ta.user_id)
+        SELECT array_agg(ta.person_id ORDER BY ta.created_at, ta.person_id)
         FROM task_assignees ta WHERE ta.task_id = t.id
-      ), ARRAY[]::uuid[]) AS assignee_ids,
-      COALESCE((
-        SELECT array_agg(tpa.person_id ORDER BY tpa.created_at, tpa.person_id)
-        FROM task_person_assignees tpa WHERE tpa.task_id = t.id
-      ), ARRAY[]::uuid[]) AS person_assignee_ids
+      ), ARRAY[]::uuid[]) AS assignee_ids
     FROM tasks t
     WHERE t.parent_task_id = ${parentId} AND t.deleted_at IS NULL
     ORDER BY t.due_date ASC

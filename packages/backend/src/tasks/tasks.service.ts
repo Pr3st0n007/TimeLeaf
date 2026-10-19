@@ -1,10 +1,10 @@
 import { RRule } from 'rrule';
 import { AppError, ErrorCodes, ConflictError } from '@timeleaf/shared';
 import * as repo from './tasks.repo.js';
-import { findMemberByCalendarAndUser, listCalendarMembers } from '../calendars/calendars.repo.js';
+import { findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
 import { scheduleTaskReminders, cancelTaskReminders } from '../notifications/task-reminders.js';
 import { getDb } from '../db/index.js';
-import { listPeople } from '../people/people.repo.js';
+import { listEventInvitees } from '../events/events.service.js';
 
 function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
   const opts = RRule.parseString(ruleString);
@@ -106,24 +106,11 @@ export async function getTask(id: string, userId: string) {
   return task;
 }
 
-async function validateAssignees(calendarId: string, assigneeIds: string[]) {
+async function validateAssignees(calendarId: string, userId: string, assigneeIds: string[]) {
   if (assigneeIds.length === 0) return;
-  const members = await listCalendarMembers(calendarId);
-  const acceptedMemberIds = new Set(
-    members
-      .filter((member) => member.accepted_at && member.username)
-      .map((member) => member.user_id),
-  );
-  if (assigneeIds.some((assigneeId) => !acceptedMemberIds.has(assigneeId))) {
-    throw new AppError(ErrorCodes.FORBIDDEN, 'Assignees must be accepted members of this calendar', 403);
-  }
-}
-
-async function validatePersonAssignees(actorId: string, personIds: string[]) {
-  if (personIds.length === 0) return;
-  const visiblePersonIds = new Set((await listPeople(actorId)).map((person) => person.id));
-  if (personIds.some((personId) => !visiblePersonIds.has(personId))) {
-    throw new AppError(ErrorCodes.FORBIDDEN, 'People assignees must be visible to the current user', 403);
+  const inviteablePersonIds = new Set((await listEventInvitees(calendarId, userId)).map((person) => person.id));
+  if (assigneeIds.some((assigneeId) => !inviteablePersonIds.has(assigneeId))) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'Assignees must be inviteable people on this calendar', 403);
   }
 }
 
@@ -131,7 +118,6 @@ export async function createTask(userId: string, params: {
   calendar_id?: string | null;
   assigned_to?: string | null;
   assignee_ids?: string[];
-  person_assignee_ids?: string[];
   title: string;
   description?: string | null;
   priority?: string;
@@ -153,16 +139,13 @@ export async function createTask(userId: string, params: {
   const member = await findMemberByCalendarAndUser(calendarId, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
   const assigneeIds = [...new Set(params.assignee_ids ?? (params.assigned_to ? [params.assigned_to] : []))];
-  const personAssigneeIds = [...new Set(params.person_assignee_ids ?? [])];
-  await validateAssignees(calendarId, assigneeIds);
-  await validatePersonAssignees(userId, personAssigneeIds);
+  await validateAssignees(calendarId, userId, assigneeIds);
   const task = await repo.createTask({
     ...params,
     calendar_id: calendarId,
     created_by: userId,
     assigned_to: assigneeIds[0] ?? null,
     assignee_ids: assigneeIds,
-    person_assignee_ids: personAssigneeIds,
   });
   if (task.due_date && task.reminder_offsets && task.reminder_offsets.length > 0) {
     await scheduleTaskReminders(task, userId);
@@ -185,7 +168,6 @@ export async function updateTask(
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
 
   const assignmentWasProvided = params.assignee_ids !== undefined || params.assigned_to !== undefined;
-  const personAssignmentWasProvided = params.person_assignee_ids !== undefined;
   const assigneeIds = [...new Set(
     params.assignee_ids !== undefined
       ? params.assignee_ids as string[]
@@ -193,13 +175,7 @@ export async function updateTask(
         ? params.assigned_to ? [params.assigned_to as string] : []
         : existing.assignee_ids,
   )];
-  const personAssigneeIds = [...new Set(
-    personAssignmentWasProvided
-      ? params.person_assignee_ids as string[]
-      : existing.person_assignee_ids,
-  )];
-  if (assignmentWasProvided) await validateAssignees(existing.calendar_id, assigneeIds);
-  if (personAssignmentWasProvided) await validatePersonAssignees(userId, personAssigneeIds);
+  if (assignmentWasProvided) await validateAssignees(existing.calendar_id, userId, assigneeIds);
 
   const completingSeries = Boolean(existing.recurrence_rule && params.status === 'done' && existing.status !== 'done');
   if (existing.recurrence_rule && scope !== "all" && !completingSeries) {
@@ -234,7 +210,6 @@ export async function updateTask(
         created_by: existing.created_by,
         assigned_to: assigneeIds[0] ?? null,
         assignee_ids: assigneeIds,
-        person_assignee_ids: personAssigneeIds,
         title: (params.title as string | undefined) ?? existing.title,
         description: (params.description as string | null | undefined) ?? existing.description,
         priority: (params.priority as string | undefined) ?? existing.priority,
@@ -277,7 +252,6 @@ export async function updateTask(
         created_by: existing.created_by,
         assigned_to: assigneeIds[0] ?? null,
         assignee_ids: assigneeIds,
-        person_assignee_ids: personAssigneeIds,
         title: (params.title as string | undefined) ?? existing.title,
         description: (params.description as string | null | undefined) ?? existing.description,
         priority: (params.priority as string | undefined) ?? existing.priority,
@@ -302,7 +276,6 @@ export async function updateTask(
 
   const updateParams: Parameters<typeof repo.updateTaskWithVersionCheck>[2] = {};
   if (assignmentWasProvided) updateParams.assignee_ids = assigneeIds;
-  if (personAssignmentWasProvided) updateParams.person_assignee_ids = personAssigneeIds;
   if (params.title !== undefined) updateParams.title = params.title as string;
   if (params.description !== undefined) updateParams.description = params.description as string | null;
   if (params.priority !== undefined) updateParams.priority = params.priority as string;

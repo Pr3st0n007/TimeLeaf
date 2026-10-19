@@ -396,22 +396,41 @@ CREATE TABLE IF NOT EXISTS tasks (
 
 CREATE TABLE IF NOT EXISTS task_assignees (
   task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (task_id, user_id)
-);
-
-CREATE TABLE IF NOT EXISTS task_person_assignees (
-  task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   person_id UUID NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (task_id, person_id)
 );
-CREATE INDEX IF NOT EXISTS idx_task_person_assignees_person ON task_person_assignees(person_id, task_id);
 
-INSERT INTO task_assignees (task_id, user_id)
-SELECT id, assigned_to FROM tasks WHERE assigned_to IS NOT NULL
-ON CONFLICT (task_id, user_id) DO NOTHING;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'task_assignees' AND column_name = 'user_id'
+  ) THEN
+    ALTER TABLE task_assignees DROP CONSTRAINT IF EXISTS task_assignees_user_id_fkey;
+    ALTER TABLE task_assignees RENAME COLUMN user_id TO person_id;
+    ALTER TABLE task_assignees ADD CONSTRAINT task_assignees_person_id_fkey
+      FOREIGN KEY (person_id) REFERENCES persons(id) ON DELETE CASCADE;
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF to_regclass('public.task_person_assignees') IS NOT NULL THEN
+    EXECUTE 'INSERT INTO task_assignees (task_id, person_id)
+      SELECT task_id, person_id FROM task_person_assignees
+      ON CONFLICT (task_id, person_id) DO NOTHING';
+    EXECUTE 'DROP TABLE task_person_assignees';
+  END IF;
+END $$;
+
+INSERT INTO task_assignees (task_id, person_id)
+SELECT t.id, p.id FROM tasks t JOIN persons p ON p.user_id = t.assigned_to
+WHERE t.assigned_to IS NOT NULL
+ON CONFLICT (task_id, person_id) DO NOTHING;
+
+DROP INDEX IF EXISTS idx_task_assignees_user_id;
+CREATE INDEX IF NOT EXISTS idx_task_assignees_person_id ON task_assignees(person_id);
 
 -- Idempotent additions for existing databases.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurrence_rule TEXT;
@@ -528,7 +547,6 @@ CREATE INDEX IF NOT EXISTS idx_events_start_at ON events(start_at);
 CREATE INDEX IF NOT EXISTS idx_events_deleted_at ON events(deleted_at) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_calendar_id ON tasks(calendar_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_assigned_to ON tasks(assigned_to);
-CREATE INDEX IF NOT EXISTS idx_task_assignees_user_id ON task_assignees(user_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_deleted_at ON tasks(deleted_at) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_parent_task_id ON tasks(parent_task_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_recurrence ON tasks(recurrence_rule) WHERE recurrence_rule IS NOT NULL;

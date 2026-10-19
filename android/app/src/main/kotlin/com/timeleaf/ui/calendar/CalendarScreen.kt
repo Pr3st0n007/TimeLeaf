@@ -172,13 +172,9 @@ fun CalendarScreen(
             peopleError = failure.message ?: "Could not load people"
         }
     }
-    val selectedUserIds = remember(people, selectedPeople) {
-        if (selectedPeople.isEmpty()) null
-        else people.filter { it.id in selectedPeople }.mapNotNull { it.user_id }.toSet()
-    }
     val selectedPersonIds = selectedPeople.takeIf { it.isNotEmpty() }
-    val tasks = remember(allTasks, hiddenCalendarIds, window, showTasks, selectedUserIds, selectedPersonIds) {
-        calendarTasks(allTasks, hiddenCalendarIds, window.first, window.second, zone, showTasks, selectedUserIds, selectedPersonIds)
+    val tasks = remember(allTasks, hiddenCalendarIds, window, showTasks, selectedPersonIds) {
+        calendarTasks(allTasks, hiddenCalendarIds, window.first, window.second, zone, showTasks, selectedPersonIds)
     }
 
     // Refresh from API whenever the window changes or a save/refresh is requested.
@@ -581,7 +577,7 @@ fun CalendarScreen(
         TaskEditorDialog(
             existingTask = task,
             onDismiss = { editingTask = null },
-            onSave = { title, description, priority, status, dueDate, assigneeIds, personAssigneeIds, calendarId, recurrenceRule, editScope ->
+            onSave = { title, description, priority, status, dueDate, assigneeIds, calendarId, recurrenceRule, editScope ->
                 scope.launch(Dispatchers.IO) {
                     deps.taskRepository().updateTask(
                         id = task.id,
@@ -591,7 +587,6 @@ fun CalendarScreen(
                         status = status,
                         dueDate = dueDate,
                         assigneeIds = assigneeIds,
-                        personAssigneeIds = personAssigneeIds,
                         calendarId = calendarId,
                         recurrenceRule = recurrenceRule,
                         editScope = editScope,
@@ -616,7 +611,6 @@ internal fun calendarTasks(
     windowEnd: Instant,
     zone: ZoneId,
     showTasks: Boolean = true,
-    selectedUserIds: Set<String>? = null,
     selectedPersonIds: Set<String>? = null,
 ): List<Task> {
     if (!showTasks) return emptyList()
@@ -629,9 +623,7 @@ internal fun calendarTasks(
             dueDate < endDateExclusive &&
             task.status != TaskStatus.DONE &&
             task.status != TaskStatus.CANCELLED &&
-            ((selectedUserIds == null && selectedPersonIds == null) ||
-                task.assigneeIds.any(selectedUserIds.orEmpty()::contains) ||
-                task.personAssigneeIds.any(selectedPersonIds.orEmpty()::contains)) &&
+            (selectedPersonIds?.let { selected -> task.assigneeIds.any(selected::contains) } ?: true) &&
             task.calendarId !in hiddenCalendarIds
     }
 }

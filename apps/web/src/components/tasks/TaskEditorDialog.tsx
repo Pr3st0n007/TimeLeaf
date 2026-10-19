@@ -14,20 +14,6 @@ interface Calendar {
   color: string;
 }
 
-interface CalendarMember {
-  user_id: string;
-  display_name: string;
-  username: string;
-  email: string | null;
-  role: string;
-  accepted_at: string | null;
-}
-
-interface CalendarMembersResponse {
-  calendar: Calendar;
-  members: CalendarMember[];
-}
-
 interface TaskCommentsResponse {
   comments: TaskComment[];
   total: number;
@@ -356,7 +342,6 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   const [assigneeIds, setAssigneeIds] = useState(
     task?.assignee_ids ?? (task?.assigned_to ? [task.assigned_to] : []),
   );
-  const [personAssigneeIds, setPersonAssigneeIds] = useState(task?.person_assignee_ids ?? []);
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(task?.recurrence_rule ?? null);
   const [showRecurrence, setShowRecurrence] = useState(!!task?.recurrence_rule);
   const [error, setError] = useState<string | null>(null);
@@ -374,27 +359,18 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   });
   const calendars = calRes?.data ?? [];
 
-  const { data: peopleRes } = useQuery({
-    queryKey: ['people'],
-    queryFn: () => getApiClient().get<Person[]>('/api/v1/people'),
+  const { data: inviteesRes } = useQuery({
+    queryKey: ['event-invitees', calendarId],
+    queryFn: () => getApiClient().get<Person[]>(`/api/v1/events/invitees?calendar_id=${calendarId}`),
+    enabled: !!calendarId,
   });
-  const people = peopleRes?.data ?? [];
+  const invitees = inviteesRes?.data ?? [];
 
   useEffect(() => {
     if (!isEdit && !calendarId && calendars.length > 0) {
       setCalendarId(user?.default_task_calendar_id ?? calendars[0].id);
     }
   }, [calendarId, calendars, isEdit, user?.default_task_calendar_id]);
-
-  // Fetch calendar members when a calendar is selected (Step 12)
-  const { data: membersRes } = useQuery({
-    queryKey: ['calendar-members', calendarId],
-    queryFn: () =>
-      getApiClient().get<CalendarMembersResponse>(`/api/v1/calendars/${calendarId}/members`),
-    enabled: !!calendarId,
-  });
-  const members = (membersRes?.data?.members ?? [])
-    .filter((member) => member.accepted_at && member.username);
 
   // RecurrenceEditor needs a wall-clock start datetime
   const recurrenceStartAt = dueDate
@@ -418,7 +394,6 @@ export function TaskEditorDialog({ task, onClose }: Props) {
         due_date: dueDate || null,
         due_time: dueTime || null,
         assignee_ids: assigneeIds,
-        person_assignee_ids: personAssigneeIds,
         recurrence_rule: showRecurrence ? recurrenceRule : null,
       };
 
@@ -551,45 +526,22 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                 </select>
               </div>
 
-              {/* Assignees */}
+              {/* Assignees are person profiles, whether or not they have a login. */}
               <div>
-                <p className="block text-sm font-medium text-gray-700 mb-1">Assign to</p>
+                <p className="block text-sm font-medium text-gray-700 mb-1">Assign people</p>
                 <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-gray-300 p-2">
-                  {members.length === 0 && (
+                  {invitees.length === 0 && (
                     <p className="text-sm text-gray-500">
-                      {calendarId ? 'No accepted calendar members' : 'Select a calendar first'}
+                      {calendarId ? 'No people available for this calendar' : 'Select a calendar first'}
                     </p>
                   )}
-                  {members.map((m) => (
-                    <label key={m.user_id} className="flex items-center gap-2 py-1 text-sm text-gray-700">
-                      <input
-                        type="checkbox"
-                        checked={assigneeIds.includes(m.user_id)}
-                        onChange={(event) => {
-                          setAssigneeIds((current) => event.target.checked
-                            ? [...current, m.user_id]
-                            : current.filter((id) => id !== m.user_id));
-                        }}
-                        disabled={!calendarId}
-                        className="rounded accent-green-600"
-                      />
-                      <span>{m.display_name} (@{m.username})</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="block text-sm font-medium text-gray-700 mb-1">Assign to people</p>
-                <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-gray-300 p-2">
-                  {people.length === 0 && <p className="text-sm text-gray-500">No people available</p>}
-                  {people.map((person) => (
+                  {invitees.map((person) => (
                     <label key={person.id} className="flex items-center gap-2 py-1 text-sm text-gray-700">
                       <input
                         type="checkbox"
-                        checked={personAssigneeIds.includes(person.id)}
+                        checked={assigneeIds.includes(person.id)}
                         onChange={(event) => {
-                          setPersonAssigneeIds((current) => event.target.checked
+                          setAssigneeIds((current) => event.target.checked
                             ? [...current, person.id]
                             : current.filter((id) => id !== person.id));
                         }}

@@ -211,13 +211,13 @@ private class WidgetRequestException(val code: String) : IllegalStateException("
 
 internal fun projectMonthWidgetTasks(
     tasks: List<Task>,
-    selectedUserIds: Set<String>?,
+    selectedPersonIds: Set<String>?,
     gridStart: LocalDate,
     zone: ZoneId,
 ): List<WidgetOccurrence> = calendarTasks(tasks, emptySet(), gridStart.atStartOfDay(zone).toInstant(),
     gridStart.plusDays(42).atStartOfDay(zone).toInstant(), zone)
     .filter { task ->
-        selectedUserIds?.let { selected -> task.assigneeIds.any(selected::contains) } ?: true
+        selectedPersonIds?.let { selected -> task.assigneeIds.any(selected::contains) } ?: true
     }
     .map { task ->
         val dueDate = checkNotNull(task.dueDate)

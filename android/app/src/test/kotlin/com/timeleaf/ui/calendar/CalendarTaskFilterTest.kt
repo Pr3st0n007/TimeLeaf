@@ -24,7 +24,6 @@ class CalendarTaskFilterTest {
     private fun task(
         id: String,
         assigneeIds: List<String> = emptyList(),
-        personAssigneeIds: List<String> = emptyList(),
         calendarId: String = "calendar-1",
     ) = Task(
         id = id,
@@ -32,7 +31,6 @@ class CalendarTaskFilterTest {
         createdBy = "creator",
         assignedTo = assigneeIds.firstOrNull(),
         assigneeIds = assigneeIds,
-        personAssigneeIds = personAssigneeIds,
         title = id,
         description = null,
         priority = TaskPriority.MEDIUM,
@@ -76,23 +74,21 @@ class CalendarTaskFilterTest {
     @Test
     fun `person and calendar filters combine for tasks`() {
         val tasks = listOf(
-            task("direct-person", personAssigneeIds = listOf("person-one"), calendarId = "visible"),
-            task("linked-account", assigneeIds = listOf("user-one"), calendarId = "visible"),
-            task("other-person", personAssigneeIds = listOf("person-two"), calendarId = "visible"),
-            task("hidden-calendar", personAssigneeIds = listOf("person-one"), calendarId = "hidden"),
+            task("assigned-to-one", assigneeIds = listOf("person-one"), calendarId = "visible"),
+            task("assigned-to-other", assigneeIds = listOf("person-two"), calendarId = "visible"),
+            task("hidden-calendar", assigneeIds = listOf("person-one"), calendarId = "hidden"),
         )
         val start = date.atStartOfDay(ZoneId.of("UTC")).toInstant()
         val end = date.plusDays(1).atStartOfDay(ZoneId.of("UTC")).toInstant()
 
         assertEquals(
-            listOf("direct-person", "linked-account"),
+            listOf("assigned-to-one"),
             calendarTasks(
                 tasks,
                 setOf("hidden"),
                 start,
                 end,
                 ZoneId.of("UTC"),
-                selectedUserIds = setOf("user-one"),
                 selectedPersonIds = setOf("person-one"),
             ).map { it.id },
         )
@@ -111,7 +107,7 @@ class CalendarTaskFilterTest {
 
         assertEquals(
             listOf("assigned-to-one", "assigned-to-both"),
-            calendarTasks(tasks, emptySet(), start, end, ZoneId.of("UTC"), selectedUserIds = setOf("one"))
+            calendarTasks(tasks, emptySet(), start, end, ZoneId.of("UTC"), selectedPersonIds = setOf("one"))
                 .map { it.id },
         )
         assertEquals(
@@ -120,7 +116,7 @@ class CalendarTaskFilterTest {
         )
         assertEquals(
             emptyList<String>(),
-            calendarTasks(tasks, emptySet(), start, end, ZoneId.of("UTC"), selectedUserIds = emptySet())
+            calendarTasks(tasks, emptySet(), start, end, ZoneId.of("UTC"), selectedPersonIds = emptySet())
                 .map { it.id },
         )
     }

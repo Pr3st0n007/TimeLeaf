@@ -798,9 +798,9 @@ internal object MonthWidgetDataSource {
                 entry.allDay, entry.color ?: "#777777", entry.busy, entry.people, entry.pending, pinned = entry.pinned)
         }
         val tasks = if (content.includesTasks && snapshot != null) {
-            val selectedUserIds = snapshot.people.mapNotNull { it.userId }.toSet()
+            val selectedPersonIds = snapshot.selectedPeople.toSet()
             projectMonthWidgetTasks(context.widgetDeps().taskRepository().getAllTasks().first(),
-                selectedUserIds.takeIf { snapshot.selectedPeople.isNotEmpty() }, gridStart, zone)
+                selectedPersonIds.takeIf { snapshot.selectedPeople.isNotEmpty() }, gridStart, zone)
         } else emptyList()
         val occurrences = events + tasks
 

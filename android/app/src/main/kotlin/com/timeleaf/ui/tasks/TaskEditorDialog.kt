@@ -33,7 +33,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.timeleaf.R
 import com.timeleaf.data.db.entity.SubtaskEntity
 import com.timeleaf.data.network.CalendarDto
-import com.timeleaf.data.network.CalendarMemberDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.SubtaskRepository
 import com.timeleaf.domain.model.Task
@@ -61,7 +60,6 @@ fun TaskEditorDialog(
         status: TaskStatus,
         dueDate: LocalDate?,
         assigneeIds: List<String>,
-        personAssigneeIds: List<String>,
         calendarId: String,
         recurrenceRule: String?,
         editScope: String,
@@ -82,8 +80,6 @@ fun TaskEditorDialog(
     var calendarMenuOpen by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     
-    // STEP 20: Calendar members for assignee dropdown
-    var members by remember { mutableStateOf<List<CalendarMemberDto>>(emptyList()) }
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
 
     var title by remember { mutableStateOf(existingTask?.title ?: "") }
@@ -94,7 +90,6 @@ fun TaskEditorDialog(
     var selectedAssigneeIds by remember {
         mutableStateOf(existingTask?.assigneeIds ?: listOfNotNull(existingTask?.assignedTo))
     }
-    var selectedPersonAssigneeIds by remember { mutableStateOf(existingTask?.personAssigneeIds.orEmpty()) }
     var priorityMenuOpen by remember { mutableStateOf(false) }
     var statusMenuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -118,17 +113,9 @@ fun TaskEditorDialog(
         val requiredCalendarId = selectedCalendar?.id ?: return
         onSave(
             title.trim(), description.ifBlank { null }, priority, status, dueDate,
-            selectedAssigneeIds, selectedPersonAssigneeIds, requiredCalendarId,
+            selectedAssigneeIds, requiredCalendarId,
             if (repeatEnabled) recurrenceValue else null, editScope,
         )
-    }
-
-    LaunchedEffect(Unit) {
-        runCatching {
-            withContext(Dispatchers.IO) { context.uiDeps().api().getPeople() }
-        }.onSuccess { response ->
-            people = response.data.orEmpty()
-        }
     }
 
     LaunchedEffect(Unit) {
@@ -159,19 +146,21 @@ fun TaskEditorDialog(
         }
     }
     
-    // STEP 20: Load calendar members when calendar is selected
+    // Task assignments share the calendar-scoped person roster used by events.
     LaunchedEffect(selectedCalendar?.id) {
         selectedCalendar?.id?.let { calendarId ->
             scope.launch {
                 runCatching {
-                    val response = withContext(Dispatchers.IO) { 
-                        context.uiDeps().api().getCalendarMembers(calendarId) 
+                    val response = withContext(Dispatchers.IO) {
+                        context.uiDeps().api().getEventInvitees(calendarId)
                     }
-                    members = response.data?.members.orEmpty()
-                }.onFailure { e ->
-                    members = emptyList()
+                    people = response.data.orEmpty()
+                }.onFailure {
+                    people = emptyList()
                 }
             }
+        } ?: run {
+            people = emptyList()
         }
     }
     
@@ -382,7 +371,7 @@ fun TaskEditorDialog(
                     }
                 }
 
-                // User and person assignments are independent task relationships.
+                // A task assignment is a person profile, with or without a login.
                 item {
                     if (selectedCalendar != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -393,56 +382,28 @@ fun TaskEditorDialog(
                                     .heightIn(max = 180.dp)
                                     .verticalScroll(rememberScrollState()),
                             ) {
-                                members.filter { it.accepted_at != null && !it.username.isNullOrBlank() }.forEach { member ->
-                                    val name = listOfNotNull(
-                                        member.display_name?.takeIf { it.isNotBlank() },
-                                        member.email?.takeIf { it.isNotBlank() },
-                                    ).joinToString(" · ").ifBlank {
-                                        context.getString(R.string.tasks_assignee_unknown)
-                                    }
+                                if (people.isEmpty()) Text(
+                                    stringResource(R.string.tasks_assignee_no_people),
+                                    modifier = Modifier.padding(12.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                people.forEach { person ->
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Checkbox(
-                                            checked = member.user_id in selectedAssigneeIds,
+                                            checked = person.id in selectedAssigneeIds,
                                             onCheckedChange = { checked ->
                                                 selectedAssigneeIds = if (checked) {
-                                                    (selectedAssigneeIds + member.user_id).distinct()
+                                                    (selectedAssigneeIds + person.id).distinct()
                                                 } else {
-                                                    selectedAssigneeIds.filterNot { it == member.user_id }
+                                                    selectedAssigneeIds.filterNot { it == person.id }
                                                 }
                                             },
                                         )
-                                        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                                if (people.isNotEmpty()) {
-                                    Text(
-                                        stringResource(R.string.tasks_assignee_people),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp),
-                                    )
-                                    people.forEach { person ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Checkbox(
-                                                checked = person.id in selectedPersonAssigneeIds,
-                                                onCheckedChange = { checked ->
-                                                    selectedPersonAssigneeIds = if (checked) {
-                                                        (selectedPersonAssigneeIds + person.id).distinct()
-                                                    } else {
-                                                        selectedPersonAssigneeIds.filterNot { it == person.id }
-                                                    }
-                                                },
-                                            )
-                                            Text(person.display_name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
+                                        Text(person.display_name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }

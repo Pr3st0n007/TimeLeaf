@@ -16,11 +16,11 @@ import org.mockito.Mockito
 class TaskRepositoryTest {
     private fun taskDto() = TaskDto(
         id = "task-1", calendar_id = "calendar-1", created_by = "user-1", assigned_to = null,
+        assignee_ids = listOf("person-1"),
         title = "Routine", description = null, priority = "medium", due_date = "2026-10-17",
         status = "open", version = 3, created_at = "2026-10-01T00:00:00Z", updated_at = "2026-10-01T00:00:00Z",
         recurrence_rule = "DTSTART:20261001T000000Z\nRRULE:FREQ=DAILY;COUNT=30",
         recurrence_until = "2026-10-30T00:00:00Z", parent_task_id = "parent-1", reminder_offsets = listOf(15),
-        person_assignee_ids = listOf("person-1"),
     )
 
     @Test
@@ -36,7 +36,7 @@ class TaskRepositoryTest {
         val task = repository.getAllTasks().first().single()
         assertEquals(dto.recurrence_rule, task.recurrenceRule)
         assertEquals(dto.parent_task_id, task.parentTaskId)
-        assertEquals(dto.person_assignee_ids, task.personAssigneeIds)
+        assertEquals(dto.assignee_ids, task.assigneeIds)
     }
 
     @Test
@@ -68,7 +68,7 @@ class TaskRepositoryTest {
             "title" to existing.title, "scope" to "this", "occurrence_due_date" to existing.pendingOccurrenceDueDate,
             "description" to existing.description, "priority" to existing.priority, "status" to "done",
             "due_date" to existing.dueDate, "assigned_to" to existing.assignedTo,
-            "assignee_ids" to existing.assigneeIds, "person_assignee_ids" to existing.personAssigneeIds,
+            "assignee_ids" to existing.assigneeIds,
             "recurrence_rule" to existing.recurrenceRule, "recurrence_until" to existing.recurrenceUntil.toString(),
             "parent_task_id" to existing.parentTaskId, "reminder_offsets" to existing.reminderOffsets, "version" to existing.version,
         )

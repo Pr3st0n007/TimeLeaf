@@ -96,7 +96,7 @@ class MonthWidgetDataTest {
     }
 
     @Test
-    fun `task projection respects dates status and any selected assignee`() {
+    fun `task projection respects dates status and any selected person`() {
         val day = LocalDate.of(2026, 10, 17)
         val zone = ZoneId.of("Europe/Berlin")
         val personal = Task("personal", "personal-calendar", "account", null, emptyList(), "Personal task", null,

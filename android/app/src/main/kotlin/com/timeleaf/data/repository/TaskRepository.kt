@@ -58,7 +58,6 @@ class TaskRepository @Inject constructor(
         status: TaskStatus,
         dueDate: LocalDate?,
         assigneeIds: List<String>,
-        personAssigneeIds: List<String> = emptyList(),
         createdBy: String,
         recurrenceRule: String? = null,
     ): Task {
@@ -70,7 +69,6 @@ class TaskRepository @Inject constructor(
             createdBy = createdBy,
             assignedTo = assigneeIds.firstOrNull(),
             assigneeIds = assigneeIds,
-            personAssigneeIds = personAssigneeIds,
             title = title,
             description = description,
             priority = priority.toApi(),
@@ -97,7 +95,6 @@ class TaskRepository @Inject constructor(
                     "due_date" to dueDate?.toString(),
                     "assigned_to" to assigneeIds.firstOrNull(),
                     "assignee_ids" to assigneeIds,
-                    "person_assignee_ids" to personAssigneeIds,
                     "recurrence_rule" to recurrenceRule,
                 )
             )
@@ -124,7 +121,6 @@ class TaskRepository @Inject constructor(
         status: TaskStatus,
         dueDate: LocalDate?,
         assigneeIds: List<String>,
-        personAssigneeIds: List<String> = emptyList(),
         calendarId: String,
         recurrenceRule: String? = null,
         editScope: String = "this",
@@ -139,7 +135,6 @@ class TaskRepository @Inject constructor(
             dueDate = dueDate?.toString(),
             assignedTo = assigneeIds.firstOrNull(),
             assigneeIds = assigneeIds,
-            personAssigneeIds = personAssigneeIds,
             calendarId = calendarId,
             recurrenceRule = recurrenceRule,
             pendingScope = editScope,
@@ -199,7 +194,6 @@ class TaskRepository @Inject constructor(
         createdBy = createdBy,
         assignedTo = assignedTo,
         assigneeIds = assigneeIds,
-        personAssigneeIds = personAssigneeIds,
         title = title,
         description = description,
         priority = when (priority) {

@@ -12,7 +12,7 @@
     <string name="calendar_filter_enabled">an</string>
     <string name="calendar_filter_disabled">aus</string>
     <string name="calendar_filters_clear_people">Personenauswahl zurücksetzen</string>
-    <string name="tasks_assignee_people">Personen</string>
+    <string name="tasks_assignee_no_people">Keine Personen für diesen Kalender verfügbar</string>
     <string name="reminder_settings_title">Kalender-Erinnerungen</string>
     <string name="reminder_default_enabled">Standard-Erinnerung aktivieren</string>
     <string name="reminder_personal_enabled">Erinnerungen für mich aktivieren</string>
@@ -95,7 +95,6 @@
     <string name="tasks_field_priority">Priority</string>
     <string name="tasks_field_status">Status</string>
     <string name="tasks_field_assignee">Assigned to</string>
-    <string name="tasks_assignee_unknown">Unknown member</string>
     <string name="tasks_field_due_date">Due date</string>
     <string name="tasks_field_due_date_clear">Clear due date</string>
     <string name="tasks_filter_open">To Do</string>
