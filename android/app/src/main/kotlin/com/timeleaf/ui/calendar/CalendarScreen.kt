@@ -700,6 +700,23 @@ private fun weekdayAccent(dayOfWeek: DayOfWeek, default: Color): Color = when (d
     else -> default
 }
 
+// Resolve text and padding to actual pixels before calculating capacity. Fractional font
+// scales otherwise allow a chip (or its overflow line) to exceed the reserved height.
+@Composable
+private fun monthChipHeight(metrics: MonthChipMetrics) = with(LocalDensity.current) {
+    (kotlin.math.ceil(metrics.lineHeight.sp.toPx()).toInt() + metrics.verticalPadding.dp.roundToPx() * 2).toDp()
+}
+
+@Composable
+private fun monthChipGap(metrics: MonthChipMetrics) = with(LocalDensity.current) {
+    metrics.gap.dp.roundToPx().toDp()
+}
+
+@Composable
+private fun monthOverflowHeight() = with(LocalDensity.current) {
+    kotlin.math.ceil(14.sp.toPx()).toInt().toDp()
+}
+
 /**
  * TimeTree-style month grid: full-bleed cells separated by hairline grid
  * lines, rows stretched to fill the available height, weekend day numbers
@@ -716,6 +733,9 @@ fun MonthView(
     modifier: Modifier = Modifier,
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
+    val metrics = com.timeleaf.ui.settings.LocalUserPreferences.current.monthDensity.chipMetrics()
+    val chipHeight = monthChipHeight(metrics)
+    val rowHeight = chipHeight + monthChipGap(metrics)
     val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val today = LocalDate.now(zone)
 
@@ -778,9 +798,17 @@ fun MonthView(
                         weekStart, 7, zone, Event::startAt, Event::endAt, Event::pinned,
                         allDay = Event::allDay,
                     )
-                    val overflowHeight = with(LocalDensity.current) { 14.sp.toDp() }
-                    val capacity = ((maxHeight - 28.dp - overflowHeight) / 19.5.dp).toInt().coerceAtLeast(0)
-                    val spanRows = minOf(spans.maxOfOrNull { it.lane + 1 } ?: 0, capacity)
+                    val overflowHeight = monthOverflowHeight()
+                    val capacity = ((maxHeight - 30.dp) / rowHeight).toInt().coerceAtLeast(0)
+                    val hasOtherItems = events.any {
+                        !eventSpansDays(it.startAt, it.endAt, it.calendarZone(zone)) &&
+                            (0..6).any { day -> it.occursOn(weekStart.plusDays(day.toLong()), zone) }
+                    } || tasks.any { task -> task.dueDate?.let { it in weekStart..weekStart.plusDays(6) } == true }
+                    val spanRows = (minOf(spans.maxOfOrNull { it.lane + 1 } ?: 0, capacity) downTo 0)
+                        .firstOrNull { count ->
+                            val needsOverflow = hasOtherItems || spans.any { it.lane >= count }
+                            rowHeight * count + (if (needsOverflow) overflowHeight else 0.dp) <= maxHeight - 30.dp
+                        } ?: 0
                     Row(modifier = Modifier.fillMaxSize()) {
                         for (dayIndex in 0..6) {
                             val date = weekStart.plusDays(dayIndex.toLong())
@@ -818,6 +846,8 @@ fun MonthView(
                         fallbackColor = fallbackColor,
                         onClick = { _, dayIndex -> onDateClick(weekStart.plusDays(dayIndex.toLong())) },
                         modifier = Modifier.padding(top = 28.dp),
+                        rowHeight = rowHeight,
+                        metrics = metrics,
                     )
                 }
             }
@@ -876,7 +906,11 @@ private fun MonthDayCell(
     modifier: Modifier = Modifier,
 ) {
     val accent = weekdayAccent(date.dayOfWeek, MaterialTheme.colorScheme.onSurface)
-    val overflowLineHeight = with(LocalDensity.current) { 14.sp.toDp() }
+    val overflowLineHeight = monthOverflowHeight()
+    val metrics = com.timeleaf.ui.settings.LocalUserPreferences.current.monthDensity.chipMetrics()
+    val chipHeight = monthChipHeight(metrics)
+    val chipGap = monthChipGap(metrics)
+    val rowHeight = chipHeight + chipGap
 
     BoxWithConstraints(
         modifier = modifier
@@ -886,18 +920,14 @@ private fun MonthDayCell(
             .padding(horizontal = 1.5.dp, vertical = 2.dp),
     ) {
         val itemCount = events.size + tasks.size
-        val visibleCount = (itemCount.coerceAtMost((maxHeight / 18.dp).toInt()) downTo 0).firstOrNull { count ->
-            val hiddenCount = itemCount - count + hiddenSpans
-            val chipHeight = 18.dp * count.toFloat()
-            val chipSpacing = 1.5.dp * (count - 1).coerceAtLeast(0).toFloat()
-            val overflowHeight = if (hiddenCount > 0) {
-                overflowLineHeight + (if (count > 0) 1.5.dp else 0.dp)
-            } else {
-                0.dp
-            }
-            val contentHeight = if (itemCount > 0) 26.dp else 24.dp
-            contentHeight + 19.5.dp * spanRows + chipHeight + chipSpacing + overflowHeight <= maxHeight
-        } ?: 0
+        val visibleCount = monthVisibleCount(
+            itemCount = itemCount,
+            availableHeight = (maxHeight - 26.dp - rowHeight * spanRows).value,
+            chipHeight = chipHeight.value,
+            gap = chipGap.value,
+            overflowHeight = overflowLineHeight.value,
+            hiddenSpans = hiddenSpans,
+        )
         val visibleEvents = events.take(visibleCount)
         val visibleTasks = tasks.take((visibleCount - visibleEvents.size).coerceAtLeast(0))
         val hiddenCount = itemCount - visibleCount + hiddenSpans
@@ -923,11 +953,11 @@ private fun MonthDayCell(
                     },
                 )
             }
-            if (spanRows > 0) Spacer(modifier = Modifier.height(19.5.dp * spanRows))
+            if (spanRows > 0) Spacer(modifier = Modifier.height(rowHeight * spanRows))
             if (itemCount > 0 || hiddenSpans > 0) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(1.5.dp),
+                    verticalArrangement = Arrangement.spacedBy(chipGap),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     visibleEvents.forEach { event ->
@@ -1068,13 +1098,14 @@ private fun MonthEventBar(
     backgroundColor: Color,
 ) {
     val textColor = if (backgroundColor.luminance() > 0.55f) Color(0xFF111827) else Color.White
+    val metrics = com.timeleaf.ui.settings.LocalUserPreferences.current.monthDensity.chipMetrics()
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(18.dp)
+            .height(monthChipHeight(metrics))
             .clip(RoundedCornerShape(4.dp))
             .background(backgroundColor)
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+            .padding(horizontal = 5.dp, vertical = metrics.verticalPadding.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1083,7 +1114,8 @@ private fun MonthEventBar(
             textAlign = TextAlign.Center,
             color = textColor,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
+                fontSize = metrics.fontSize.sp,
+                lineHeight = metrics.lineHeight.sp,
                 fontWeight = FontWeight.Medium,
             ),
             fontWeight = FontWeight.Medium,

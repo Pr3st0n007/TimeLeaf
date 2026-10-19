@@ -20,6 +20,9 @@ import androidx.work.WorkManager
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.network.LogoutRequest
+import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.ui.widgets.MonthCalendarWidget
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
@@ -39,6 +42,9 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showDensityDialog by remember { mutableStateOf(false) }
+    val preferences = remember(context) { UserPreferencesRepository(context.applicationContext) }
+    val monthDensity = LocalUserPreferences.current.monthDensity
     var showPeopleManagement by remember { mutableStateOf(false) }
 
     val displayName = remember { SessionStore.displayName(context).ifBlank { "Unknown User" } }
@@ -125,6 +131,12 @@ fun SettingsScreen(
                     },
                     onClick = { showThemeDialog = true },
                 )
+                SettingsItem(
+                    icon = Icons.Default.CalendarViewMonth,
+                    title = "Month event density",
+                    subtitle = "${monthDensity.label} · App and all month widgets",
+                    onClick = { showDensityDialog = true },
+                )
             }
 
             SettingsSection(title = "Advanced") {
@@ -207,6 +219,37 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showThemeDialog = false }) { Text("Close") }
             },
+        )
+    }
+
+    if (showDensityDialog) {
+        AlertDialog(
+            onDismissRequest = { showDensityDialog = false },
+            title = { Text("Month event density") },
+            text = {
+                Column {
+                    MonthDensity.entries.forEach { density ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .selectable(selected = monthDensity == density, role = Role.RadioButton, onClick = {
+                                    showDensityDialog = false
+                                    scope.launch {
+                                        preferences.setMonthDensity(density)
+                                        withContext(Dispatchers.IO) {
+                                            MonthCalendarWidget.refreshAll(context, fetch = false)
+                                        }
+                                    }
+                                }),
+                        ) {
+                            RadioButton(selected = monthDensity == density, onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(density.label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDensityDialog = false }) { Text("Close") } },
         )
     }
 

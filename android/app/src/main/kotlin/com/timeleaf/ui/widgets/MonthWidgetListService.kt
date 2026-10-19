@@ -13,6 +13,9 @@ class MonthWidgetListService : RemoteViewsService() {
         private val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
         private val date = runCatching { LocalDate.parse(intent.getStringExtra("selected_date")) }.getOrDefault(LocalDate.now())
         private val version = intent.getLongExtra("selection_version", -1)
+        private val density = com.timeleaf.data.preferences.MonthDensity.entries
+            .firstOrNull { it.name == intent.getStringExtra("month_density") }
+            ?: com.timeleaf.data.preferences.MonthDensity.STANDARD
         private val owner = MonthWidgetStore.owner(applicationContext)
         private var events = emptyList<WidgetDayEvent>()
         private fun isCurrent(): Boolean = owner != null && owner == MonthWidgetStore.owner(applicationContext) &&
@@ -26,7 +29,7 @@ class MonthWidgetListService : RemoteViewsService() {
         }
         override fun getCount(): Int = if (isCurrent()) events.size else 0
         override fun getViewAt(position: Int): RemoteViews? = events.getOrNull(position)?.takeIf { isCurrent() }?.let {
-            MonthCalendarWidget.eventRow(applicationContext, it, date)
+            MonthCalendarWidget.eventRow(applicationContext, it, date, density)
         }
         override fun getLoadingView(): RemoteViews? = null
         override fun getViewTypeCount(): Int = 1

@@ -12,8 +12,10 @@
         android:gravity="start|center_vertical">
         <TextView
             android:id="@+id/widget_day_number"
-            android:layout_width="18dp"
-            android:layout_height="18dp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="18dp"
+            android:minHeight="18dp"
             android:gravity="center"
             android:includeFontPadding="false"
             android:textSize="11sp"

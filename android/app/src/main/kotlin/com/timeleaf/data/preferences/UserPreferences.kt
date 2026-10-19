@@ -19,6 +19,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.ZoneId
 
+/** Local presentation preference shared by the app and every month widget. */
+enum class MonthDensity(val label: String) {
+    STANDARD("Standard"), COMPACT("Compact");
+}
+
 /**
  * App-wide format preferences. Backend canonical values:
  *  - dateFormat: "auto" | "iso" | "eu_dot" | "eu_slash" | "us_slash" | "long"
@@ -35,6 +40,7 @@ data class UserFormatPrefs(
     val displayName: String?,
     val timezone: String = "UTC",
     val useDeviceTimezone: Boolean = false,
+    val monthDensity: MonthDensity = MonthDensity.STANDARD,
 ) {
     fun displayZone(deviceZone: ZoneId = ZoneId.systemDefault()): ZoneId =
         if (useDeviceTimezone) deviceZone
@@ -66,6 +72,7 @@ open class UserPreferencesRepository @Inject constructor(
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val TIMEZONE = stringPreferencesKey("timezone")
         val USE_DEVICE_TIMEZONE = booleanPreferencesKey("use_device_timezone")
+        val MONTH_DENSITY = stringPreferencesKey("month_density")
     }
 
     open val prefsFlow: Flow<UserFormatPrefs>
@@ -78,11 +85,17 @@ open class UserPreferencesRepository @Inject constructor(
                 displayName = p[Keys.DISPLAY_NAME],
                 timezone = p[Keys.TIMEZONE] ?: "UTC",
                 useDeviceTimezone = p[Keys.USE_DEVICE_TIMEZONE] ?: false,
+                monthDensity = MonthDensity.entries.firstOrNull { it.name == p[Keys.MONTH_DENSITY] }
+                    ?: MonthDensity.STANDARD,
             )
         }
 
     open suspend fun setDateFormat(value: String) {
         context.dataStore.edit { it[Keys.DATE_FORMAT] = value }
+    }
+
+    open suspend fun setMonthDensity(value: MonthDensity) {
+        context.dataStore.edit { it[Keys.MONTH_DENSITY] = value.name }
     }
 
     open suspend fun setTimeFormat(value: String) {

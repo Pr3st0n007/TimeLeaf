@@ -1,0 +1,44 @@
+package com.timeleaf.data.preferences
+
+import android.app.Application
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class)
+class UserPreferencesTest {
+    @Test
+    fun `month density defaults to standard persists and emits without changing server formats`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repository = UserPreferencesRepository(context)
+        assertEquals(MonthDensity.STANDARD, repository.prefsFlow.first().monthDensity)
+        try {
+            val updated = async {
+                withTimeout(5_000) { repository.prefsFlow.first { it.monthDensity == MonthDensity.COMPACT } }
+            }
+            repository.setMonthDensity(MonthDensity.COMPACT)
+            assertEquals(MonthDensity.COMPACT, updated.await().monthDensity)
+            val reopened = UserPreferencesRepository(context)
+            assertEquals(MonthDensity.COMPACT, reopened.prefsFlow.first().monthDensity)
+            reopened.applyFromServer("iso", "h24", 0, null, "Alex")
+            val preferences = reopened.prefsFlow.first()
+            assertEquals(MonthDensity.COMPACT, preferences.monthDensity)
+            assertEquals("iso", preferences.dateFormat)
+            assertEquals("h24", preferences.timeFormat)
+            assertEquals(0, preferences.weekStart)
+            reopened.setMonthDensity(MonthDensity.STANDARD)
+            assertEquals(MonthDensity.STANDARD, repository.prefsFlow.first().monthDensity)
+        } finally {
+            repository.setMonthDensity(MonthDensity.STANDARD)
+        }
+    }
+}

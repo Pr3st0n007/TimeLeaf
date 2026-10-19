@@ -73,6 +73,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.data.preferences.UserFormatPrefs
+import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.ui.settings.LocalUserPreferences
+import com.timeleaf.ui.settings.SettingsScreen
+import com.timeleaf.data.auth.ThemeMode
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.Event
@@ -478,7 +487,115 @@ class DesignRenderingTest {
 
     @Test
     fun sixWeekCalendarReservesOverflowWithLargeText() =
-        crowdedMonth(YearMonth.of(2026, 3), visibleEvents = 4, fontScale = 1.3f)
+        crowdedMonth(YearMonth.of(2026, 3), visibleEvents = 2, fontScale = 1.3f)
+
+    @Test
+    fun densityMonth360Light() = densityMonth(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun densityMonth360Dark() = densityMonth(true, 360, 800, 1f)
+
+    @Test
+    fun densityMonth360LightLargeFont() = densityMonth(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun densityMonth360DarkLargeFont() = densityMonth(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun densityMonth480Light() = densityMonth(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun densityMonth480Dark() = densityMonth(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun densityMonth480LightLargeFont() = densityMonth(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun densityMonth480DarkLargeFont() = densityMonth(true, 480, 900, 1.3f)
+
+    private fun densityMonth(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val day = LocalDate.of(2026, 10, 18)
+        val start = day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        val event = Event("density", "family", "alex", "Density item 1 with a long title", null,
+            start, start.plusSeconds(3600), false, null, recurrenceRule = null,
+            status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false)
+        val events = (1..12).map { event.copy(id = "density-$it", title = "Density item $it with a long title") } +
+            (1..2).map { event.copy(id = "trip-$it", title = "Density trip $it", startAt = start.minusSeconds(86400),
+                endAt = start.plusSeconds(2 * 86400), allDay = true) }
+        var density by mutableStateOf(MonthDensity.STANDARD)
+        var selected: LocalDate? = null
+        content(dark, fontScale) {
+            CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT.copy(monthDensity = density)) {
+                Column {
+                    TextButton(onClick = { density = MonthDensity.COMPACT }) { Text("Compact density") }
+                    Box(Modifier.weight(1f)) {
+                        MonthView(YearMonth.from(day), events, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                            onDateClick = { selected = it })
+                    }
+                }
+            }
+        }
+        fun verifyAndCapture(): Int {
+            val visible = compose.onAllNodesWithText("Density item ", substring = true, useUnmergedTree = true)
+                .fetchSemanticsNodes().size
+            assertTrue(visible in 1..11)
+            val overflow = compose.onNodeWithText("+${12 - visible} more", useUnmergedTree = true)
+            overflow.assertIsDisplayed()
+            val cell = compose.onNodeWithContentDescription(day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
+            assertTrue(overflow.fetchSemanticsNode().boundsInRoot.bottom <= cell.fetchSemanticsNode().boundsInRoot.bottom)
+            overflow.performClick()
+            compose.runOnIdle { assertEquals(day, selected) }
+            for (title in listOf("Density item ", "Density trip ")) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onAllNodesWithText(title, substring = true, useUnmergedTree = true).onFirst()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                assertEquals(1, layouts.single().lineCount)
+                assertTrue("Text must fit vertically", layouts.single().getLineBottom(0) <= layouts.single().size.height + 1f)
+            }
+            screenshot("month-density-${density.name.lowercase()}", dark, width, height, fontScale)
+            return visible
+        }
+        val standardCount = verifyAndCapture()
+        compose.onNodeWithText("Compact density").performClick()
+        assertTrue("Compact should fit more events", verifyAndCapture() > standardCount)
+    }
+
+    @Test
+    fun settingsDensitySelectionPersistsAndUpdatesReactively() {
+        val repository = UserPreferencesRepository(compose.activity.applicationContext)
+        runBlocking { repository.setMonthDensity(MonthDensity.STANDARD) }
+        every { SessionStore.displayName(any()) } returns "Alex"
+        every { SessionStore.email(any()) } returns "alex@example.invalid"
+        try {
+            content(false, 1f) {
+                val preferences by repository.prefsFlow.collectAsState(UserFormatPrefs.DEFAULT)
+                CompositionLocalProvider(LocalUserPreferences provides preferences) {
+                    SettingsScreen(rememberNavController(), ThemeMode.SYSTEM, {})
+                }
+            }
+            compose.onNodeWithText("Month event density").performScrollTo().performClick()
+            compose.onNodeWithText("Standard").assertIsSelected()
+            compose.onNodeWithText("Compact").performClick()
+            compose.waitUntil(5_000) {
+                runBlocking { repository.prefsFlow.first().monthDensity == MonthDensity.COMPACT }
+            }
+            compose.onNodeWithText("Compact · App and all month widgets").assertIsDisplayed()
+            compose.onNodeWithText("Month event density").performClick()
+            compose.onNodeWithText("Compact").assertIsSelected()
+            compose.onNodeWithText("Standard").performClick()
+            compose.waitUntil(5_000) {
+                runBlocking { repository.prefsFlow.first().monthDensity == MonthDensity.STANDARD }
+            }
+        } finally {
+            runBlocking { repository.setMonthDensity(MonthDensity.STANDARD) }
+        }
+    }
 
     private fun crowdedMonth(month: YearMonth, visibleEvents: Int, fontScale: Float = 1f) {
         val day = month.atDay(18)

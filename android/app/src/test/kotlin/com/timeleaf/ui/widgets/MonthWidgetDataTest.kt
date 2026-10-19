@@ -7,12 +7,45 @@ import com.timeleaf.data.network.PersonDto
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
+import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.ui.calendar.chipMetrics
+import com.timeleaf.ui.calendar.monthVisibleCount
+import com.timeleaf.ui.calendar.widgetSpanMetrics
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.*
 import org.junit.Test
 
 class MonthWidgetDataTest {
+    @Test
+    fun `compact fits more chips while overflow and large fonts consume real space`() {
+        fun visible(density: MonthDensity, scale: Float, hiddenSpans: Int = 0, total: Int = 12): Int {
+            val metrics = density.chipMetrics()
+            return monthVisibleCount(total, 100f, metrics.height(scale), metrics.gap, 14f * scale, hiddenSpans)
+        }
+        assertEquals(4, visible(MonthDensity.STANDARD, 1f))
+        assertEquals(5, visible(MonthDensity.COMPACT, 1f))
+        assertEquals(3, visible(MonthDensity.STANDARD, 1.3f))
+        assertEquals(4, visible(MonthDensity.COMPACT, 1.3f))
+        assertEquals(5, visible(MonthDensity.STANDARD, 1f, total = 5))
+        assertEquals(4, visible(MonthDensity.STANDARD, 1f, hiddenSpans = 2, total = 5))
+        // Two hidden spans plus the omitted single event must all appear in +N.
+        assertEquals(3, 5 - visible(MonthDensity.STANDARD, 1f, hiddenSpans = 2, total = 5) + 2)
+        assertEquals(0, monthVisibleCount(12, 0f, 18f, 1.5f, 14f))
+        assertEquals(0, monthVisibleCount(0, 100f, 18f, 1.5f, 14f, hiddenSpans = 4))
+    }
+
+    @Test
+    fun `widget span pitch includes font scale padding and gaps`() {
+        val standard = MonthDensity.STANDARD.widgetSpanMetrics()
+        val compact = MonthDensity.COMPACT.widgetSpanMetrics()
+        assertEquals(12f, standard.pitch(1f), 0.01f)
+        assertEquals(10f, compact.pitch(1f), 0.01f)
+        assertTrue(standard.pitch(1.3f) > standard.pitch(1f))
+        assertEquals(1, (25.8f / standard.pitch(1.3f)).toInt())
+        assertEquals(2, (25.8f / compact.pitch(1.3f)).toInt())
+    }
+
     private val people = listOf(PersonDto("self", "account", "Alex", true), PersonDto("child", null, "Emma", true))
     private fun event(visibility: String = "full", start: String = "2026-10-17T10:00:00Z"): EventDto =
         Gson().fromJson("""{"id":"event","calendar_id":"calendar","title":"Private title",

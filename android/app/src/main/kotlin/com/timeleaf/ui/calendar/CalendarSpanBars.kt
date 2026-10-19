@@ -38,6 +38,7 @@ internal fun CalendarSpanBars(
     onClick: (Event, Int) -> Unit,
     modifier: Modifier = Modifier,
     rowHeight: Dp = 19.5.dp,
+    metrics: MonthChipMetrics = com.timeleaf.data.preferences.MonthDensity.STANDARD.chipMetrics(),
 ) {
     Layout(
         modifier = modifier.fillMaxWidth().height(rowHeight * laneCount),
@@ -47,7 +48,8 @@ internal fun CalendarSpanBars(
                 val color = parseHexColor(event.labelColor ?: calendarsById[event.calendarId]?.color, fallbackColor)
                 Box(
                     modifier = Modifier
-                        .padding(horizontal = 1.5.dp, vertical = 0.75.dp)
+                        .padding(horizontal = 1.5.dp)
+                        .padding(bottom = metrics.gap.dp)
                         .clip(RoundedCornerShape(
                             topStart = if (span.continuesBefore) 0.dp else 4.dp,
                             bottomStart = if (span.continuesBefore) 0.dp else 4.dp,
@@ -66,7 +68,7 @@ internal fun CalendarSpanBars(
                             contentDescription = "${event.title}, ${event.startAt} - ${event.endAt}"
                             onClick { onClick(event, span.startDay); true }
                         }
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = metrics.verticalPadding.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -74,7 +76,8 @@ internal fun CalendarSpanBars(
                         color = if (color.luminance() > 0.55f) Color(0xFF111827) else Color.White,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = metrics.fontSize.sp, lineHeight = metrics.lineHeight.sp),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Clip,
@@ -82,12 +85,12 @@ internal fun CalendarSpanBars(
                     if (span.continuesBefore) {
                         Text("\u2039", modifier = Modifier.align(Alignment.CenterStart),
                             color = if (color.luminance() > 0.55f) Color(0xFF111827) else Color.White,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.fontSize.sp))
                     }
                     if (span.continuesAfter) {
                         Text("\u203a", modifier = Modifier.align(Alignment.CenterEnd),
                             color = if (color.luminance() > 0.55f) Color(0xFF111827) else Color.White,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.fontSize.sp))
                     }
                 }
             }

@@ -14,12 +14,12 @@
     <FrameLayout
         android:id="@+id/widget_week_spans"
         android:layout_width="match_parent"
-        android:layout_height="6dp"
+        android:layout_height="wrap_content"
         android:visibility="gone">
         <ImageView
             android:id="@+id/widget_week_span_image"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:scaleType="fitXY"
             android:importantForAccessibility="no" />
         <LinearLayout

@@ -3,6 +3,10 @@ package com.timeleaf.ui.widgets
 import android.app.Application
 import android.appwidget.AppWidgetHostView
 import android.content.Context
+import android.content.ComponentName
+import android.appwidget.AppWidgetProviderInfo
+import android.os.Bundle
+import android.widget.RemoteViews
 import android.content.Intent
 import android.content.res.Configuration
 import android.appwidget.AppWidgetManager
@@ -12,6 +16,11 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import android.widget.ImageView
+import android.graphics.drawable.BitmapDrawable
+import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.ui.calendar.widgetSpanMetrics
 import androidx.test.core.app.ApplicationProvider
 import com.google.gson.Gson
 import com.timeleaf.R
@@ -28,6 +37,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.verify
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.runBlocking
@@ -54,6 +64,7 @@ class MonthWidgetRenderingTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        runBlocking { UserPreferencesRepository(context).setMonthDensity(MonthDensity.STANDARD) }
         mockkObject(SessionStore)
         every { SessionStore.hasSession(any()) } returns true
         every { SessionStore.userId(any()) } returns "account"
@@ -77,11 +88,130 @@ class MonthWidgetRenderingTest {
 
     @After
     fun tearDown() {
+        runBlocking { UserPreferencesRepository(context).setMonthDensity(MonthDensity.STANDARD) }
         unmockkObject(SessionStore)
         unmockkStatic("com.timeleaf.ui.widgets.WidgetEntryPointKt")
     }
 
     private fun model(): MonthWidgetModel = runBlocking { MonthWidgetDataSource.getModel(context, widgetId) }
+
+    @Test
+    fun `standard restores density when a launcher recycles a compact agenda row`() {
+        val event = model().selectedEvents.first()
+        val compact = MonthCalendarWidget.eventRow(context, event, day, MonthDensity.COMPACT)
+        val root = compact.apply(context, LinearLayout(context))
+        assertEquals(48, root.minimumHeight)
+        assertEquals(1, root.findViewById<TextView>(R.id.widget_event_title).maxLines)
+        MonthCalendarWidget.eventRow(context, event, day, MonthDensity.STANDARD).reapply(context, root)
+        assertEquals(56, root.minimumHeight)
+        assertEquals(6, root.paddingTop)
+        assertEquals(2, root.findViewById<TextView>(R.id.widget_event_title).maxLines)
+        assertEquals(14f, root.findViewById<TextView>(R.id.widget_event_title).textSize, 0.01f)
+    }
+
+    @Test
+    fun `density change refreshes every existing widget without a network fetch`() = runBlocking {
+        val manager = mockk<AppWidgetManager>()
+        val provider = ComponentName(context, MonthCalendarWidget::class.java)
+        val updates = mutableMapOf<Int, RemoteViews>()
+        mockkStatic(AppWidgetManager::class)
+        try {
+            every { AppWidgetManager.getInstance(any()) } returns manager
+            every { manager.getAppWidgetIds(provider) } returns intArrayOf(widgetId, widgetId + 1)
+            every { manager.getAppWidgetInfo(any()) } returns AppWidgetProviderInfo().apply { this.provider = provider }
+            every { manager.getAppWidgetOptions(any()) } returns Bundle()
+            every { manager.updateAppWidget(any<Int>(), any<RemoteViews>()) } answers {
+                updates[firstArg<Int>()] = secondArg<RemoteViews>()
+                Unit
+            }
+            UserPreferencesRepository(context).setMonthDensity(MonthDensity.COMPACT)
+            MonthCalendarWidget.refreshAll(context, fetch = false)
+            assertEquals(setOf(widgetId, widgetId + 1), updates.keys)
+            verify(exactly = 1) { manager.updateAppWidget(widgetId, any<RemoteViews>()) }
+            verify(exactly = 1) { manager.updateAppWidget(widgetId + 1, any<RemoteViews>()) }
+            val root = updates.getValue(widgetId).apply(context, LinearLayout(context))
+            val list = root.findViewById<ListView>(R.id.widget_month_events)
+            assertEquals(1, list.adapter.getView(0, null, list).findViewById<TextView>(R.id.widget_event_title).maxLines)
+        } finally {
+            unmockkStatic(AppWidgetManager::class)
+        }
+    }
+
+    @Test
+    fun `density widget matrix light 360`() = densityWidgets(360)
+
+    @Test
+    @Config(qualifiers = "night-mdpi")
+    fun `density widget matrix dark 360`() = densityWidgets(360)
+
+    @Test
+    fun `density widget matrix light 480`() = densityWidgets(480)
+
+    @Test
+    @Config(qualifiers = "night-mdpi")
+    fun `density widget matrix dark 480`() = densityWidgets(480)
+
+    private fun densityWidgets(width: Int) {
+        val baseContext = context
+        val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+        val spans = (1..5).map { index ->
+            MonthWidgetEntry("span-$index", "Family trip $index with a long title",
+                day.atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
+                day.plusDays(3).atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
+                true, "#368F6A", false, "", false)
+        }
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
+            .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + spans))).commit()
+        for (scale in listOf(1f, 1.3f)) {
+            context = baseContext.createConfigurationContext(Configuration(baseContext.resources.configuration).apply { fontScale = scale })
+            val laneCounts = mutableListOf<Int>()
+            val rowHeights = mutableListOf<Int>()
+            for (density in MonthDensity.entries) {
+                runBlocking { UserPreferencesRepository(context).setMonthDensity(density) }
+                assertEquals(density, model().monthDensity)
+                assertEquals(density, runBlocking { MonthWidgetDataSource.getModel(context, widgetId + 1).monthDensity })
+                val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                val root = render(480, "month-density-${density.name.lowercase()}-$width-${if (night) "dark" else "light"}-font$scale", width)
+                val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+                val dayIndex = model().dayCells.indexOfFirst { it.date == day }
+                val week = grid.getChildAt(dayIndex / 7)
+                val cell = week.findViewById<LinearLayout>(R.id.widget_week_row).getChildAt(dayIndex % 7)
+                val image = week.findViewById<ImageView>(R.id.widget_week_span_image)
+                val bitmap = (image.drawable as BitmapDrawable).bitmap
+                val rowPixels = kotlin.math.ceil(density.widgetSpanMetrics().pitch(scale) * 2).toInt()
+                val lanes = bitmap.height / rowPixels
+                laneCounts += lanes
+                assertEquals("+${9 + 5 - lanes}", cell.findViewById<TextView>(R.id.widget_day_more).text.toString())
+                assertTrue("Date header and spans must not overlap", week.findViewById<View>(R.id.widget_week_row).bottom <=
+                    week.findViewById<View>(R.id.widget_week_spans).top)
+                val list = root.findViewById<ListView>(R.id.widget_month_events)
+                assertEquals(17, list.adapter.count)
+                val eventRow = list.adapter.getView(5, null, list)
+                val title = eventRow.findViewById<TextView>(R.id.widget_event_title)
+                assertEquals(if (density == MonthDensity.COMPACT) 1 else 2, title.maxLines)
+                assertTrue(eventRow.minimumHeight >= 48)
+                rowHeights += eventRow.minimumHeight
+            }
+            assertTrue(rowHeights[1] < rowHeights[0])
+            assertTrue(laneCounts[1] >= laneCounts[0])
+            if (scale > 1f) assertTrue("Compact fits an extra span at large fonts", laneCounts[1] > laneCounts[0])
+        }
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun `legacy factory applies compact density without changing event navigation`() {
+        val service = org.robolectric.Robolectric.buildService(MonthWidgetListService::class.java).create().get()
+        val factory = service.onGetViewFactory(Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            .putExtra("selected_date", day.toString())
+            .putExtra("selection_version", MonthWidgetPrefs.getSelectionVersion(context, widgetId))
+            .putExtra("month_density", MonthDensity.COMPACT.name))
+        factory.onDataSetChanged()
+        val root = checkNotNull(factory.getViewAt(0)).apply(context, LinearLayout(context))
+        assertEquals(1, root.findViewById<TextView>(R.id.widget_event_title).maxLines)
+        assertEquals(48, root.minimumHeight)
+        assertEquals(12, factory.count)
+    }
 
     @Test
     fun `multi-day widget bars span dates without duplicating agenda entries`() {

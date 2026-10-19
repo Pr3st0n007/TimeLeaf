@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.glance.unit.ColorProvider
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.ui.calendar.widgetSpanMetrics
 import com.timeleaf.ui.MainActivity
 import com.timeleaf.ui.calendar.CalendarEventSpan
 import com.timeleaf.ui.calendar.eventSpansDays
@@ -176,12 +178,12 @@ class MonthCalendarWidget : AppWidgetProvider() {
         private const val REQUEST_BASE_MONTH_TITLE = 0x4D60
         private const val REQUEST_BASE_DAY_CLICK = 0x4E00
 
-        suspend fun refreshAll(context: Context) {
+        suspend fun refreshAll(context: Context, fetch: Boolean = true) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, MonthCalendarWidget::class.java))
             ids.forEach {
                 refreshSingle(context, it, fetch = false)
-                MonthWidgetSyncWorker.enqueue(context, it)
+                if (fetch) MonthWidgetSyncWorker.enqueue(context, it)
             }
         }
 
@@ -298,10 +300,11 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     android.text.format.DateFormat.getTimeFormat(context).format(it.syncedAt))
             } ?: "")
             views.setViewVisibility(R.id.widget_month_sync, if (height < 380) android.view.View.GONE else android.view.View.VISIBLE)
+            val hasSpans = model.occurrences.any { eventSpansDays(it.start, it.end, it.calendarZone(model.zone)) }
+            val gridHeight = if (Build.VERSION.SDK_INT < 31) 144f
+                else if (hasSpans) (if (height >= 480) 264f else (height * 0.4f).coerceIn(144f, 216f))
+                else (height * 0.32f).coerceIn(144f, 216f)
             if (Build.VERSION.SDK_INT >= 31) {
-                val hasSpans = model.occurrences.any { eventSpansDays(it.start, it.end, it.calendarZone(model.zone)) }
-                val gridHeight = if (hasSpans) (if (height >= 480) 264f else (height * 0.4f).coerceIn(144f, 216f))
-                    else (height * 0.32f).coerceIn(144f, 216f)
                 views.setViewLayoutHeight(R.id.widget_month_grid, gridHeight, TypedValue.COMPLEX_UNIT_DIP)
                 if (height >= 480) {
                     views.setViewLayoutHeight(R.id.widget_month_header, 48f, TypedValue.COMPLEX_UNIT_DIP)
@@ -311,7 +314,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
 
             applyWeekdayHeader(views)
             bindHeaderActions(context, views, appWidgetId, model.selectedDate)
-            renderGrid(context, views, appWidgetId, model, height >= 480)
+            renderGrid(context, views, appWidgetId, model, height >= 480, gridHeight)
             renderEvents(context, views, appWidgetId, model)
 
             return views
@@ -394,7 +397,11 @@ class MonthCalendarWidget : AppWidgetProvider() {
          * updateAppWidget call, so they are atomically consistent. A collection refreshes through a
          * separate async channel and could display a different selection generation than the label.
          */
-        private fun renderGrid(context: Context, views: RemoteViews, appWidgetId: Int, model: MonthWidgetModel, spacious: Boolean) {
+        private fun renderGrid(context: Context, views: RemoteViews, appWidgetId: Int, model: MonthWidgetModel, spacious: Boolean, gridHeight: Float) {
+            val metrics = model.monthDensity.widgetSpanMetrics()
+            val fontScale = context.resources.configuration.fontScale
+            // Match the bitmap's half-dp raster grid, so its intrinsic height cannot clip.
+            val rowHeight = kotlin.math.ceil(metrics.pitch(fontScale) * 2) / 2
             views.removeAllViews(R.id.widget_month_grid)
             model.dayCells.chunked(7).forEachIndexed { weekIndex, week ->
                 val row = RemoteViews(context.packageName, R.layout.widget_month_week_row)
@@ -404,13 +411,14 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     WidgetOccurrence::pinned,
                     allDay = { it.allDay && !it.isTask },
                 )
-                val laneCount = if (spacious && Build.VERSION.SDK_INT >= 31) 2 else 1
-                if (spans.isNotEmpty()) {
+                val laneCount = minOf(spans.maxOfOrNull { it.lane + 1 } ?: 0,
+                    ((gridHeight / 6 - kotlin.math.ceil(maxOf(18f, 13f * fontScale))) / rowHeight).toInt().coerceAtLeast(0))
+                if (laneCount > 0) {
                     row.setViewVisibility(R.id.widget_week_spans, android.view.View.VISIBLE)
-                    if (Build.VERSION.SDK_INT >= 31 && spacious) {
-                        row.setViewLayoutHeight(R.id.widget_week_spans, 12f * laneCount, TypedValue.COMPLEX_UNIT_DIP)
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        row.setViewLayoutHeight(R.id.widget_week_spans, rowHeight * laneCount, TypedValue.COMPLEX_UNIT_DIP)
                     }
-                    row.setImageViewBitmap(R.id.widget_week_span_image, spanBitmap(context, spans, laneCount))
+                    row.setImageViewBitmap(R.id.widget_week_span_image, spanBitmap(context, spans, laneCount, model.monthDensity))
                 }
                 week.forEachIndexed { dayIndex, day ->
                     val cell = RemoteViews(context.packageName,
@@ -466,7 +474,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                         ),
                     )
                     row.addView(R.id.widget_week_row, cell)
-                    if (spans.isNotEmpty()) {
+                    if (laneCount > 0) {
                         val target = RemoteViews(context.packageName, R.layout.widget_month_span_hit)
                         val entries = spans.filter { dayIndex in it.startDay until it.endDayExclusive }
                         target.setContentDescription(R.id.widget_span_hit,
@@ -481,29 +489,34 @@ class MonthCalendarWidget : AppWidgetProvider() {
             }
         }
 
-        private fun spanBitmap(context: Context, spans: List<CalendarEventSpan<WidgetOccurrence>>, lanes: Int): Bitmap {
-            val bitmap = Bitmap.createBitmap(560, 24 * lanes, Bitmap.Config.ARGB_8888)
+        private fun spanBitmap(context: Context, spans: List<CalendarEventSpan<WidgetOccurrence>>, lanes: Int, density: MonthDensity): Bitmap {
+            val metrics = density.widgetSpanMetrics()
+            val fontScale = context.resources.configuration.fontScale
+            val rowPixels = kotlin.math.ceil(metrics.pitch(fontScale) * 2).toInt()
+            val chipPixels = rowPixels - metrics.gap * 2
+            val bitmap = Bitmap.createBitmap(560, rowPixels * lanes, Bitmap.Config.ARGB_8888)
+            bitmap.density = android.util.DisplayMetrics.DENSITY_DEFAULT * 2
             val canvas = Canvas(bitmap)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             spans.filter { it.lane < lanes }.forEach { span ->
                 val left = span.startDay * 80f + 1f
                 val right = span.endDayExclusive * 80f - 1f
-                val top = span.lane * 24f + 1f
+                val top = span.lane * rowPixels.toFloat() + metrics.gap
                 val color = if (span.item.busy) context.getColor(R.color.widget_muted) else parseCalendarColorInt(span.item.colorHex)
                 paint.color = color
                 val startRadius = if (span.continuesBefore) 0f else 5f
                 val endRadius = if (span.continuesAfter) 0f else 5f
                 val path = Path().apply {
-                    addRoundRect(RectF(left, top, right, top + 22f),
+                    addRoundRect(RectF(left, top, right, top + chipPixels),
                         floatArrayOf(startRadius, startRadius, endRadius, endRadius, endRadius, endRadius, startRadius, startRadius), Path.Direction.CW)
                 }
                 canvas.drawPath(path, paint)
                 canvas.save()
-                canvas.clipRect(left + 12f, top, right - 12f, top + 22f)
+                canvas.clipRect(left + 12f, top, right - 12f, top + chipPixels)
                 paint.color = if (android.graphics.Color.luminance(color) > 0.55) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-                paint.textSize = 17f * context.resources.configuration.fontScale
+                paint.textSize = metrics.fontSize * 2 * fontScale
                 val text = span.item.title
-                val baseline = top + 11f - (paint.ascent() + paint.descent()) / 2
+                val baseline = top + chipPixels / 2 - (paint.ascent() + paint.descent()) / 2
                 canvas.drawText(text, (left + right - paint.measureText(text)) / 2, baseline, paint)
                 canvas.restore()
                 if (span.continuesBefore) canvas.drawText("\u2039", left + 2f, baseline, paint)
@@ -519,15 +532,16 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 template, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE))
             if (Build.VERSION.SDK_INT >= 31) {
                 val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
-                model.selectedEvents.forEachIndexed { index, event -> items.addItem(index.toLong(), eventRow(context, event, model.selectedDate)) }
+                model.selectedEvents.forEachIndexed { index, event -> items.addItem(index.toLong(), eventRow(context, event, model.selectedDate, model.monthDensity)) }
                 views.setRemoteAdapter(R.id.widget_month_events, items.build())
             } else {
                 val service = Intent(context, MonthWidgetListService::class.java).apply {
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                     putExtra("selected_date", model.selectedDate.toString())
                     putExtra("selection_version", MonthWidgetPrefs.getSelectionVersion(context, appWidgetId))
+                    putExtra("month_density", model.monthDensity.name)
                     data = Uri.parse("timeleaf://widget/month/$appWidgetId/list/${model.selectedDate}/" +
-                        "${MonthWidgetPrefs.getSelectionVersion(context, appWidgetId)}/${model.snapshot?.owner?.hashCode()}")
+                        "${MonthWidgetPrefs.getSelectionVersion(context, appWidgetId)}/${model.snapshot?.owner?.hashCode()}/${model.monthDensity.name}")
                 }
                 views.setRemoteAdapter(R.id.widget_month_events, service)
             }
@@ -540,8 +554,17 @@ class MonthCalendarWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_month_events, android.view.View.VISIBLE)
         }
 
-        internal fun eventRow(context: Context, event: WidgetDayEvent, date: LocalDate): RemoteViews {
+        internal fun eventRow(context: Context, event: WidgetDayEvent, date: LocalDate, density: MonthDensity = MonthDensity.STANDARD): RemoteViews {
             val row = RemoteViews(context.packageName, R.layout.widget_month_event_item)
+            // Set both modes explicitly: launchers may reapply onto a previously compact row.
+            val compact = density == MonthDensity.COMPACT
+            val dp = context.resources.displayMetrics.density
+            val padding = ((if (compact) 3 else 6) * dp).toInt()
+            row.setInt(R.id.widget_event_root, "setMinimumHeight", ((if (compact) 48 else 56) * dp).toInt())
+            row.setViewPadding(R.id.widget_event_root, 0, padding, 0, padding)
+            row.setTextViewTextSize(R.id.widget_event_title, TypedValue.COMPLEX_UNIT_SP, if (compact) 13f else 14f)
+            row.setInt(R.id.widget_event_title, "setMaxLines", if (compact) 1 else 2)
+            row.setTextViewTextSize(R.id.widget_event_time, TypedValue.COMPLEX_UNIT_SP, if (compact) 10f else 11f)
             row.setTextViewText(R.id.widget_event_time, event.timeLabel)
             row.setTextViewText(R.id.widget_event_title, if (event.isTask) "\u2611 ${event.title}" else event.title)
             row.setInt(R.id.widget_event_color, "setBackgroundColor", if (event.busy) context.getColor(R.color.widget_muted) else event.colorInt)
@@ -753,7 +776,8 @@ internal object MonthWidgetDataSource {
         appWidgetId: Int,
         state: MonthWidgetState = resolveWidgetState(context, appWidgetId),
     ): MonthWidgetModel = withContext(Dispatchers.IO) {
-        val zone = com.timeleaf.data.preferences.UserPreferencesRepository(context).prefsFlow.first().displayZone()
+        val preferences = com.timeleaf.data.preferences.UserPreferencesRepository(context).prefsFlow.first()
+        val zone = preferences.displayZone()
         val today = LocalDate.now(zone)
 
         val monthOffset = state.monthOffset
@@ -823,6 +847,7 @@ internal object MonthWidgetDataSource {
             selectedEvents = selectedEvents,
             snapshot = snapshot,
             zone = zone,
+            monthDensity = preferences.monthDensity,
         )
     }
 
@@ -862,6 +887,7 @@ internal data class MonthWidgetModel(
     val selectedEvents: List<WidgetDayEvent>,
     val snapshot: MonthWidgetSnapshot?,
     val zone: ZoneId = ZoneId.systemDefault(),
+    val monthDensity: MonthDensity = MonthDensity.STANDARD,
 )
 
 internal data class WidgetDayCell(
