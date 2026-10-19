@@ -164,6 +164,31 @@ class TaskListViewModelTest {
     }
 
     @Test
+    fun `custom due date range filters tasks and can include no due date`() = runTest(testDispatcher) {
+        val today = LocalDate.now()
+        coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(
+            listOf(
+                sampleTask(id = "before", dueDate = today.minusDays(5)),
+                sampleTask(id = "start", dueDate = today.minusDays(2)),
+                sampleTask(id = "end", dueDate = today.plusDays(3)),
+                sampleTask(id = "after", dueDate = today.plusDays(4)),
+                sampleTask(id = "no-date"),
+            ),
+        )
+
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver)
+        advanceUntilIdle()
+        vm.setCustomDueDateRange(CustomDueDateRange(today.minusDays(2), today.plusDays(3)))
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.dueDateFilter).isEqualTo(TaskDueDateFilter.CUSTOM)
+        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("start", "end")
+
+        vm.setCustomDueDateRange(CustomDueDateRange(from = today.plusDays(3), includeNoDueDate = true))
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("end", "after", "no-date")
+    }
+
+    @Test
     fun `setQuery propagates after debounce`() = runTest(testDispatcher) {
         val flow = MutableStateFlow(listOf(sampleTask()))
         coEvery { taskRepository.observeTasks(any(), any()) } returns flow

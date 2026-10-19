@@ -98,6 +98,16 @@
     <string name="tasks_due_filter_next_7_days">Next 7 days</string>
     <string name="tasks_due_filter_overdue">Overdue</string>
     <string name="tasks_due_filter_no_due_date">No due date</string>
+    <string name="tasks_due_filter_custom">Custom…</string>
+    <string name="tasks_due_custom_title">Custom due dates</string>
+    <string name="tasks_due_custom_any">Any</string>
+    <string name="tasks_due_custom_summary">%1$s – %2$s</string>
+    <string name="tasks_due_custom_from">From: %1$s</string>
+    <string name="tasks_due_custom_to">To: %1$s</string>
+    <string name="tasks_due_custom_clear">Clear date</string>
+    <string name="tasks_due_custom_include_no_due">Include tasks without due date</string>
+    <string name="tasks_due_custom_invalid">Start date must not be after end date</string>
+    <string name="tasks_due_custom_apply">Apply</string>
     <string name="tasks_priority_low">Low</string>
     <string name="tasks_priority_medium">Medium</string>
     <string name="tasks_priority_high">High</string>

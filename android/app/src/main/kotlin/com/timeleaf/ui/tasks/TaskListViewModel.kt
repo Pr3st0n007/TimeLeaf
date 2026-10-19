@@ -36,15 +36,33 @@ enum class TaskDueDateFilter {
     TODAY,
     NEXT_7_DAYS,
     OVERDUE,
-    NO_DUE_DATE;
+    NO_DUE_DATE,
+    CUSTOM;
 
-    fun matches(dueDate: LocalDate?, today: LocalDate): Boolean = when (this) {
+    fun matches(
+        dueDate: LocalDate?,
+        today: LocalDate,
+        custom: CustomDueDateRange = CustomDueDateRange(),
+    ): Boolean = when (this) {
         ALL -> true
         TODAY -> dueDate == today
         NEXT_7_DAYS -> dueDate != null &&
             dueDate >= today.plusDays(1) && dueDate <= today.plusDays(7)
         OVERDUE -> dueDate != null && dueDate < today
         NO_DUE_DATE -> dueDate == null
+        CUSTOM -> custom.matches(dueDate)
+    }
+}
+
+/** User-configured due date range. A null bound is open-ended. */
+data class CustomDueDateRange(
+    val from: LocalDate? = null,
+    val to: LocalDate? = null,
+    val includeNoDueDate: Boolean = false,
+) {
+    fun matches(dueDate: LocalDate?): Boolean {
+        if (dueDate == null) return includeNoDueDate
+        return (from == null || dueDate >= from) && (to == null || dueDate <= to)
     }
 }
 
@@ -52,6 +70,7 @@ data class TaskListUiState(
     val tasks: List<Task> = emptyList(),
     val filter: Set<TaskStatus> = setOf(TaskStatus.OPEN),
     val dueDateFilter: TaskDueDateFilter = TaskDueDateFilter.ALL,
+    val customDueDateRange: CustomDueDateRange = CustomDueDateRange(),
     val query: String = "",
     val isLoading: Boolean = true,
     val error: String? = null,
@@ -68,6 +87,7 @@ class TaskListViewModel @Inject constructor(
 
     private val filter = MutableStateFlow<Set<TaskStatus>>(setOf(TaskStatus.OPEN))
     private val dueDateFilter = MutableStateFlow(TaskDueDateFilter.ALL)
+    private val customRange = MutableStateFlow(CustomDueDateRange())
     private val rawQuery = MutableStateFlow("")
     private val isLoading = MutableStateFlow(true)
     private val error = MutableStateFlow<String?>(null)
@@ -100,7 +120,7 @@ class TaskListViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-        private val dueDateFilterAndLoading = combine(dueDateFilter, isLoading, ::Pair)
+        private val dueDateFilterAndLoading = combine(dueDateFilter, customRange, isLoading, ::Triple)
 
     val uiState: StateFlow<TaskListUiState> = combine(
         tasksFlow,
@@ -109,12 +129,13 @@ class TaskListViewModel @Inject constructor(
             dueDateFilterAndLoading,
         error,
         ) { tasks, currentFilter, currentQuery, dateFilterAndLoading, err ->
-            val (currentDueDateFilter, loading) = dateFilterAndLoading
+            val (currentDueDateFilter, currentCustomRange, loading) = dateFilterAndLoading
         val today = LocalDate.now()
         TaskListUiState(
-            tasks = tasks.filter { currentDueDateFilter.matches(it.dueDate, today) },
+            tasks = tasks.filter { currentDueDateFilter.matches(it.dueDate, today, currentCustomRange) },
             filter = currentFilter,
             dueDateFilter = currentDueDateFilter,
+            customDueDateRange = currentCustomRange,
             query = currentQuery,
             isLoading = loading,
             error = err,
@@ -187,6 +208,11 @@ class TaskListViewModel @Inject constructor(
 
     fun setDueDateFilter(value: TaskDueDateFilter) {
         dueDateFilter.value = value
+    }
+
+    fun setCustomDueDateRange(range: CustomDueDateRange) {
+        customRange.value = range
+        dueDateFilter.value = TaskDueDateFilter.CUSTOM
     }
 
     fun clearError() {

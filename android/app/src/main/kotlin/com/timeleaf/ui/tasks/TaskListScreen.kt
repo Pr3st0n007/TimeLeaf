@@ -29,6 +29,7 @@ import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,6 +131,8 @@ fun TaskBoardScreen(
                 dueDateFilter = uiState.dueDateFilter,
                 onStatusToggle = viewModel::toggleFilter,
                 onDueDateFilterChange = viewModel::setDueDateFilter,
+                customRange = uiState.customDueDateRange,
+                onCustomRangeApply = viewModel::setCustomDueDateRange,
             )
 
             HorizontalDivider()
@@ -277,7 +280,20 @@ internal fun TaskFilterRows(
     dueDateFilter: TaskDueDateFilter,
     onStatusToggle: (TaskStatus) -> Unit,
     onDueDateFilterChange: (TaskDueDateFilter) -> Unit,
+    customRange: CustomDueDateRange = CustomDueDateRange(),
+    onCustomRangeApply: (CustomDueDateRange) -> Unit = {},
 ) {
+    var showCustomDialog by remember { mutableStateOf(false) }
+    if (showCustomDialog) {
+        CustomDueDateDialog(
+            initial = customRange,
+            onDismiss = { showCustomDialog = false },
+            onApply = {
+                onCustomRangeApply(it)
+                showCustomDialog = false
+            },
+        )
+    }
     Column {
         Row(
             modifier = Modifier
@@ -308,8 +324,21 @@ internal fun TaskFilterRows(
             TaskDueDateFilter.entries.forEach { dueDateFilterOption ->
                 FilterChip(
                     selected = dueDateFilter == dueDateFilterOption,
-                    onClick = { onDueDateFilterChange(dueDateFilterOption) },
-                    label = { Text(taskDueDateFilterLabel(dueDateFilterOption)) },
+                    onClick = {
+                        if (dueDateFilterOption == TaskDueDateFilter.CUSTOM) {
+                            showCustomDialog = true
+                        } else {
+                            onDueDateFilterChange(dueDateFilterOption)
+                        }
+                    },
+                    label = {
+                        Text(
+                            if (dueDateFilterOption == TaskDueDateFilter.CUSTOM &&
+                                dueDateFilter == TaskDueDateFilter.CUSTOM
+                            ) customRangeSummary(customRange)
+                            else taskDueDateFilterLabel(dueDateFilterOption)
+                        )
+                    },
                 )
             }
         }
@@ -324,8 +353,98 @@ private fun taskDueDateFilterLabel(filter: TaskDueDateFilter): String = stringRe
         TaskDueDateFilter.NEXT_7_DAYS -> R.string.tasks_due_filter_next_7_days
         TaskDueDateFilter.OVERDUE -> R.string.tasks_due_filter_overdue
         TaskDueDateFilter.NO_DUE_DATE -> R.string.tasks_due_filter_no_due_date
+        TaskDueDateFilter.CUSTOM -> R.string.tasks_due_filter_custom
     },
 )
+
+private val customDateFmt = DateTimeFormatter.ofPattern("MMM d, yyyy")
+
+@Composable
+private fun customRangeSummary(range: CustomDueDateRange): String {
+    val any = stringResource(R.string.tasks_due_custom_any)
+    val from = range.from?.format(customDateFmt) ?: any
+    val to = range.to?.format(customDateFmt) ?: any
+    return stringResource(R.string.tasks_due_custom_summary, from, to)
+}
+
+@Composable
+private fun CustomDueDateDialog(
+    initial: CustomDueDateRange,
+    onDismiss: () -> Unit,
+    onApply: (CustomDueDateRange) -> Unit,
+) {
+    val context = LocalContext.current
+    var from by remember { mutableStateOf(initial.from) }
+    var to by remember { mutableStateOf(initial.to) }
+    var includeNoDue by remember { mutableStateOf(initial.includeNoDueDate) }
+
+    fun pick(current: LocalDate?, onPick: (LocalDate) -> Unit) {
+        val d = current ?: LocalDate.now()
+        android.app.DatePickerDialog(
+            context,
+            { _, y, m, day -> onPick(LocalDate.of(y, m + 1, day)) },
+            d.year, d.monthValue - 1, d.dayOfMonth,
+        ).show()
+    }
+
+    val invalid = from != null && to != null && from!! > to!!
+    val any = stringResource(R.string.tasks_due_custom_any)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tasks_due_custom_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = { pick(from) { from = it } },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.tasks_due_custom_from, from?.format(customDateFmt) ?: any))
+                    }
+                    if (from != null) {
+                        IconButton(onClick = { from = null }) {
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.tasks_due_custom_clear))
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = { pick(to ?: from) { to = it } },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.tasks_due_custom_to, to?.format(customDateFmt) ?: any))
+                    }
+                    if (to != null) {
+                        IconButton(onClick = { to = null }) {
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.tasks_due_custom_clear))
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = includeNoDue, onCheckedChange = { includeNoDue = it })
+                    Text(stringResource(R.string.tasks_due_custom_include_no_due))
+                }
+                if (invalid) {
+                    Text(
+                        stringResource(R.string.tasks_due_custom_invalid),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !invalid,
+                onClick = { onApply(CustomDueDateRange(from, to, includeNoDue)) },
+            ) { Text(stringResource(R.string.tasks_due_custom_apply)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
+        },
+    )
+}
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
