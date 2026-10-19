@@ -103,7 +103,7 @@ class MonthWidgetDataTest {
             TaskPriority.MEDIUM, day, TaskStatus.OPEN, 1)
         val tasks = listOf(
             personal,
-            personal.copy(id = "assigned", createdBy = "other", assignedTo = "account"),
+            personal.copy(id = "assigned", createdBy = "other", assignedTo = "account", assigneeIds = listOf("account")),
             personal.copy(id = "calendar", createdBy = "other", calendarId = "family"),
             personal.copy(id = "unselected", createdBy = "other", calendarId = "work"),
             personal.copy(id = "done", status = TaskStatus.DONE),
