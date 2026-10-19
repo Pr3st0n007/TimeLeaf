@@ -12,6 +12,9 @@ interface Calendar {
   id: string;
   name: string;
   color: string;
+  group_id?: string | null;
+  personal_user_id?: string | null;
+  default_task_assignment?: 'creator' | 'all' | 'none';
 }
 
 interface TaskCommentsResponse {
@@ -342,6 +345,8 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   const [assigneeIds, setAssigneeIds] = useState(
     task?.assignee_ids ?? (task?.assigned_to ? [task.assigned_to] : []),
   );
+  const [assigneeGroupId, setAssigneeGroupId] = useState<string | null>(task?.assignee_group_id ?? null);
+  const assignmentTouched = useRef(false);
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(task?.recurrence_rule ?? null);
   const [showRecurrence, setShowRecurrence] = useState(!!task?.recurrence_rule);
   const [error, setError] = useState<string | null>(null);
@@ -367,10 +372,40 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   const invitees = inviteesRes?.data ?? [];
 
   useEffect(() => {
-    if (!isEdit && !calendarId && calendars.length > 0) {
-      setCalendarId(user?.default_task_calendar_id ?? calendars[0].id);
-    }
+    if (!isEdit && !calendarId && calendars.length > 0) setCalendarId(user?.default_task_calendar_id ?? calendars[0].id);
   }, [calendarId, calendars, isEdit, user?.default_task_calendar_id]);
+
+  useEffect(() => {
+    if (!calendarId || isEdit || !inviteesRes?.data) return;
+    const selectedCalendar = calendars.find((calendar) => calendar.id === calendarId);
+    const eligibleIds = new Set(invitees.map((person) => person.id));
+    if (assignmentTouched.current) {
+      setAssigneeIds((current) => current.filter((id) => eligibleIds.has(id)));
+      if (assigneeGroupId && assigneeGroupId !== selectedCalendar?.group_id) setAssigneeGroupId(null);
+      return;
+    }
+    switch (selectedCalendar?.default_task_assignment ?? (selectedCalendar?.group_id ? 'all' : 'creator')) {
+      case 'creator':
+        setAssigneeGroupId(null);
+        setAssigneeIds(invitees.find((person) => person.user_id === user?.id)?.id
+          ? [invitees.find((person) => person.user_id === user?.id)!.id]
+          : []);
+        break;
+      case 'all':
+        if (selectedCalendar?.group_id) {
+          setAssigneeGroupId(selectedCalendar.group_id);
+          setAssigneeIds([]);
+        } else {
+          setAssigneeGroupId(null);
+          setAssigneeIds([...eligibleIds]);
+        }
+        break;
+      case 'none':
+        setAssigneeGroupId(null);
+        setAssigneeIds([]);
+        break;
+    }
+  }, [assigneeGroupId, calendarId, calendars, invitees, inviteesRes, isEdit, user?.id]);
 
   // RecurrenceEditor needs a wall-clock start datetime
   const recurrenceStartAt = dueDate
@@ -393,7 +428,8 @@ export function TaskEditorDialog({ task, onClose }: Props) {
         priority,
         due_date: dueDate || null,
         due_time: dueTime || null,
-        assignee_ids: assigneeIds,
+        assignee_ids: assigneeGroupId ? [] : assigneeIds,
+        assignee_group_id: assigneeGroupId,
         recurrence_rule: showRecurrence ? recurrenceRule : null,
       };
 
@@ -514,7 +550,6 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                   value={calendarId}
                   onChange={(e) => {
                     setCalendarId(e.target.value);
-                    setAssigneeIds([]);
                   }}
                   required
                   disabled={isEdit}
@@ -530,26 +565,49 @@ export function TaskEditorDialog({ task, onClose }: Props) {
               <div>
                 <p className="block text-sm font-medium text-gray-700 mb-1">Assign people</p>
                 <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-gray-300 p-2">
-                  {invitees.length === 0 && (
-                    <p className="text-sm text-gray-500">
-                      {calendarId ? 'No people available for this calendar' : 'Select a calendar first'}
-                    </p>
+                  {calendars.find((calendar) => calendar.id === calendarId)?.group_id && (
+                    <div className="flex flex-wrap gap-3 border-b border-gray-100 pb-2 text-sm">
+                      <label className="inline-flex items-center gap-2">
+                        <input type="radio" name="task-assignment-mode" checked={assigneeGroupId === calendars.find((calendar) => calendar.id === calendarId)?.group_id} onChange={() => {
+                          assignmentTouched.current = true;
+                          setAssigneeGroupId(calendars.find((calendar) => calendar.id === calendarId)?.group_id ?? null);
+                          setAssigneeIds([]);
+                        }} />
+                        Entire group
+                      </label>
+                      <label className="inline-flex items-center gap-2">
+                        <input type="radio" name="task-assignment-mode" checked={!assigneeGroupId} onChange={() => {
+                          assignmentTouched.current = true;
+                          setAssigneeGroupId(null);
+                          setAssigneeIds([]);
+                        }} />
+                        Individual people
+                      </label>
+                    </div>
                   )}
-                  {invitees.map((person) => (
-                    <label key={person.id} className="flex items-center gap-2 py-1 text-sm text-gray-700">
-                      <input
-                        type="checkbox"
-                        checked={assigneeIds.includes(person.id)}
-                        onChange={(event) => {
-                          setAssigneeIds((current) => event.target.checked
-                            ? [...current, person.id]
-                            : current.filter((id) => id !== person.id));
-                        }}
-                        className="rounded accent-green-600"
-                      />
-                      <span>{person.display_name}</span>
-                    </label>
-                  ))}
+                  {assigneeGroupId ? (
+                    <p className="text-sm text-gray-600">All current and future group members</p>
+                  ) : (
+                    <>
+                      {invitees.length === 0 && <p className="text-sm text-gray-500">No people available for this calendar</p>}
+                      {invitees.map((person) => (
+                        <label key={person.id} className="flex items-center gap-2 py-1 text-sm text-gray-700">
+                          <input
+                            type="checkbox"
+                            checked={assigneeIds.includes(person.id)}
+                            onChange={(event) => {
+                              assignmentTouched.current = true;
+                              setAssigneeIds((current) => event.target.checked
+                                ? [...current, person.id]
+                                : current.filter((id) => id !== person.id));
+                            }}
+                            className="rounded accent-green-600"
+                          />
+                          <span>{person.display_name}</span>
+                        </label>
+                      ))}
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -619,7 +677,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                 />
               </div>
 
-              {/* Recurrence — Step 15 */}
+              {/* Recurrence */}
               <div className="border border-gray-200 rounded-lg p-3">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input

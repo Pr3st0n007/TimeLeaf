@@ -29,6 +29,8 @@ interface Calendar {
   role?: 'owner' | 'member';
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
+  default_event_assignment?: 'creator' | 'all' | 'none';
+  default_task_assignment?: 'creator' | 'all' | 'none';
 }
 
 interface Member {
@@ -57,6 +59,8 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   const [defaultVisibility, setDefaultVisibility] = useState<Visibility>(calendar.default_visibility ?? 'full');
   const [defaultDuration, setDefaultDuration] = useState(calendar.default_event_duration_minutes ?? 60);
   const [defaultStartHour, setDefaultStartHour] = useState(calendar.default_event_start_hour ?? 12);
+  const [defaultEventAssignment, setDefaultEventAssignment] = useState(calendar.default_event_assignment ?? 'creator');
+  const [defaultTaskAssignment, setDefaultTaskAssignment] = useState(calendar.default_task_assignment ?? 'creator');
   const [inviteQuery, setInviteQuery] = useState('');
   const [debouncedInviteQuery, setDebouncedInviteQuery] = useState('');
   const [selectedInviteUser, setSelectedInviteUser] = useState<UserSearchItem | null>(null);
@@ -135,7 +139,14 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   }, [inviteOpen, inviteCandidates]);
 
   const updateMut = useMutation({
-    mutationFn: async (data: { name: string; color: string; default_event_duration_minutes: number; default_event_start_hour: number }) => {
+    mutationFn: async (data: {
+      name: string;
+      color: string;
+      default_event_duration_minutes: number;
+      default_event_start_hour: number;
+      default_event_assignment?: 'creator' | 'all' | 'none';
+      default_task_assignment?: 'creator' | 'all' | 'none';
+    }) => {
       const response = await getApiClient().patch(`/api/v1/calendars/${calendar.id}`, { ...data, default_visibility: defaultVisibility });
       if (response.error) throw new Error(response.error.message);
       return response;
@@ -271,6 +282,8 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                 color,
                 default_event_duration_minutes: defaultDuration,
                 default_event_start_hour: defaultStartHour,
+                default_event_assignment: defaultEventAssignment,
+                default_task_assignment: defaultTaskAssignment,
               });
             }}
             disabled={updateMut.isPending}
@@ -301,6 +314,35 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                 onChange={(e) => setDefaultStartHour(Math.max(0, Math.min(23, parseInt(e.target.value, 10) || 0)))}
                 className="border border-gray-300 rounded px-3 py-1.5 text-sm"
               />
+            </label>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              {tr('calendarAdmin.defaultEventAssignment')}
+              <select
+                value={defaultEventAssignment}
+                disabled={!isOwner}
+                onChange={(event) => setDefaultEventAssignment(event.target.value as typeof defaultEventAssignment)}
+                className="border border-gray-300 rounded px-3 py-2 text-sm disabled:bg-gray-50"
+              >
+                <option value="creator">{tr('calendarAdmin.assignmentCreator')}</option>
+                {!isPersonal && <option value="all">{tr('calendarAdmin.assignmentAll')}</option>}
+                <option value="none">{tr('calendarAdmin.assignmentNone')}</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              {tr('calendarAdmin.defaultTaskAssignment')}
+              <select
+                value={defaultTaskAssignment}
+                disabled={!isOwner}
+                onChange={(event) => setDefaultTaskAssignment(event.target.value as typeof defaultTaskAssignment)}
+                className="border border-gray-300 rounded px-3 py-2 text-sm disabled:bg-gray-50"
+              >
+                <option value="creator">{tr('calendarAdmin.assignmentCreator')}</option>
+                {!isPersonal && <option value="all">{tr('calendarAdmin.assignmentAll')}</option>}
+                <option value="none">{tr('calendarAdmin.assignmentNone')}</option>
+              </select>
             </label>
           </div>
 

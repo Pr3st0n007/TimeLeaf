@@ -1,10 +1,10 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
-import type { ApiResponse, ConflictDetails, EventAttachment, EventScope, Person, GroupMember } from "@timeleaf/shared";
+import type { ApiResponse, ConflictDetails, EventAttachment, EventScope, Person } from "@timeleaf/shared";
 import { ConflictDialog } from "@/components/ConflictDialog";
 import { RecurrenceScopeDialog } from './RecurrenceScopeDialog';
 import { SeriesEditorDialog } from './SeriesEditorDialog';
@@ -83,11 +83,13 @@ interface Calendar {
   color: string;
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
+  default_event_assignment?: 'creator' | 'all' | 'none';
 }
 
 interface EventData {
   id?: string;
   calendar_id: string;
+  attendee_group_id?: string | null;
   title: string;
   description?: string;
   start_at: string;
@@ -186,6 +188,7 @@ function requireApiData<T>(response: ApiResponse<T>): T {
 export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCalendarId, calendars, displayTz, onClose }: Props) {
   const queryClient = useQueryClient();
   const prefs = usePreferences();
+  const currentUserId = useAuthStore((state) => state.user?.id);
   const isEdit = !!event?.id;
 
   const [calendarId, setCalendarId] = useState(event?.calendar_id ?? defaultCalendarId ?? calendars[0]?.id ?? '');
@@ -216,6 +219,8 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [url, setUrl] = useState(event?.url ?? '');
   const [pinned, setPinned] = useState(event?.pinned ?? false);
   const [participantIds, setParticipantIds] = useState<string[]>([]);
+  const [attendeeGroupId, setAttendeeGroupId] = useState<string | null>(event?.attendee_group_id ?? null);
+  const assignmentTouched = useRef(false);
   const [participantSearch, setParticipantSearch] = useState('');
   const invitees = useQuery({
     queryKey: ['event-invitees', calendarId],
@@ -223,17 +228,40 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
     queryFn: async () => requireApiData(await getApiClient().get<Person[]>(`/api/v1/events/invitees?calendar_id=${encodeURIComponent(calendarId)}`)),
   });
   const groupId = calendars.find((calendar) => calendar.id === calendarId)?.group_id;
-  const groupMembers = useQuery({ queryKey: ['groups', groupId, 'members'], enabled: Boolean(groupId) && !isEdit,
-    queryFn: async () => requireApiData(await getApiClient().get<GroupMember[]>(`/api/v1/groups/${groupId}/members`)),
-  });
   const visibleInvitees = (invitees.data ?? []).filter((person) =>
     person.display_name.toLocaleLowerCase().includes(participantSearch.trim().toLocaleLowerCase()),
   );
   useEffect(() => {
     if (isEdit || !invitees.data) return;
     const eligibleIds = new Set(invitees.data.map((person) => person.id));
-    setParticipantIds((current) => current.filter((id) => eligibleIds.has(id)));
-  }, [invitees.data, isEdit]);
+    if (assignmentTouched.current) {
+      setParticipantIds((current) => current.filter((id) => eligibleIds.has(id)));
+      if (attendeeGroupId && attendeeGroupId !== groupId) setAttendeeGroupId(null);
+      return;
+    }
+    const selectedCalendar = calendars.find((calendar) => calendar.id === calendarId);
+    switch (selectedCalendar?.default_event_assignment ?? (selectedCalendar?.group_id ? 'all' : 'creator')) {
+      case 'creator':
+        setAttendeeGroupId(null);
+        setParticipantIds(invitees.data.find((person) => person.user_id === currentUserId)?.id
+          ? [invitees.data.find((person) => person.user_id === currentUserId)!.id]
+          : []);
+        break;
+      case 'all':
+        if (selectedCalendar?.group_id) {
+          setAttendeeGroupId(selectedCalendar.group_id);
+          setParticipantIds([]);
+        } else {
+          setAttendeeGroupId(null);
+          setParticipantIds([...eligibleIds]);
+        }
+        break;
+      case 'none':
+        setAttendeeGroupId(null);
+        setParticipantIds([]);
+        break;
+    }
+  }, [invitees.data, isEdit, calendars, calendarId, groupId, currentUserId]);
   const [useLabelColor, setUseLabelColor] = useState(Boolean(event?.label_color));
   const [labelColor, setLabelColor] = useState(event?.label_color ?? '#2E6F40');
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(event?.recurrence_rule ?? null);
@@ -348,7 +376,8 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
       const response = await getApiClient().post<EventData>("/api/v1/events", {
         calendar_id: calendarId,
-        participant_ids: participantIds,
+        attendee_group_id: attendeeGroupId,
+        participant_ids: attendeeGroupId ? [] : participantIds,
         title,
         description: description || null,
         start_at: startIso,
@@ -707,35 +736,58 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           {!isEdit && <fieldset className="space-y-2 border-t border-gray-100 pt-3">
             <legend className="text-sm font-medium text-gray-700">Participants</legend>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              {groupId && <button type="button" disabled={groupMembers.isPending || invitees.isPending} onClick={() => {
-                const eligibleIds = new Set((invitees.data ?? []).map((person) => person.id));
-                const currentMembers = (groupMembers.data ?? []).filter((member) => member.accepted_at && eligibleIds.has(member.person_id)).map((member) => member.person_id);
-                setParticipantIds((current) => [...new Set([...current, ...currentMembers])]);
-              }} className="text-sm font-medium text-green-700 disabled:opacity-50">Add current group members</button>}
-              <span className="text-xs text-gray-500" aria-live="polite">{participantIds.length} selected</span>
+              {groupId && <div role="group" aria-label="Participant assignment mode" className="flex flex-wrap gap-3 text-sm">
+                <label className="inline-flex items-center gap-2">
+                  <input type="radio" name="participant-mode" checked={attendeeGroupId === groupId} onChange={() => {
+                    assignmentTouched.current = true;
+                    setAttendeeGroupId(groupId);
+                    setParticipantIds([]);
+                  }} />
+                  Entire group
+                </label>
+                <label className="inline-flex items-center gap-2">
+                  <input type="radio" name="participant-mode" checked={attendeeGroupId !== groupId} onChange={() => {
+                    assignmentTouched.current = true;
+                    setAttendeeGroupId(null);
+                    setParticipantIds([]);
+                  }} />
+                  Individual people
+                </label>
+              </div>}
+              <span className="text-xs text-gray-500" aria-live="polite">
+                {attendeeGroupId ? 'All current and future group members' : `${participantIds.length} selected`}
+              </span>
             </div>
-            {participantIds.length > 0 && <ul className="flex flex-wrap gap-1.5" aria-label="Selected participants">
+            {!attendeeGroupId && participantIds.length > 0 && <ul className="flex flex-wrap gap-1.5" aria-label="Selected participants">
               {participantIds.map((id) => {
                 const person = invitees.data?.find((item) => item.id === id);
                 return person ? <li key={id} className="inline-flex items-center gap-1 rounded-full bg-green-50 py-1 pl-2.5 pr-1 text-sm text-green-900">
                   <span>{person.display_name}</span>
-                  <button type="button" aria-label={`Remove ${person.display_name}`} onClick={() => setParticipantIds((current) => current.filter((participantId) => participantId !== id))} className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-green-100">
+                  <button type="button" aria-label={`Remove ${person.display_name}`} onClick={() => {
+                    assignmentTouched.current = true;
+                    setParticipantIds((current) => current.filter((participantId) => participantId !== id));
+                  }} className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-green-100">
                     <X size={14} aria-hidden="true" />
                   </button>
                 </li> : null;
               })}
             </ul>}
-            <label htmlFor="participant-search" className="block text-xs font-medium text-gray-600">Find people</label>
-            <input id="participant-search" type="search" value={participantSearch} onChange={(change) => setParticipantSearch(change.target.value)} placeholder="Search participants" className="w-full rounded border border-gray-300 px-3 py-2 text-sm" />
-            {invitees.isPending && <p className="text-sm text-gray-500">Loading people…</p>}
-            {invitees.error && <p role="alert" className="text-xs text-red-700">{invitees.error.message}</p>}
-            <div className="grid max-h-40 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
-              {visibleInvitees.map((person) => <label key={person.id} className="flex min-w-0 items-center gap-2 rounded px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-50">
-                <input type="checkbox" checked={participantIds.includes(person.id)} onChange={(change) => setParticipantIds((current) => change.target.checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id))} />
-                <span className="break-words">{person.display_name}</span>
-              </label>)}
-              {!invitees.isPending && !invitees.error && visibleInvitees.length === 0 && <p className="col-span-full text-sm text-gray-500">No matching people</p>}
-            </div>
+            {!attendeeGroupId && <>
+              <label htmlFor="participant-search" className="block text-xs font-medium text-gray-600">Find people</label>
+              <input id="participant-search" type="search" value={participantSearch} onChange={(change) => setParticipantSearch(change.target.value)} placeholder="Search participants" className="w-full rounded border border-gray-300 px-3 py-2 text-sm" />
+              {invitees.isPending && <p className="text-sm text-gray-500">Loading people…</p>}
+              {invitees.error && <p role="alert" className="text-xs text-red-700">{invitees.error.message}</p>}
+              <div className="grid max-h-40 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
+                {visibleInvitees.map((person) => <label key={person.id} className="flex min-w-0 items-center gap-2 rounded px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-50">
+                  <input type="checkbox" checked={participantIds.includes(person.id)} onChange={(change) => {
+                    assignmentTouched.current = true;
+                    setParticipantIds((current) => change.target.checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id));
+                  }} />
+                  <span className="break-words">{person.display_name}</span>
+                </label>)}
+                {!invitees.isPending && !invitees.error && visibleInvitees.length === 0 && <p className="col-span-full text-sm text-gray-500">No matching people</p>}
+              </div>
+            </>}
           </fieldset>}
           <div className="flex items-center gap-2">
             <input
