@@ -8,6 +8,7 @@ export interface DbTask {
   calendar_id: string;
   created_by: string;
   assigned_to: string | null;
+  assignee_ids: string[];
   title: string;
   description: string | null;
   priority: string;
@@ -64,14 +65,26 @@ export async function listTasks(params: {
   const weekEnd = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
   return sql<DbTask[]>`
-    SELECT t.* FROM tasks t
+    SELECT
+      t.*,
+      COALESCE((
+        SELECT array_agg(ta.user_id ORDER BY ta.created_at, ta.user_id)
+        FROM task_assignees ta WHERE ta.task_id = t.id
+      ), ARRAY[]::uuid[]) AS assignee_ids
+    FROM tasks t
     JOIN calendars c ON c.id = t.calendar_id AND c.deleted_at IS NULL
     LEFT JOIN calendar_members cm ON cm.calendar_id = t.calendar_id AND cm.user_id = ${params.userId}
     LEFT JOIN group_members gm ON gm.group_id = c.group_id AND gm.person_id = ${params.userId} AND gm.accepted_at IS NOT NULL
     WHERE t.deleted_at IS NULL
       AND (cm.accepted_at IS NOT NULL OR gm.accepted_at IS NOT NULL)
       AND (${params.status ?? null}::text IS NULL OR t.status = ${params.status ?? null})
-      AND (${params.assignee ?? null}::text IS NULL OR t.assigned_to = ${params.assignee ?? null}::uuid)
+      AND (
+        ${params.assignee ?? null}::text IS NULL
+        OR EXISTS (
+          SELECT 1 FROM task_assignees ta
+          WHERE ta.task_id = t.id AND ta.user_id = ${params.assignee ?? null}::uuid
+        )
+      )
       AND (${params.calendarId ?? null}::text IS NULL OR t.calendar_id = ${params.calendarId ?? null}::uuid)
       AND (
         ${params.due ?? null}::text IS NULL
@@ -85,14 +98,24 @@ export async function listTasks(params: {
 
 export async function findTaskById(id: string): Promise<DbTask | null> {
   const sql = getDb();
-  const rows = await sql<DbTask[]>`SELECT * FROM tasks WHERE id = ${id} AND deleted_at IS NULL LIMIT 1`;
+  const rows = await sql<DbTask[]>`
+    SELECT
+      t.*,
+      COALESCE((
+        SELECT array_agg(ta.user_id ORDER BY ta.created_at, ta.user_id)
+        FROM task_assignees ta WHERE ta.task_id = t.id
+      ), ARRAY[]::uuid[]) AS assignee_ids
+    FROM tasks t
+    WHERE t.id = ${id} AND t.deleted_at IS NULL LIMIT 1
+  `;
   return rows[0] ?? null;
 }
 
-export async function createTask(params: {
+async function insertTask(params: {
   calendar_id?: string | null;
   created_by: string;
   assigned_to?: string | null;
+  assignee_ids?: string[];
   title: string;
   description?: string | null;
   priority?: string;
@@ -105,7 +128,8 @@ export async function createTask(params: {
   recurrence_exceptions?: string[];
   parent_task_id?: string | null;
   reminder_offsets?: number[];
-}, sql: TaskDatabase = getDb()): Promise<DbTask> {
+}, sql: TaskDatabase): Promise<DbTask> {
+  const assigneeIds = [...new Set(params.assignee_ids ?? (params.assigned_to ? [params.assigned_to] : []))];
   const rows = await sql<DbTask[]>`
     INSERT INTO tasks (
       calendar_id, created_by, assigned_to, title, description, priority,
@@ -114,7 +138,7 @@ export async function createTask(params: {
       parent_task_id, reminder_offsets
     )
     VALUES (
-      ${params.calendar_id ?? null}, ${params.created_by}, ${params.assigned_to ?? null},
+      ${params.calendar_id ?? null}, ${params.created_by}, ${assigneeIds[0] ?? null},
       ${params.title}, ${params.description ?? null}, ${params.priority ?? 'medium'},
       ${params.due_date ?? null}, ${params.due_time ?? null}, ${params.status ?? 'open'},
       ${params.linked_event_id ?? null},
@@ -126,7 +150,36 @@ export async function createTask(params: {
     )
     RETURNING *
   `;
-  return rows[0];
+  for (const userId of assigneeIds) {
+    await sql`
+      INSERT INTO task_assignees (task_id, user_id)
+      VALUES (${rows[0].id}, ${userId})
+      ON CONFLICT (task_id, user_id) DO NOTHING
+    `;
+  }
+  return { ...rows[0], assignee_ids: assigneeIds };
+}
+
+export async function createTask(params: {
+  calendar_id?: string | null;
+  created_by: string;
+  assigned_to?: string | null;
+  assignee_ids?: string[];
+  title: string;
+  description?: string | null;
+  priority?: string;
+  due_date?: string | null;
+  due_time?: string | null;
+  status?: string;
+  linked_event_id?: string | null;
+  recurrence_rule?: string | null;
+  recurrence_until?: string | null;
+  recurrence_exceptions?: string[];
+  parent_task_id?: string | null;
+  reminder_offsets?: number[];
+}, database?: TaskDatabase): Promise<DbTask> {
+  if (database) return insertTask(params, database);
+  return getDb().begin((tx) => insertTask(params, tx));
 }
 
 export async function updateTaskWithVersionCheck(
@@ -134,6 +187,7 @@ export async function updateTaskWithVersionCheck(
   version: number,
   params: {
     assigned_to?: string | null;
+    assignee_ids?: string[];
     title?: string;
     description?: string | null;
     priority?: string;
@@ -147,11 +201,22 @@ export async function updateTaskWithVersionCheck(
     parent_task_id?: string | null;
     reminder_offsets?: number[];
   },
-  sql: TaskDatabase = getDb(),
+  database?: TaskDatabase,
 ): Promise<DbTask | null> {
+  if (!database) {
+    return getDb().begin((tx) => updateTaskWithVersionCheck(id, version, params, tx));
+  }
+  const sql = database;
+  const assigneeIds = params.assignee_ids === undefined
+    ? undefined
+    : [...new Set(params.assignee_ids)];
   const rows = await sql<DbTask[]>`
     UPDATE tasks SET
-      assigned_to = CASE WHEN ${params.assigned_to !== undefined}::boolean THEN ${params.assigned_to ?? null} ELSE assigned_to END,
+      assigned_to = CASE
+        WHEN ${assigneeIds !== undefined}::boolean THEN ${assigneeIds?.[0] ?? null}
+        WHEN ${params.assigned_to !== undefined}::boolean THEN ${params.assigned_to ?? null}
+        ELSE assigned_to
+      END,
       title = COALESCE(${params.title ?? null}, title),
       description = CASE WHEN ${params.description !== undefined}::boolean THEN ${params.description ?? null} ELSE description END,
       priority = COALESCE(${params.priority ?? null}, priority),
@@ -169,7 +234,22 @@ export async function updateTaskWithVersionCheck(
     WHERE id = ${id} AND version = ${version} AND deleted_at IS NULL
     RETURNING *
   `;
-  return rows[0] ?? null;
+  if (!rows[0]) return null;
+  if (assigneeIds !== undefined) {
+    await sql`DELETE FROM task_assignees WHERE task_id = ${id}`;
+    for (const userId of assigneeIds) {
+      await sql`
+        INSERT INTO task_assignees (task_id, user_id)
+        VALUES (${id}, ${userId})
+      `;
+    }
+  }
+  const currentAssigneeIds = assigneeIds ?? await sql<{ user_id: string }[]>`
+    SELECT user_id FROM task_assignees
+    WHERE task_id = ${id}
+    ORDER BY created_at, user_id
+  `.then((assignees) => assignees.map((assignee) => assignee.user_id));
+  return { ...rows[0], assignee_ids: currentAssigneeIds };
 }
 
 export async function completeRecurringTask(

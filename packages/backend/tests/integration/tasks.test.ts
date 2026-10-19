@@ -47,6 +47,55 @@ describe('Tasks', () => {
     expect(body.data.length).toBeGreaterThan(0);
   });
 
+  it('assigns tasks to multiple accepted calendar members', async () => {
+    const owner = await createTestUser();
+    const member = await createTestUser();
+    const outsider = await createTestUser();
+    const token = await loginAndGetToken(app, owner.username, owner.password);
+    const headers = { authorization: `****** };
+    const profile = await app.inject({ method: 'GET', url: '/api/v1/users/me', headers });
+    const calendarId = profile.json().data.default_task_calendar_id as string;
+    await getTestDb()`
+      INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+      VALUES (${calendarId}, ${member.id}, 'member', now())
+    `;
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tasks',
+      headers,
+      payload: { calendar_id: calendarId, title: 'Shared task', assignee_ids: [owner.id, member.id] },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().data.assigned_to).toBe(owner.id);
+    expect(created.json().data.assignee_ids.sort()).toEqual([owner.id, member.id].sort());
+
+    const filtered = await app.inject({
+      method: 'GET',
+      url: `/api/v1/tasks?assignee=${member.id}`,
+      headers,
+    });
+    expect(filtered.json().data.map((task: { id: string }) => task.id)).toContain(created.json().data.id);
+
+    const updated = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/tasks/${created.json().data.id}`,
+      headers,
+      payload: { assignee_ids: [member.id], version: created.json().data.version },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().data.assignee_ids).toEqual([member.id]);
+    expect(updated.json().data.assigned_to).toBe(member.id);
+
+    const rejected = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tasks',
+      headers,
+      payload: { calendar_id: calendarId, title: 'Invalid assignee', assignee_ids: [outsider.id] },
+    });
+    expect(rejected.statusCode).toBe(403);
+  });
+
   it('completes an overdue recurrence once and keeps the next task open', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);

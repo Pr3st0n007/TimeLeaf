@@ -1,7 +1,7 @@
 import { RRule } from 'rrule';
 import { AppError, ErrorCodes, ConflictError } from '@timeleaf/shared';
 import * as repo from './tasks.repo.js';
-import { findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
+import { findMemberByCalendarAndUser, listCalendarMembers } from '../calendars/calendars.repo.js';
 import { scheduleTaskReminders, cancelTaskReminders } from '../notifications/task-reminders.js';
 import { getDb } from '../db/index.js';
 
@@ -105,9 +105,19 @@ export async function getTask(id: string, userId: string) {
   return task;
 }
 
+async function validateAssignees(calendarId: string, assigneeIds: string[]) {
+  if (assigneeIds.length === 0) return;
+  const members = await listCalendarMembers(calendarId);
+  const acceptedMemberIds = new Set(members.filter((member) => member.accepted_at).map((member) => member.user_id));
+  if (assigneeIds.some((assigneeId) => !acceptedMemberIds.has(assigneeId))) {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'Assignees must be accepted members of this calendar', 403);
+  }
+}
+
 export async function createTask(userId: string, params: {
   calendar_id?: string | null;
   assigned_to?: string | null;
+  assignee_ids?: string[];
   title: string;
   description?: string | null;
   priority?: string;
@@ -128,7 +138,15 @@ export async function createTask(userId: string, params: {
   if (!calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Default task calendar not found', 404);
   const member = await findMemberByCalendarAndUser(calendarId, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
-  const task = await repo.createTask({ ...params, calendar_id: calendarId, created_by: userId });
+  const assigneeIds = [...new Set(params.assignee_ids ?? (params.assigned_to ? [params.assigned_to] : []))];
+  await validateAssignees(calendarId, assigneeIds);
+  const task = await repo.createTask({
+    ...params,
+    calendar_id: calendarId,
+    created_by: userId,
+    assigned_to: assigneeIds[0] ?? null,
+    assignee_ids: assigneeIds,
+  });
   if (task.due_date && task.reminder_offsets && task.reminder_offsets.length > 0) {
     await scheduleTaskReminders(task, userId);
   }
@@ -148,6 +166,16 @@ export async function updateTask(
 
   const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
+
+  const assignmentWasProvided = params.assignee_ids !== undefined || params.assigned_to !== undefined;
+  const assigneeIds = [...new Set(
+    params.assignee_ids !== undefined
+      ? params.assignee_ids as string[]
+      : params.assigned_to !== undefined
+        ? params.assigned_to ? [params.assigned_to as string] : []
+        : existing.assignee_ids,
+  )];
+  if (assignmentWasProvided) await validateAssignees(existing.calendar_id, assigneeIds);
 
   const completingSeries = Boolean(existing.recurrence_rule && params.status === 'done' && existing.status !== 'done');
   if (existing.recurrence_rule && scope !== "all" && !completingSeries) {
@@ -180,7 +208,8 @@ export async function updateTask(
       const overrideTask = await repo.createTask({
         calendar_id: existing.calendar_id,
         created_by: existing.created_by,
-        assigned_to: (params.assigned_to as string | null | undefined) ?? existing.assigned_to,
+        assigned_to: assigneeIds[0] ?? null,
+        assignee_ids: assigneeIds,
         title: (params.title as string | undefined) ?? existing.title,
         description: (params.description as string | null | undefined) ?? existing.description,
         priority: (params.priority as string | undefined) ?? existing.priority,
@@ -221,7 +250,8 @@ export async function updateTask(
       const newMaster = await repo.createTask({
         calendar_id: existing.calendar_id,
         created_by: existing.created_by,
-        assigned_to: (params.assigned_to as string | null | undefined) ?? existing.assigned_to,
+        assigned_to: assigneeIds[0] ?? null,
+        assignee_ids: assigneeIds,
         title: (params.title as string | undefined) ?? existing.title,
         description: (params.description as string | null | undefined) ?? existing.description,
         priority: (params.priority as string | undefined) ?? existing.priority,
@@ -245,7 +275,7 @@ export async function updateTask(
   }
 
   const updateParams: Parameters<typeof repo.updateTaskWithVersionCheck>[2] = {};
-  if (params.assigned_to !== undefined) updateParams.assigned_to = params.assigned_to as string | null;
+  if (assignmentWasProvided) updateParams.assignee_ids = assigneeIds;
   if (params.title !== undefined) updateParams.title = params.title as string;
   if (params.description !== undefined) updateParams.description = params.description as string | null;
   if (params.priority !== undefined) updateParams.priority = params.priority as string;
