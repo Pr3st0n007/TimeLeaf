@@ -132,7 +132,7 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                         }
                     }
                 }
-                Button(modifier = Modifier.fillMaxWidth(), enabled = !loading && !failed && (selected.isNotEmpty() || selectedCalendars.isNotEmpty()) && owner != null,
+                Button(modifier = Modifier.fillMaxWidth(), enabled = !loading && !failed && owner != null,
                     onClick = {
                         if (owner != MonthWidgetStore.owner(this@MonthWidgetConfigureActivity)) { finish(); return@Button }
                         loading = true

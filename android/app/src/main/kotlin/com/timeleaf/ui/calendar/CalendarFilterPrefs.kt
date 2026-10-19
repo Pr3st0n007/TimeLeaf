@@ -10,6 +10,19 @@ import android.content.Context
 internal object CalendarFilterPrefs {
     private const val PREFS_NAME = "timeleaf_calendar_filter"
     private const val KEY_HIDDEN_IDS = "hidden_calendar_ids"
+    private const val KEY_SELECTED_PEOPLE = "selected_people_ids"
+
+    fun getSelectedPeople(context: Context): Set<String> =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getStringSet(KEY_SELECTED_PEOPLE, emptySet())
+            ?.toSet() ?: emptySet()
+
+    fun setSelectedPeople(context: Context, people: Set<String>) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_SELECTED_PEOPLE, people.toSet())
+            .apply()
+    }
 
     fun getShowTasks(context: Context): Boolean =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

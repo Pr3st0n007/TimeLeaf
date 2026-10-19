@@ -91,7 +91,7 @@ fun CalendarScreen(
     val deps = remember(context) { context.uiDeps() }
     val scope = rememberCoroutineScope()
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
-    var selectedPeople by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedPeople by remember { mutableStateOf(CalendarFilterPrefs.getSelectedPeople(context)) }
     var matchAllPeople by remember { mutableStateOf(false) }
     var personEvents by remember { mutableStateOf<List<Event>>(emptyList()) }
     var peopleError by remember { mutableStateOf<String?>(null) }
@@ -146,6 +146,12 @@ fun CalendarScreen(
             val peopleResponse = deps.api().getPeople()
             check(peopleResponse.error == null) { peopleResponse.error?.message.orEmpty() }
             people = peopleResponse.data.orEmpty()
+            val availablePeople = people.mapTo(mutableSetOf()) { it.id }
+            val availableSelection = selectedPeople.intersect(availablePeople)
+            if (availableSelection != selectedPeople) {
+                selectedPeople = availableSelection
+                CalendarFilterPrefs.setSelectedPeople(context, availableSelection)
+            }
             peopleError = null
         } catch (failure: CancellationException) {
             throw failure
@@ -168,8 +174,12 @@ fun CalendarScreen(
             peopleError = failure.message ?: "Could not load people"
         }
     }
-    val tasks = remember(allTasks, hiddenCalendarIds, window, showTasks) {
-        calendarTasks(allTasks, hiddenCalendarIds, window.first, window.second, zone, showTasks)
+    val selectedUserIds = remember(people, selectedPeople) {
+        if (selectedPeople.isEmpty()) null
+        else people.filter { it.id in selectedPeople }.mapNotNull { it.user_id }.toSet()
+    }
+    val tasks = remember(allTasks, hiddenCalendarIds, window, showTasks, selectedUserIds) {
+        calendarTasks(allTasks, hiddenCalendarIds, window.first, window.second, zone, showTasks, selectedUserIds)
     }
 
     // Refresh from API whenever the window changes or a save/refresh is requested.
@@ -329,6 +339,7 @@ fun CalendarScreen(
                         FilterChip(selected = person.id in selectedPeople, onClick = {
                             personEvents = emptyList()
                             selectedPeople = if (person.id in selectedPeople) selectedPeople - person.id else selectedPeople + person.id
+                            CalendarFilterPrefs.setSelectedPeople(context, selectedPeople)
                         }, label = { Text(person.display_name, maxLines = 1) },
                             leadingIcon = {
                                 Icon(if (person.id in selectedPeople) Icons.Default.Check else Icons.Default.PersonOutline,
@@ -340,7 +351,10 @@ fun CalendarScreen(
                 if (selectedPeople.isNotEmpty()) Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = matchAllPeople, onCheckedChange = { matchAllPeople = it; personEvents = emptyList() })
                     Text("All selected people", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { selectedPeople = emptySet() }) { Text("Calendars") }
+                    TextButton(onClick = {
+                        selectedPeople = emptySet()
+                        CalendarFilterPrefs.setSelectedPeople(context, emptySet())
+                    }) { Text("Calendars") }
                 }
                 CalendarFilterRow(
                     calendars = calendars,
@@ -584,6 +598,7 @@ internal fun calendarTasks(
     windowEnd: Instant,
     zone: ZoneId,
     showTasks: Boolean = true,
+    selectedUserIds: Set<String>? = null,
 ): List<Task> {
     if (!showTasks) return emptyList()
     val startDate = windowStart.atZone(zone).toLocalDate()
@@ -595,6 +610,7 @@ internal fun calendarTasks(
             dueDate < endDateExclusive &&
             task.status != TaskStatus.DONE &&
             task.status != TaskStatus.CANCELLED &&
+            (selectedUserIds == null || task.assigneeIds.any { it in selectedUserIds }) &&
             (task.calendarId == null || task.calendarId !in hiddenCalendarIds)
     }
 }

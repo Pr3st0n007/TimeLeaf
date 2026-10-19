@@ -278,7 +278,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
             val emptyMessage = when {
                 !SessionStore.hasSession(context) -> R.string.widget_sign_in
                 snapshot == null -> R.string.widget_sync_pending
-                snapshot.selectedPeople.isEmpty() && snapshot.selectedCalendars.orEmpty().isEmpty() -> R.string.widget_choose_people
+                !content.includesTasks && snapshot.selectedPeople.isEmpty() && snapshot.selectedCalendars.orEmpty().isEmpty() -> R.string.widget_choose_people
                 content == MonthWidgetContent.TASKS -> R.string.widget_month_no_tasks
                 content == MonthWidgetContent.BOTH -> R.string.widget_month_no_items
                 else -> R.string.widget_month_no_events
@@ -290,7 +290,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 MonthWidgetContent.TASKS -> R.string.widget_content_tasks
                 MonthWidgetContent.BOTH -> R.string.widget_content_both
             })
-            val selectionLabel = if (people.isEmpty()) context.getString(R.string.widget_choose_people)
+            val selectionLabel = if (people.isEmpty() && content.includesTasks) context.getString(R.string.widget_all_tasks)
+                else if (people.isEmpty()) context.getString(R.string.widget_choose_people)
                 else people.take(2).joinToString(" · ") + if (people.size > 2) " +${people.size - 2}" else ""
             views.setTextViewText(R.id.widget_month_people, "$contentLabel · $selectionLabel")
             views.setContentDescription(R.id.widget_month_people,
@@ -799,7 +800,7 @@ internal object MonthWidgetDataSource {
         val tasks = if (content.includesTasks && snapshot != null) {
             val selectedUserIds = snapshot.people.mapNotNull { it.userId }.toSet()
             projectMonthWidgetTasks(context.widgetDeps().taskRepository().getAllTasks().first(),
-                selectedUserIds, snapshot.selectedCalendars.orEmpty().toSet(), gridStart, zone)
+                selectedUserIds.takeIf { snapshot.selectedPeople.isNotEmpty() }, gridStart, zone)
         } else emptyList()
         val occurrences = events + tasks
 

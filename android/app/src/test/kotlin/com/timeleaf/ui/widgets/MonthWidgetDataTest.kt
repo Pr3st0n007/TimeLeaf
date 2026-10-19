@@ -96,7 +96,7 @@ class MonthWidgetDataTest {
     }
 
     @Test
-    fun `task projection respects dates status people and calendar selections`() {
+    fun `task projection respects dates status and any selected assignee`() {
         val day = LocalDate.of(2026, 10, 17)
         val zone = ZoneId.of("Europe/Berlin")
         val personal = Task("personal", null, "account", null, "Personal task", null,
@@ -111,12 +111,13 @@ class MonthWidgetDataTest {
             personal.copy(id = "undated", dueDate = null),
             personal.copy(id = "outside", dueDate = day.plusDays(42)),
         )
-        val result = projectMonthWidgetTasks(tasks, setOf("account"), setOf("family"), day, zone)
-        assertEquals(listOf("personal", "assigned", "calendar"), result.map { it.id })
+        val result = projectMonthWidgetTasks(tasks, setOf("account"), day, zone)
+        assertEquals(listOf("assigned"), result.map { it.id })
         assertTrue(result.all { it.isTask && it.allDay && !it.busy })
         assertEquals(day.atStartOfDay(zone).toInstant(), result.first().start)
         assertEquals(day.plusDays(1).atStartOfDay(zone).toInstant(), result.first().end)
-        assertTrue(projectMonthWidgetTasks(tasks, emptySet(), emptySet(), day, zone).isEmpty())
-        assertEquals(listOf("calendar"), projectMonthWidgetTasks(tasks, emptySet(), setOf("family"), day, zone).map { it.id })
+        assertTrue(projectMonthWidgetTasks(tasks, emptySet(), day, zone).isEmpty())
+        assertEquals(listOf("personal", "assigned", "calendar", "unselected"),
+            projectMonthWidgetTasks(tasks, null, day, zone).map { it.id })
     }
 }
