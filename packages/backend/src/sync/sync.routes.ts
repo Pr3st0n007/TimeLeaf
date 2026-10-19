@@ -97,7 +97,11 @@ export const syncRoutes: FastifyPluginAsync = async (fastify) => {
           COALESCE((
             SELECT array_agg(ta.user_id ORDER BY ta.created_at, ta.user_id)
             FROM task_assignees ta WHERE ta.task_id = t.id
-          ), ARRAY[]::uuid[]) AS assignee_ids
+          ), ARRAY[]::uuid[]) AS assignee_ids,
+          COALESCE((
+            SELECT array_agg(tpa.person_id ORDER BY tpa.created_at, tpa.person_id)
+            FROM task_person_assignees tpa WHERE tpa.task_id = t.id
+          ), ARRAY[]::uuid[]) AS person_assignee_ids
         FROM tasks t
         JOIN calendars c ON c.id = t.calendar_id AND c.deleted_at IS NULL
         LEFT JOIN calendar_members cm ON cm.calendar_id = t.calendar_id AND cm.user_id = ${userId}

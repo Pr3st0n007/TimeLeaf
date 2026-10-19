@@ -34,6 +34,7 @@ import com.timeleaf.R
 import com.timeleaf.data.db.entity.SubtaskEntity
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.CalendarMemberDto
+import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.SubtaskRepository
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
@@ -60,7 +61,8 @@ fun TaskEditorDialog(
         status: TaskStatus,
         dueDate: LocalDate?,
         assigneeIds: List<String>,
-        calendarId: String?,
+        personAssigneeIds: List<String>,
+        calendarId: String,
         recurrenceRule: String?,
         editScope: String,
     ) -> Unit,
@@ -82,6 +84,7 @@ fun TaskEditorDialog(
     
     // STEP 20: Calendar members for assignee dropdown
     var members by remember { mutableStateOf<List<CalendarMemberDto>>(emptyList()) }
+    var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
 
     var title by remember { mutableStateOf(existingTask?.title ?: "") }
     var description by remember { mutableStateOf(existingTask?.description ?: "") }
@@ -91,6 +94,7 @@ fun TaskEditorDialog(
     var selectedAssigneeIds by remember {
         mutableStateOf(existingTask?.assigneeIds ?: listOfNotNull(existingTask?.assignedTo))
     }
+    var selectedPersonAssigneeIds by remember { mutableStateOf(existingTask?.personAssigneeIds.orEmpty()) }
     var priorityMenuOpen by remember { mutableStateOf(false) }
     var statusMenuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -111,11 +115,20 @@ fun TaskEditorDialog(
     var showScopeDialog by remember { mutableStateOf(false) }
 
     fun save(editScope: String) {
+        val requiredCalendarId = selectedCalendar?.id ?: return
         onSave(
             title.trim(), description.ifBlank { null }, priority, status, dueDate,
-            selectedAssigneeIds, selectedCalendar?.id,
+            selectedAssigneeIds, selectedPersonAssigneeIds, requiredCalendarId,
             if (repeatEnabled) recurrenceValue else null, editScope,
         )
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching {
+            withContext(Dispatchers.IO) { context.uiDeps().api().getPeople() }
+        }.onSuccess { response ->
+            people = response.data.orEmpty()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -257,7 +270,7 @@ fun TaskEditorDialog(
                         onExpandedChange = { calendarMenuOpen = !calendarMenuOpen },
                     ) {
                         OutlinedTextField(
-                            value = selectedCalendar?.name ?: stringResource(R.string.tasks_no_calendar),
+                            value = selectedCalendar?.name ?: stringResource(R.string.tasks_field_select_calendar_first),
                             onValueChange = {},
                             readOnly = true,
                             label = { Text(stringResource(R.string.tasks_field_calendar)) },
@@ -268,14 +281,6 @@ fun TaskEditorDialog(
                             expanded = calendarMenuOpen,
                             onDismissRequest = { calendarMenuOpen = false },
                         ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.tasks_no_calendar)) },
-                                onClick = {
-                                    selectedAssigneeIds = emptyList()
-                                    selectedCalendar = null
-                                    calendarMenuOpen = false
-                                },
-                            )
                             calendars.forEach { cal ->
                                 DropdownMenuItem(
                                     text = { Text(cal.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -377,7 +382,7 @@ fun TaskEditorDialog(
                     }
                 }
 
-                // Task assignment with user picker
+                // User and person assignments are independent task relationships.
                 item {
                     if (selectedCalendar != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -412,6 +417,32 @@ fun TaskEditorDialog(
                                             },
                                         )
                                         Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                if (people.isNotEmpty()) {
+                                    Text(
+                                        stringResource(R.string.tasks_assignee_people),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp),
+                                    )
+                                    people.forEach { person ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Checkbox(
+                                                checked = person.id in selectedPersonAssigneeIds,
+                                                onCheckedChange = { checked ->
+                                                    selectedPersonAssigneeIds = if (checked) {
+                                                        (selectedPersonAssigneeIds + person.id).distinct()
+                                                    } else {
+                                                        selectedPersonAssigneeIds.filterNot { it == person.id }
+                                                    }
+                                                },
+                                            )
+                                            Text(person.display_name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
                             }

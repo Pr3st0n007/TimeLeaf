@@ -129,10 +129,11 @@ data class EventAttachmentDto(
 
 data class TaskDto(
     val id: String,
-    val calendar_id: String?,
+    val calendar_id: String,
     val created_by: String,
     val assigned_to: String?,
     val assignee_ids: List<String>? = null,
+    val person_assignee_ids: List<String>? = null,
     val title: String,
     val description: String?,
     val priority: String,

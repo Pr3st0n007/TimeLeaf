@@ -971,7 +971,14 @@ class DesignRenderingTest {
             var fontScale by remember { mutableStateOf(1f) }
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                 Column(Modifier.fillMaxSize()) {
-                    CalendarSelectionPanel {
+                    CalendarSelectionPanel(
+                        collapsedSummary = context.getString(
+                            R.string.calendar_filters_summary,
+                            if (selectedPerson) 1 else 0,
+                            hiddenCalendars.size,
+                            context.getString(if (showTasks) R.string.calendar_filter_enabled else R.string.calendar_filter_disabled),
+                        ),
+                    ) {
                         FilterChip(
                             selected = selectedPerson, onClick = { selectedPerson = !selectedPerson },
                             label = { Text("People: Alex with a long display name") },
@@ -1011,31 +1018,26 @@ class DesignRenderingTest {
         person.performClick().assertIsSelected()
         val calendar = compose.onNodeWithText("Family")
         calendar.performScrollTo().performClick().assertIsNotSelected()
-        filter.performScrollTo()
         for (scale in listOf(1.3f, 1f)) {
             // Reuse the existing density toggle to exercise both text sizes.
             if (scale == 1f) compose.onNodeWithText("Larger text").performClick()
-            compose.onNodeWithContentDescription(hide).performTouchInput { swipeLeft() }
-            compose.onNodeWithContentDescription(hide).performTouchInput {
-                down(center)
-                moveTo(center + Offset(0f, -20f))
-                up()
-            }
-            compose.onNodeWithContentDescription(hide).performTouchInput {
-                down(center)
-                moveTo(center + Offset(0f, -100f))
-                cancel()
-            }
             filter.assertIsDisplayed().assertIsSelected()
             person.assertIsSelected()
             calendar.assertIsNotSelected()
-            filter.performTouchInput { swipeUp(startY = centerY, endY = -100f) }
+            compose.onNodeWithContentDescription(hide).performClick()
             filter.assertDoesNotExist()
             person.assertDoesNotExist()
+            compose.onNodeWithText(
+                context.getString(
+                    R.string.calendar_filters_summary,
+                    1,
+                    1,
+                    context.getString(R.string.calendar_filter_enabled),
+                ),
+            ).assertIsDisplayed()
             compose.onNodeWithText("Wochenplan", substring = true, useUnmergedTree = true).assertIsDisplayed()
             screenshot("calendar-filters-collapsed", dark, width, height, scale)
-            compose.onNodeWithContentDescription(show)
-                .performTouchInput { swipeDown(startY = centerY, endY = 150f) }
+            compose.onNodeWithContentDescription(show).performClick()
             filter.assertIsDisplayed().assertIsSelected()
             person.assertIsSelected()
             calendar.assertIsNotSelected()

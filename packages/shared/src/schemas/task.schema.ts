@@ -9,6 +9,7 @@ export const TaskSchema = z.object({
   created_by: z.string().uuid(),
   assigned_to: z.string().uuid().nullable(),
   assignee_ids: z.array(z.string().uuid()).default([]),
+  person_assignee_ids: z.array(z.string().uuid()).default([]),
   title: z.string().min(1).max(200),
   description: z.string().nullable(),
   priority: TaskPrioritySchema.default('medium'),
@@ -31,6 +32,7 @@ export const CreateTaskSchema = z.object({
   calendar_id: z.string().uuid().optional().nullable(),
   assigned_to: z.string().uuid().optional().nullable(),
   assignee_ids: z.array(z.string().uuid()).optional(),
+  person_assignee_ids: z.array(z.string().uuid()).optional(),
   title: z.string().min(1).max(200),
   description: z.string().optional().nullable(),
   priority: TaskPrioritySchema.optional().default('medium'),
@@ -47,6 +49,7 @@ export const CreateTaskSchema = z.object({
 export const UpdateTaskSchema = z.object({
   assigned_to: z.string().uuid().nullable().optional(),
   assignee_ids: z.array(z.string().uuid()).optional(),
+  person_assignee_ids: z.array(z.string().uuid()).optional(),
   title: z.string().min(1).max(200).optional(),
   description: z.string().nullable().optional(),
   priority: TaskPrioritySchema.optional(),

@@ -114,7 +114,7 @@ class WeekViewLayoutTest {
         id: String,
         dueDate: LocalDate?,
         status: TaskStatus = TaskStatus.OPEN,
-        calendarId: String? = "cal-1",
+        calendarId: String = "cal-1",
     ) = Task(
         id = id,
         calendarId = calendarId,
@@ -243,23 +243,22 @@ class WeekViewLayoutTest {
     }
 
     @Test
-    fun `calendar task filtering respects hidden calendars but keeps unassigned tasks`() {
+    fun `calendar task filtering respects hidden calendars`() {
         val start = day.atStartOfDay(zone).toInstant()
         val end = day.plusDays(1).atStartOfDay(zone).toInstant()
         val tasks = listOf(
             task("hidden", day, calendarId = "cal-hidden"),
             task("visible", day, calendarId = "cal-visible"),
-            task("unassigned", day, calendarId = null),
         )
 
         val result = calendarTasks(tasks, setOf("cal-hidden"), start, end, zone)
 
-        assertEquals(listOf("visible", "unassigned"), result.map { it.id })
+        assertEquals(listOf("visible"), result.map { it.id })
     }
 
     @Test
     fun `hiding tasks removes all calendar tasks without changing the source`() {
-        val tasks = listOf(task("visible", day), task("unassigned", day, calendarId = null))
+        val tasks = listOf(task("visible", day))
         val start = day.atStartOfDay(zone).toInstant()
         val end = day.plusDays(1).atStartOfDay(zone).toInstant()
         assertEquals(emptyList<Task>(), calendarTasks(tasks, emptySet(), start, end, zone, showTasks = false))

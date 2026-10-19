@@ -99,7 +99,7 @@ class MonthWidgetDataTest {
     fun `task projection respects dates status and any selected assignee`() {
         val day = LocalDate.of(2026, 10, 17)
         val zone = ZoneId.of("Europe/Berlin")
-        val personal = Task("personal", null, "account", null, emptyList(), "Personal task", null,
+        val personal = Task("personal", "personal-calendar", "account", null, emptyList(), "Personal task", null,
             TaskPriority.MEDIUM, day, TaskStatus.OPEN, 1)
         val tasks = listOf(
             personal,

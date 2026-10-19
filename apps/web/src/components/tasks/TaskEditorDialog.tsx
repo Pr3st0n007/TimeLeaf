@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import type { Task, Subtask, TaskComment } from '@timeleaf/shared';
+import type { Person, Task, Subtask, TaskComment } from '@timeleaf/shared';
 import { useAuthStore } from '@/store/auth.store';
 import { ConflictDialog } from '../ConflictDialog';
 import { RecurrenceEditor } from '../calendar/RecurrenceEditor';
@@ -356,6 +356,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   const [assigneeIds, setAssigneeIds] = useState(
     task?.assignee_ids ?? (task?.assigned_to ? [task.assigned_to] : []),
   );
+  const [personAssigneeIds, setPersonAssigneeIds] = useState(task?.person_assignee_ids ?? []);
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(task?.recurrence_rule ?? null);
   const [showRecurrence, setShowRecurrence] = useState(!!task?.recurrence_rule);
   const [error, setError] = useState<string | null>(null);
@@ -372,6 +373,12 @@ export function TaskEditorDialog({ task, onClose }: Props) {
     queryFn: () => getApiClient().get<Calendar[]>('/api/v1/calendars'),
   });
   const calendars = calRes?.data ?? [];
+
+  const { data: peopleRes } = useQuery({
+    queryKey: ['people'],
+    queryFn: () => getApiClient().get<Person[]>('/api/v1/people'),
+  });
+  const people = peopleRes?.data ?? [];
 
   useEffect(() => {
     if (!isEdit && !calendarId && calendars.length > 0) {
@@ -411,6 +418,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
         due_date: dueDate || null,
         due_time: dueTime || null,
         assignee_ids: assigneeIds,
+        person_assignee_ids: personAssigneeIds,
         recurrence_rule: showRecurrence ? recurrenceRule : null,
       };
 
@@ -566,6 +574,28 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                         className="rounded accent-green-600"
                       />
                       <span>{m.display_name} (@{m.username})</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="block text-sm font-medium text-gray-700 mb-1">Assign to people</p>
+                <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-gray-300 p-2">
+                  {people.length === 0 && <p className="text-sm text-gray-500">No people available</p>}
+                  {people.map((person) => (
+                    <label key={person.id} className="flex items-center gap-2 py-1 text-sm text-gray-700">
+                      <input
+                        type="checkbox"
+                        checked={personAssigneeIds.includes(person.id)}
+                        onChange={(event) => {
+                          setPersonAssigneeIds((current) => event.target.checked
+                            ? [...current, person.id]
+                            : current.filter((id) => id !== person.id));
+                        }}
+                        className="rounded accent-green-600"
+                      />
+                      <span>{person.display_name}</span>
                     </label>
                   ))}
                 </div>

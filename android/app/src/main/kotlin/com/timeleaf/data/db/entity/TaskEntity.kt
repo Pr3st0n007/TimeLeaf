@@ -7,7 +7,7 @@ import java.time.Instant
 @Entity(tableName = "tasks")
 data class TaskEntity(
     @PrimaryKey val id: String,
-    val calendarId: String?,
+    val calendarId: String,
     val createdBy: String,
     val assignedTo: String?,
     val assigneeIds: List<String> = listOfNotNull(assignedTo),
@@ -37,4 +37,5 @@ data class TaskEntity(
     val pendingScope: String = "this",
     /** Original due_date used for recurring partial-scope edits/deletes. */
     val pendingOccurrenceDueDate: String? = null,
+    val personAssigneeIds: List<String> = emptyList(),
 )

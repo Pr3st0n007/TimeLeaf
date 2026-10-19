@@ -178,7 +178,92 @@ val MIGRATION_9_10: Migration = object : Migration(9, 10) {
     }
 }
 
+val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DELETE FROM tasks WHERE calendarId IS NULL")
+        db.execSQL(
+            """
+            CREATE TABLE tasks_new (
+                id TEXT NOT NULL,
+                calendarId TEXT NOT NULL,
+                createdBy TEXT NOT NULL,
+                assignedTo TEXT,
+                assigneeIds TEXT NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT,
+                priority TEXT NOT NULL,
+                dueDate TEXT,
+                status TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                syncedAt INTEGER,
+                isDirty INTEGER NOT NULL,
+                isDeleted INTEGER NOT NULL,
+                createdAt INTEGER NOT NULL,
+                updatedAt INTEGER NOT NULL,
+                recurrenceRule TEXT,
+                recurrenceUntil INTEGER,
+                parentTaskId TEXT,
+                reminderOffsets TEXT NOT NULL,
+                pendingScope TEXT NOT NULL,
+                pendingOccurrenceDueDate TEXT,
+                personAssigneeIds TEXT NOT NULL DEFAULT '[]',
+                PRIMARY KEY(id)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO tasks_new (
+                id, calendarId, createdBy, assignedTo, assigneeIds, title, description,
+                priority, dueDate, status, version, syncedAt, isDirty, isDeleted,
+                createdAt, updatedAt, recurrenceRule, recurrenceUntil, parentTaskId,
+                reminderOffsets, pendingScope, pendingOccurrenceDueDate, personAssigneeIds
+            )
+            SELECT
+                id, calendarId, createdBy, assignedTo, assigneeIds, title, description,
+                priority, dueDate, status, version, syncedAt, isDirty, isDeleted,
+                createdAt, updatedAt, recurrenceRule, recurrenceUntil, parentTaskId,
+                reminderOffsets, pendingScope, pendingOccurrenceDueDate, '[]'
+            FROM tasks
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE task_subtasks_new (
+                id TEXT NOT NULL,
+                taskId TEXT NOT NULL,
+                createdBy TEXT NOT NULL,
+                title TEXT NOT NULL,
+                isDone INTEGER NOT NULL,
+                position INTEGER NOT NULL,
+                createdAt INTEGER NOT NULL,
+                updatedAt INTEGER NOT NULL,
+                isDirty INTEGER NOT NULL,
+                isDeleted INTEGER NOT NULL,
+                syncedAt INTEGER,
+                PRIMARY KEY(id),
+                FOREIGN KEY(taskId) REFERENCES tasks_new(id) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO task_subtasks_new (
+                id, taskId, createdBy, title, isDone, position, createdAt, updatedAt, isDirty, isDeleted, syncedAt
+            )
+            SELECT id, taskId, createdBy, title, isDone, position, createdAt, updatedAt, isDirty, isDeleted, syncedAt
+            FROM task_subtasks
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE task_subtasks")
+        db.execSQL("DROP TABLE tasks")
+        db.execSQL("ALTER TABLE tasks_new RENAME TO tasks")
+        db.execSQL("ALTER TABLE task_subtasks_new RENAME TO task_subtasks")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_task_subtasks_taskId ON task_subtasks(taskId)")
+    }
+}
+
 val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_7_8, MIGRATION_8_9,
-    MIGRATION_9_10,
+    MIGRATION_9_10, MIGRATION_10_11,
 )

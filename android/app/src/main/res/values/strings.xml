@@ -5,6 +5,14 @@
     <string name="calendar_filters_show">Auswahl für Personen, Aufgaben und Kalender einblenden</string>
     <string name="calendar_filters_expanded">Auswahl eingeblendet</string>
     <string name="calendar_filters_collapsed">Auswahl ausgeblendet</string>
+    <string name="calendar_filters_summary">Personen: %1$d · Kalender: %2$d verborgen · Aufgaben: %3$s</string>
+    <string name="calendar_filters_people">Personen</string>
+    <string name="calendar_filters_calendars">Kalender</string>
+    <string name="calendar_filters_tasks">Aufgaben</string>
+    <string name="calendar_filter_enabled">an</string>
+    <string name="calendar_filter_disabled">aus</string>
+    <string name="calendar_filters_clear_people">Personenauswahl zurücksetzen</string>
+    <string name="tasks_assignee_people">Personen</string>
     <string name="reminder_settings_title">Kalender-Erinnerungen</string>
     <string name="reminder_default_enabled">Standard-Erinnerung aktivieren</string>
     <string name="reminder_personal_enabled">Erinnerungen für mich aktivieren</string>

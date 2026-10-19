@@ -401,6 +401,14 @@ CREATE TABLE IF NOT EXISTS task_assignees (
   PRIMARY KEY (task_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS task_person_assignees (
+  task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  person_id UUID NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (task_id, person_id)
+);
+CREATE INDEX IF NOT EXISTS idx_task_person_assignees_person ON task_person_assignees(person_id, task_id);
+
 INSERT INTO task_assignees (task_id, user_id)
 SELECT id, assigned_to FROM tasks WHERE assigned_to IS NOT NULL
 ON CONFLICT (task_id, user_id) DO NOTHING;
@@ -417,6 +425,14 @@ SET calendar_id = c.id
 FROM calendars c
 WHERE t.calendar_id IS NULL
   AND c.personal_user_id = t.created_by;
+
+DELETE FROM notifications n
+USING tasks t
+WHERE t.calendar_id IS NULL
+  AND n.reference_type = 'task'
+  AND n.reference_id = t.id;
+
+DELETE FROM tasks WHERE calendar_id IS NULL;
 
 ALTER TABLE tasks ALTER COLUMN calendar_id SET NOT NULL;
 

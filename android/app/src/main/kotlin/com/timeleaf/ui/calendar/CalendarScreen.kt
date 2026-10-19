@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -92,7 +93,6 @@ fun CalendarScreen(
     val scope = rememberCoroutineScope()
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var selectedPeople by remember { mutableStateOf(CalendarFilterPrefs.getSelectedPeople(context)) }
-    var matchAllPeople by remember { mutableStateOf(false) }
     var personEvents by remember { mutableStateOf<List<Event>>(emptyList()) }
     var peopleError by remember { mutableStateOf<String?>(null) }
 
@@ -137,9 +137,7 @@ fun CalendarScreen(
 
     // Apply the user's calendar filter for display.
     val events = remember(allEvents, hiddenCalendarIds, selectedPeople, personEvents) {
-        if (selectedPeople.isNotEmpty()) personEvents
-        else if (hiddenCalendarIds.isEmpty()) allEvents
-        else allEvents.filter { it.calendarId !in hiddenCalendarIds }
+        calendarEvents(allEvents, personEvents, selectedPeople, hiddenCalendarIds)
     }
     LaunchedEffect(refreshTick) {
         try {
@@ -159,13 +157,13 @@ fun CalendarScreen(
             peopleError = failure.message ?: "Could not load people"
         }
     }
-    LaunchedEffect(window, refreshTick, selectedPeople, matchAllPeople, allEvents) {
+    LaunchedEffect(window, refreshTick, selectedPeople, allEvents) {
         if (selectedPeople.isEmpty()) {
             personEvents = emptyList()
             return@LaunchedEffect
         }
         try {
-            personEvents = deps.eventRepository().eventsForPeople(selectedPeople, window.first, window.second, if (matchAllPeople) "all" else "any")
+            personEvents = deps.eventRepository().eventsForPeople(selectedPeople, window.first, window.second, "any")
             peopleError = null
         } catch (failure: CancellationException) {
             throw failure
@@ -178,8 +176,9 @@ fun CalendarScreen(
         if (selectedPeople.isEmpty()) null
         else people.filter { it.id in selectedPeople }.mapNotNull { it.user_id }.toSet()
     }
-    val tasks = remember(allTasks, hiddenCalendarIds, window, showTasks, selectedUserIds) {
-        calendarTasks(allTasks, hiddenCalendarIds, window.first, window.second, zone, showTasks, selectedUserIds)
+    val selectedPersonIds = selectedPeople.takeIf { it.isNotEmpty() }
+    val tasks = remember(allTasks, hiddenCalendarIds, window, showTasks, selectedUserIds, selectedPersonIds) {
+        calendarTasks(allTasks, hiddenCalendarIds, window.first, window.second, zone, showTasks, selectedUserIds, selectedPersonIds)
     }
 
     // Refresh from API whenever the window changes or a save/refresh is requested.
@@ -328,33 +327,51 @@ fun CalendarScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            CalendarSelectionPanel {
-                if (people.isNotEmpty()) Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            CalendarSelectionPanel(
+                collapsedSummary = stringResource(
+                    R.string.calendar_filters_summary,
+                    selectedPeople.size,
+                    hiddenCalendarIds.size,
+                    stringResource(if (showTasks) R.string.calendar_filter_enabled else R.string.calendar_filter_disabled),
+                ),
+            ) {
+                if (people.isNotEmpty()) Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("People", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    people.forEach { person ->
-                        FilterChip(selected = person.id in selectedPeople, onClick = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.calendar_filters_people), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (selectedPeople.isNotEmpty()) TextButton(onClick = {
                             personEvents = emptyList()
-                            selectedPeople = if (person.id in selectedPeople) selectedPeople - person.id else selectedPeople + person.id
-                            CalendarFilterPrefs.setSelectedPeople(context, selectedPeople)
-                        }, label = { Text(person.display_name, maxLines = 1) },
-                            leadingIcon = {
-                                Icon(if (person.id in selectedPeople) Icons.Default.Check else Icons.Default.PersonOutline,
-                                    contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                        )
+                            selectedPeople = emptySet()
+                            CalendarFilterPrefs.setSelectedPeople(context, emptySet())
+                        }) { Text(stringResource(R.string.calendar_filters_clear_people)) }
                     }
-                }
-                if (selectedPeople.isNotEmpty()) Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = matchAllPeople, onCheckedChange = { matchAllPeople = it; personEvents = emptyList() })
-                    Text("All selected people", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = {
-                        selectedPeople = emptySet()
-                        CalendarFilterPrefs.setSelectedPeople(context, emptySet())
-                    }) { Text("Calendars") }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        people.forEach { person ->
+                            FilterChip(
+                                selected = person.id in selectedPeople,
+                                onClick = {
+                                    personEvents = emptyList()
+                                    selectedPeople = if (person.id in selectedPeople) selectedPeople - person.id else selectedPeople + person.id
+                                    CalendarFilterPrefs.setSelectedPeople(context, selectedPeople)
+                                },
+                                label = { Text(person.display_name, maxLines = 1) },
+                                leadingIcon = {
+                                    Icon(if (person.id in selectedPeople) Icons.Default.Check else Icons.Default.PersonOutline,
+                                        contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                            )
+                        }
+                    }
                 }
                 CalendarFilterRow(
                     calendars = calendars,
@@ -564,7 +581,7 @@ fun CalendarScreen(
         TaskEditorDialog(
             existingTask = task,
             onDismiss = { editingTask = null },
-            onSave = { title, description, priority, status, dueDate, assigneeIds, calendarId, recurrenceRule, editScope ->
+            onSave = { title, description, priority, status, dueDate, assigneeIds, personAssigneeIds, calendarId, recurrenceRule, editScope ->
                 scope.launch(Dispatchers.IO) {
                     deps.taskRepository().updateTask(
                         id = task.id,
@@ -574,6 +591,7 @@ fun CalendarScreen(
                         status = status,
                         dueDate = dueDate,
                         assigneeIds = assigneeIds,
+                        personAssigneeIds = personAssigneeIds,
                         calendarId = calendarId,
                         recurrenceRule = recurrenceRule,
                         editScope = editScope,
@@ -599,6 +617,7 @@ internal fun calendarTasks(
     zone: ZoneId,
     showTasks: Boolean = true,
     selectedUserIds: Set<String>? = null,
+    selectedPersonIds: Set<String>? = null,
 ): List<Task> {
     if (!showTasks) return emptyList()
     val startDate = windowStart.atZone(zone).toLocalDate()
@@ -610,13 +629,28 @@ internal fun calendarTasks(
             dueDate < endDateExclusive &&
             task.status != TaskStatus.DONE &&
             task.status != TaskStatus.CANCELLED &&
-            (selectedUserIds?.let { selected -> task.assigneeIds.any(selected::contains) } ?: true) &&
-            (task.calendarId == null || task.calendarId !in hiddenCalendarIds)
+            ((selectedUserIds == null && selectedPersonIds == null) ||
+                task.assigneeIds.any(selectedUserIds.orEmpty()::contains) ||
+                task.personAssigneeIds.any(selectedPersonIds.orEmpty()::contains)) &&
+            task.calendarId !in hiddenCalendarIds
     }
 }
 
+internal fun calendarEvents(
+    allEvents: List<Event>,
+    personEvents: List<Event>,
+    selectedPersonIds: Set<String>,
+    hiddenCalendarIds: Set<String>,
+): List<Event> {
+    val source = if (selectedPersonIds.isNotEmpty()) personEvents else allEvents
+    return if (hiddenCalendarIds.isEmpty()) source else source.filter { it.calendarId !in hiddenCalendarIds }
+}
+
 @Composable
-internal fun CalendarSelectionPanel(content: @Composable ColumnScope.() -> Unit) {
+internal fun CalendarSelectionPanel(
+    collapsedSummary: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     var expanded by rememberSaveable { mutableStateOf(true) }
     val swipeThreshold = with(LocalDensity.current) { 24.dp.toPx() }
     val toggleLabel = stringResource(
@@ -626,35 +660,59 @@ internal fun CalendarSelectionPanel(content: @Composable ColumnScope.() -> Unit)
         if (expanded) R.string.calendar_filters_expanded else R.string.calendar_filters_collapsed,
     )
     Column(
-        modifier = Modifier.fillMaxWidth().pointerInput(swipeThreshold) {
-            var dragDistance = 0f
-            detectVerticalDragGestures(
-                onDragStart = { dragDistance = 0f },
-                onVerticalDrag = { change, amount ->
-                    change.consume()
-                    dragDistance += amount
-                },
-                onDragEnd = {
-                    if (dragDistance <= -swipeThreshold) expanded = false
-                    else if (dragDistance >= swipeThreshold) expanded = true
-                    dragDistance = 0f
-                },
-                onDragCancel = { dragDistance = 0f },
-            )
-        },
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        if (expanded) content()
+        if (expanded) {
+            Column(
+                modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                content = content,
+            )
+        }
         Box(
             modifier = Modifier.fillMaxWidth().height(48.dp)
                 .semantics { stateDescription = panelState }
+                .pointerInput(swipeThreshold) {
+                    var dragDistance = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dragDistance = 0f },
+                        onVerticalDrag = { change, amount ->
+                            change.consume()
+                            dragDistance += amount
+                        },
+                        onDragEnd = {
+                            if (dragDistance <= -swipeThreshold) expanded = false
+                            else if (dragDistance >= swipeThreshold) expanded = true
+                            dragDistance = 0f
+                        },
+                        onDragCancel = { dragDistance = 0f },
+                    )
+                }
                 .clickable(onClickLabel = toggleLabel, role = Role.Button) { expanded = !expanded },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = toggleLabel,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!expanded && !collapsedSummary.isNullOrBlank()) {
+                    Text(
+                        collapsedSummary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                Icon(
+                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = toggleLabel,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -668,39 +726,53 @@ internal fun CalendarFilterRow(
     onShowTasksChange: (Boolean) -> Unit,
     onToggle: (String) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FilterChip(
-            selected = showTasks,
-            onClick = { onShowTasksChange(!showTasks) },
-            modifier = Modifier.heightIn(min = 48.dp),
-            label = { Text(stringResource(R.string.calendar_show_tasks)) },
-            leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null, modifier = Modifier.size(18.dp)) },
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.calendar_filters_tasks),
+            modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (calendars.isNotEmpty()) Text("Calendars", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        calendars.forEach { cal ->
-            val color = parseHexColor(cal.color, fallbackColor)
-            val visible = cal.id !in hiddenIds
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             FilterChip(
-                selected = visible,
-                onClick = { onToggle(cal.id) },
-                label = { Text(cal.name, maxLines = 1) },
-                leadingIcon = {
-                    Box(
-                        modifier = Modifier
-                            .size(14.dp)
-                            .clip(CircleShape)
-                            .background(if (visible) color else color.copy(alpha = 0.35f))
-                            .border(1.dp, color, CircleShape),
-                    )
-                },
+                selected = showTasks,
+                onClick = { onShowTasksChange(!showTasks) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                label = { Text(stringResource(R.string.calendar_show_tasks)) },
+                leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null, modifier = Modifier.size(18.dp)) },
             )
+        }
+        if (calendars.isNotEmpty()) {
+            Text(
+                stringResource(R.string.calendar_filters_calendars),
+                modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                calendars.forEach { cal ->
+                    val color = parseHexColor(cal.color, fallbackColor)
+                    val visible = cal.id !in hiddenIds
+                    FilterChip(
+                        selected = visible,
+                        onClick = { onToggle(cal.id) },
+                        label = { Text(cal.name, maxLines = 1) },
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(if (visible) color else color.copy(alpha = 0.35f))
+                                    .border(1.dp, color, CircleShape),
+                            )
+                        },
+                    )
+                }
+            }
         }
     }
 }

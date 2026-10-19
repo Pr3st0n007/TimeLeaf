@@ -45,7 +45,7 @@ class TaskListViewModelTest {
         dueDate: LocalDate? = null,
     ): Task = Task(
         id = id,
-        calendarId = null,
+        calendarId = "calendar-1",
         createdBy = "u1",
         assignedTo = null,
         title = title,

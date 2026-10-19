@@ -4,7 +4,7 @@ import java.time.LocalDate
 
 data class Task(
     val id: String,
-    val calendarId: String?,
+    val calendarId: String,
     val createdBy: String,
     val assignedTo: String?,
     val assigneeIds: List<String> = listOfNotNull(assignedTo),
@@ -16,6 +16,7 @@ data class Task(
     val version: Int,
     val recurrenceRule: String? = null,
     val parentTaskId: String? = null,
+    val personAssigneeIds: List<String> = emptyList(),
 )
 
 enum class TaskPriority { LOW, MEDIUM, HIGH, URGENT }

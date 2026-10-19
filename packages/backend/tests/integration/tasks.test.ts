@@ -52,9 +52,13 @@ describe('Tasks', () => {
     const member = await createTestUser();
     const outsider = await createTestUser();
     const token = await loginAndGetToken(app, owner.username, owner.password);
-    const headers = { authorization: `****** };
+    const headers = { authorization: `Bearer ${token}` };
     const profile = await app.inject({ method: 'GET', url: '/api/v1/users/me', headers });
     const calendarId = profile.json().data.default_task_calendar_id as string;
+    const person = (await app.inject({
+      method: 'POST', url: '/api/v1/people', headers,
+      payload: { display_name: 'Managed task person' },
+    })).json().data;
     await getTestDb()`
       INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
       VALUES (${calendarId}, ${member.id}, 'member', now())
@@ -64,11 +68,26 @@ describe('Tasks', () => {
       method: 'POST',
       url: '/api/v1/tasks',
       headers,
-      payload: { calendar_id: calendarId, title: 'Shared task', assignee_ids: [owner.id, member.id] },
+      payload: {
+        calendar_id: calendarId,
+        title: 'Shared task',
+        assignee_ids: [owner.id, member.id],
+        person_assignee_ids: [person.id],
+      },
     });
     expect(created.statusCode).toBe(201);
     expect(created.json().data.assigned_to).toBe(owner.id);
     expect(created.json().data.assignee_ids.sort()).toEqual([owner.id, member.id].sort());
+    expect(created.json().data.person_assignee_ids).toEqual([person.id]);
+
+    const sync = await app.inject({
+      method: 'GET',
+      url: '/api/v1/sync/changes?updated_after=1970-01-01T00:00:00.000Z',
+      headers,
+    });
+    expect(sync.json().data.tasks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: created.json().data.id, person_assignee_ids: [person.id] }),
+    ]));
 
     const filtered = await app.inject({
       method: 'GET',
@@ -81,11 +100,16 @@ describe('Tasks', () => {
       method: 'PATCH',
       url: `/api/v1/tasks/${created.json().data.id}`,
       headers,
-      payload: { assignee_ids: [member.id], version: created.json().data.version },
+      payload: {
+        assignee_ids: [member.id],
+        person_assignee_ids: [],
+        version: created.json().data.version,
+      },
     });
     expect(updated.statusCode).toBe(200);
     expect(updated.json().data.assignee_ids).toEqual([member.id]);
     expect(updated.json().data.assigned_to).toBe(member.id);
+    expect(updated.json().data.person_assignee_ids).toEqual([]);
 
     const rejected = await app.inject({
       method: 'POST',
@@ -94,6 +118,14 @@ describe('Tasks', () => {
       payload: { calendar_id: calendarId, title: 'Invalid assignee', assignee_ids: [outsider.id] },
     });
     expect(rejected.statusCode).toBe(403);
+
+    const rejectedPerson = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tasks',
+      headers,
+      payload: { calendar_id: calendarId, title: 'Invalid person', person_assignee_ids: [outsider.id] },
+    });
+    expect(rejectedPerson.statusCode).toBe(403);
   });
 
   it('completes an overdue recurrence once and keeps the next task open', async () => {

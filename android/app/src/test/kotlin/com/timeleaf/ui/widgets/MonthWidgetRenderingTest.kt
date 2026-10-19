@@ -398,9 +398,9 @@ class MonthWidgetRenderingTest {
         mockkStatic("com.timeleaf.ui.widgets.WidgetEntryPointKt")
         every { any<Context>().widgetDeps() } returns deps
         every { deps.taskRepository().getAllTasks() } returns flowOf(listOf(
-            Task("task", null, "account", null, "Einkaufen für das gemeinsame Wochenende", null,
+            Task("task", "personal-calendar", "account", null, emptyList(), "Einkaufen für das gemeinsame Wochenende", null,
                 TaskPriority.MEDIUM, day, TaskStatus.OPEN, 1),
-            Task("done", null, "account", null, "Already done", null,
+            Task("done", "personal-calendar", "account", null, emptyList(), "Already done", null,
                 TaskPriority.MEDIUM, day, TaskStatus.DONE, 1),
         ))
         for (fontScale in listOf(1f, 1.3f)) {
