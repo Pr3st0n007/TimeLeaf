@@ -3,9 +3,8 @@ package com.timeleaf.ui.calendar
 import android.content.Context
 
 /**
- * Simple SharedPreferences-backed store for the set of calendar IDs the user
- * has chosen to hide in the calendar view. Kept intentionally tiny — no
- * DataStore dependency needed for a single-string-set preference.
+ * SharedPreferences-backed calendar view filters. Kept intentionally tiny —
+ * no DataStore dependency needed for these small settings.
  */
 internal object CalendarFilterPrefs {
     private const val PREFS_NAME = "timeleaf_calendar_filter"

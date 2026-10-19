@@ -610,7 +610,7 @@ internal fun calendarTasks(
             dueDate < endDateExclusive &&
             task.status != TaskStatus.DONE &&
             task.status != TaskStatus.CANCELLED &&
-            (selectedUserIds == null || task.assigneeIds.any { it in selectedUserIds }) &&
+            (selectedUserIds?.let { selected -> task.assigneeIds.any(selected::contains) } ?: true) &&
             (task.calendarId == null || task.calendarId !in hiddenCalendarIds)
     }
 }

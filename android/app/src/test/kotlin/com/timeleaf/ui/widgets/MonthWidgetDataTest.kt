@@ -99,11 +99,13 @@ class MonthWidgetDataTest {
     fun `task projection respects dates status and any selected assignee`() {
         val day = LocalDate.of(2026, 10, 17)
         val zone = ZoneId.of("Europe/Berlin")
-        val personal = Task("personal", null, "account", null, "Personal task", null,
+        val personal = Task("personal", null, "account", null, emptyList(), "Personal task", null,
             TaskPriority.MEDIUM, day, TaskStatus.OPEN, 1)
         val tasks = listOf(
             personal,
             personal.copy(id = "assigned", createdBy = "other", assignedTo = "account", assigneeIds = listOf("account")),
+            personal.copy(id = "multi", createdBy = "other", assignedTo = "account", assigneeIds = listOf("account", "other")),
+            personal.copy(id = "other-assignee", createdBy = "other", assignedTo = "other", assigneeIds = listOf("other")),
             personal.copy(id = "calendar", createdBy = "other", calendarId = "family"),
             personal.copy(id = "unselected", createdBy = "other", calendarId = "work"),
             personal.copy(id = "done", status = TaskStatus.DONE),
@@ -112,12 +114,12 @@ class MonthWidgetDataTest {
             personal.copy(id = "outside", dueDate = day.plusDays(42)),
         )
         val result = projectMonthWidgetTasks(tasks, setOf("account"), day, zone)
-        assertEquals(listOf("assigned"), result.map { it.id })
+        assertEquals(listOf("assigned", "multi"), result.map { it.id })
         assertTrue(result.all { it.isTask && it.allDay && !it.busy })
         assertEquals(day.atStartOfDay(zone).toInstant(), result.first().start)
         assertEquals(day.plusDays(1).atStartOfDay(zone).toInstant(), result.first().end)
         assertTrue(projectMonthWidgetTasks(tasks, emptySet(), day, zone).isEmpty())
-        assertEquals(listOf("personal", "assigned", "calendar", "unselected"),
+        assertEquals(listOf("personal", "assigned", "multi", "other-assignee", "calendar", "unselected"),
             projectMonthWidgetTasks(tasks, null, day, zone).map { it.id })
     }
 }
