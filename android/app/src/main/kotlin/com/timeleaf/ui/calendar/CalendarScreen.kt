@@ -577,7 +577,7 @@ fun CalendarScreen(
         TaskEditorDialog(
             existingTask = task,
             onDismiss = { editingTask = null },
-            onSave = { title, description, priority, status, dueDate, assigneeIds, calendarId, recurrenceRule, editScope ->
+            onSave = { title, description, priority, status, dueDate, assigneeIds, assigneeGroupId, calendarId, recurrenceRule, editScope ->
                 scope.launch(Dispatchers.IO) {
                     deps.taskRepository().updateTask(
                         id = task.id,
@@ -587,6 +587,7 @@ fun CalendarScreen(
                         status = status,
                         dueDate = dueDate,
                         assigneeIds = assigneeIds,
+                        assigneeGroupId = assigneeGroupId,
                         calendarId = calendarId,
                         recurrenceRule = recurrenceRule,
                         editScope = editScope,

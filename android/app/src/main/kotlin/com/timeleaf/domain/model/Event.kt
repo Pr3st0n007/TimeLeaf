@@ -31,6 +31,8 @@ data class Event(
     val occurrenceStartAt: Instant? = null,
     val canEdit: Boolean = false,
     val visibility: String = "full",
+    val participantIds: List<String> = emptyList(),
+    val attendeeGroupId: String? = null,
 )
 
 enum class EventStatus { CONFIRMED, TENTATIVE, CANCELLED }

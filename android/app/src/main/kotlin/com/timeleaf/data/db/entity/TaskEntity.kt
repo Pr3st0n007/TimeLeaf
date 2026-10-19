@@ -37,4 +37,5 @@ data class TaskEntity(
     val pendingScope: String = "this",
     /** Original due_date used for recurring partial-scope edits/deletes. */
     val pendingOccurrenceDueDate: String? = null,
+    val assigneeGroupId: String? = null,
 )

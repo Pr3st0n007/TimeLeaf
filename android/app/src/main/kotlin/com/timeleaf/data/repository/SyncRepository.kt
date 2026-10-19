@@ -106,6 +106,7 @@ class SyncRepository @Inject constructor(
                     createdBy = dto.created_by,
                     assignedTo = dto.assigned_to,
                     assigneeIds = dto.assignee_ids ?: listOfNotNull(dto.assigned_to),
+                    assigneeGroupId = dto.assignee_group_id,
                     title = dto.title,
                     description = dto.description,
                     priority = dto.priority,
@@ -185,6 +186,7 @@ class SyncRepository @Inject constructor(
                 createdBy = dto.created_by,
                 assignedTo = dto.assigned_to,
                 assigneeIds = dto.assignee_ids ?: listOfNotNull(dto.assigned_to),
+                assigneeGroupId = dto.assignee_group_id,
                 title = dto.title,
                 description = dto.description,
                 priority = dto.priority,
@@ -355,6 +357,7 @@ internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boole
         updatedAt = parseInstant(updated_at, now),
         canEdit = can_edit && disclosed == "full",
         visibility = disclosed,
+        attendeeGroupId = attendee_group_id,
     )
 }
 
@@ -377,6 +380,7 @@ internal fun TaskDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolea
         createdBy = created_by,
         assignedTo = assigned_to,
         assigneeIds = assignee_ids ?: listOfNotNull(assigned_to),
+        assigneeGroupId = assignee_group_id,
         title = title,
         description = description,
         priority = priority,

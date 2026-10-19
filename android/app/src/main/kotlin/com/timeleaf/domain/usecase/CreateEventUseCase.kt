@@ -21,6 +21,7 @@ data class CreateEventParams(
     val recurrenceRule: String? = null,
     val pinned: Boolean = false,
     val participantIds: List<String> = emptyList(),
+    val attendeeGroupId: String? = null,
 )
 
 class CreateEventUseCase @Inject constructor(
@@ -53,6 +54,7 @@ class CreateEventUseCase @Inject constructor(
             updatedAt = now,
             canEdit = true,
             participantIds = params.participantIds.distinct(),
+            attendeeGroupId = params.attendeeGroupId,
         )
         eventDao.upsert(entity)
 
@@ -71,6 +73,7 @@ class CreateEventUseCase @Inject constructor(
                     "recurrence_rule" to params.recurrenceRule,
                     "pinned" to params.pinned,
                     "participant_ids" to params.participantIds.distinct(),
+                    "attendee_group_id" to params.attendeeGroupId,
                 )
             )
         } catch (e: Exception) {
@@ -81,7 +84,12 @@ class CreateEventUseCase @Inject constructor(
 
         if (response.data != null) {
             eventDao.delete(tempId)
-            eventDao.upsert(response.data.toEntity())
+            eventDao.upsert(
+                response.data.toEntity().copy(
+                    participantIds = params.participantIds.distinct(),
+                    attendeeGroupId = response.data.attendee_group_id ?: params.attendeeGroupId,
+                )
+            )
             return response.data.id
         } else if (response.error != null) {
             throw IllegalStateException("API error: ${response.error.code} ${response.error.message}")

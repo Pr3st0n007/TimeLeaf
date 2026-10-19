@@ -140,12 +140,16 @@ class CalendarMembersRepository @Inject constructor(
         defaultDurationMinutes: Int?,
         defaultStartHour: Int?,
         defaultVisibility: String? = null,
+        defaultEventAssignment: String? = null,
+        defaultTaskAssignment: String? = null,
     ): CalendarUpdateResult {
         val body = buildMap<String, Any?> {
             if (description != null) put("description", description)
             if (defaultDurationMinutes != null) put("default_event_duration_minutes", defaultDurationMinutes)
             if (defaultStartHour != null) put("default_event_start_hour", defaultStartHour)
             if (defaultVisibility != null) put("default_visibility", defaultVisibility)
+            if (defaultEventAssignment != null) put("default_event_assignment", defaultEventAssignment)
+            if (defaultTaskAssignment != null) put("default_task_assignment", defaultTaskAssignment)
         }
         if (body.isEmpty()) {
             return CalendarUpdateResult.Failure("VALIDATION_ERROR", "Keine Änderungen")

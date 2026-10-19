@@ -164,6 +164,7 @@ class MutationQueue @Inject constructor(
                             "recurrence_rule" to event.recurrenceRule,
                             "pinned" to event.pinned,
                             "participant_ids" to event.participantIds,
+                            "attendee_group_id" to event.attendeeGroupId,
                         )
                     )
                     val created = response.data
@@ -178,6 +179,7 @@ class MutationQueue @Inject constructor(
                                 isDirty = false,
                                 createdAt = java.time.Instant.parse(created.created_at),
                                 updatedAt = java.time.Instant.parse(created.updated_at),
+                                attendeeGroupId = created.attendee_group_id,
                             )
                         )
                     }
@@ -243,6 +245,7 @@ class MutationQueue @Inject constructor(
                                 "due_date" to task.dueDate,
                                 "assigned_to" to task.assignedTo,
                                 "assignee_ids" to task.assigneeIds,
+                                "assignee_group_id" to task.assigneeGroupId,
                                 "recurrence_rule" to task.recurrenceRule,
                                 "recurrence_until" to task.recurrenceUntil?.toString(),
                                 "reminder_offsets" to task.reminderOffsets.takeIf { it.isNotEmpty() },
@@ -282,6 +285,7 @@ class MutationQueue @Inject constructor(
                                 "due_date" to task.dueDate,
                                 "assigned_to" to task.assignedTo,
                                 "assignee_ids" to task.assigneeIds,
+                                "assignee_group_id" to task.assigneeGroupId,
                                 "recurrence_rule" to task.recurrenceRule,
                                 "recurrence_until" to task.recurrenceUntil?.toString(),
                                 "parent_task_id" to task.parentTaskId,
@@ -313,6 +317,7 @@ class MutationQueue @Inject constructor(
                                         "due_date" to task.dueDate,
                                         "assigned_to" to task.assignedTo,
                                         "assignee_ids" to task.assigneeIds,
+                                        "assignee_group_id" to task.assigneeGroupId,
                                         "description" to task.description,
                                     ),
                                     serverState = serverState,
@@ -335,6 +340,7 @@ class MutationQueue @Inject constructor(
                                 dueDate = com.timeleaf.util.normalizeApiLocalDate(saved.due_date),
                                 assignedTo = saved.assigned_to,
                                 assigneeIds = saved.assignee_ids ?: listOfNotNull(saved.assigned_to),
+                                assigneeGroupId = saved.assignee_group_id,
                                 recurrenceRule = saved.recurrence_rule,
                                 recurrenceUntil = saved.recurrence_until?.let { java.time.Instant.parse(it) },
                                 parentTaskId = saved.parent_task_id,

@@ -114,6 +114,7 @@ data class EventDto(
     val visibility: String? = null,
     val response_status: String? = null,
     val private_note: String? = null,
+    val attendee_group_id: String? = null,
 )
 
 data class EventAttachmentDto(
@@ -147,6 +148,7 @@ data class TaskDto(
     val parent_task_id: String? = null,
     val reminder_offsets: List<Int>? = null,
     val next_task: TaskDto? = null,
+    val assignee_group_id: String? = null,
 )
 
 // ---- Phase 4: task subtasks ------------------------------------------------
@@ -190,6 +192,8 @@ data class CalendarDto(
     val is_default: Boolean,
     val default_event_duration_minutes: Int? = null,
     val default_event_start_hour: Int? = null,
+    val default_event_assignment: String? = null,
+    val default_task_assignment: String? = null,
     val created_at: String,
     val updated_at: String,
     val deleted_at: String? = null,

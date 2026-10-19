@@ -16,6 +16,7 @@ data class Task(
     val version: Int,
     val recurrenceRule: String? = null,
     val parentTaskId: String? = null,
+    val assigneeGroupId: String? = null,
 )
 
 enum class TaskPriority { LOW, MEDIUM, HIGH, URGENT }

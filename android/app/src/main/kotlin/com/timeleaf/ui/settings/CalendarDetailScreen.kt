@@ -154,10 +154,15 @@ class CalendarDetailViewModel @Inject constructor(
         durationMinutes: Int?,
         startHour: Int?,
         defaultVisibility: String,
+        defaultEventAssignment: String,
+        defaultTaskAssignment: String,
         onResult: (CalendarUpdateResult) -> Unit,
     ) {
         viewModelScope.launch {
-            val result = membersRepository.updateCalendar(calendarId, description, durationMinutes, startHour, defaultVisibility)
+            val result = membersRepository.updateCalendar(
+                calendarId, description, durationMinutes, startHour, defaultVisibility,
+                defaultEventAssignment, defaultTaskAssignment,
+            )
             if (result is CalendarUpdateResult.Success) refresh()
             onResult(result)
         }
@@ -405,8 +410,8 @@ fun CalendarDetailScreen(navController: NavController) {
         EditCalendarDialog(
             calendar = cal,
             onDismiss = { vm.closeEditDialog() },
-            onSubmit = { desc, dur, hour, visibility, onResult ->
-                vm.saveCalendar(desc, dur, hour, visibility) { r ->
+            onSubmit = { desc, dur, hour, visibility, eventAssignment, taskAssignment, onResult ->
+                vm.saveCalendar(desc, dur, hour, visibility, eventAssignment, taskAssignment) { r ->
                     onResult(r)
                     if (r is CalendarUpdateResult.Success) vm.closeEditDialog()
                 }
@@ -582,12 +587,14 @@ private fun InviteDialog(
 private fun EditCalendarDialog(
     calendar: CalendarDto,
     onDismiss: () -> Unit,
-    onSubmit: (String?, Int?, Int?, String, (CalendarUpdateResult) -> Unit) -> Unit,
+    onSubmit: (String?, Int?, Int?, String, String, String, (CalendarUpdateResult) -> Unit) -> Unit,
 ) {
     var description by remember { mutableStateOf(calendar.description ?: "") }
     var duration by remember { mutableStateOf((calendar.default_event_duration_minutes ?: 60).toString()) }
     var startHour by remember { mutableStateOf((calendar.default_event_start_hour ?: 12).toString()) }
     var visibility by remember { mutableStateOf(calendar.default_visibility ?: "full") }
+    var eventAssignment by remember { mutableStateOf(calendar.default_event_assignment ?: if (calendar.personal_user_id != null) "creator" else "all") }
+    var taskAssignment by remember { mutableStateOf(calendar.default_task_assignment ?: if (calendar.personal_user_id != null) "creator" else "all") }
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -625,6 +632,13 @@ private fun EditCalendarDialog(
                     Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
                 SettingChoice("Default visibility", visibility, visibilityChoices) { visibility = it }
+                val assignmentChoices = buildList {
+                    add("creator" to "Creator")
+                    if (calendar.personal_user_id == null) add("all" to "All calendar members")
+                    add("none" to "Nobody")
+                }
+                SettingChoice("Default event attendees", eventAssignment, assignmentChoices) { eventAssignment = it }
+                SettingChoice("Default task assignees", taskAssignment, assignmentChoices) { taskAssignment = it }
             }
         },
         confirmButton = {
@@ -638,7 +652,7 @@ private fun EditCalendarDialog(
                     if (hour == null || hour !in 0..23) {
                         error = "Stunde muss 0–23 sein"; return@Button
                     }
-                    onSubmit(description, dur, hour, visibility) { result ->
+                    onSubmit(description, dur, hour, visibility, eventAssignment, taskAssignment) { result ->
                         if (result is CalendarUpdateResult.Failure) error = result.message
                     }
                 },

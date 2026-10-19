@@ -69,6 +69,7 @@ class TaskRepositoryTest {
             "description" to existing.description, "priority" to existing.priority, "status" to "done",
             "due_date" to existing.dueDate, "assigned_to" to existing.assignedTo,
             "assignee_ids" to existing.assigneeIds,
+            "assignee_group_id" to existing.assigneeGroupId,
             "recurrence_rule" to existing.recurrenceRule, "recurrence_until" to existing.recurrenceUntil.toString(),
             "parent_task_id" to existing.parentTaskId, "reminder_offsets" to existing.reminderOffsets, "version" to existing.version,
         )

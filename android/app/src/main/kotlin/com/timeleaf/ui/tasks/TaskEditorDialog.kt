@@ -60,6 +60,7 @@ fun TaskEditorDialog(
         status: TaskStatus,
         dueDate: LocalDate?,
         assigneeIds: List<String>,
+        assigneeGroupId: String?,
         calendarId: String,
         recurrenceRule: String?,
         editScope: String,
@@ -81,6 +82,7 @@ fun TaskEditorDialog(
     var loadError by remember { mutableStateOf<String?>(null) }
     
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
+    var currentUserId by remember { mutableStateOf<String?>(null) }
 
     var title by remember { mutableStateOf(existingTask?.title ?: "") }
     var description by remember { mutableStateOf(existingTask?.description ?: "") }
@@ -90,6 +92,8 @@ fun TaskEditorDialog(
     var selectedAssigneeIds by remember {
         mutableStateOf(existingTask?.assigneeIds ?: listOfNotNull(existingTask?.assignedTo))
     }
+    var selectedAssigneeGroupId by remember { mutableStateOf(existingTask?.assigneeGroupId) }
+    var assignmentTouched by remember { mutableStateOf(existingTask != null) }
     var priorityMenuOpen by remember { mutableStateOf(false) }
     var statusMenuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -113,7 +117,7 @@ fun TaskEditorDialog(
         val requiredCalendarId = selectedCalendar?.id ?: return
         onSave(
             title.trim(), description.ifBlank { null }, priority, status, dueDate,
-            selectedAssigneeIds, requiredCalendarId,
+            selectedAssigneeIds, selectedAssigneeGroupId, requiredCalendarId,
             if (repeatEnabled) recurrenceValue else null, editScope,
         )
     }
@@ -124,6 +128,7 @@ fun TaskEditorDialog(
                 val response = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars() }
                 val list = response.data.orEmpty()
                 val defaults = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().data }
+                currentUserId = defaults?.id
                 calendars = list
                 selectedCalendar = if (existingTask?.calendarId != null) {
                     list.firstOrNull { it.id == existingTask.calendarId }
@@ -147,14 +152,38 @@ fun TaskEditorDialog(
     }
     
     // Task assignments share the calendar-scoped person roster used by events.
-    LaunchedEffect(selectedCalendar?.id) {
+    LaunchedEffect(selectedCalendar?.id, currentUserId) {
         selectedCalendar?.id?.let { calendarId ->
             scope.launch {
                 runCatching {
                     val response = withContext(Dispatchers.IO) {
                         context.uiDeps().api().getEventInvitees(calendarId)
                     }
-                    people = response.data.orEmpty()
+                    val invitees = response.data.orEmpty()
+                    people = invitees
+                    val eligibleIds = invitees.mapTo(mutableSetOf()) { it.id }
+                    if (!assignmentTouched) {
+                        when (selectedCalendar?.default_task_assignment ?: if (selectedCalendar?.group_id != null) "all" else "creator") {
+                            "creator" -> {
+                                selectedAssigneeGroupId = null
+                                selectedAssigneeIds = listOfNotNull(invitees.firstOrNull { it.user_id == currentUserId }?.id)
+                            }
+                            "all" -> if (selectedCalendar?.group_id != null) {
+                                selectedAssigneeGroupId = selectedCalendar?.group_id
+                                selectedAssigneeIds = emptyList()
+                            } else {
+                                selectedAssigneeGroupId = null
+                                selectedAssigneeIds = invitees.map { it.id }
+                            }
+                            else -> {
+                                selectedAssigneeGroupId = null
+                                selectedAssigneeIds = emptyList()
+                            }
+                        }
+                    } else {
+                        selectedAssigneeIds = selectedAssigneeIds.filter(eligibleIds::contains)
+                        if (selectedAssigneeGroupId != selectedCalendar?.group_id) selectedAssigneeGroupId = null
+                    }
                 }.onFailure {
                     people = emptyList()
                 }
@@ -376,19 +405,48 @@ fun TaskEditorDialog(
                     if (selectedCalendar != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.tasks_field_assignee), style = MaterialTheme.typography.labelMedium)
+                            if (selectedCalendar?.group_id != null) Row(
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(
+                                        selected = selectedAssigneeGroupId == selectedCalendar?.group_id,
+                                        onClick = {
+                                            assignmentTouched = true
+                                            selectedAssigneeGroupId = selectedCalendar?.group_id
+                                            selectedAssigneeIds = emptyList()
+                                        },
+                                    )
+                                    Text("Entire group", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(
+                                        selected = selectedAssigneeGroupId == null,
+                                        onClick = {
+                                            assignmentTouched = true
+                                            selectedAssigneeGroupId = null
+                                            selectedAssigneeIds = emptyList()
+                                        },
+                                    )
+                                    Text("Individual people", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = 180.dp)
                                     .verticalScroll(rememberScrollState()),
                             ) {
-                                if (people.isEmpty()) Text(
+                                if (selectedAssigneeGroupId != null) {
+                                    Text("All current and future group members", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                                } else if (people.isEmpty()) Text(
                                     stringResource(R.string.tasks_assignee_no_people),
                                     modifier = Modifier.padding(12.dp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall,
                                 )
-                                people.forEach { person ->
+                                if (selectedAssigneeGroupId == null) people.forEach { person ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -396,6 +454,7 @@ fun TaskEditorDialog(
                                         Checkbox(
                                             checked = person.id in selectedAssigneeIds,
                                             onCheckedChange = { checked ->
+                                                assignmentTouched = true
                                                 selectedAssigneeIds = if (checked) {
                                                     (selectedAssigneeIds + person.id).distinct()
                                                 } else {
