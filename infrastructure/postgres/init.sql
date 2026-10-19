@@ -394,6 +394,17 @@ CREATE TABLE IF NOT EXISTS tasks (
   deleted_at TIMESTAMPTZ
 );
 
+CREATE TABLE IF NOT EXISTS task_assignees (
+  task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (task_id, user_id)
+);
+
+INSERT INTO task_assignees (task_id, user_id)
+SELECT id, assigned_to FROM tasks WHERE assigned_to IS NOT NULL
+ON CONFLICT (task_id, user_id) DO NOTHING;
+
 -- Idempotent additions for existing databases.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurrence_rule TEXT;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurrence_until TIMESTAMPTZ;
@@ -501,6 +512,7 @@ CREATE INDEX IF NOT EXISTS idx_events_start_at ON events(start_at);
 CREATE INDEX IF NOT EXISTS idx_events_deleted_at ON events(deleted_at) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_calendar_id ON tasks(calendar_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_assigned_to ON tasks(assigned_to);
+CREATE INDEX IF NOT EXISTS idx_task_assignees_user_id ON task_assignees(user_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_deleted_at ON tasks(deleted_at) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_parent_task_id ON tasks(parent_task_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_recurrence ON tasks(recurrence_rule) WHERE recurrence_rule IS NOT NULL;
