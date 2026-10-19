@@ -171,6 +171,14 @@ val MIGRATION_8_9: Migration = object : Migration(8, 9) {
     }
 }
 
+val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE tasks ADD COLUMN assigneeIds TEXT NOT NULL DEFAULT '[]'")
+        db.execSQL("UPDATE tasks SET assigneeIds = '[\"' || assignedTo || '\"]' WHERE assignedTo IS NOT NULL")
+    }
+}
+
 val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_7_8, MIGRATION_8_9,
+    MIGRATION_9_10,
 )

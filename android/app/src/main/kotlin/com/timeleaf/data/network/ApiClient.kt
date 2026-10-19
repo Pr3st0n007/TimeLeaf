@@ -132,6 +132,7 @@ data class TaskDto(
     val calendar_id: String?,
     val created_by: String,
     val assigned_to: String?,
+    val assignee_ids: List<String>? = null,
     val title: String,
     val description: String?,
     val priority: String,
@@ -207,6 +208,7 @@ data class CalendarMemberDto(
     val display_name: String?,
     val email: String?,
     val avatar_url: String?,
+    val username: String? = null,
 )
 
 data class PendingInviteDto(

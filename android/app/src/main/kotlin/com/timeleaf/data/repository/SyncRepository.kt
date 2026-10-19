@@ -105,6 +105,7 @@ class SyncRepository @Inject constructor(
                     calendarId = dto.calendar_id,
                     createdBy = dto.created_by,
                     assignedTo = dto.assigned_to,
+                    assigneeIds = dto.assignee_ids ?: listOfNotNull(dto.assigned_to),
                     title = dto.title,
                     description = dto.description,
                     priority = dto.priority,
@@ -183,6 +184,7 @@ class SyncRepository @Inject constructor(
                 calendarId = dto.calendar_id,
                 createdBy = dto.created_by,
                 assignedTo = dto.assigned_to,
+                assigneeIds = dto.assignee_ids ?: listOfNotNull(dto.assigned_to),
                 title = dto.title,
                 description = dto.description,
                 priority = dto.priority,
@@ -374,6 +376,7 @@ internal fun TaskDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolea
         calendarId = calendar_id,
         createdBy = created_by,
         assignedTo = assigned_to,
+        assigneeIds = assignee_ids ?: listOfNotNull(assigned_to),
         title = title,
         description = description,
         priority = priority,
@@ -421,4 +424,3 @@ internal fun NotificationDto.toEntity(): NotificationEntity {
         calendarId = calendarId,
     )
 }
-

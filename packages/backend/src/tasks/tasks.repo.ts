@@ -244,11 +244,17 @@ export async function updateTaskWithVersionCheck(
       `;
     }
   }
-  const currentAssigneeIds = assigneeIds ?? await sql<{ user_id: string }[]>`
-    SELECT user_id FROM task_assignees
-    WHERE task_id = ${id}
-    ORDER BY created_at, user_id
-  `.then((assignees) => assignees.map((assignee) => assignee.user_id));
+  let currentAssigneeIds: string[];
+  if (assigneeIds !== undefined) {
+    currentAssigneeIds = assigneeIds;
+  } else {
+    const assignees = await sql<{ user_id: string }[]>`
+      SELECT user_id FROM task_assignees
+      WHERE task_id = ${id}
+      ORDER BY created_at, user_id
+    `;
+    currentAssigneeIds = assignees.map((assignee) => assignee.user_id);
+  }
   return { ...rows[0], assignee_ids: currentAssigneeIds };
 }
 
@@ -328,6 +334,14 @@ export async function reparentTasksFromDate(
 export async function findTasksByParent(parentId: string): Promise<DbTask[]> {
   const sql = getDb();
   return sql<DbTask[]>`
-    SELECT * FROM tasks WHERE parent_task_id = ${parentId} AND deleted_at IS NULL ORDER BY due_date ASC
+    SELECT
+      t.*,
+      COALESCE((
+        SELECT array_agg(ta.user_id ORDER BY ta.created_at, ta.user_id)
+        FROM task_assignees ta WHERE ta.task_id = t.id
+      ), ARRAY[]::uuid[]) AS assignee_ids
+    FROM tasks t
+    WHERE t.parent_task_id = ${parentId} AND t.deleted_at IS NULL
+    ORDER BY t.due_date ASC
   `;
 }

@@ -20,6 +20,7 @@ interface CalendarMember {
   username: string;
   email: string | null;
   role: string;
+  accepted_at: string | null;
 }
 
 interface CalendarMembersResponse {
@@ -352,7 +353,9 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   const [dueDate, setDueDate] = useState(task?.due_date?.slice(0, 10) ?? '');
   const [dueTime, setDueTime] = useState(task?.due_time ?? '');
   const [calendarId, setCalendarId] = useState(task?.calendar_id ?? user?.default_task_calendar_id ?? '');
-  const [assignedTo, setAssignedTo] = useState(task?.assigned_to ?? '');
+  const [assigneeIds, setAssigneeIds] = useState(
+    task?.assignee_ids ?? (task?.assigned_to ? [task.assigned_to] : []),
+  );
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(task?.recurrence_rule ?? null);
   const [showRecurrence, setShowRecurrence] = useState(!!task?.recurrence_rule);
   const [error, setError] = useState<string | null>(null);
@@ -383,7 +386,8 @@ export function TaskEditorDialog({ task, onClose }: Props) {
       getApiClient().get<CalendarMembersResponse>(`/api/v1/calendars/${calendarId}/members`),
     enabled: !!calendarId,
   });
-  const members = membersRes?.data?.members ?? [];
+  const members = (membersRes?.data?.members ?? [])
+    .filter((member) => member.accepted_at && member.username);
 
   // RecurrenceEditor needs a wall-clock start datetime
   const recurrenceStartAt = dueDate
@@ -406,7 +410,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
         priority,
         due_date: dueDate || null,
         due_time: dueTime || null,
-        assigned_to: assignedTo || null,
+        assignee_ids: assigneeIds,
         recurrence_rule: showRecurrence ? recurrenceRule : null,
       };
 
@@ -527,7 +531,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                   value={calendarId}
                   onChange={(e) => {
                     setCalendarId(e.target.value);
-                    setAssignedTo(''); // reset assignee when calendar changes
+                    setAssigneeIds([]);
                   }}
                   required
                   disabled={isEdit}
@@ -539,22 +543,32 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                 </select>
               </div>
 
-              {/* Assignee — Step 12 */}
+              {/* Assignees */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Assign to</label>
-                <select
-                  value={assignedTo}
-                  onChange={(e) => setAssignedTo(e.target.value)}
-                  disabled={!calendarId}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm disabled:bg-gray-50"
-                >
-                  <option value="">{calendarId ? 'Unassigned' : '— select a calendar first —'}</option>
+                <p className="block text-sm font-medium text-gray-700 mb-1">Assign to</p>
+                <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-gray-300 p-2">
+                  {members.length === 0 && (
+                    <p className="text-sm text-gray-500">
+                      {calendarId ? 'No accepted calendar members' : 'Select a calendar first'}
+                    </p>
+                  )}
                   {members.map((m) => (
-                    <option key={m.user_id} value={m.user_id}>
-                      {m.display_name} (@{m.username})
-                    </option>
+                    <label key={m.user_id} className="flex items-center gap-2 py-1 text-sm text-gray-700">
+                      <input
+                        type="checkbox"
+                        checked={assigneeIds.includes(m.user_id)}
+                        onChange={(event) => {
+                          setAssigneeIds((current) => event.target.checked
+                            ? [...current, m.user_id]
+                            : current.filter((id) => id !== m.user_id));
+                        }}
+                        disabled={!calendarId}
+                        className="rounded accent-green-600"
+                      />
+                      <span>{m.display_name} (@{m.username})</span>
+                    </label>
                   ))}
-                </select>
+                </div>
               </div>
 
               {/* Priority + Status */}

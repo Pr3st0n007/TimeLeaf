@@ -57,7 +57,7 @@ class TaskRepository @Inject constructor(
         priority: TaskPriority,
         status: TaskStatus,
         dueDate: LocalDate?,
-        assignedTo: String?,
+        assigneeIds: List<String>,
         createdBy: String,
         recurrenceRule: String? = null,
     ): Task {
@@ -67,7 +67,8 @@ class TaskRepository @Inject constructor(
             id = localId,
             calendarId = calendarId,
             createdBy = createdBy,
-            assignedTo = assignedTo,
+            assignedTo = assigneeIds.firstOrNull(),
+            assigneeIds = assigneeIds,
             title = title,
             description = description,
             priority = priority.toApi(),
@@ -92,7 +93,8 @@ class TaskRepository @Inject constructor(
                     "priority" to priority.toApi(),
                     "status" to status.toApi(),
                     "due_date" to dueDate?.toString(),
-                    "assigned_to" to assignedTo,
+                    "assigned_to" to assigneeIds.firstOrNull(),
+                    "assignee_ids" to assigneeIds,
                     "recurrence_rule" to recurrenceRule,
                 )
             )
@@ -118,7 +120,7 @@ class TaskRepository @Inject constructor(
         priority: TaskPriority,
         status: TaskStatus,
         dueDate: LocalDate?,
-        assignedTo: String?,
+        assigneeIds: List<String>,
         calendarId: String?,
         recurrenceRule: String? = null,
         editScope: String = "this",
@@ -131,7 +133,8 @@ class TaskRepository @Inject constructor(
             priority = priority.toApi(),
             status = status.toApi(),
             dueDate = dueDate?.toString(),
-            assignedTo = assignedTo,
+            assignedTo = assigneeIds.firstOrNull(),
+            assigneeIds = assigneeIds,
             calendarId = calendarId,
             recurrenceRule = recurrenceRule,
             pendingScope = editScope,
@@ -190,6 +193,7 @@ class TaskRepository @Inject constructor(
         calendarId = calendarId,
         createdBy = createdBy,
         assignedTo = assignedTo,
+        assigneeIds = assigneeIds,
         title = title,
         description = description,
         priority = when (priority) {
@@ -210,4 +214,3 @@ class TaskRepository @Inject constructor(
         parentTaskId = parentTaskId,
     )
 }
-

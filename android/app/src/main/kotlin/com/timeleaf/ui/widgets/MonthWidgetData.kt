@@ -218,7 +218,7 @@ internal fun projectMonthWidgetTasks(
 ): List<WidgetOccurrence> = calendarTasks(tasks, emptySet(), gridStart.atStartOfDay(zone).toInstant(),
     gridStart.plusDays(42).atStartOfDay(zone).toInstant(), zone)
     .filter { task ->
-        task.calendarId in selectedCalendarIds || task.assignedTo in selectedUserIds ||
+        task.calendarId in selectedCalendarIds || task.assigneeIds.any { it in selectedUserIds } ||
             (task.assignedTo == null && task.createdBy in selectedUserIds)
     }
     .map { task ->

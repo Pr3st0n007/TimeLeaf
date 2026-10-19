@@ -58,7 +58,7 @@ fun TaskEditorDialog(
         priority: TaskPriority,
         status: TaskStatus,
         dueDate: LocalDate?,
-        assignedTo: String?,
+        assigneeIds: List<String>,
         calendarId: String?,
         recurrenceRule: String?,
         editScope: String,
@@ -81,14 +81,15 @@ fun TaskEditorDialog(
     
     // STEP 20: Calendar members for assignee dropdown
     var members by remember { mutableStateOf<List<CalendarMemberDto>>(emptyList()) }
-    var assigneeMenuOpen by remember { mutableStateOf(false) }
 
     var title by remember { mutableStateOf(existingTask?.title ?: "") }
     var description by remember { mutableStateOf(existingTask?.description ?: "") }
     var priority by remember { mutableStateOf(existingTask?.priority ?: TaskPriority.MEDIUM) }
     var status by remember { mutableStateOf(existingTask?.status ?: TaskStatus.OPEN) }
     var dueDate by remember { mutableStateOf(existingTask?.dueDate) }
-    var assignedToUserId by remember { mutableStateOf(existingTask?.assignedTo) }
+    var selectedAssigneeIds by remember {
+        mutableStateOf(existingTask?.assigneeIds ?: listOfNotNull(existingTask?.assignedTo))
+    }
     var priorityMenuOpen by remember { mutableStateOf(false) }
     var statusMenuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -111,7 +112,7 @@ fun TaskEditorDialog(
     fun save(editScope: String) {
         onSave(
             title.trim(), description.ifBlank { null }, priority, status, dueDate,
-            assignedToUserId?.ifBlank { null }, selectedCalendar?.id,
+            selectedAssigneeIds, selectedCalendar?.id,
             if (repeatEnabled) recurrenceValue else null, editScope,
         )
     }
@@ -269,6 +270,7 @@ fun TaskEditorDialog(
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.tasks_no_calendar)) },
                                 onClick = {
+                                    selectedAssigneeIds = emptyList()
                                     selectedCalendar = null
                                     calendarMenuOpen = false
                                 },
@@ -277,6 +279,7 @@ fun TaskEditorDialog(
                                 DropdownMenuItem(
                                     text = { Text(cal.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     onClick = {
+                                        if (selectedCalendar?.id != cal.id) selectedAssigneeIds = emptyList()
                                         selectedCalendar = cal
                                         calendarMenuOpen = false
                                     },
@@ -373,61 +376,42 @@ fun TaskEditorDialog(
                     }
                 }
 
-                // STEP 20: Task assignment with user picker
+                // Task assignment with user picker
                 item {
                     if (selectedCalendar != null) {
-                        ExposedDropdownMenuBox(
-                            expanded = assigneeMenuOpen,
-                            onExpandedChange = { assigneeMenuOpen = !assigneeMenuOpen },
-                        ) {
-                            val selectedMemberName = if (assignedToUserId != null) {
-                                members.firstOrNull { it.user_id == assignedToUserId }
-                                    ?.display_name?.takeIf { it.isNotBlank() }
-                                    ?: members.firstOrNull { it.user_id == assignedToUserId }
-                                        ?.email?.takeIf { it.isNotBlank() }
-                                    ?: context.getString(R.string.tasks_assignee_unknown)
-                            } else {
-                                stringResource(R.string.tasks_field_unassigned)
-                            }
-                            
-                            OutlinedTextField(
-                                value = selectedMemberName,
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text(stringResource(R.string.tasks_field_assignee)) },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = assigneeMenuOpen) },
-                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                            )
-                            ExposedDropdownMenu(
-                                expanded = assigneeMenuOpen,
-                                onDismissRequest = { assigneeMenuOpen = false },
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.tasks_field_assignee), style = MaterialTheme.typography.labelMedium)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 180.dp)
+                                    .verticalScroll(rememberScrollState()),
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.tasks_field_unassigned)) },
-                                    onClick = {
-                                        assignedToUserId = null
-                                        assigneeMenuOpen = false
-                                    },
-                                )
-                                members.forEach { member ->
-                                    DropdownMenuItem(
-                                        text = { 
-                                            Text(
-                                                listOfNotNull(
-                                                    member.display_name?.takeIf { it.isNotBlank() },
-                                                    member.email?.takeIf { it.isNotBlank() },
-                                                ).joinToString(" · ").ifBlank {
-                                                    context.getString(R.string.tasks_assignee_unknown)
-                                                },
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        onClick = {
-                                            assignedToUserId = member.user_id
-                                            assigneeMenuOpen = false
-                                        },
-                                    )
+                                members.filter { it.accepted_at != null && !it.username.isNullOrBlank() }.forEach { member ->
+                                    val name = listOfNotNull(
+                                        member.display_name?.takeIf { it.isNotBlank() },
+                                        member.email?.takeIf { it.isNotBlank() },
+                                    ).joinToString(" · ").ifBlank {
+                                        context.getString(R.string.tasks_assignee_unknown)
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Checkbox(
+                                            checked = member.user_id in selectedAssigneeIds,
+                                            onCheckedChange = { checked ->
+                                                selectedAssigneeIds = if (checked) {
+                                                    (selectedAssigneeIds + member.user_id).distinct()
+                                                } else {
+                                                    selectedAssigneeIds.filterNot { it == member.user_id }
+                                                }
+                                            },
+                                        )
+                                        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
                         }

@@ -108,7 +108,11 @@ export async function getTask(id: string, userId: string) {
 async function validateAssignees(calendarId: string, assigneeIds: string[]) {
   if (assigneeIds.length === 0) return;
   const members = await listCalendarMembers(calendarId);
-  const acceptedMemberIds = new Set(members.filter((member) => member.accepted_at).map((member) => member.user_id));
+  const acceptedMemberIds = new Set(
+    members
+      .filter((member) => member.accepted_at && member.username)
+      .map((member) => member.user_id),
+  );
   if (assigneeIds.some((assigneeId) => !acceptedMemberIds.has(assigneeId))) {
     throw new AppError(ErrorCodes.FORBIDDEN, 'Assignees must be accepted members of this calendar', 403);
   }

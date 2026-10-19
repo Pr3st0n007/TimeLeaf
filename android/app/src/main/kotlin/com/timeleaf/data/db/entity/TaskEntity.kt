@@ -10,6 +10,7 @@ data class TaskEntity(
     val calendarId: String?,
     val createdBy: String,
     val assignedTo: String?,
+    val assigneeIds: List<String> = listOfNotNull(assignedTo),
     val title: String,
     val description: String?,
     val priority: String,
