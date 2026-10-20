@@ -55,6 +55,22 @@ class TaskOccurrencesTest {
                 LocalDate.parse("2026-10-01"), LocalDate.parse("2026-11-03")).map { it.toString() })
     }
 
+    @Test fun `daily weekdays filter matches before consuming COUNT`() {
+        val scheduled = task(due = "2026-10-05", rule = "FREQ=DAILY;BYDAY=MO,WE,FR;COUNT=3")
+        assertEquals(listOf("2026-10-05", "2026-10-07", "2026-10-09"),
+            taskOccurrenceDates(scheduled, LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-12"))
+                .map { it.toString() })
+    }
+
+    @Test fun `unsupported recurrence rules do not become one-off completable tasks`() {
+        val unsupported = task(rule = "FREQ=MONTHLY;BYMONTHDAY=-1")
+        assertTrue(taskOccurrenceDates(unsupported, LocalDate.parse("2020-01-01"),
+            LocalDate.parse("2020-12-31")).isEmpty())
+        assertFalse(withTaskCompletion(listOf(unsupported)).single().canComplete)
+        assertTrue(expandTaskOccurrences(listOf(unsupported), LocalDate.parse("2020-01-01"),
+            LocalDate.parse("2020-12-31")).isEmpty())
+    }
+
     @Test fun `expansion is not capped at a thousand occurrences`() {
         assertEquals(1096, taskOccurrenceDates(task(), LocalDate.parse("2020-01-01"), LocalDate.parse("2022-12-31")).size)
     }

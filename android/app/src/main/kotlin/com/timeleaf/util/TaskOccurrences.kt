@@ -10,8 +10,8 @@ import java.time.format.DateTimeFormatter
 /** Expand cached masters without storing virtual rows under their shared Room primary key. */
 fun taskOccurrenceDates(task: Task, from: LocalDate, to: LocalDate, limit: Int = Int.MAX_VALUE): List<LocalDate> {
     val due = task.dueDate ?: return emptyList()
-    val rule = runCatching { RecurrenceRule.parseOrNull(task.recurrenceRule) }.getOrNull()
-        ?: return listOf(due).filter { it >= from && it <= to }
+    if (task.recurrenceRule == null) return listOf(due).filter { it >= from && it <= to }
+    val rule = runCatching { RecurrenceRule.parseOrNull(task.recurrenceRule) }.getOrNull() ?: return emptyList()
     val originalStart = task.recurrenceRule?.lineSequence()?.firstOrNull { it.startsWith("DTSTART:") }
         ?.substringAfter(":")?.let { value -> runCatching {
             LocalDateTime.parse(value, DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")).toLocalDate()
@@ -36,7 +36,9 @@ fun taskOccurrenceDates(task: Task, from: LocalDate, to: LocalDate, limit: Int =
     // device timezone as the series anchor. COUNT counts excluded slots too.
     while (date <= end) {
         val matches = when (rule.frequency) {
-            RecurrenceRule.Frequency.DAILY -> java.time.temporal.ChronoUnit.DAYS.between(originalStart, date) % rule.interval == 0L
+            RecurrenceRule.Frequency.DAILY ->
+                java.time.temporal.ChronoUnit.DAYS.between(originalStart, date) % rule.interval == 0L &&
+                    (rule.byDay.isEmpty() || rule.byDay.any { it.javaDay == date.dayOfWeek })
             RecurrenceRule.Frequency.WEEKLY -> {
                 val week = date.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
                 java.time.temporal.ChronoUnit.WEEKS.between(originalWeek, week) % rule.interval == 0L &&
@@ -63,7 +65,8 @@ fun taskOccurrenceDates(task: Task, from: LocalDate, to: LocalDate, limit: Int =
 
 private fun firstTaskOccurrenceDate(task: Task): LocalDate? {
     val due = task.dueDate ?: return null
-    val interval = RecurrenceRule.parseOrNull(task.recurrenceRule)?.interval?.toLong() ?: 1L
+    val rule = runCatching { RecurrenceRule.parseOrNull(task.recurrenceRule) }.getOrNull() ?: return null
+    val interval = rule.interval.toLong()
     val lastException = task.recurrenceExceptions.mapNotNull { parseApiLocalDate(it) }.maxOrNull() ?: due
     val anchor = maxOf(due, lastException)
     // Gregorian weekday/leap-day patterns repeat every 400 years. A short
