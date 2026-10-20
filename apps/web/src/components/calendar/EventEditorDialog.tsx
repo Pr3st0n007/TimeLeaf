@@ -219,7 +219,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [url, setUrl] = useState(event?.url ?? '');
   const [pinned, setPinned] = useState(event?.pinned ?? false);
   const [participantIds, setParticipantIds] = useState<string[]>([]);
-  const [attendeeGroupId, setAttendeeGroupId] = useState<string | null>(event?.attendee_group_id ?? null);
+  const [assignmentNotice, setAssignmentNotice] = useState<string | null>(null);
   const assignmentTouched = useRef(false);
   const [participantSearch, setParticipantSearch] = useState('');
   const invitees = useQuery({
@@ -235,29 +235,24 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
     if (isEdit || !invitees.data) return;
     const eligibleIds = new Set(invitees.data.map((person) => person.id));
     if (assignmentTouched.current) {
-      setParticipantIds((current) => current.filter((id) => eligibleIds.has(id)));
-      if (attendeeGroupId && attendeeGroupId !== groupId) setAttendeeGroupId(null);
+      setParticipantIds((current) => {
+        if (current.some((id) => !eligibleIds.has(id))) setAssignmentNotice('People outside the selected calendar were removed.');
+        return current.filter((id) => eligibleIds.has(id));
+      });
       return;
     }
     const selectedCalendar = calendars.find((calendar) => calendar.id === calendarId);
+    if (!selectedCalendar) return;
     switch (selectedCalendar?.default_event_assignment ?? (selectedCalendar?.group_id ? 'all' : 'creator')) {
       case 'creator':
-        setAttendeeGroupId(null);
         setParticipantIds(invitees.data.find((person) => person.user_id === currentUserId)?.id
           ? [invitees.data.find((person) => person.user_id === currentUserId)!.id]
           : []);
         break;
       case 'all':
-        if (selectedCalendar?.group_id) {
-          setAttendeeGroupId(selectedCalendar.group_id);
-          setParticipantIds([]);
-        } else {
-          setAttendeeGroupId(null);
-          setParticipantIds([...eligibleIds]);
-        }
+        setParticipantIds([...eligibleIds]);
         break;
       case 'none':
-        setAttendeeGroupId(null);
         setParticipantIds([]);
         break;
     }
@@ -376,8 +371,8 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
       const response = await getApiClient().post<EventData>("/api/v1/events", {
         calendar_id: calendarId,
-        attendee_group_id: attendeeGroupId,
-        participant_ids: attendeeGroupId ? [] : participantIds,
+        attendee_group_id: null,
+        participant_ids: participantIds,
         title,
         description: description || null,
         start_at: startIso,
@@ -736,34 +731,21 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           {!isEdit && <fieldset className="space-y-2 border-t border-gray-100 pt-3">
             <legend className="text-sm font-medium text-gray-700">Participants</legend>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              {groupId && <div role="group" aria-label="Participant assignment mode" className="flex flex-wrap gap-3 text-sm">
-                <label className="inline-flex items-center gap-2">
-                  <input type="radio" name="participant-mode" checked={attendeeGroupId === groupId} onChange={() => {
-                    assignmentTouched.current = true;
-                    setAttendeeGroupId(groupId);
-                    setParticipantIds([]);
-                  }} />
-                  Entire group
-                </label>
-                <label className="inline-flex items-center gap-2">
-                  <input type="radio" name="participant-mode" checked={attendeeGroupId !== groupId} onChange={() => {
-                    assignmentTouched.current = true;
-                    setAttendeeGroupId(null);
-                    setParticipantIds([]);
-                  }} />
-                  Individual people
-                </label>
-              </div>}
+              <button type="button" disabled={invitees.isFetching || !!invitees.error || !invitees.data} className="text-sm text-green-700 disabled:opacity-50" onClick={() => {
+                assignmentTouched.current = true;
+                setParticipantIds((invitees.data ?? []).map((person) => person.id));
+              }}>{groupId ? 'Add all current group members' : 'Add all calendar members'}</button>
               <span className="text-xs text-gray-500" aria-live="polite">
-                {attendeeGroupId ? 'All current and future group members' : `${participantIds.length} selected`}
+                {`${participantIds.length} selected`}
               </span>
             </div>
-            {!attendeeGroupId && participantIds.length > 0 && <ul className="flex flex-wrap gap-1.5" aria-label="Selected participants">
+            {assignmentNotice && <p role="status" className="text-sm text-amber-700">{assignmentNotice}</p>}
+            {participantIds.length > 0 && <ul className="flex flex-wrap gap-1.5" aria-label="Selected participants">
               {participantIds.map((id) => {
                 const person = invitees.data?.find((item) => item.id === id);
                 return person ? <li key={id} className="inline-flex items-center gap-1 rounded-full bg-green-50 py-1 pl-2.5 pr-1 text-sm text-green-900">
                   <span>{person.display_name}</span>
-                  <button type="button" aria-label={`Remove ${person.display_name}`} onClick={() => {
+                  <button type="button" disabled={invitees.isFetching || !!invitees.error} aria-label={`Remove ${person.display_name}`} onClick={() => {
                     assignmentTouched.current = true;
                     setParticipantIds((current) => current.filter((participantId) => participantId !== id));
                   }} className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-green-100">
@@ -772,22 +754,23 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                 </li> : null;
               })}
             </ul>}
-            {!attendeeGroupId && <>
+            <>
               <label htmlFor="participant-search" className="block text-xs font-medium text-gray-600">Find people</label>
               <input id="participant-search" type="search" value={participantSearch} onChange={(change) => setParticipantSearch(change.target.value)} placeholder="Search participants" className="w-full rounded border border-gray-300 px-3 py-2 text-sm" />
               {invitees.isPending && <p className="text-sm text-gray-500">Loading people…</p>}
               {invitees.error && <p role="alert" className="text-xs text-red-700">{invitees.error.message}</p>}
               <div className="grid max-h-40 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
                 {visibleInvitees.map((person) => <label key={person.id} className="flex min-w-0 items-center gap-2 rounded px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-50">
-                  <input type="checkbox" checked={participantIds.includes(person.id)} onChange={(change) => {
+                  <input type="checkbox" disabled={invitees.isFetching || !!invitees.error} checked={participantIds.includes(person.id)} onChange={(change) => {
                     assignmentTouched.current = true;
-                    setParticipantIds((current) => change.target.checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id));
+                    const checked = change.target.checked;
+                    setParticipantIds((current) => checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id));
                   }} />
                   <span className="break-words">{person.display_name}</span>
                 </label>)}
                 {!invitees.isPending && !invitees.error && visibleInvitees.length === 0 && <p className="col-span-full text-sm text-gray-500">No matching people</p>}
               </div>
-            </>}
+            </>
           </fieldset>}
           <div className="flex items-center gap-2">
             <input
@@ -1127,7 +1110,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           <div className="flex gap-2 pt-2">
             <button
               type="submit"
-              disabled={saveMut.isPending || retryingAttachments}
+              disabled={saveMut.isPending || retryingAttachments || (!isEdit && (invitees.isFetching || !!invitees.error || !invitees.data))}
               className="flex-1 bg-green-600 text-white py-2 rounded text-sm hover:bg-green-700 disabled:opacity-50"
             >
               {retryingAttachments

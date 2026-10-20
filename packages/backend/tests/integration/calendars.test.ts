@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
-import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
 import { loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
@@ -70,6 +70,94 @@ describe('Calendars', () => {
       default_event_assignment: 'none',
       default_task_assignment: 'creator',
     });
+  });
+
+  it.each(['creator', 'all', 'none'])('applies the saved %s default as individual people', async (mode) => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const group = await app.inject({
+      method: 'POST', url: '/api/v1/groups', headers, payload: { name: 'Defaults' },
+    });
+    const managed = await app.inject({ method: 'POST', url: '/api/v1/people', headers, payload: { display_name: 'Managed member' } });
+    const managedId = managed.json().data.id as string;
+    const accepted = await app.inject({ method: 'POST', url: `/api/v1/groups/${group.json().data.id}/members`, headers, payload: { person_id: managedId } });
+    expect(accepted.statusCode).toBe(201);
+    const pending = await createTestUser();
+    const invited = await app.inject({ method: 'POST', url: `/api/v1/groups/${group.json().data.id}/members`, headers, payload: { username: pending.username } });
+    expect(invited.statusCode).toBe(201);
+    const calendar = await app.inject({
+      method: 'POST', url: '/api/v1/calendars', headers,
+      payload: { group_id: group.json().data.id, name: 'Defaults', default_event_assignment: mode, default_task_assignment: mode },
+    });
+    expect(calendar.statusCode).toBe(201);
+    const calendarId = calendar.json().data.id;
+    const expectedIds = mode === 'none' ? [] : mode === 'all' ? [user.id, managedId] : [user.id];
+    const task = await app.inject({
+      method: 'POST', url: '/api/v1/tasks', headers,
+      payload: { calendar_id: calendarId, title: 'Default task' },
+    });
+    expect(task.statusCode).toBe(201);
+    expect(task.json().data.assignee_group_id).toBeNull();
+    expect(task.json().data.assignee_ids.sort()).toEqual([...expectedIds].sort());
+    const event = await app.inject({
+      method: 'POST', url: '/api/v1/events', headers,
+      payload: { calendar_id: calendarId, title: 'Default event', start_at: '2026-11-01T10:00:00Z', end_at: '2026-11-01T11:00:00Z' },
+    });
+    expect(event.statusCode).toBe(201);
+    expect(event.json().data.attendee_group_id).toBeNull();
+    const attendees = await app.inject({ method: 'GET', url: `/api/v1/events/${event.json().data.id}/attendees`, headers });
+    expect(attendees.statusCode).toBe(200);
+    expect(attendees.json().data.map((person: { user_id: string }) => person.user_id).sort()).toEqual([...expectedIds].sort());
+    const unassigned = await app.inject({
+      method: 'POST', url: '/api/v1/tasks', headers,
+      payload: { calendar_id: calendarId, title: 'Explicitly empty', assignee_ids: [] },
+    });
+    expect(unassigned.json().data.assignee_ids).toEqual([]);
+  });
+
+  it('does not assign a manager outside the calendar when the default is creator', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const person = await app.inject({ method: 'POST', url: '/api/v1/people', headers, payload: { display_name: 'Managed owner' } });
+    const calendar = await app.inject({ method: 'POST', url: '/api/v1/calendars', headers,
+      payload: { owner_id: person.json().data.id, name: 'Managed calendar', default_event_assignment: 'creator', default_task_assignment: 'creator' } });
+    expect(calendar.statusCode).toBe(201);
+    const calendarId = calendar.json().data.id;
+    const task = await app.inject({ method: 'POST', url: '/api/v1/tasks', headers, payload: { calendar_id: calendarId, title: 'Managed task' } });
+    expect(task.statusCode).toBe(201);
+    expect(task.json().data.assignee_ids).toEqual([]);
+    const event = await app.inject({ method: 'POST', url: '/api/v1/events', headers,
+      payload: { calendar_id: calendarId, title: 'Managed event', start_at: '2026-11-01T10:00:00Z', end_at: '2026-11-01T11:00:00Z' } });
+    expect(event.statusCode).toBe(201);
+    const attendees = await app.inject({ method: 'GET', url: `/api/v1/events/${event.json().data.id}/attendees`, headers });
+    expect(attendees.json().data).toEqual([]);
+  });
+
+  it('validates task assignees against the destination calendar on moves', async () => {
+    const user = await createTestUser();
+    const outsider = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const source = await app.inject({ method: 'POST', url: '/api/v1/calendars', headers, payload: { name: 'Source' } });
+    const target = await app.inject({ method: 'POST', url: '/api/v1/calendars', headers, payload: { name: 'Target' } });
+    await getTestDb()`INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+      VALUES (${source.json().data.id}, ${outsider.id}, 'member', now())`;
+    const created = await app.inject({ method: 'POST', url: '/api/v1/tasks', headers,
+      payload: { calendar_id: source.json().data.id, title: 'Move me', assignee_ids: [outsider.id] } });
+    expect(created.statusCode).toBe(201);
+    const url = `/api/v1/tasks/${created.json().data.id}`;
+    await getTestDb()`DELETE FROM calendar_members WHERE calendar_id = ${source.json().data.id} AND user_id = ${outsider.id}`;
+    const stale = await app.inject({ method: 'PATCH', url, headers, payload: { title: 'Cannot retain a departed member', version: 1 } });
+    expect(stale.statusCode).toBe(403);
+    const rejected = await app.inject({ method: 'PATCH', url, headers,
+      payload: { calendar_id: target.json().data.id, version: 1 } });
+    expect(rejected.statusCode).toBe(403);
+    const moved = await app.inject({ method: 'PATCH', url, headers,
+      payload: { calendar_id: target.json().data.id, assignee_ids: [user.id], version: 1 } });
+    expect(moved.statusCode).toBe(200);
+    expect(moved.json().data).toMatchObject({ calendar_id: target.json().data.id, assignee_ids: [user.id] });
   });
 
   it('includes calendar creates and deletions in sync changes', async () => {

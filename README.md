@@ -69,6 +69,27 @@ The additive schema is applied by backend startup from
 `infrastructure/postgres/init.sql`; restart or redeploy the backend before using
 updated clients. No database reset is required.
 
+## Participants and Task Assignees
+
+Web and Android use individual people selections for event participants and task
+assignees. Only the selected calendar's owner and accepted members are eligible;
+group calendars use accepted group members, including managed profiles without
+logins. Pending invitations are excluded. **Add all current group members** (or
+**Add all calendar members** for a personal calendar) selects a snapshot that can
+be adjusted individually. Later joiners are not automatically assigned.
+
+Calendar settings independently default new event attendees and task assignees to
+the creator, all eligible people, or nobody. These defaults preselect individual
+people and do not overwrite manual selections or existing items. A creator who
+is not an eligible member is not selected. Explicit empty selections stay empty.
+
+Changing a task's calendar keeps eligible selections and removes others with a
+notice. Departed members remain on existing tasks until the next editor load;
+the server validates current membership on save. Android preserves selections
+when the roster is unavailable and disables selection controls. Rejected offline
+task changes remain queued and show a correction message rather than being
+silently marked synced.
+
 ## Project Structure
 
 ```
@@ -319,6 +340,7 @@ pnpm --filter @timeleaf/backend lint
 pnpm --filter @timeleaf/web exec eslint src
 pnpm --filter @timeleaf/web build
 pnpm exec playwright test tests/e2e/people-calendar.spec.ts
+pnpm exec playwright test tests/e2e/calendar-assignments.spec.ts
 android/gradlew -p android :app:testDebugUnitTest
 ```
 

@@ -17,6 +17,11 @@ export function EventAccessPanel({ event }: { event: Event }) {
   const [selectedInvitees, setSelectedInvitees] = useState<string[]>([]);
   const [note, setNote] = useState(event.private_note ?? '');
   const [error, setError] = useState<string | null>(null);
+  const calendars = useQuery({ queryKey: ['calendars'], queryFn: async () => {
+    const response = await getApiClient().get<{ id: string; group_id?: string | null }[]>('/api/v1/calendars');
+    if (response.error) throw new Error(response.error.message);
+    return response.data ?? [];
+  } });
   const people = useQuery({ queryKey: ['people'], queryFn: async () => {
     const response = await getApiClient().get<Person[]>('/api/v1/people');
     if (response.error) throw new Error(response.error.message);
@@ -65,6 +70,11 @@ export function EventAccessPanel({ event }: { event: Event }) {
         </div>;
       })}
       {event.can_edit && <div className="space-y-2">
+        <button type="button" disabled={mutation.isPending || invitees.isFetching || attendees.isPending || !!invitees.error || !invitees.data} onClick={() => {
+          setSelectedInvitees((invitees.data ?? []).filter((person) => !attendees.data?.some((attendee) => attendee.user_id === person.id)).map((person) => person.id));
+        }} className="text-sm text-green-700 disabled:opacity-50">
+          {calendars.data?.find((calendar) => calendar.id === event.calendar_id)?.group_id ? 'Add all current group members' : 'Add all calendar members'}
+        </button>
         <label htmlFor={`invitee-search-${event.id}`} className="block text-xs font-medium text-gray-600">Find people to invite</label>
         <input id={`invitee-search-${event.id}`} type="search" value={inviteeSearch} onChange={(change) => setInviteeSearch(change.target.value)} placeholder="Search calendar members" className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm" />
         {selectedInvitees.length > 0 && <ul className="flex flex-wrap gap-1.5" aria-label="Selected invitees">
@@ -82,7 +92,10 @@ export function EventAccessPanel({ event }: { event: Event }) {
           {(invitees.data ?? []).filter((person) => !attendees.data?.some((attendee) => attendee.user_id === person.id)
             && person.display_name.toLocaleLowerCase().includes(inviteeSearch.trim().toLocaleLowerCase()))
             .map((person) => <label key={person.id} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-gray-50">
-              <input type="checkbox" checked={selectedInvitees.includes(person.id)} disabled={mutation.isPending} onChange={(change) => setSelectedInvitees((current) => change.target.checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id))} />
+              <input type="checkbox" checked={selectedInvitees.includes(person.id)} disabled={mutation.isPending || invitees.isFetching || !!invitees.error} onChange={(change) => {
+                const checked = change.target.checked;
+                setSelectedInvitees((current) => checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id));
+              }} />
               <span>{person.display_name}</span>
             </label>)}
           {invitees.isPending && <p className="px-2 py-1 text-sm text-gray-500">Loading people…</p>}

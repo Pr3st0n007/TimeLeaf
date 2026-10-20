@@ -47,6 +47,7 @@ export const CreateTaskSchema = z.object({
 }).refine((value) => !(value.assignee_group_id && value.assignee_ids?.length), 'Choose a group or individual assignees');
 
 export const UpdateTaskSchema = z.object({
+  calendar_id: z.string().uuid().optional(),
   assignee_group_id: z.string().uuid().nullable().optional(),
   assigned_to: z.string().uuid().nullable().optional(),
   assignee_ids: z.array(z.string().uuid()).optional(),

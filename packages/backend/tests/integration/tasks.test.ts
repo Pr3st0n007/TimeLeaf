@@ -135,7 +135,7 @@ describe('Tasks', () => {
 
   });
 
-  it('applies group defaults dynamically to existing events and tasks', async () => {
+  it('snapshots group defaults without adding later group members', async () => {
     const owner = await createTestUser();
     const member = await createTestUser();
     const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
@@ -163,14 +163,15 @@ describe('Tasks', () => {
       },
     });
     expect(event.statusCode).toBe(201);
-    expect(event.json().data.attendee_group_id).toBe(groupId);
+    expect(event.json().data.attendee_group_id).toBeNull();
 
     const task = await app.inject({
       method: 'POST', url: '/api/v1/tasks', headers: ownerHeaders,
       payload: { calendar_id: calendarId, title: 'Family task' },
     });
     expect(task.statusCode).toBe(201);
-    expect(task.json().data.assignee_group_id).toBe(groupId);
+    expect(task.json().data.assignee_group_id).toBeNull();
+    expect(task.json().data.assignee_ids).toEqual([owner.id]);
 
     const invitation = await app.inject({
       method: 'POST', url: `/api/v1/groups/${groupId}/members`, headers: ownerHeaders,
@@ -186,12 +187,10 @@ describe('Tasks', () => {
     const attendees = await app.inject({
       method: 'GET', url: `/api/v1/events/${event.json().data.id}/attendees`, headers: ownerHeaders,
     });
-    expect(attendees.json().data).toEqual(expect.arrayContaining([
-      expect.objectContaining({ user_id: member.id, response_status: 'pending' }),
-    ]));
+    expect(attendees.json().data.map((person: { user_id: string }) => person.user_id)).toEqual([owner.id]);
     const listedTasks = await app.inject({ method: 'GET', url: '/api/v1/tasks', headers: ownerHeaders });
     expect(listedTasks.json().data).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: task.json().data.id, assignee_ids: expect.arrayContaining([member.id]) }),
+      expect.objectContaining({ id: task.json().data.id, assignee_ids: [owner.id] }),
     ]));
 
     const groupMembers = await app.inject({

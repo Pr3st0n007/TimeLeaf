@@ -215,6 +215,7 @@ export async function updateTaskWithVersionCheck(
   id: string,
   version: number,
   params: {
+    calendar_id?: string;
     assigned_to?: string | null;
     assignee_ids?: string[];
     assignee_group_id?: string | null;
@@ -242,6 +243,7 @@ export async function updateTaskWithVersionCheck(
     : [...new Set(params.assignee_ids)];
   const rows = await sql<DbTask[]>`
     UPDATE tasks SET
+      calendar_id = COALESCE(${params.calendar_id ?? null}::uuid, calendar_id),
       assigned_to = CASE
         WHEN ${params.assignee_group_id !== undefined && params.assignee_group_id !== null}::boolean THEN NULL
         WHEN ${assigneeIds !== undefined}::boolean THEN (SELECT user_id FROM persons WHERE id = ${assigneeIds?.[0] ?? null}::uuid)

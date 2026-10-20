@@ -311,14 +311,15 @@ export async function createEvent(userId: string, params: {
   if (!calendar) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
   const inviteableIds = new Set(await repo.listCalendarInviteeIds(calendarId));
   const hasExplicitAssignment = params.attendee_group_id !== undefined || params.participant_ids !== undefined;
-  let attendeeGroupId = params.attendee_group_id ?? null;
+  const attendeeGroupId = params.attendee_group_id ?? null;
   const participantIds = new Set(params.participant_ids ?? []);
   if (!hasExplicitAssignment) {
     switch (calendar.default_event_assignment) {
-      case 'creator': participantIds.add(userId); break;
+      case 'creator':
+        if (inviteableIds.has(userId)) participantIds.add(userId);
+        break;
       case 'all':
-        if (calendar.group_id) attendeeGroupId = calendar.group_id;
-        else for (const personId of inviteableIds) participantIds.add(personId);
+        for (const person of await listEventInvitees(calendarId, userId)) participantIds.add(person.id);
         break;
     }
   }

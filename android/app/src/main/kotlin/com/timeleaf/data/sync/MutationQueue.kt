@@ -232,6 +232,7 @@ class MutationQueue @Inject constructor(
                             api.deleteTask(task.id)
                         }
                         taskDao.delete(task.id)
+                        conflictEventBus.clearTaskAssignmentError(task.id)
                     }
                     task.syncedAt == null -> {
                         // Locally-created task — push as create.
@@ -252,7 +253,10 @@ class MutationQueue @Inject constructor(
                             )
                         )
                         val created = response.data
-                        if (created != null) {
+                        if (response.error?.code in setOf("FORBIDDEN", "VALIDATION_ERROR", "RESOURCE_NOT_FOUND")) {
+                            conflictEventBus.rejectTaskAssignment(task.id, task.title)
+                        } else if (created != null && response.error == null) {
+                            conflictEventBus.clearTaskAssignmentError(task.id)
                             taskDao.delete(task.id)
                             taskDao.upsert(
                                 task.copy(
@@ -276,6 +280,7 @@ class MutationQueue @Inject constructor(
                             scope = task.pendingScope,
                             occurrenceDueDate = task.pendingOccurrenceDueDate,
                             changes = mapOf(
+                                "calendar_id" to task.calendarId,
                                 "title" to task.title,
                                 "scope" to task.pendingScope,
                                 "occurrence_due_date" to task.pendingOccurrenceDueDate,
@@ -293,7 +298,9 @@ class MutationQueue @Inject constructor(
                                 "version" to task.version,
                             )
                         )
-                        if (response.error?.code == "CONFLICT") {
+                        if (response.error?.code in setOf("FORBIDDEN", "VALIDATION_ERROR", "RESOURCE_NOT_FOUND")) {
+                            conflictEventBus.rejectTaskAssignment(task.id, task.title)
+                        } else if (response.error?.code == "CONFLICT") {
                             val serverDetails = response.error.details
                             // The backend nests the winning row under
                             // `current_server_state`; the version we must adopt for
@@ -311,6 +318,7 @@ class MutationQueue @Inject constructor(
                             conflictEventBus.emitTaskConflict(
                                 TaskConflictEvent(
                                     localChanges = mapOf(
+                                        "calendar_id" to task.calendarId,
                                         "title" to task.title,
                                         "status" to task.status,
                                         "priority" to task.priority,
@@ -328,7 +336,8 @@ class MutationQueue @Inject constructor(
                                 )
                             )
                             // Keep task dirty — user resolves via ConflictDialog
-                        } else if (response.data != null) {
+                        } else if (response.data != null && response.error == null) {
+                            conflictEventBus.clearTaskAssignmentError(task.id)
                             val saved = response.data
                             if (saved.id != task.id) taskDao.delete(task.id)
                             taskDao.upsert(task.copy(
@@ -355,8 +364,11 @@ class MutationQueue @Inject constructor(
                         }
                     }
                 }
-            } catch (_: Exception) {
-                // Keep in queue for next sync
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                if (failure is retrofit2.HttpException && failure.code() in setOf(400, 403, 404)) {
+                    conflictEventBus.rejectTaskAssignment(task.id, task.title)
+                }
             }
         }
     }

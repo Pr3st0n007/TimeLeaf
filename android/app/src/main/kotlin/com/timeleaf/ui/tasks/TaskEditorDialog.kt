@@ -92,7 +92,11 @@ fun TaskEditorDialog(
     var selectedAssigneeIds by remember {
         mutableStateOf(existingTask?.assigneeIds ?: listOfNotNull(existingTask?.assignedTo))
     }
-    var selectedAssigneeGroupId by remember { mutableStateOf(existingTask?.assigneeGroupId) }
+    var assignmentNotice by remember { mutableStateOf<String?>(null) }
+    var inviteesLoading by remember { mutableStateOf(true) }
+    var inviteesLoaded by remember { mutableStateOf(false) }
+    var inviteesError by remember { mutableStateOf<String?>(null) }
+    var assignmentInitialized by remember { mutableStateOf(false) }
     var assignmentTouched by remember { mutableStateOf(existingTask != null) }
     var priorityMenuOpen by remember { mutableStateOf(false) }
     var statusMenuOpen by remember { mutableStateOf(false) }
@@ -117,7 +121,7 @@ fun TaskEditorDialog(
         val requiredCalendarId = selectedCalendar?.id ?: return
         onSave(
             title.trim(), description.ifBlank { null }, priority, status, dueDate,
-            selectedAssigneeIds, selectedAssigneeGroupId, requiredCalendarId,
+            selectedAssigneeIds, if (inviteesLoaded) null else existingTask?.assigneeGroupId, requiredCalendarId,
             if (repeatEnabled) recurrenceValue else null, editScope,
         )
     }
@@ -153,44 +157,39 @@ fun TaskEditorDialog(
     
     // Task assignments share the calendar-scoped person roster used by events.
     LaunchedEffect(selectedCalendar?.id, currentUserId) {
+        inviteesLoaded = false
+        inviteesLoading = true
+        inviteesError = null
+        people = emptyList()
         selectedCalendar?.id?.let { calendarId ->
-            scope.launch {
                 runCatching {
                     val response = withContext(Dispatchers.IO) {
                         context.uiDeps().api().getEventInvitees(calendarId)
                     }
+                    check(response.error == null) { response.error?.message.orEmpty() }
                     val invitees = response.data.orEmpty()
                     people = invitees
                     val eligibleIds = invitees.mapTo(mutableSetOf()) { it.id }
                     if (!assignmentTouched) {
-                        when (selectedCalendar?.default_task_assignment ?: if (selectedCalendar?.group_id != null) "all" else "creator") {
-                            "creator" -> {
-                                selectedAssigneeGroupId = null
-                                selectedAssigneeIds = listOfNotNull(invitees.firstOrNull { it.user_id == currentUserId }?.id)
-                            }
-                            "all" -> if (selectedCalendar?.group_id != null) {
-                                selectedAssigneeGroupId = selectedCalendar?.group_id
-                                selectedAssigneeIds = emptyList()
-                            } else {
-                                selectedAssigneeGroupId = null
-                                selectedAssigneeIds = invitees.map { it.id }
-                            }
-                            else -> {
-                                selectedAssigneeGroupId = null
-                                selectedAssigneeIds = emptyList()
-                            }
-                        }
+                        selectedAssigneeIds = com.timeleaf.ui.shared.defaultCalendarParticipantIds(
+                            selectedCalendar?.default_task_assignment, selectedCalendar?.group_id != null, currentUserId, invitees,
+                        )
                     } else {
+                        if (!assignmentInitialized && existingTask?.assigneeGroupId != null && existingTask.assigneeGroupId == selectedCalendar?.group_id) selectedAssigneeIds = invitees.map { it.id }
+                        if (selectedAssigneeIds.any { it !in eligibleIds }) assignmentNotice = "People outside the selected calendar were removed."
                         selectedAssigneeIds = selectedAssigneeIds.filter(eligibleIds::contains)
-                        if (selectedAssigneeGroupId != selectedCalendar?.group_id) selectedAssigneeGroupId = null
                     }
-                }.onFailure {
+                    assignmentInitialized = true
+                    inviteesLoaded = true
+                }.onFailure { failure ->
+                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                    inviteesError = failure.message ?: "Unable to load calendar members"
                     people = emptyList()
                 }
-            }
         } ?: run {
             people = emptyList()
         }
+        inviteesLoading = false
     }
     
     // STEP 21 & 22: Load subtasks and comments in edit mode
@@ -303,7 +302,6 @@ fun TaskEditorDialog(
                                 DropdownMenuItem(
                                     text = { Text(cal.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     onClick = {
-                                        if (selectedCalendar?.id != cal.id) selectedAssigneeIds = emptyList()
                                         selectedCalendar = cal
                                         calendarMenuOpen = false
                                     },
@@ -405,54 +403,35 @@ fun TaskEditorDialog(
                     if (selectedCalendar != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.tasks_field_assignee), style = MaterialTheme.typography.labelMedium)
-                            if (selectedCalendar?.group_id != null) Row(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(
-                                        selected = selectedAssigneeGroupId == selectedCalendar?.group_id,
-                                        onClick = {
-                                            assignmentTouched = true
-                                            selectedAssigneeGroupId = selectedCalendar?.group_id
-                                            selectedAssigneeIds = emptyList()
-                                        },
-                                    )
-                                    Text("Entire group", style = MaterialTheme.typography.bodySmall)
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(
-                                        selected = selectedAssigneeGroupId == null,
-                                        onClick = {
-                                            assignmentTouched = true
-                                            selectedAssigneeGroupId = null
-                                            selectedAssigneeIds = emptyList()
-                                        },
-                                    )
-                                    Text("Individual people", style = MaterialTheme.typography.bodySmall)
-                                }
+                            TextButton(enabled = inviteesLoaded && !inviteesLoading, onClick = {
+                                assignmentTouched = true
+                                selectedAssigneeIds = people.map { it.id }
+                            }) {
+                                Text(if (selectedCalendar?.group_id != null) "Add all current group members" else "Add all calendar members")
                             }
+                            assignmentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            inviteesError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                            if (inviteesLoading) Text("Loading people...", style = MaterialTheme.typography.bodySmall)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = 180.dp)
                                     .verticalScroll(rememberScrollState()),
                             ) {
-                                if (selectedAssigneeGroupId != null) {
-                                    Text("All current and future group members", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
-                                } else if (people.isEmpty()) Text(
+                                if (people.isEmpty()) Text(
                                     stringResource(R.string.tasks_assignee_no_people),
                                     modifier = Modifier.padding(12.dp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall,
                                 )
-                                if (selectedAssigneeGroupId == null) people.forEach { person ->
+                                people.forEach { person ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Checkbox(
                                             checked = person.id in selectedAssigneeIds,
+                                            enabled = inviteesLoaded && !inviteesLoading,
                                             onCheckedChange = { checked ->
                                                 assignmentTouched = true
                                                 selectedAssigneeIds = if (checked) {
@@ -730,6 +709,7 @@ fun TaskEditorDialog(
                     TextButton(onClick = onDismiss) { Text(stringResource(R.string.tasks_cancel)) }
                     Button(
                         enabled = selectedCalendar != null && title.isNotBlank() &&
+                            (existingTask != null || inviteesLoaded) && !inviteesLoading &&
                             (!repeatEnabled || (dueDate != null && recurrenceValue != null)),
                         onClick = {
                             if (existingTask?.recurrenceRule != null && status != TaskStatus.DONE) {

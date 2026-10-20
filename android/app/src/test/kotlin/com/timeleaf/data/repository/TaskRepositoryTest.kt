@@ -57,6 +57,35 @@ class TaskRepositoryTest {
     }
 
     @Test
+    fun `membership rejection keeps offline tasks dirty until corrected`() = runTest {
+        for (isCreate in listOf(false, true)) {
+            val dao = Mockito.mock(TaskDao::class.java)
+            val existing = taskDto().toEntity().copy(isDirty = true, syncedAt = if (isCreate) null else java.time.Instant.now())
+            Mockito.`when`(dao.getDirtyTasks()).thenReturn(listOf(existing))
+            val bus = com.timeleaf.data.sync.ConflictEventBus()
+            var rejected = true
+            val api = Mockito.mock(TimeLeafApi::class.java) { invocation ->
+                if (invocation.method.name in listOf("createTask", "updateTask")) {
+                    if (rejected) com.timeleaf.data.network.ApiResponse<TaskDto>(null, com.timeleaf.data.network.ApiError("FORBIDDEN", "Membership changed", null))
+                    else com.timeleaf.data.network.ApiResponse(taskDto(), null)
+                } else Mockito.RETURNS_DEFAULTS.answer(invocation)
+            }
+            val queue = MutationQueue(
+                api, Mockito.mock(com.timeleaf.data.db.dao.EventDao::class.java), dao,
+                Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
+                Mockito.mock(com.timeleaf.data.db.dao.CalendarDao::class.java),
+                Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java), bus,
+            )
+            queue.enqueueTaskUpdate(existing)
+            assertTrue(bus.taskAssignmentErrors.value[existing.id]!!.contains("Reopen the task"))
+            assertTrue(Mockito.mockingDetails(dao).invocations.none { it.method.name in listOf("upsert", "delete") })
+            rejected = false
+            queue.enqueueTaskUpdate(existing)
+            assertTrue(bus.taskAssignmentErrors.value.isEmpty())
+        }
+    }
+
+    @Test
     fun `sync sends occurrence scope in the body and saves the next task immediately`() = runTest {
         val dao = Mockito.mock(TaskDao::class.java)
         val api = Mockito.mock(TimeLeafApi::class.java)
@@ -65,6 +94,7 @@ class TaskRepositoryTest {
         )
         Mockito.`when`(dao.getDirtyTasks()).thenReturn(listOf(existing))
         val changes = mapOf(
+            "calendar_id" to existing.calendarId,
             "title" to existing.title, "scope" to "this", "occurrence_due_date" to existing.pendingOccurrenceDueDate,
             "description" to existing.description, "priority" to existing.priority, "status" to "done",
             "due_date" to existing.dueDate, "assigned_to" to existing.assignedTo,

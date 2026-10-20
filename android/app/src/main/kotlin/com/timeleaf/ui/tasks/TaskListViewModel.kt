@@ -121,13 +121,16 @@ class TaskListViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
         private val dueDateFilterAndLoading = combine(dueDateFilter, customRange, isLoading, ::Triple)
+    private val visibleError = combine(error, conflictEventBus.taskAssignmentErrors) { failure, assignments ->
+        failure ?: assignments.values.firstOrNull()
+    }
 
     val uiState: StateFlow<TaskListUiState> = combine(
         tasksFlow,
         filter,
         rawQuery,
             dueDateFilterAndLoading,
-        error,
+        visibleError,
         ) { tasks, currentFilter, currentQuery, dateFilterAndLoading, err ->
             val (currentDueDateFilter, currentCustomRange, loading) = dateFilterAndLoading
         val today = LocalDate.now()

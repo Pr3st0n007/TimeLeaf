@@ -65,6 +65,7 @@ class TaskListViewModelTest {
         conflictResolver = mockk(relaxed = true)
         coEvery { syncRepository.pullTasks(any()) } returns Unit
         every { conflictEventBus.taskConflicts } returns MutableSharedFlow<TaskConflictEvent>()
+        every { conflictEventBus.taskAssignmentErrors } returns MutableStateFlow(emptyMap())
     }
 
     @After

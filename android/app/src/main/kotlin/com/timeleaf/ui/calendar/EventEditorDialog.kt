@@ -215,13 +215,14 @@ fun EventEditorDialog(
     var currentUserId by remember { mutableStateOf<String?>(null) }
     var participantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var participantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var attendeeGroupId by remember { mutableStateOf(existingEvent?.attendeeGroupId) }
+    var assignmentNotice by remember { mutableStateOf<String?>(null) }
     var participantSelectionTouched by remember { mutableStateOf(existingEvent != null) }
     var participantSearch by remember { mutableStateOf("") }
     var originalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var participantsLoaded by remember { mutableStateOf(existingEvent == null) }
     var loadingParticipants by remember { mutableStateOf(existingEvent != null) }
     var loadingInvitees by remember { mutableStateOf(false) }
+    var inviteesLoaded by remember { mutableStateOf(false) }
     var participantError by remember { mutableStateOf<String?>(null) }
 
     suspend fun loadParticipants() {
@@ -247,6 +248,7 @@ fun EventEditorDialog(
     LaunchedEffect(existingEvent?.id) { loadParticipants() }
     LaunchedEffect(selectedCalendar?.id, currentUserId) {
         invitees = emptyList()
+        inviteesLoaded = false
         val calendar = selectedCalendar ?: return@LaunchedEffect
         var loadedInvitees = emptyList<PersonDto>()
         loadingInvitees = true
@@ -258,30 +260,19 @@ fun EventEditorDialog(
             if (existingEvent == null) {
                 val eligibleIds = loadedInvitees.mapTo(mutableSetOf()) { it.id }
                 if (participantSelectionTouched) {
+                    if (participantIds.any { it !in eligibleIds }) assignmentNotice = "People outside the selected calendar were removed."
                     participantIds = participantIds.intersect(eligibleIds)
-                    if (attendeeGroupId != calendar.group_id) attendeeGroupId = null
                 } else {
-                    when (calendar.default_event_assignment ?: if (calendar.group_id != null) "all" else "creator") {
-                        "creator" -> {
-                            attendeeGroupId = null
-                            participantIds = loadedInvitees.firstOrNull { it.user_id == currentUserId }
-                                ?.id?.let(::setOf) ?: emptySet()
-                        }
-                        "all" -> if (calendar.group_id != null) {
-                            attendeeGroupId = calendar.group_id
-                            participantIds = emptySet()
-                        } else {
-                            attendeeGroupId = null
-                            participantIds = eligibleIds
-                        }
-                        else -> {
-                            attendeeGroupId = null
-                            participantIds = emptySet()
-                        }
-                    }
+                    participantIds = com.timeleaf.ui.shared.defaultCalendarParticipantIds(
+                        calendar.default_event_assignment, calendar.group_id != null, currentUserId, loadedInvitees,
+                    ).toSet()
                 }
-                    }
-        } catch (failure: Exception) { participantError = failure.message }
+            }
+            inviteesLoaded = true
+        } catch (failure: Exception) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            participantError = failure.message
+        }
         finally { loadingInvitees = false }
     }
 
@@ -523,7 +514,7 @@ fun EventEditorDialog(
                         recurrenceRule = recurrenceRule,
                         pinned = pinned,
                         participantIds = participantIds.toList(),
-                        attendeeGroupId = attendeeGroupId,
+                        attendeeGroupId = null,
                     )
                 )
             }
@@ -671,50 +662,42 @@ fun EventEditorDialog(
                         }
                     }
                 }
-                if (selectedCalendar?.group_id != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = attendeeGroupId == selectedCalendar?.group_id, onClick = {
-                            participantSelectionTouched = true
-                            attendeeGroupId = selectedCalendar?.group_id
-                            participantIds = emptySet()
-                        })
-                        Text("Entire group", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = attendeeGroupId == null, onClick = {
-                            participantSelectionTouched = true
-                            attendeeGroupId = null
-                            participantIds = emptySet()
-                        })
-                        Text("Individual people", style = MaterialTheme.typography.bodySmall)
-                    }
+                TextButton(enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onClick = {
+                    participantSelectionTouched = true
+                    participantIds = invitees.mapTo(mutableSetOf()) { it.id }
+                }) {
+                    Text(if (selectedCalendar?.group_id != null) "Add all current group members" else "Add all calendar members")
                 }
-                if (attendeeGroupId != null) Text("All current and future group members", style = MaterialTheme.typography.bodySmall)
-                if (participantIds.isNotEmpty() && attendeeGroupId == null) {
+                assignmentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (participantIds.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         participantIds.forEach { personId ->
                             val name = participantNames[personId] ?: invitees.firstOrNull { it.id == personId }?.display_name ?: "Participant"
                             InputChip(
                                 selected = true,
-                                onClick = { participantIds = participantIds - personId },
+                                enabled = inviteesLoaded && !loadingInvitees,
+                                onClick = {
+                                    participantSelectionTouched = true
+                                    participantIds = participantIds - personId
+                                },
                                 label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Remove $name") },
                             )
                         }
                     }
                 }
-                if (attendeeGroupId == null) OutlinedTextField(
+                OutlinedTextField(
                     value = participantSearch,
                     onValueChange = { participantSearch = it },
                     label = { Text("Find people") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (attendeeGroupId == null && loadingInvitees) Text("Loading people…", style = MaterialTheme.typography.bodySmall)
+                if (loadingInvitees) Text("Loading people…", style = MaterialTheme.typography.bodySmall)
                 val matchingInvitees = invitees.filter { it.display_name.contains(participantSearch.trim(), ignoreCase = true) }
-                if (attendeeGroupId == null) matchingInvitees.forEach { person ->
+                matchingInvitees.forEach { person ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Checkbox(checked = person.id in participantIds, enabled = participantsLoaded, onCheckedChange = { checked ->
+                        Checkbox(checked = person.id in participantIds, enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onCheckedChange = { checked ->
                             participantSelectionTouched = true
                             participantIds = if (checked) participantIds + person.id else participantIds - person.id
                         })
@@ -1022,7 +1005,7 @@ fun EventEditorDialog(
                     TextButton(onClick = onDismiss, enabled = !saving && !deleting && !uploadingAttachments) { Text("Cancel") }
                     Spacer(Modifier.weight(1f))
             Button(
-                enabled = !saving && !deleting && !uploadingAttachments && (isEdit || participantsLoaded) && title.isNotBlank() && selectedCalendar != null,
+                enabled = !saving && !deleting && !uploadingAttachments && (isEdit || (participantsLoaded && inviteesLoaded)) && title.isNotBlank() && selectedCalendar != null,
                 onClick = {
                     if (isRecurringEdit) {
                         scopeDialog = ScopeDialogMode.SAVE

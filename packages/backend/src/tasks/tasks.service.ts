@@ -142,14 +142,15 @@ export async function createTask(userId: string, params: {
   const calendar = await findCalendarById(calendarId);
   if (!calendar) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
   const explicitAssignment = params.assignee_group_id !== undefined || params.assignee_ids !== undefined || params.assigned_to !== undefined;
-  let assigneeGroupId = params.assignee_group_id ?? null;
+  const assigneeGroupId = params.assignee_group_id ?? null;
   let assigneeIds = [...new Set(params.assignee_ids ?? (params.assigned_to ? [params.assigned_to] : []))];
   if (!explicitAssignment) {
     switch (calendar.default_task_assignment) {
-      case 'creator': assigneeIds = [userId]; break;
+      case 'creator':
+        assigneeIds = (await listEventInvitees(calendarId, userId)).filter((person) => person.user_id === userId).map((person) => person.id);
+        break;
       case 'all':
-        if (calendar.group_id) assigneeGroupId = calendar.group_id;
-        else assigneeIds = (await listEventInvitees(calendarId, userId)).map((person) => person.id);
+        assigneeIds = (await listEventInvitees(calendarId, userId)).map((person) => person.id);
         break;
     }
   }
@@ -189,6 +190,14 @@ export async function updateTask(
   const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
 
+  const calendarId = typeof params.calendar_id === 'string' ? params.calendar_id : existing.calendar_id;
+  if (calendarId !== existing.calendar_id) {
+    const targetMember = await findMemberByCalendarAndUser(calendarId, userId);
+    if (!targetMember?.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of the target calendar', 403);
+    if (existing.recurrence_rule && scope !== 'all') {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Changing the calendar is only supported for the entire series', 400);
+    }
+  }
   const assignmentWasProvided = params.assignee_ids !== undefined || params.assigned_to !== undefined || params.assignee_group_id !== undefined;
   const projectedAssigneeIds = [...new Set(
     params.assignee_ids !== undefined
@@ -197,7 +206,7 @@ export async function updateTask(
         ? params.assigned_to ? [params.assigned_to as string] : []
         : existing.assignee_ids,
   )];
-  const calendar = await findCalendarById(existing.calendar_id);
+  const calendar = await findCalendarById(calendarId);
   if (!calendar) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
   const assigneeGroupId = params.assignee_group_id !== undefined
     ? params.assignee_group_id as string | null
@@ -211,7 +220,7 @@ export async function updateTask(
   if (assigneeGroupId && assigneeIds.length > 0) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Choose a group or individual assignees', 400);
   }
-  if (assignmentWasProvided && !assigneeGroupId) await validateAssignees(existing.calendar_id, userId, assigneeIds);
+  if (!assigneeGroupId) await validateAssignees(calendarId, userId, assigneeIds);
 
   const completingSeries = Boolean(existing.recurrence_rule && params.status === 'done' && existing.status !== 'done');
   if (existing.recurrence_rule && scope !== "all" && !completingSeries) {
@@ -313,6 +322,7 @@ export async function updateTask(
   }
 
   const updateParams: Parameters<typeof repo.updateTaskWithVersionCheck>[2] = {};
+  if (calendarId !== existing.calendar_id) updateParams.calendar_id = calendarId;
   if (assignmentWasProvided) {
     updateParams.assignee_ids = assigneeIds;
     updateParams.assignee_group_id = assigneeGroupId;
