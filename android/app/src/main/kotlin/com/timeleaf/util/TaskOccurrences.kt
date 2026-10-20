@@ -8,7 +8,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /** Expand cached masters without storing virtual rows under their shared Room primary key. */
-fun taskOccurrenceDates(task: Task, from: LocalDate, to: LocalDate): List<LocalDate> {
+fun taskOccurrenceDates(task: Task, from: LocalDate, to: LocalDate, limit: Int = Int.MAX_VALUE): List<LocalDate> {
     val due = task.dueDate ?: return emptyList()
     val rule = runCatching { RecurrenceRule.parseOrNull(task.recurrenceRule) }.getOrNull()
         ?: return listOf(due).filter { it >= from && it <= to }
@@ -51,11 +51,26 @@ fun taskOccurrenceDates(task: Task, from: LocalDate, to: LocalDate): List<LocalD
         if (matches) {
             count++
             if (rule.count != null && count > rule.count) break
-            if (date >= start && date !in exceptions) result.add(date)
+            if (date >= start && date !in exceptions) {
+                result.add(date)
+                if (result.size >= limit) break
+            }
         }
         date = date.plusDays(1)
     }
     return result
+}
+
+private fun firstTaskOccurrenceDate(task: Task): LocalDate? {
+    val due = task.dueDate ?: return null
+    val interval = RecurrenceRule.parseOrNull(task.recurrenceRule)?.interval?.toLong() ?: 1L
+    val lastException = task.recurrenceExceptions.mapNotNull { parseApiLocalDate(it) }.maxOrNull() ?: due
+    val anchor = maxOf(due, lastException)
+    // Gregorian weekday/leap-day patterns repeat every 400 years. A short
+    // interval+1 horizon misses February 29, including non-leap centuries.
+    // Stop at the first match instead of expanding that whole search window.
+    val years = minOf(400L * interval, LocalDate.MAX.year.toLong() - anchor.year)
+    return taskOccurrenceDates(task, due, anchor.plusYears(years), limit = 1).firstOrNull()
 }
 
 /** Eligibility is calculated before any calendar/person/status/view filtering. */
@@ -72,9 +87,7 @@ fun withTaskCompletion(tasks: List<Task>): List<Task> {
             val due = task.dueDate ?: parseApiLocalDate(task.occurrenceDueDate) ?: return@mapNotNull null
             val series = task.recurrenceSeriesId ?: task.parentTaskId ?: task.id
             val date = if (task.recurrenceRule != null) {
-                val interval = RecurrenceRule.parseOrNull(task.recurrenceRule)?.interval ?: 1
-                val lastException = task.recurrenceExceptions.mapNotNull { parseApiLocalDate(it) }.maxOrNull() ?: due
-                taskOccurrenceDates(task, due, maxOf(due, lastException).plusYears(interval.toLong() + 1)).firstOrNull()
+                firstTaskOccurrenceDate(task)
             } else parseApiLocalDate(task.occurrenceDueDate) ?: due
             date?.let { datesByTask[task.id] = it; Triple(series, task.id, it) }
         }.groupBy { it.first }.mapValues { (_, values) -> values.minWith(compareBy({ value -> orderDate(tasks.first { it.id == value.second }, value.third) }, { it.second })) }
@@ -108,10 +121,8 @@ fun expandTaskOccurrences(tasks: List<Task>, from: LocalDate, to: LocalDate): Li
     return eligible.flatMap { task ->
         if (task.recurrenceRule == null) listOf(task).filter { it.dueDate?.let { d -> d in from..to } == true }
         else {
-            val due = task.dueDate ?: return@flatMap emptyList()
-            val interval = RecurrenceRule.parseOrNull(task.recurrenceRule)?.interval ?: 1
-            val lastException = task.recurrenceExceptions.mapNotNull { parseApiLocalDate(it) }.maxOrNull() ?: due
-            val first = taskOccurrenceDates(task, due, maxOf(due, lastException).plusYears(interval.toLong() + 1)).firstOrNull()
+            if (task.dueDate == null) return@flatMap emptyList()
+            val first = firstTaskOccurrenceDate(task)
             taskOccurrenceDates(task, from, to)
                 .filter { task.status != TaskStatus.DONE || (first != null && it > first) }
                 .map { date ->

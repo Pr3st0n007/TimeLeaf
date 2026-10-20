@@ -59,6 +59,26 @@ class TaskOccurrencesTest {
         assertEquals(1096, taskOccurrenceDates(task(), LocalDate.parse("2020-01-01"), LocalDate.parse("2022-12-31")).size)
     }
 
+    @Test fun `excluded leap day finds the next unfinished occurrence beyond two years`() {
+        val master = task(due = "2020-02-29", rule = "FREQ=YEARLY;COUNT=3")
+            .copy(recurrenceExceptions = listOf("2020-02-29T00:00:00Z"))
+        val projected = withTaskCompletion(listOf(master)).single()
+        assertEquals(LocalDate.parse("2024-02-29"), projected.dueDate)
+        assertTrue(projected.canComplete)
+        val previews = expandTaskOccurrences(listOf(master), LocalDate.parse("2024-01-01"), LocalDate.parse("2028-12-31"))
+        assertEquals(listOf("2024-02-29", "2028-02-29"), previews.map { it.dueDate.toString() })
+        assertEquals(listOf(true, false), previews.map { it.canComplete })
+    }
+
+    @Test fun `century interval skips non-leap centuries without unlocking a later split`() {
+        val master = task(due = "2000-02-29", rule = "FREQ=YEARLY;INTERVAL=100;COUNT=2")
+            .copy(recurrenceExceptions = listOf("2000-02-29T00:00:00Z"))
+        val later = task("split", "2500-01-01")
+        val eligible = withTaskCompletion(listOf(master, later))
+        assertEquals(LocalDate.parse("2400-02-29"), eligible.first().dueDate)
+        assertEquals(listOf(true, false), eligible.map { it.canComplete })
+    }
+
     @Test fun `undated standalone tasks remain completable`() {
         assertTrue(withTaskCompletion(listOf(task(rule = null).copy(dueDate = null, recurrenceSeriesId = null))).single().canComplete)
     }
