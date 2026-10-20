@@ -1092,19 +1092,11 @@ class DesignRenderingTest {
                 }
             }
         }
-        val events = compose.onNodeWithText("Nur Termine")
-        val tasks = compose.onNodeWithText("Nur Aufgaben")
-        val both = compose.onNodeWithText("Beides")
-        events.assertIsSelected().assertIsDisplayed()
-        tasks.assertIsNotSelected().assertIsDisplayed().performClick().assertIsSelected()
-        events.assertIsNotSelected()
-        both.performClick().assertIsSelected()
-        tasks.assertIsNotSelected()
+        val tasks = compose.onNodeWithText("Aufgaben anzeigen")
+        tasks.assertIsOff().assertIsDisplayed().performClick().assertIsOn()
         screenshot("widget-content-picker", dark, width, height, 1f)
         compose.onNodeWithText("Larger text").performClick()
-        events.assertIsDisplayed()
-        tasks.assertIsDisplayed()
-        both.assertIsDisplayed().assertIsSelected()
+        tasks.assertIsDisplayed().assertIsOn().performClick().assertIsOff()
         screenshot("widget-content-picker", dark, width, height, 1.3f)
     }
 

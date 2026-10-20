@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -153,22 +151,15 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
 
 @Composable
 internal fun MonthWidgetContentPicker(content: MonthWidgetContent, onSelect: (MonthWidgetContent) -> Unit) {
-    Column(Modifier.fillMaxWidth().selectableGroup()) {
-        Text(stringResource(R.string.widget_content_title), style = MaterialTheme.typography.titleMedium)
-        MonthWidgetContent.entries.forEach { option ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .selectable(selected = content == option, role = Role.RadioButton, onClick = { onSelect(option) })
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = content == option, onClick = null)
-                Text(stringResource(when (option) {
-                    MonthWidgetContent.EVENTS -> R.string.widget_content_events
-                    MonthWidgetContent.TASKS -> R.string.widget_content_tasks
-                    MonthWidgetContent.BOTH -> R.string.widget_content_both
-                }), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
-            }
-        }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = content.includesTasks, role = Role.Checkbox,
+                onValueChange = { onSelect(if (it) MonthWidgetContent.BOTH else MonthWidgetContent.EVENTS) })
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = content.includesTasks, onCheckedChange = null)
+        Text(stringResource(R.string.calendar_show_tasks), Modifier.padding(start = 12.dp),
+            style = MaterialTheme.typography.bodyLarge)
     }
 }

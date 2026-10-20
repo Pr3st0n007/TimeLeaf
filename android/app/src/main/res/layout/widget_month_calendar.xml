@@ -10,7 +10,7 @@
     <LinearLayout
         android:id="@+id/widget_month_header"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="48dp"
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
@@ -60,6 +60,18 @@
             android:background="@android:color/transparent"
             android:src="@drawable/widget_month_add"
             android:contentDescription="@string/widget_add_event" />
+
+        <Button
+            android:id="@+id/widget_month_tasks"
+            android:layout_width="48dp"
+            android:layout_height="match_parent"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:textSize="20sp"
+            android:textColor="@color/widget_primary"
+            android:background="@android:color/transparent"
+            android:contentDescription="@string/widget_tasks_hidden" />
     </LinearLayout>
 
     <TextView

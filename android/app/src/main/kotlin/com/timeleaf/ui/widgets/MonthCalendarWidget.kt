@@ -92,6 +92,11 @@ class MonthCalendarWidget : AppWidgetProvider() {
             ComponentName(context, MonthCalendarWidget::class.java)) return
 
         when (intent.action) {
+            ACTION_TOGGLE_TASKS -> {
+                MonthWidgetPrefs.toggleTasks(context, appWidgetId)
+                runOffMainThread { refreshSingle(context, appWidgetId, fetch = false) }
+            }
+
             ACTION_PREV_MONTH -> {
                 val current = MonthWidgetDataSource.resolveWidgetState(context, appWidgetId).monthOffset
                 val next = current - 1
@@ -166,6 +171,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
         internal const val ACTION_NEXT_MONTH = "com.timeleaf.widget.month.NEXT"
         internal const val ACTION_GO_TODAY = "com.timeleaf.widget.month.TODAY"
         internal const val ACTION_SELECT_DATE = "com.timeleaf.widget.month.SELECT_DATE"
+        internal const val ACTION_TOGGLE_TASKS = "com.timeleaf.widget.month.TOGGLE_TASKS"
 
         internal const val EXTRA_SELECTED_EPOCH_DAY = "selected_epoch_day"
         internal const val EXTRA_MONTH_OFFSET = "month_offset"
@@ -176,6 +182,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
         private const val REQUEST_BASE_TODAY = 0x4D30
         private const val REQUEST_BASE_ADD = 0x4D50
         private const val REQUEST_BASE_MONTH_TITLE = 0x4D60
+        private const val REQUEST_BASE_TASKS = 0x4D70
         private const val REQUEST_BASE_DAY_CLICK = 0x4E00
 
         suspend fun refreshAll(context: Context, fetch: Boolean = true) {
@@ -274,24 +281,21 @@ class MonthCalendarWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_month_selected_date,
                 model.selectedDate.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.getDefault())))
             val snapshot = model.snapshot
-            val content = MonthWidgetPrefs.getContent(context, appWidgetId)
             val emptyMessage = when {
                 !SessionStore.hasSession(context) -> R.string.widget_sign_in
                 snapshot == null -> R.string.widget_sync_pending
-                !content.includesTasks && snapshot.selectedPeople.isEmpty() && snapshot.selectedCalendars.orEmpty().isEmpty() -> R.string.widget_choose_people
-                content == MonthWidgetContent.TASKS -> R.string.widget_month_no_tasks
-                content == MonthWidgetContent.BOTH -> R.string.widget_month_no_items
+                snapshot.selectedPeople.isEmpty() && snapshot.selectedCalendars.orEmpty().isEmpty() -> R.string.widget_choose_people
+                model.showTasks -> R.string.widget_month_no_items
                 else -> R.string.widget_month_no_events
             }
             views.setTextViewText(R.id.widget_month_empty, context.getString(emptyMessage))
+            // Button (rather than CheckBox) is supported by RemoteViews before Android 12 too.
+            views.setTextViewText(R.id.widget_month_tasks, if (model.showTasks) "☑" else "☐")
+            views.setContentDescription(R.id.widget_month_tasks, context.getString(
+                if (model.showTasks) R.string.widget_tasks_shown else R.string.widget_tasks_hidden))
             val people = snapshot?.people.orEmpty().map { it.name } + snapshot?.calendarNames.orEmpty()
-            val contentLabel = context.getString(when (content) {
-                MonthWidgetContent.EVENTS -> R.string.widget_content_events
-                MonthWidgetContent.TASKS -> R.string.widget_content_tasks
-                MonthWidgetContent.BOTH -> R.string.widget_content_both
-            })
-            val selectionLabel = if (people.isEmpty() && content.includesTasks) context.getString(R.string.widget_all_tasks)
-                else if (people.isEmpty()) context.getString(R.string.widget_choose_people)
+            val contentLabel = context.getString(if (model.showTasks) R.string.widget_content_both else R.string.widget_content_events)
+            val selectionLabel = if (people.isEmpty()) context.getString(R.string.widget_choose_people)
                 else people.take(2).joinToString(" · ") + if (people.size > 2) " +${people.size - 2}" else ""
             views.setTextViewText(R.id.widget_month_people, "$contentLabel · $selectionLabel")
             views.setContentDescription(R.id.widget_month_people,
@@ -302,7 +306,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
             } ?: "")
             views.setViewVisibility(R.id.widget_month_sync, if (height < 380) android.view.View.GONE else android.view.View.VISIBLE)
             val hasSpans = model.occurrences.any { eventSpansDays(it.start, it.end, it.calendarZone(model.zone)) }
-            val gridHeight = if (Build.VERSION.SDK_INT < 31) 144f
+            val gridHeight = if (height < 380) 132f
+                else if (Build.VERSION.SDK_INT < 31) 144f
                 else if (hasSpans) (if (height >= 480) 264f else (height * 0.4f).coerceIn(144f, 216f))
                 else (height * 0.32f).coerceIn(144f, 216f)
             if (Build.VERSION.SDK_INT >= 31) {
@@ -341,6 +346,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
         }
 
         private fun bindHeaderActions(context: Context, views: RemoteViews, appWidgetId: Int, selectedDate: LocalDate) {
+            views.setOnClickPendingIntent(R.id.widget_month_tasks,
+                widgetBroadcastPendingIntent(context, appWidgetId, ACTION_TOGGLE_TASKS, REQUEST_BASE_TASKS))
             views.setOnClickPendingIntent(
                 R.id.widget_month_prev,
                 widgetBroadcastPendingIntent(context, appWidgetId, ACTION_PREV_MONTH, REQUEST_BASE_PREV),
@@ -572,10 +579,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
             val subtitle = event.people.ifBlank { if (event.pending) "Offen" else "" }
             row.setTextViewText(R.id.widget_event_people, subtitle)
             row.setViewVisibility(R.id.widget_event_people, if (subtitle.isBlank()) android.view.View.GONE else android.view.View.VISIBLE)
-            val uri = if (event.isTask) Uri.parse("timeleaf://tasks")
-                else if (event.busy) Uri.parse("timeleaf://calendar?date=$date")
-                else Uri.Builder().scheme("timeleaf").authority("event").appendPath(event.id).appendQueryParameter("details", "true").build()
-            row.setOnClickFillInIntent(R.id.widget_event_root, Intent(Intent.ACTION_VIEW, uri))
+            row.setOnClickFillInIntent(R.id.widget_event_root, Intent(Intent.ACTION_VIEW, event.deepLink(date)))
             return row
         }
 
@@ -630,8 +634,25 @@ internal object MonthWidgetPrefs {
     private fun contentKey(widgetId: Int) = "content_$widgetId"
 
     fun getContent(context: Context, widgetId: Int): MonthWidgetContent =
-        MonthWidgetContent.entries.firstOrNull { it.name == prefs(context).getString(contentKey(widgetId), null) }
-            ?: MonthWidgetContent.EVENTS
+        if (getShowTasks(context, widgetId)) MonthWidgetContent.BOTH else MonthWidgetContent.EVENTS
+
+    private fun tasksKey(widgetId: Int) = "show_tasks_$widgetId"
+
+    fun getShowTasks(context: Context, widgetId: Int): Boolean =
+        prefs(context).getBoolean(tasksKey(widgetId),
+            prefs(context).getString(contentKey(widgetId), null) in setOf("TASKS", "BOTH"))
+
+    fun toggleTasks(context: Context, widgetId: Int) {
+        // Same lock order as sync/render. Invalidate old generations without clearing data.
+        synchronized(MonthWidgetStore) {
+            synchronized(this) {
+                prefs(context).edit()
+                    .putBoolean(tasksKey(widgetId), !getShowTasks(context, widgetId))
+                    .putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
+                    .commit()
+            }
+        }
+    }
 
     fun getPeople(context: Context, widgetId: Int): Set<String>? =
         prefs(context).getStringSet(peopleKey(widgetId), null)?.toSet()
@@ -650,7 +671,7 @@ internal object MonthWidgetPrefs {
                 preferences.edit()
                     .putStringSet(peopleKey(widgetId), people.toSet())
                     .apply { if (calendars != null) putStringSet(calendarsKey(widgetId), calendars.toSet()) }
-                    .apply { if (content != null) putString(contentKey(widgetId), content.name) }
+                    .apply { if (content != null) putBoolean(tasksKey(widgetId), content.includesTasks) }
                     .putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
                     .remove(cacheMonthOffsetKey(widgetId))
                     .remove(cachePayloadKey(widgetId))
@@ -747,19 +768,25 @@ internal object MonthWidgetPrefs {
     }
 
     fun clear(context: Context, widgetId: Int) {
-        prefs(context).edit()
-            .remove(contentKey(widgetId))
-            .remove(peopleKey(widgetId))
-            .remove(calendarsKey(widgetId))
-            .remove(monthOffsetKey(widgetId))
-            .remove(selectedEpochDayKey(widgetId))
-            .remove(selectionVersionKey(widgetId))
-            .remove(displayMonthOffsetKey(widgetId))
-            .remove(displayEpochDayKey(widgetId))
-            .remove(cacheMonthOffsetKey(widgetId))
-            .remove(cachePayloadKey(widgetId))
-            .remove(cacheWrittenAtKey(widgetId))
-            .apply()
+        synchronized(MonthWidgetStore) {
+            synchronized(this) {
+                prefs(context).edit()
+                    .remove(contentKey(widgetId))
+                    .remove(tasksKey(widgetId))
+                    .remove(peopleKey(widgetId))
+                    .remove(calendarsKey(widgetId))
+                    .remove(monthOffsetKey(widgetId))
+                    .remove(selectedEpochDayKey(widgetId))
+                    // Monotonic tombstone: recreation cannot admit a pre-deletion render.
+                    .putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
+                    .remove(displayMonthOffsetKey(widgetId))
+                    .remove(displayEpochDayKey(widgetId))
+                    .remove(cacheMonthOffsetKey(widgetId))
+                    .remove(cachePayloadKey(widgetId))
+                    .remove(cacheWrittenAtKey(widgetId))
+                    .commit()
+            }
+        }
     }
 
     fun clearCache(context: Context, widgetId: Int) {
@@ -792,17 +819,12 @@ internal object MonthWidgetDataSource {
         val gridStart = currentMonth.minusDays((currentMonth.dayOfWeek.value - 1).toLong())
 
         val snapshot = MonthWidgetStore.read(context, appWidgetId, currentMonth, zone)
-        val content = MonthWidgetPrefs.getContent(context, appWidgetId)
-        val events = (if (content.includesEvents) snapshot?.entries.orEmpty() else emptyList()).map { entry ->
+        val showTasks = MonthWidgetPrefs.getShowTasks(context, appWidgetId)
+        val occurrences = snapshot?.entries.orEmpty().filter { showTasks || !it.task }.map { entry ->
             WidgetOccurrence(entry.id, entry.title, Instant.parse(entry.start), Instant.parse(entry.end),
-                entry.allDay, entry.color ?: "#777777", entry.busy, entry.people, entry.pending, pinned = entry.pinned)
+                entry.allDay, entry.color ?: "#777777", entry.busy, entry.people, entry.pending,
+                isTask = entry.task, pinned = entry.pinned)
         }
-        val tasks = if (content.includesTasks && snapshot != null) {
-            val selectedPersonIds = snapshot.selectedPeople.toSet()
-            projectMonthWidgetTasks(context.widgetDeps().taskRepository().getAllTasks().first(),
-                selectedPersonIds.takeIf { snapshot.selectedPeople.isNotEmpty() }, gridStart, zone)
-        } else emptyList()
-        val occurrences = events + tasks
 
         val weeks = (0..5).flatMap { week ->
             (0..6).map { day -> gridStart.plusDays((week * 7 + day).toLong()) }
@@ -849,6 +871,7 @@ internal object MonthWidgetDataSource {
             snapshot = snapshot,
             zone = zone,
             monthDensity = preferences.monthDensity,
+            showTasks = showTasks,
         )
     }
 
@@ -889,6 +912,7 @@ internal data class MonthWidgetModel(
     val snapshot: MonthWidgetSnapshot?,
     val zone: ZoneId = ZoneId.systemDefault(),
     val monthDensity: MonthDensity = MonthDensity.STANDARD,
+    val showTasks: Boolean = false,
 )
 
 internal data class WidgetDayCell(
@@ -961,6 +985,13 @@ internal data class WidgetDayEvent(
     val pending: Boolean,
     val isTask: Boolean = false,
 )
+
+internal fun WidgetDayEvent.deepLink(date: LocalDate): Uri = when {
+    busy -> Uri.parse("timeleaf://calendar?date=$date")
+    isTask -> Uri.Builder().scheme("timeleaf").authority("task").appendPath(id).build()
+    else -> Uri.Builder().scheme("timeleaf").authority("event").appendPath(id)
+        .appendQueryParameter("details", "true").build()
+}
 
 private const val WIDGET_ACTION_TAG = "MonthCalendarWidgetAction"
 

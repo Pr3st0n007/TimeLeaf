@@ -38,6 +38,7 @@ import java.time.format.DateTimeFormatter
 fun TaskBoardScreen(
     navController: NavController,
     viewModel: TaskListViewModel = hiltViewModel(),
+    openTaskId: String? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -47,6 +48,24 @@ fun TaskBoardScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<Task?>(null) }
+    var openedTask by remember(openTaskId) { mutableStateOf(false) }
+
+    LaunchedEffect(openTaskId) {
+        if (openTaskId != null) {
+            // A widget may link to an in-progress task, outside the board's default open filter.
+            viewModel.setFilter(emptySet())
+            viewModel.setQuery("")
+        }
+    }
+    LaunchedEffect(openTaskId, uiState.tasks) {
+        if (!openedTask && openTaskId != null) {
+            uiState.tasks.firstOrNull { it.id == openTaskId }?.let {
+                editingTask = it
+                showEditor = true
+                openedTask = true
+            }
+        }
+    }
 
     Scaffold(
         topBar = {

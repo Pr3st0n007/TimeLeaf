@@ -4,13 +4,11 @@ import com.google.gson.Gson
 import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.PersonDto
-import com.timeleaf.domain.model.Task
-import com.timeleaf.domain.model.TaskPriority
-import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.data.preferences.MonthDensity
 import com.timeleaf.ui.calendar.chipMetrics
 import com.timeleaf.ui.calendar.monthVisibleCount
 import com.timeleaf.ui.calendar.widgetSpanMetrics
+import com.timeleaf.data.network.TaskDto
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.*
@@ -51,6 +49,42 @@ class MonthWidgetDataTest {
         Gson().fromJson("""{"id":"event","calendar_id":"calendar","title":"Private title",
             "start_at":"$start","end_at":"2026-10-17T11:00:00Z","visibility":"$visibility",
             "status":"confirmed","label_color":"#ff0000","response_status":"pending"}""", EventDto::class.java)
+
+    @Test
+    fun `task projection follows widget assignments or calendars and calendar status semantics`() {
+        val task = Gson().fromJson("""{"id":"task","calendar_id":"other","created_by":"self",
+            "assigned_to":"child","title":"Homework","due_date":"2026-10-17T00:00:00Z",
+            "status":"open","priority":"medium","version":1,
+            "created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}""", TaskDto::class.java)
+        val gridStart = LocalDate.parse("2026-09-28")
+        val zone = ZoneId.of("Europe/Berlin")
+        val tasks = listOf(task, task, task.copy(id = "in-progress", status = "in_progress"),
+            task.copy(id = "calendar-task", assigned_to = null, calendar_id = "chosen"),
+            task.copy(id = "unassigned-authored", assigned_to = null),
+            task.copy(id = "other-person", assigned_to = "stranger"),
+            task.copy(id = "done", status = "done"), task.copy(id = "cancelled", status = "cancelled"),
+            task.copy(id = "deleted", deleted_at = "2026-10-17T00:00:00Z"),
+            task.copy(id = "undated", due_date = null), task.copy(id = "invalid", due_date = "bad"),
+            task.copy(id = "before", due_date = gridStart.minusDays(1).toString()),
+            task.copy(id = "after", due_date = gridStart.plusDays(42).toString()))
+        val entries = projectMonthWidgetTasks(tasks, setOf("child"), setOf("chosen"), gridStart, zone)
+        assertEquals(listOf("task", "in-progress", "calendar-task"), entries.map { it.id })
+        assertTrue(entries.all { it.task && it.allDay && !it.busy && !it.pending })
+        assertEquals("2026-10-16T22:00:00Z", entries.first().start)
+        assertEquals("2026-10-17T22:00:00Z", entries.first().end)
+        assertTrue(projectMonthWidgetTasks(tasks, emptySet(), emptySet(), gridStart, zone).isEmpty())
+        val boundaries = projectMonthWidgetTasks(listOf(task.copy(due_date = gridStart.toString()),
+            task.copy(due_date = gridStart.plusDays(41).toString())), setOf("child"), emptySet(), gridStart, zone)
+        assertEquals(2, boundaries.size)
+    }
+
+    @Test
+    fun `old snapshot entries remain events when task discriminator is absent`() {
+        val old = Gson().fromJson("""{"id":"event","title":"Event","start":"2026-10-17T10:00:00Z",
+            "end":"2026-10-17T11:00:00Z","allDay":false,"busy":false,"people":"","pending":false}""",
+            MonthWidgetEntry::class.java)
+        assertFalse(old.task)
+    }
 
     @Test
     fun `busy projection cannot expose title color names or invitation status`() {
@@ -96,30 +130,17 @@ class MonthWidgetDataTest {
     }
 
     @Test
-    fun `task projection respects dates status and any selected person`() {
+    fun `task projection matches any assignee and treats an explicit empty roster as unassigned`() {
         val day = LocalDate.of(2026, 10, 17)
         val zone = ZoneId.of("Europe/Berlin")
-        val personal = Task("personal", "personal-calendar", "account", null, emptyList(), "Personal task", null,
-            TaskPriority.MEDIUM, day, TaskStatus.OPEN, 1)
-        val tasks = listOf(
-            personal,
-            personal.copy(id = "assigned", createdBy = "other", assignedTo = "account", assigneeIds = listOf("account")),
-            personal.copy(id = "multi", createdBy = "other", assignedTo = "account", assigneeIds = listOf("account", "other")),
-            personal.copy(id = "other-assignee", createdBy = "other", assignedTo = "other", assigneeIds = listOf("other")),
-            personal.copy(id = "calendar", createdBy = "other", calendarId = "family"),
-            personal.copy(id = "unselected", createdBy = "other", calendarId = "work"),
-            personal.copy(id = "done", status = TaskStatus.DONE),
-            personal.copy(id = "cancelled", status = TaskStatus.CANCELLED),
-            personal.copy(id = "undated", dueDate = null),
-            personal.copy(id = "outside", dueDate = day.plusDays(42)),
-        )
-        val result = projectMonthWidgetTasks(tasks, setOf("account"), day, zone)
-        assertEquals(listOf("assigned", "multi"), result.map { it.id })
-        assertTrue(result.all { it.isTask && it.allDay && !it.busy })
-        assertEquals(day.atStartOfDay(zone).toInstant(), result.first().start)
-        assertEquals(day.plusDays(1).atStartOfDay(zone).toInstant(), result.first().end)
-        assertTrue(projectMonthWidgetTasks(tasks, emptySet(), day, zone).isEmpty())
-        assertEquals(listOf("personal", "assigned", "multi", "other-assignee", "calendar", "unselected"),
-            projectMonthWidgetTasks(tasks, null, day, zone).map { it.id })
+        val task = Gson().fromJson("""{"id":"multi","calendar_id":"other","created_by":"account",
+            "assigned_to":"stranger","assignee_ids":["stranger","child"],
+            "title":"Shared task","due_date":"$day","status":"open","priority":"medium",
+            "created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}""", TaskDto::class.java)
+        val result = projectMonthWidgetTasks(listOf(task,
+            task.copy(id = "cleared", assigned_to = "child", assignee_ids = emptyList())),
+            setOf("child"), emptySet(), day, zone)
+        assertEquals(listOf("multi"), result.map { it.id })
+        assertEquals(day.atStartOfDay(zone).toInstant().toString(), result.single().start)
     }
 }

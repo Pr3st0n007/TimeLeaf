@@ -209,6 +209,12 @@ class MainActivity : FragmentActivity() {
 
                 // Deep link routes
                 composable(
+                    "task/{taskId}",
+                    arguments = listOf(navArgument("taskId") { type = NavType.StringType }),
+                ) { backStackEntry ->
+                    TaskBoardScreen(navController, openTaskId = backStackEntry.arguments?.getString("taskId"))
+                }
+                composable(
                     "calendar?date={date}&create={create}",
                     arguments = listOf(
                         navArgument("date") { type = NavType.StringType; nullable = true },
@@ -283,6 +289,11 @@ class MainActivity : FragmentActivity() {
                     navController.navigate("calendar?date=$safeDate&create=$create")
                 } else {
                     navController.navigate(Screen.Calendar.route)
+                }
+            }
+            "task" -> {
+                uri.pathSegments.firstOrNull()?.takeIf(::isSafeEventId)?.let { taskId ->
+                    navController.navigate("task/$taskId")
                 }
             }
             "event" -> {

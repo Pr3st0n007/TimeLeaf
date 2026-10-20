@@ -47,6 +47,9 @@
     <string name="widget_previous_month">Vorheriger Monat</string>
     <string name="widget_next_month">Nächster Monat</string>
     <string name="widget_add_event">Termin erstellen</string>
+    <string name="widget_tasks_hidden">Aufgaben ausgeblendet. Aufgaben anzeigen</string>
+    <string name="widget_tasks_shown">Aufgaben sichtbar. Aufgaben ausblenden</string>
+    <string name="widget_task_due">Aufgabe</string>
     <string name="widget_choose_people">Personen auswählen</string>
     <string name="widget_all_tasks">Alle Aufgaben</string>
     <string name="widget_people_title">Personen für dieses Widget</string>
