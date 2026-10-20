@@ -10,7 +10,12 @@ const people = [
   { id: managedId, user_id: null, display_name: 'Sam' },
 ];
 
-async function mockCalendar(page: Page, mode: 'creator' | 'all' | 'none') {
+async function mockCalendar(
+  page: Page,
+  mode: 'creator' | 'all' | 'none',
+  includeTaskFixtures = false,
+  includeNoAttendeeEvent = false,
+) {
   const user = {
     id: ownerId, username: 'assignment-fixture', display_name: 'Alex', timezone: 'UTC', language: 'en',
     default_event_calendar_id: calendarId, default_task_calendar_id: calendarId,
@@ -26,7 +31,28 @@ async function mockCalendar(page: Page, mode: 'creator' | 'all' | 'none') {
       data = { ...payload, id: '55555555-5555-4555-8555-555555555555', version: 1 };
     } else if (path.includes('/auth/')) data = { user, access_token: 'assignment-fixture-only', expires_in: 900 };
     else if (path.endsWith('/me')) data = user;
-    else if (path.endsWith('/calendars')) data = [{
+    else if (path === '/api/v1/tasks' && includeTaskFixtures) {
+      const today = new Date().toISOString().slice(0, 10);
+      data = [
+        { id: '77777777-7777-4777-8777-777777777777', calendar_id: calendarId, assigned_to: ownerId, assignee_ids: [ownerId], title: 'Alex task', due_date: today, status: 'open' },
+        { id: '88888888-8888-4888-8888-888888888888', calendar_id: calendarId, assigned_to: managedId, assignee_ids: [managedId], title: 'Sam task', due_date: today, status: 'open' },
+        { id: '99999999-9999-4999-8999-999999999999', calendar_id: calendarId, assigned_to: null, assignee_ids: [], title: 'Unassigned task', due_date: today, status: 'open' },
+      ];
+    } else if (path === '/api/v1/events' && includeNoAttendeeEvent) {
+      const start = new Date();
+      data = [{
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        calendar_id: calendarId,
+        title: 'No-attendee event',
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 60 * 60 * 1000).toISOString(),
+        all_day: false,
+        status: 'confirmed',
+        version: 1,
+        visibility: 'full',
+        can_edit: true,
+      }];
+    } else if (path.endsWith('/calendars')) data = [{
       id: calendarId, group_id: groupId, name: 'Family', color: '#2E6F40', role: 'owner',
       default_event_assignment: mode, default_task_assignment: mode,
     }, {
@@ -93,6 +119,44 @@ for (const width of [1440, 390]) {
       await expect(dialog).toBeHidden();
     });
   }
+  test(`event can be created without participants at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const saved = await mockCalendar(page, 'creator');
+    await page.goto('/calendar');
+    await page.getByRole('button', { name: '+ New Event', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    const participants = dialog.getByRole('group', { name: 'Participants', exact: true });
+    await expect(participants.getByRole('checkbox', { name: 'Alex', exact: true })).toBeChecked();
+    await participants.getByRole('checkbox', { name: 'Alex', exact: true }).uncheck();
+    await dialog.getByRole('textbox', { name: 'Event title' }).fill('Focus time');
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0]).toMatchObject({ participant_ids: [], attendee_group_id: null });
+  });
+  test(`calendar shows attendee-free events unless filtered by people at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await mockCalendar(page, 'creator', false, true);
+    await page.goto('/calendar');
+    await expect(page.getByText('No-attendee event')).toBeVisible();
+
+    await page.getByRole('checkbox', { name: 'Alex', exact: true }).check();
+
+    await expect(page.getByText('No-attendee event')).toBeHidden();
+  });
+  test(`calendar people filter limits task chips to selected assignees at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await mockCalendar(page, 'creator', true);
+    await page.goto('/calendar');
+    await expect(page.getByText('Alex task')).toBeVisible();
+    await expect(page.getByText('Sam task')).toBeVisible();
+    await expect(page.getByText('Unassigned task')).toBeVisible();
+
+    await page.getByRole('checkbox', { name: 'Alex', exact: true }).check();
+
+    await expect(page.getByText('Alex task')).toBeVisible();
+    await expect(page.getByText('Sam task')).toBeHidden();
+    await expect(page.getByText('Unassigned task')).toBeHidden();
+  });
   for (const kind of ['task', 'event'] as const) {
     test(`${kind} selection is unavailable when the roster fails at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1000 });

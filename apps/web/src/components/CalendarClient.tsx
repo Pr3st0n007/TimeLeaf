@@ -116,7 +116,7 @@ export function CalendarClient() {
   const pendingEventMutation = useRef<PendingEventMutation | null>(null);
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [selectedPeople, setSelectedPeople] = useState<string[]>(user ? [user.id] : []);
+  const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
   const [peopleMatch, setPeopleMatch] = useState<'any' | 'all'>('any');
   const peopleQuery = useQuery({
     queryKey: ['people'],
@@ -192,6 +192,9 @@ export function CalendarClient() {
   const taskChips = (tasksRes?.data ?? [])
     .filter((t) => t.due_date && t.status !== 'done' && t.status !== 'cancelled')
     .filter((t) => !t.calendar_id || isCalendarVisible(t.calendar_id))
+    .filter((t) => selectedPeople.length === 0 || (t.assignee_ids?.length
+      ? t.assignee_ids
+      : t.assigned_to ? [t.assigned_to] : []).some((id) => selectedPeople.includes(id)))
     .map((t) => ({
       id: `task_${taskOccurrenceKey(t)}`,
       title: `☑ ${t.title}`,

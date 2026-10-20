@@ -186,6 +186,57 @@ describe('Events', () => {
     expect(JSON.parse(get.body).data.title).toBe('Team Meeting');
   });
 
+  it('creates attendee-free events on their calendar but excludes them from attendee filters', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `****** };
+    const calendarId = await createCalendar(token, 'Work');
+    const start = '2025-06-01T10:00:00Z';
+    const end = '2025-06-01T11:00:00Z';
+
+    const create = await app.inject({
+      method: 'POST',
+      url: '/api/v1/events',
+      headers,
+      payload: {
+        calendar_id: calendarId,
+        title: 'Focus time',
+        start_at: start,
+        end_at: end,
+        participant_ids: [],
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    const eventId = create.json().data.id;
+
+    const attendees = await app.inject({
+      method: 'GET',
+      url: `/api/v1/events/${eventId}/attendees`,
+      headers,
+    });
+    expect(attendees.statusCode).toBe(200);
+    expect(attendees.json().data).toEqual([]);
+
+    const calendarEvents = await app.inject({
+      method: 'GET',
+      url: `/api/v1/events?calendar_id=${calendarId}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+      headers,
+    });
+    expect(calendarEvents.statusCode).toBe(200);
+    expect(calendarEvents.json().data.map((event: { id: string }) => event.id)).toContain(eventId);
+
+    const people = await app.inject({ method: 'GET', url: '/api/v1/people', headers });
+    const creatorPerson = people.json().data.find((person: { user_id: string }) => person.user_id === user.id);
+    expect(creatorPerson).toBeDefined();
+    const filteredEvents = await app.inject({
+      method: 'GET',
+      url: `/api/v1/events/people?person_ids=${creatorPerson.id}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&match=any`,
+      headers,
+    });
+    expect(filteredEvents.statusCode).toBe(200);
+    expect(filteredEvents.json().data.map((event: { id: string }) => event.id)).not.toContain(eventId);
+  });
+
   it('returns 409 on version conflict', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);
