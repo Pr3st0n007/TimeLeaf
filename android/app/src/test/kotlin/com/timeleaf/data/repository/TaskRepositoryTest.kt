@@ -333,4 +333,40 @@ class TaskRepositoryTest {
         assertTrue(Mockito.mockingDetails(dao).invocations.none { it.method.name == "delete" })
     }
 
+    @Test
+    fun `series delete refresh removes cached detached segments`() = runTest {
+        val dao = Mockito.mock(TaskDao::class.java)
+        val root = taskDto().copy(parent_task_id = null, recurrence_series_id = "series").toEntity().copy(
+            id = "root-task",
+            recurrenceSeriesId = "series",
+            isDeleted = true,
+            isDirty = true,
+        )
+        val detached = root.copy(
+            id = "detached-segment",
+            isDeleted = false,
+            isDirty = false,
+        )
+        Mockito.`when`(dao.getDirtyTasks()).thenReturn(listOf(root))
+        Mockito.`when`(dao.getActiveTasks()).thenReturn(listOf(detached))
+        val api = Mockito.mock(TimeLeafApi::class.java) { invocation ->
+            when (invocation.method.name) {
+                "deleteTask" -> com.timeleaf.data.network.ApiResponse<Map<String, String>>(emptyMap(), null)
+                "getTasks" -> com.timeleaf.data.network.ApiResponse<List<TaskDto>>(emptyList(), null)
+                else -> Mockito.RETURNS_DEFAULTS.answer(invocation)
+            }
+        }
+        val queue = MutationQueue(
+            api, Mockito.mock(com.timeleaf.data.db.dao.EventDao::class.java), dao,
+            Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.CalendarDao::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictEventBus::class.java),
+        )
+
+        queue.enqueueTaskDelete(root.id)
+
+        Mockito.verify(dao).delete(detached.id)
+    }
+
 }
