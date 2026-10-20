@@ -19,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** A compact title row that can grow for wrapped titles and larger accessibility text. */
@@ -43,7 +45,7 @@ internal fun CompactTopAppBar(
                 .padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.weight(1f)) {
+            Box(Modifier.weight(1f).semantics { heading() }) {
                 ProvideTextStyle(MaterialTheme.typography.titleLarge, content = title)
             }
             CompositionLocalProvider(

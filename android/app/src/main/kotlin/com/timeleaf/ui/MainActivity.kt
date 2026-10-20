@@ -72,6 +72,20 @@ sealed class Screen(val route: String) {
 /** Builds a concrete navigation destination for the event-detail screen (T-D1/T-D2). */
 internal fun eventDetailRoute(eventId: String): String = "event_detail/$eventId"
 
+private val compactHeaderRoutes = setOf(
+    Screen.Tasks.route,
+    Screen.Keep.route,
+    Screen.Notifications.route,
+    Screen.Settings.route,
+)
+
+internal fun Modifier.appContentModifier(
+    innerPadding: PaddingValues,
+    currentRoute: String?,
+): Modifier = padding(innerPadding).then(
+    if (currentRoute in compactHeaderRoutes) consumeWindowInsets(innerPadding) else Modifier,
+)
+
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
@@ -144,9 +158,6 @@ class MainActivity : FragmentActivity() {
 
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
-        val hasCompactHeader = currentRoute in listOf(
-            Screen.Tasks.route, Screen.Keep.route, Screen.Notifications.route, Screen.Settings.route,
-        )
         val showBottomBar = currentRoute !in listOf(
             Screen.Splash.route, Screen.Login.route, Screen.Register.route,
         ) && !WindowInsets.isImeVisible
@@ -173,10 +184,7 @@ class MainActivity : FragmentActivity() {
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
-                modifier = Modifier.padding(innerPadding).then(
-                    // These headers must not reapply system insets already handled by this Scaffold.
-                    if (hasCompactHeader) Modifier.consumeWindowInsets(innerPadding) else Modifier,
-                ),
+                modifier = Modifier.appContentModifier(innerPadding, currentRoute),
             ) {
                 composable(Screen.Splash.route) { SplashScreen(navController) }
                 composable(Screen.Login.route) { LoginScreen(navController) }

@@ -8,7 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -101,6 +100,7 @@ import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.BottomNavigationBar
 import com.timeleaf.ui.Screen
+import com.timeleaf.ui.appContentModifier
 import com.timeleaf.ui.shared.CompactTopAppBar
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.MonthView
@@ -218,7 +218,7 @@ class DesignRenderingTest {
                 NavHost(
                     navController = rememberNavController(),
                     startDestination = "headers",
-                    modifier = Modifier.padding(outerPadding).consumeWindowInsets(outerPadding),
+                    modifier = Modifier.appContentModifier(outerPadding, routes[selected]),
                 ) {
                     composable("headers") {
                         Scaffold(
@@ -270,6 +270,7 @@ class DesignRenderingTest {
             val header = compose.onNodeWithTag("compact-header").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val title = compose.onNodeWithTag("header-title").assertIsDisplayed()
             val titleBounds = title.fetchSemanticsNode().boundsInRoot
+            compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit)).assertExists()
             val layouts = mutableListOf<TextLayoutResult>()
             title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertTrue("Title must not clip at $width dp / font $fontScale", layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
