@@ -461,7 +461,7 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
         occurrenceDueDate: String?,
         changes: Map<String, @JvmSuppressWildcards Any?>,
     ): ApiResponse<TaskDto> = unsupported()
-    override suspend fun deleteTask(id: String): ApiResponse<Map<String, String>> = unsupported()
+    override suspend fun deleteTask(id: String, scope: String, occurrenceDueDate: String?, version: Int?): ApiResponse<Map<String, String>> = unsupported()
     override suspend fun getSubtasks(taskId: String): ApiResponse<com.timeleaf.data.network.SubtasksResponse> = unsupported()
     override suspend fun createSubtask(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<com.timeleaf.data.network.SubtaskDto> = unsupported()
     override suspend fun updateSubtask(taskId: String, subId: String, body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<com.timeleaf.data.network.SubtaskDto> = unsupported()

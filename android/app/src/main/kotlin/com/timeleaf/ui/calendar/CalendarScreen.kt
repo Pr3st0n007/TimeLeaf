@@ -46,6 +46,7 @@ import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.Task
+import com.timeleaf.util.expandTaskOccurrences
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.eventDetailRoute
 import com.timeleaf.ui.tasks.TaskEditorDialog
@@ -591,14 +592,14 @@ fun CalendarScreen(
                         calendarId = calendarId,
                         recurrenceRule = recurrenceRule,
                         editScope = editScope,
-                        occurrenceDueDate = task.dueDate?.toString(),
+                        occurrenceDueDate = task.occurrenceDueDate ?: task.dueDate?.toString(),
                     )
                     deps.syncRepository().pullTasks()
                 }
                 editingTask = null
             },
-            onDelete = {
-                scope.launch(Dispatchers.IO) { deps.taskRepository().deleteTask(task.id) }
+            onDelete = { deleteScope ->
+                scope.launch(Dispatchers.IO) { deps.taskRepository().deleteTask(task.id, deleteScope, task.occurrenceDueDate ?: task.dueDate?.toString()) }
                 editingTask = null
             },
         )
@@ -617,7 +618,7 @@ internal fun calendarTasks(
     if (!showTasks) return emptyList()
     val startDate = windowStart.atZone(zone).toLocalDate()
     val endDateExclusive = windowEnd.atZone(zone).toLocalDate()
-    return tasks.filter { task ->
+    return expandTaskOccurrences(tasks, startDate, endDateExclusive.minusDays(1)).filter { task ->
         val dueDate = task.dueDate
         dueDate != null &&
             dueDate >= startDate &&
@@ -1149,7 +1150,7 @@ private fun DayEventsSheet(
                             onEdit = if (event.canEdit) ({ onEditEvent(event) }) else null,
                         )
                     }
-                    items(tasks, key = { "task-${it.id}" }) { task ->
+                    items(tasks, key = { "task-${it.id}-${it.occurrenceDueDate ?: it.dueDate}" }) { task ->
                         CalendarTaskCard(task = task, onClick = { onTaskClick(task) })
                     }
                 }
@@ -1249,7 +1250,7 @@ fun DayView(
                     onEdit = if (event.canEdit) onEditEvent?.let { edit -> { edit(event) } } else null,
                 )
             }
-            items(dayTasks, key = { "task-${it.id}" }) { task ->
+            items(dayTasks, key = { "task-${it.id}-${it.occurrenceDueDate ?: it.dueDate}" }) { task ->
                 CalendarTaskCard(task = task, onClick = { onTaskClick(task) })
             }
         }

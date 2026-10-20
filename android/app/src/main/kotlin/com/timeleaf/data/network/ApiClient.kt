@@ -148,6 +148,10 @@ data class TaskDto(
     val parent_task_id: String? = null,
     val reminder_offsets: List<Int>? = null,
     val next_task: TaskDto? = null,
+    val recurrence_series_id: String? = null,
+    val occurrence_due_date: String? = null,
+    val recurrence_exceptions: List<String>? = null,
+
     val assignee_group_id: String? = null,
 )
 
@@ -586,7 +590,12 @@ interface TimeLeafApi {
     ): ApiResponse<Map<String, String>>
 
     @DELETE("api/v1/tasks/{id}")
-    suspend fun deleteTask(@Path("id") id: String): ApiResponse<Map<String, String>>
+    suspend fun deleteTask(
+        @Path("id") id: String,
+        @Query("scope") scope: String = "all",
+        @Query("occurrence_due_date") occurrenceDueDate: String? = null,
+        @Query("version") version: Int? = null,
+    ): ApiResponse<Map<String, String>>
 
     @GET("api/v1/sync/changes?event_snapshot=true")
     suspend fun getChanges(@Query("updated_after") updatedAfter: String): ApiResponse<SyncChanges>

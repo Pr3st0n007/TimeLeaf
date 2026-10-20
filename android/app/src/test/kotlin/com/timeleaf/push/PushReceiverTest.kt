@@ -114,7 +114,7 @@ private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
         occurrenceDueDate: String?,
         changes: Map<String, @JvmSuppressWildcards Any?>,
     ) = error("nyi")
-    override suspend fun deleteTask(id: String) = error("nyi")
+    override suspend fun deleteTask(id: String, scope: String, occurrenceDueDate: String?, version: Int?) = error("nyi")
     override suspend fun getSubtasks(taskId: String) = error("nyi")
     override suspend fun createSubtask(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("nyi")
     override suspend fun updateSubtask(taskId: String, subId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("nyi")

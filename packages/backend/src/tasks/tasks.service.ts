@@ -16,19 +16,53 @@ export function nextTaskOccurrence(
   dueDate: string,
   until: Date | null,
   occurrenceDate: string,
-  now: Date = new Date(),
+  _now: Date = new Date(),
   exceptions: Date[] = [],
 ): { dueDate: string; rule: string } | null {
   const rule = parseRuleWithDtstart(ruleString, new Date(dueDate));
-  const cutoff = new Date(Math.max(
-    new Date(now.toISOString().slice(0, 10)).getTime(),
-    new Date(occurrenceDate).getTime(),
-  ));
+  const cutoff = new Date(occurrenceDate);
   const excluded = new Set(exceptions.map((exception) => new Date(exception).getTime()));
   let next = rule.after(cutoff, false);
   while (next && excluded.has(next.getTime())) next = rule.after(next, false);
   if (!next || (until && next > until)) return null;
   return { dueDate: next.toISOString().slice(0, 10), rule: rule.toString() };
+}
+
+// Compare original schedule positions, not the editable displayed dates of overrides.
+export function firstUnfinishedOccurrence(tasks: repo.DbTask[]): { id: string; date: string } | null {
+  const candidates: { id: string; date: string }[] = [];
+  for (const task of tasks) {
+    if (task.status === 'done' || task.status === 'cancelled' || !task.due_date) continue;
+    let date = task.occurrence_due_date ?? task.due_date;
+    if (task.recurrence_rule) {
+      const rule = parseRuleWithDtstart(task.recurrence_rule, new Date(task.due_date));
+      const excluded = new Set((task.recurrence_exceptions ?? []).map((d) => new Date(d).toISOString().slice(0, 10)));
+      let first = rule.after(new Date(task.due_date), true);
+      while (first && excluded.has(first.toISOString().slice(0, 10))) first = rule.after(first, false);
+      if (!first || (task.recurrence_until && first > new Date(task.recurrence_until))) continue;
+      date = first.toISOString().slice(0, 10);
+    }
+    candidates.push({ id: task.id, date });
+  }
+  return candidates.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))[0] ?? null;
+}
+
+async function taskMetadata(tasks: repo.DbTask[]): Promise<repo.DbTask[]> {
+  const series = new Map<string, { id: string; date: string } | null>();
+  for (const task of tasks) {
+    const seriesId = task.recurrence_series_id ?? (task.recurrence_rule ? task.id : null);
+    if (seriesId && !series.has(seriesId)) {
+      series.set(seriesId, firstUnfinishedOccurrence(await repo.findTasksBySeries(seriesId)));
+    }
+  }
+  return tasks.map((task) => {
+    const seriesId = task.recurrence_series_id ?? (task.recurrence_rule ? task.id : null);
+    const occurrence = task.occurrence_due_date ?? task.due_date;
+    const first = seriesId ? series.get(seriesId) : null;
+    return { ...task, occurrence_due_date: occurrence,
+      can_complete: task.status !== 'done' && task.status !== 'cancelled' &&
+        (!seriesId || (first?.id === task.id && first.date === occurrence)) };
+  });
 }
 
 export async function listTasks(userId: string, query: {
@@ -51,7 +85,7 @@ export async function listTasks(userId: string, query: {
 
   // If a date range is provided, expand recurring tasks into virtual occurrences.
   if (!query.due_from || !query.due_to) {
-    return tasks;
+    return taskMetadata(tasks);
   }
 
   const rangeStart = new Date(query.due_from);
@@ -60,10 +94,10 @@ export async function listTasks(userId: string, query: {
   // skip expanded occurrences that are already overridden by a concrete task.
   const overridesByParent = new Map<string, Set<number>>();
   for (const task of tasks) {
-    if (task.parent_task_id && task.due_date) {
+    if (task.parent_task_id && (task.occurrence_due_date ?? task.due_date)) {
       let set = overridesByParent.get(task.parent_task_id);
       if (!set) { set = new Set(); overridesByParent.set(task.parent_task_id, set); }
-      set.add(new Date(task.due_date).getTime());
+      set.add(new Date((task.occurrence_due_date ?? task.due_date)!).getTime());
     }
   }
 
@@ -89,13 +123,13 @@ export async function listTasks(userId: string, query: {
         if (overrides && overrides.has(occMs)) continue;
         if (exceptions.has(occMs)) continue;
         const occDateStr = occ.toISOString().split('T')[0];
-        expanded.push({ ...task, due_date: occDateStr });
+        expanded.push({ ...task, due_date: occDateStr, occurrence_due_date: occDateStr });
       }
     } catch {
       expanded.push(task);
     }
   }
-  return expanded;
+  return taskMetadata(expanded);
 }
 
 export async function getTask(id: string, userId: string) {
@@ -103,7 +137,7 @@ export async function getTask(id: string, userId: string) {
   if (!task) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Task not found', 404);
   const member = await findMemberByCalendarAndUser(task.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
-  return task;
+  return (await taskMetadata([task]))[0];
 }
 
 async function validateAssignees(calendarId: string, userId: string, assigneeIds: string[]) {
@@ -177,6 +211,18 @@ export async function createTask(userId: string, params: {
 }
 
 export async function updateTask(
+  id: string, userId: string, version: number, params: Record<string, unknown>,
+  scope: string = 'all', occurrenceDueDate?: string,
+): Promise<repo.DbTask & { next_task?: repo.DbTask | null }> {
+  const task = await repo.findTaskById(id);
+  return repo.withTaskMutation(task?.recurrence_series_id ?? id, async () => {
+    const updated = await updateTaskInTransaction(id, userId, version, params, scope, occurrenceDueDate);
+    return { ...(await taskMetadata([updated]))[0],
+      ...('next_task' in updated ? { next_task: updated.next_task ? (await taskMetadata([updated.next_task]))[0] : null } : {}) };
+  });
+}
+
+async function updateTaskInTransaction(
   id: string,
   userId: string,
   version: number,
@@ -190,6 +236,35 @@ export async function updateTask(
   const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
 
+  if (existing.version !== version) {
+    throw new ConflictError('Version conflict', {
+      your_changes: params, current_server_state: existing as unknown as Record<string, unknown>,
+    });
+  }
+  // A client cannot detach an override from its series or complete a preview via
+  // a scoped edit, calendar move, changed due date, or recurrence removal.
+  if (params.parent_task_id !== undefined && params.parent_task_id !== existing.parent_task_id) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Task series identity cannot be changed', 400);
+  }
+  const seriesId = existing.recurrence_series_id ?? (existing.recurrence_rule ? existing.id : null);
+  if (seriesId && params.status === 'done' && existing.status !== 'done') {
+    const first = firstUnfinishedOccurrence(await repo.findTasksBySeries(seriesId));
+    const requested = occurrenceDueDate ?? existing.occurrence_due_date ?? first?.date;
+    if (!first || first.id !== existing.id || first.date !== requested) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Only the earliest unfinished occurrence can be completed', 400);
+    }
+    if (existing.recurrence_rule &&
+      ((params.due_date !== undefined && params.due_date !== requested) ||
+       (params.recurrence_rule !== undefined && params.recurrence_rule !== existing.recurrence_rule))) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Edit the schedule separately before completing an occurrence', 400);
+    }
+  }
+
+  if (existing.parent_task_id && scope !== 'this' && params.status !== 'done') {
+    const parent = await repo.findTaskById(existing.parent_task_id);
+    if (parent?.recurrence_rule) return updateTaskInTransaction(parent.id, userId, parent.version, params, scope,
+      occurrenceDueDate ?? existing.occurrence_due_date ?? existing.due_date ?? undefined);
+  }
   const calendarId = typeof params.calendar_id === 'string' ? params.calendar_id : existing.calendar_id;
   if (calendarId !== existing.calendar_id) {
     const targetMember = await findMemberByCalendarAndUser(calendarId, userId);
@@ -233,6 +308,15 @@ export async function updateTask(
       throw new AppError(ErrorCodes.VALIDATION_ERROR, "occurrence_due_date must be a valid date", 400);
     }
 
+    const rule = parseRuleWithDtstart(existing.recurrence_rule, new Date(existing.due_date!));
+    const scheduled = rule.after(occurrenceDate, true);
+    if (!scheduled || scheduled.getTime() !== occurrenceDate.getTime() ||
+        occurrenceDate < new Date(existing.due_date!) ||
+        (existing.recurrence_until && occurrenceDate > existing.recurrence_until) ||
+        existing.recurrence_exceptions.some((d) => new Date(d).getTime() === occurrenceDate.getTime())) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Not an unfinished occurrence of this series', 400);
+    }
+
     if (scope === "this") {
       const occurrenceExists = (existing.recurrence_exceptions ?? []).some(
         (exception) => new Date(exception).getTime() === occurrenceDate.getTime(),
@@ -264,6 +348,8 @@ export async function updateTask(
         status: (params.status as string | undefined) ?? existing.status,
         linked_event_id: existing.linked_event_id,
         parent_task_id: existing.id,
+        recurrence_series_id: seriesId,
+        occurrence_due_date: originalDueDate,
         reminder_offsets: (params.reminder_offsets as number[] | undefined) ?? existing.reminder_offsets,
       });
       if (overrideTask.due_date && overrideTask.reminder_offsets.length > 0) {
@@ -306,7 +392,10 @@ export async function updateTask(
         due_time: (params.due_time as string | null | undefined) ?? existing.due_time,
         status: (params.status as string | undefined) ?? existing.status,
         linked_event_id: existing.linked_event_id,
-        recurrence_rule: (params.recurrence_rule as string | null | undefined) ?? existing.recurrence_rule,
+        recurrence_series_id: seriesId,
+        recurrence_rule: params.recurrence_rule !== undefined && params.recurrence_rule !== existing.recurrence_rule
+          ? params.recurrence_rule as string | null
+          : parseRuleWithDtstart(existing.recurrence_rule, new Date(existing.due_date!)).toString(),
         recurrence_until: params.recurrence_until !== undefined
           ? params.recurrence_until as string | null
           : existing.recurrence_until ? existing.recurrence_until.toISOString() : null,
@@ -321,6 +410,15 @@ export async function updateTask(
     }
   }
 
+  if (existing.recurrence_rule && scope === 'all' && occurrenceDueDate &&
+      params.due_date && existing.due_date && params.status !== 'done') {
+    const delta = new Date(params.due_date as string).getTime() - new Date(occurrenceDueDate).getTime();
+    params = { ...params, due_date: new Date(new Date(existing.due_date).getTime() + delta).toISOString().slice(0, 10) };
+    if (delta !== 0 && (!params.recurrence_rule || params.recurrence_rule === existing.recurrence_rule)) {
+      const rule = parseRuleWithDtstart(existing.recurrence_rule, new Date(existing.due_date));
+      params.recurrence_rule = new RRule({ ...rule.origOptions, dtstart: new Date(rule.options.dtstart.getTime() + delta) }).toString();
+    }
+  }
   const updateParams: Parameters<typeof repo.updateTaskWithVersionCheck>[2] = {};
   if (calendarId !== existing.calendar_id) updateParams.calendar_id = calendarId;
   if (assignmentWasProvided) {
@@ -341,7 +439,8 @@ export async function updateTask(
   if (params.reminder_offsets !== undefined) updateParams.reminder_offsets = params.reminder_offsets as number[];
 
   if (completingSeries) {
-    const occurrenceDate = occurrenceDueDate ?? existing.due_date;
+    const first = firstUnfinishedOccurrence([existing]);
+    const occurrenceDate = occurrenceDueDate ?? first?.date;
     if (!occurrenceDate || Number.isNaN(new Date(occurrenceDate).getTime())) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'A recurring task needs a valid due date', 400);
     }
@@ -381,14 +480,72 @@ export async function updateTask(
   return updated;
 }
 
-export async function deleteTask(id: string, userId: string) {
-  const task = await repo.findTaskById(id);
-  if (!task) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Task not found', 404);
-  const member = await findMemberByCalendarAndUser(task.calendar_id, userId);
-  if (!member || !member.accepted_at || (task.created_by !== userId && member.role !== 'owner')) {
-    throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
-  }
-  await repo.softDeleteTask(id);
-  await cancelTaskReminders(id);
-  return task;
+export async function deleteTask(
+  id: string, userId: string, scope: string = 'all', occurrenceDueDate?: string, version?: number,
+) {
+  const initial = await repo.findTaskById(id);
+  return repo.withTaskMutation(initial?.recurrence_series_id ?? id, () =>
+    deleteTaskInTransaction(id, userId, scope, occurrenceDueDate, version));
+}
+
+async function deleteTaskInTransaction(
+  id: string, userId: string, scope: string, occurrenceDueDate?: string, version?: number,
+): Promise<repo.DbTask> {
+    const task = await repo.findTaskById(id);
+    if (!task) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Task not found', 404);
+    const member = await findMemberByCalendarAndUser(task.calendar_id, userId);
+    if (!member?.accepted_at || (task.created_by !== userId && member.role !== 'owner')) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'Access denied', 403);
+    }
+    if (version !== undefined && version !== task.version) {
+      throw new ConflictError('Version conflict', {
+        your_changes: { scope, occurrence_due_date: occurrenceDueDate },
+        current_server_state: task as unknown as Record<string, unknown>,
+      });
+    }
+    if (task.parent_task_id && scope !== 'this') {
+      const parent = await repo.findTaskById(task.parent_task_id);
+      if (parent?.recurrence_rule) {
+        // Already inside the series transaction: use the same deletion logic,
+        // without taking another advisory lock on a separate connection.
+        return deleteTaskInTransaction(parent.id, userId, scope,
+          occurrenceDueDate ?? task.occurrence_due_date ?? task.due_date ?? undefined, parent.version);
+      }
+    }
+    if (task.recurrence_rule && scope !== 'all') {
+      if (!occurrenceDueDate) throw new AppError(ErrorCodes.VALIDATION_ERROR, 'occurrence_due_date is required', 400);
+      const occurrence = new Date(occurrenceDueDate);
+      const scheduled = parseRuleWithDtstart(task.recurrence_rule, new Date(task.due_date!)).after(occurrence, true);
+      if (!scheduled || scheduled.getTime() !== occurrence.getTime() || occurrence < new Date(task.due_date!) ||
+          (task.recurrence_until && occurrence > task.recurrence_until)) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Not an occurrence of this series', 400);
+      }
+      if (scope === 'this') {
+        await repo.updateTaskWithVersionCheck(id, task.version, {
+          recurrence_exceptions: [...task.recurrence_exceptions.map((d) => new Date(d).toISOString()), occurrence.toISOString()],
+        });
+        for (const child of await repo.findTasksByParent(id)) {
+          if ((child.occurrence_due_date ?? child.due_date) === occurrenceDueDate) {
+            await repo.softDeleteTask(child.id); await cancelTaskReminders(child.id);
+          }
+        }
+      } else {
+        occurrence.setUTCDate(occurrence.getUTCDate() - 1);
+        await repo.updateTaskWithVersionCheck(id, task.version, { recurrence_until: occurrence.toISOString() });
+        const children = await repo.findTasksByParent(id);
+        await repo.softDeleteTasksFromDate(id, occurrenceDueDate);
+        for (const child of children) {
+          if ((child.occurrence_due_date ?? child.due_date ?? '') >= occurrenceDueDate) await cancelTaskReminders(child.id);
+        }
+      }
+    } else {
+      await repo.softDeleteTask(id);
+      if (task.recurrence_rule) {
+        for (const child of await repo.findTasksByParent(id)) {
+          await repo.softDeleteTask(child.id); await cancelTaskReminders(child.id);
+        }
+      }
+    }
+    await cancelTaskReminders(id);
+    return task;
 }

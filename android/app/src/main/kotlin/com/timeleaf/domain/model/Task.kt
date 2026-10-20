@@ -17,6 +17,12 @@ data class Task(
     val recurrenceRule: String? = null,
     val parentTaskId: String? = null,
     val assigneeGroupId: String? = null,
+    val recurrenceSeriesId: String? = null,
+    val occurrenceDueDate: String? = null,
+    val recurrenceExceptions: List<String> = emptyList(),
+    val recurrenceUntil: java.time.Instant? = null,
+    val canComplete: Boolean = true,
+
 )
 
 enum class TaskPriority { LOW, MEDIUM, HIGH, URGENT }

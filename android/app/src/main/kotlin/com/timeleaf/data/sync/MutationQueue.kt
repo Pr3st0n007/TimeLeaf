@@ -229,7 +229,15 @@ class MutationQueue @Inject constructor(
                 when {
                     task.isDeleted -> {
                         if (task.syncedAt != null) {
-                            api.deleteTask(task.id)
+                            val response = api.deleteTask(task.id, task.pendingScope, task.pendingOccurrenceDueDate, task.version)
+                            if (response.error != null) continue
+                            // A scoped delete changes the master rather than deleting it.
+                            if (task.recurrenceRule != null && task.pendingScope != "all") {
+                                val master = api.getTasks().data?.firstOrNull { it.id == task.id }
+                                if (master != null) taskDao.upsert(master.toEntity())
+                                else taskDao.delete(task.id)
+                                continue
+                            }
                         }
                         taskDao.delete(task.id)
                         conflictEventBus.clearTaskAssignmentError(task.id)
@@ -268,6 +276,9 @@ class MutationQueue @Inject constructor(
                                     createdAt = java.time.Instant.parse(created.created_at),
                                     updatedAt = java.time.Instant.parse(created.updated_at),
                                     recurrenceRule = created.recurrence_rule,
+                                    recurrenceSeriesId = created.recurrence_series_id,
+                                    occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(created.occurrence_due_date),
+                                    recurrenceExceptions = created.recurrence_exceptions ?: emptyList(),
                                     recurrenceUntil = created.recurrence_until?.let { java.time.Instant.parse(it) },
                                     reminderOffsets = created.reminder_offsets ?: emptyList(),
                                 )
@@ -340,6 +351,9 @@ class MutationQueue @Inject constructor(
                             conflictEventBus.clearTaskAssignmentError(task.id)
                             val saved = response.data
                             if (saved.id != task.id) taskDao.delete(task.id)
+                            if (saved.id != task.id) {
+                                api.getTasks().data?.forEach { taskDao.upsert(it.toEntity()) }
+                            }
                             taskDao.upsert(task.copy(
                                 id = saved.id,
                                 title = saved.title,
@@ -351,6 +365,9 @@ class MutationQueue @Inject constructor(
                                 assigneeIds = saved.assignee_ids ?: listOfNotNull(saved.assigned_to),
                                 assigneeGroupId = saved.assignee_group_id,
                                 recurrenceRule = saved.recurrence_rule,
+                                recurrenceSeriesId = saved.recurrence_series_id,
+                                occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(saved.occurrence_due_date),
+                                recurrenceExceptions = saved.recurrence_exceptions ?: emptyList(),
                                 recurrenceUntil = saved.recurrence_until?.let { java.time.Instant.parse(it) },
                                 parentTaskId = saved.parent_task_id,
                                 reminderOffsets = saved.reminder_offsets ?: emptyList(),
