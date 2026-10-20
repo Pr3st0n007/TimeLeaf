@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
@@ -344,6 +345,240 @@ describe('Tasks', () => {
       SELECT parent_task_id FROM tasks WHERE id = ${overrideTask.id}
     `;
     expect(rows[0].parent_task_id).toBe(newMaster.id);
+  });
+
+  async function recurringFixture(rule = 'FREQ=DAILY;COUNT=8') {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: ['Bearer', token].join(' ') };
+    const created = await app.inject({ method: 'POST', url: '/api/v1/tasks', headers,
+      payload: { title: 'Anchored routine', due_date: '2020-01-01', recurrence_rule: rule } });
+    expect(created.statusCode).toBe(201);
+    return { headers, task: created.json().data };
+  }
+
+  it('shows every future preview despite overdue work, with stable occurrence identity and earliest-only metadata', async () => {
+    const { headers, task } = await recurringFixture('FREQ=DAILY');
+    const future = await app.inject({ method: 'GET', url: '/api/v1/tasks?due_from=2030-01-01&due_to=2030-01-05', headers });
+    expect(future.statusCode).toBe(200);
+    expect(future.json().data).toHaveLength(5);
+    expect(future.json().data.map((t: { occurrence_due_date: string }) => t.occurrence_due_date))
+      .toEqual(['2030-01-01', '2030-01-02', '2030-01-03', '2030-01-04', '2030-01-05']);
+    expect(future.json().data.every((t: { id: string; can_complete: boolean }) => t.id === task.id && !t.can_complete)).toBe(true);
+    const current = await app.inject({ method: 'GET', url: `/api/v1/tasks/${task.id}`, headers });
+    expect(current.json().data.can_complete).toBe(true);
+    for (const scope of ['this', 'this_and_future', 'all']) {
+      const attempt = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+        payload: { version: task.version, status: 'done', scope, occurrence_due_date: '2030-01-01' } });
+      expect(attempt.statusCode).toBe(400);
+    }
+    const earliest = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version, status: 'done', occurrence_due_date: '2020-01-01' } });
+    expect(earliest.statusCode).toBe(200);
+    expect(earliest.json().data.next_task).toMatchObject({ due_date: '2020-01-02', can_complete: true });
+    const second = earliest.json().data.next_task;
+    const next = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${second.id}`, headers,
+      payload: { version: second.version, status: 'done' } });
+    expect(next.json().data.next_task.due_date).toBe('2020-01-03');
+  });
+
+  it('allows early completion but rejects forged dates and schedule changes during completion', async () => {
+    const { headers } = await recurringFixture();
+    const task = (await app.inject({ method: 'POST', url: '/api/v1/tasks', headers,
+      payload: { title: 'Future', due_date: '2090-01-01', recurrence_rule: 'FREQ=WEEKLY;COUNT=2' } })).json().data;
+    for (const changes of [{ occurrence_due_date: '2090-01-02' }, { due_date: '2099-01-01' }, { recurrence_rule: null }]) {
+      const response = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+        payload: { version: task.version, status: 'done', ...changes } });
+      expect(response.statusCode).toBe(400);
+    }
+    const completed = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version, status: 'done' } });
+    expect(completed.statusCode).toBe(200);
+    expect(completed.json().data.next_task.due_date).toBe('2090-01-08');
+  });
+
+  it('keeps moved overrides in schedule order and prevents an override from bypassing earlier work', async () => {
+    const { headers, task } = await recurringFixture();
+    const override = (await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version, scope: 'this', occurrence_due_date: '2020-01-02', due_date: '2019-12-01', title: 'Moved' } })).json().data;
+    expect(override).toMatchObject({ occurrence_due_date: '2020-01-02', can_complete: false });
+    const denied = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${override.id}`, headers,
+      payload: { version: override.version, status: 'done', scope: 'all' } });
+    expect(denied.statusCode).toBe(400);
+    const master = (await app.inject({ method: 'GET', url: `/api/v1/tasks/${task.id}`, headers })).json().data;
+    const completed = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: master.version, status: 'done' } });
+    expect(completed.statusCode).toBe(200);
+    expect(completed.json().data.next_task).toMatchObject({ due_date: '2020-01-03', can_complete: false });
+    const eligible = (await app.inject({ method: 'GET', url: `/api/v1/tasks/${override.id}`, headers })).json().data;
+    expect(eligible.can_complete).toBe(true);
+    const done = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${override.id}`, headers,
+      payload: { version: eligible.version, status: 'done', occurrence_due_date: eligible.occurrence_due_date } });
+    expect(done.statusCode).toBe(200);
+    const following = (await app.inject({ method: 'GET', url: `/api/v1/tasks/${completed.json().data.next_task.id}`, headers })).json().data;
+    expect(following.can_complete).toBe(true);
+  });
+
+  it('keeps split segments behind earlier unfinished work and preserves COUNT on the original schedule', async () => {
+    const { headers, task } = await recurringFixture('FREQ=DAILY;COUNT=4');
+    const split = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version, scope: 'this_and_future', occurrence_due_date: '2020-01-03', title: 'Future segment' } });
+    expect(split.statusCode).toBe(200);
+    expect(split.json().data.can_complete).toBe(false);
+    const denied = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${split.json().data.id}`, headers,
+      payload: { version: split.json().data.version, status: 'done' } });
+    expect(denied.statusCode).toBe(400);
+    const range = (await app.inject({ method: 'GET', url: '/api/v1/tasks?due_from=2020-01-01&due_to=2020-01-10', headers })).json().data;
+    expect(range.map((t: { due_date: string }) => t.due_date).sort()).toEqual(['2020-01-01', '2020-01-02', '2020-01-03', '2020-01-04']);
+  });
+
+  it.each(['this', 'this_and_future', 'all'])('deletes recurring tasks with scope %s', async (scope) => {
+    const { headers, task } = await recurringFixture('FREQ=DAILY;COUNT=4');
+    const deleted = await app.inject({ method: 'DELETE', headers,
+      url: `/api/v1/tasks/${task.id}?scope=${scope}&occurrence_due_date=2020-01-02&version=${task.version}` });
+    expect(deleted.statusCode).toBe(200);
+    const range = (await app.inject({ method: 'GET', headers,
+      url: '/api/v1/tasks?due_from=2020-01-01&due_to=2020-01-05' })).json().data;
+    expect(range.map((t: { due_date: string }) => t.due_date)).toEqual(
+      scope === 'this' ? ['2020-01-01', '2020-01-03', '2020-01-04'] : scope === 'all' ? [] : ['2020-01-01']);
+  });
+
+  it('deleting the earliest occurrence unlocks the next one without changing its scheduled date', async () => {
+    const { headers, task } = await recurringFixture();
+    const deleted = await app.inject({ method: 'DELETE', headers,
+      url: `/api/v1/tasks/${task.id}?scope=this&occurrence_due_date=2020-01-01&version=${task.version}` });
+    expect(deleted.statusCode).toBe(200);
+    const range = (await app.inject({ method: 'GET', headers,
+      url: '/api/v1/tasks?due_from=2020-01-01&due_to=2020-01-03' })).json().data;
+    expect(range).toMatchObject([{ due_date: '2020-01-02', can_complete: true }, { due_date: '2020-01-03', can_complete: false }]);
+    const completed = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version + 1, status: 'done', occurrence_due_date: '2020-01-02' } });
+    expect(completed.statusCode).toBe(200);
+    expect(completed.json().data.next_task.due_date).toBe('2020-01-03');
+  });
+
+  it('validates deletion scope, occurrence dates, authentication, authorization and versions', async () => {
+    const { headers, task } = await recurringFixture();
+    for (const query of ['scope=invalid', 'scope=this', 'scope=this&occurrence_due_date=not-a-date', 'scope=this&occurrence_due_date=2019-01-01']) {
+      expect((await app.inject({ method: 'DELETE', url: `/api/v1/tasks/${task.id}?${query}`, headers })).statusCode).toBe(400);
+    }
+    expect((await app.inject({ method: 'DELETE', url: `/api/v1/tasks/${task.id}?version=99`, headers })).statusCode).toBe(409);
+    expect((await app.inject({ method: 'DELETE', url: `/api/v1/tasks/${task.id}` })).statusCode).toBe(401);
+    const other = await recurringFixture();
+    expect((await app.inject({ method: 'DELETE', url: `/api/v1/tasks/${task.id}`, headers: other.headers })).statusCode).toBe(403);
+  });
+
+  it('serializes competing completion requests without creating duplicate following tasks', async () => {
+    const { headers, task } = await recurringFixture();
+    const results = await Promise.all([1, 2].map(() => app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version, status: 'done' } })));
+    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect((await app.inject({ method: 'GET', url: '/api/v1/tasks', headers })).json().data).toHaveLength(2);
+  });
+
+  it('does not let a future split moved earlier bypass the original series order', async () => {
+    const { headers, task } = await recurringFixture('FREQ=DAILY;COUNT=4');
+    const split = (await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version, scope: 'this_and_future', occurrence_due_date: '2020-01-03', due_date: '2019-12-01' } })).json().data;
+    expect(split).toMatchObject({ due_date: '2019-12-01', series_order_date: '2020-01-03', can_complete: false });
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${split.id}`, headers,
+      payload: { version: split.version, status: 'done' } })).statusCode).toBe(400);
+    let current = (await app.inject({ method: 'GET', url: `/api/v1/tasks/${task.id}`, headers })).json().data;
+    for (let i = 0; i < 2; i++) {
+      const done = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${current.id}`, headers,
+        payload: { version: current.version, status: 'done' } });
+      expect(done.statusCode).toBe(200);
+      current = done.json().data.next_task;
+    }
+    const eligible = (await app.inject({ method: 'GET', url: `/api/v1/tasks/${split.id}`, headers })).json().data;
+    expect(eligible.can_complete).toBe(true);
+    const done = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${split.id}`, headers,
+      payload: { version: eligible.version, status: 'done' } });
+    expect(done.statusCode).toBe(200);
+    expect(done.json().data.next_task).toMatchObject({ due_date: '2019-12-02', series_order_date: '2020-01-04' });
+  });
+
+  it('rejects forged override creation and converting an override into an independent series', async () => {
+    const { headers, task } = await recurringFixture();
+    expect((await app.inject({ method: 'POST', url: '/api/v1/tasks', headers,
+      payload: { title: 'Forged preview', due_date: '2020-01-02', parent_task_id: task.id } })).statusCode).toBe(400);
+    const override = (await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version, scope: 'this', occurrence_due_date: '2020-01-02' } })).json().data;
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${override.id}`, headers,
+      payload: { version: override.version, recurrence_rule: 'FREQ=DAILY', due_date: '2019-01-01' } })).statusCode).toBe(400);
+  });
+
+  it.each(['this', 'this_and_future', 'all'])('edits from an override using scope %s without detaching the series', async (scope) => {
+    const { headers, task } = await recurringFixture('FREQ=DAILY;COUNT=4');
+    const override = (await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version, scope: 'this', occurrence_due_date: '2020-01-03', title: 'Override' } })).json().data;
+    const edited = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${override.id}`, headers,
+      payload: { version: override.version, title: 'Edited', recurrence_rule: null, recurrence_until: null,
+        parent_task_id: task.id, scope, occurrence_due_date: '2020-01-03' } });
+    expect(edited.statusCode).toBe(200);
+    expect(edited.json().data.recurrence_rule !== null).toBe(scope !== 'this');
+    expect(edited.json().data.can_complete).toBe(scope === 'all');
+    const range = (await app.inject({ method: 'GET', url: '/api/v1/tasks?due_from=2020-01-01&due_to=2020-01-05', headers })).json().data;
+    expect(range).toHaveLength(4);
+  });
+
+  it('does not shift the master to a preview date on an all-scope edit and shifts a date change relative to the master', async () => {
+    const { headers, task } = await recurringFixture('FREQ=WEEKLY;COUNT=4');
+    const edited = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version, title: 'Same schedule', due_date: '2020-01-15',
+        recurrence_rule: 'DTSTART:20200101T000000Z\nRRULE:FREQ=WEEKLY;COUNT=4',
+        scope: 'all', occurrence_due_date: '2020-01-15' } });
+    expect(edited.statusCode).toBe(200);
+    expect(edited.json().data.due_date).toBe('2020-01-01');
+    const shifted = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: edited.json().data.version, due_date: '2020-01-16', recurrence_rule: edited.json().data.recurrence_rule,
+        scope: 'all', occurrence_due_date: '2020-01-15' } });
+    expect(shifted.statusCode).toBe(200);
+    expect(shifted.json().data.due_date).toBe('2020-01-02');
+    const range = (await app.inject({ method: 'GET', url: '/api/v1/tasks?due_from=2020-01-01&due_to=2020-02-01', headers })).json().data;
+    expect(range.map((t: { due_date: string }) => t.due_date)).toEqual(['2020-01-02', '2020-01-09', '2020-01-16', '2020-01-23']);
+  });
+
+  it('keeps authorization queries runnable under more concurrent mutations than pool connections', async () => {
+    const { headers, task } = await recurringFixture();
+    const created = await Promise.all(Array.from({ length: 12 }, (_, i) => app.inject({
+      method: 'POST', url: '/api/v1/tasks', headers,
+      payload: { title: `Concurrent ${i}`, due_date: '2020-01-01', recurrence_rule: 'FREQ=DAILY;COUNT=2' },
+    })));
+    const tasks = [task, ...created.map((r) => r.json().data)];
+    const results = await Promise.all(tasks.map((current) => app.inject({
+      method: 'PATCH', url: `/api/v1/tasks/${current.id}`, headers,
+      payload: { version: current.version, status: 'done' },
+    })));
+    expect(results.every((r) => r.statusCode === 200)).toBe(true);
+  });
+
+  it('keeps an override with a removed displayed due date ahead of later unfinished occurrences', async () => {
+    const { headers, task } = await recurringFixture();
+    const override = (await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version, scope: 'this', occurrence_due_date: '2020-01-02' } })).json().data;
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${override.id}`, headers,
+      payload: { version: override.version, scope: 'this', due_date: null } })).statusCode).toBe(200);
+    const master = (await app.inject({ method: 'GET', url: `/api/v1/tasks/${task.id}`, headers })).json().data;
+    const completed = (await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: master.version, status: 'done' } })).json().data;
+    expect(completed.next_task.can_complete).toBe(false);
+    const current = (await app.inject({ method: 'GET', url: `/api/v1/tasks/${override.id}`, headers })).json().data;
+    expect(current).toMatchObject({ due_date: null, occurrence_due_date: '2020-01-02', can_complete: true });
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${override.id}`, headers,
+      payload: { version: current.version, status: 'done' } })).statusCode).toBe(200);
+  });
+
+  it('migrates a uniquely identifiable moved override without trusting its edited displayed due date', async () => {
+    const { headers, task } = await recurringFixture();
+    const override = (await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${task.id}`, headers,
+      payload: { version: task.version, scope: 'this', occurrence_due_date: '2020-01-03', due_date: '2019-01-01' } })).json().data;
+    const sql = getTestDb();
+    await sql`UPDATE tasks SET recurrence_series_id = NULL, occurrence_due_date = NULL WHERE id IN (${task.id}, ${override.id})`;
+    const migration = readFileSync('src/db/migrations/015_task_occurrence_identity.sql', 'utf8').split('-- down:')[0];
+    await sql.unsafe(migration);
+    const migrated = (await app.inject({ method: 'GET', url: `/api/v1/tasks/${override.id}`, headers })).json().data;
+    expect(migrated).toMatchObject({ occurrence_due_date: '2020-01-03', can_complete: false });
   });
 
 });

@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const TaskPrioritySchema = z.enum(['low', 'medium', 'high', 'urgent']);
 export const TaskStatusSchema = z.enum(['open', 'in_progress', 'done', 'cancelled']);
 export const TaskScopeSchema = z.enum(['this', 'this_and_future', 'all']);
+export type TaskScope = z.infer<typeof TaskScopeSchema>;
 export const DeleteTaskQuerySchema = z.object({
   scope: TaskScopeSchema.default('all'),
   occurrence_due_date: z.string().date().optional(),
@@ -30,12 +31,18 @@ export const TaskSchema = z.object({
   recurrence_series_id: z.string().uuid().nullable().optional(),
   occurrence_due_date: z.string().nullable().optional(),
   can_complete: z.boolean().optional(),
+  series_order_date: z.string().nullable().optional(),
   reminder_offsets: z.array(z.number().int().min(0)).optional(),
   version: z.number().int().positive(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
   deleted_at: z.string().datetime().nullable(),
 });
+
+/** A virtual occurrence shares its mutation row ID, but never its UI identity. */
+export function taskOccurrenceKey(task: Pick<z.infer<typeof TaskSchema>, 'id' | 'due_date' | 'occurrence_due_date'>): string {
+  return `${task.id}:${task.occurrence_due_date ?? task.due_date ?? ''}`;
+}
 
 export const CreateTaskSchema = z.object({
   calendar_id: z.string().uuid().optional().nullable(),

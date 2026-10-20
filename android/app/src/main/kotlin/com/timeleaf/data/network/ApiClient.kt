@@ -150,6 +150,7 @@ data class TaskDto(
     val next_task: TaskDto? = null,
     val recurrence_series_id: String? = null,
     val occurrence_due_date: String? = null,
+    val series_order_date: String? = null,
     val recurrence_exceptions: List<String>? = null,
 
     val assignee_group_id: String? = null,

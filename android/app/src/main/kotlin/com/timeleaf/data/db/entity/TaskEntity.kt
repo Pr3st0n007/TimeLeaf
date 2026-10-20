@@ -37,9 +37,12 @@ data class TaskEntity(
     val pendingScope: String = "this",
     /** Original due_date used for recurring partial-scope edits/deletes. */
     val pendingOccurrenceDueDate: String? = null,
+    /** Scoped preview edits must not replace the persisted master cursor offline. */
+    val pendingTaskChanges: String? = null,
     val assigneeGroupId: String? = null,
     val recurrenceSeriesId: String? = null,
     val occurrenceDueDate: String? = null,
+    val seriesOrderDate: String? = null,
     @androidx.room.ColumnInfo(defaultValue = "'[]'")
     val recurrenceExceptions: List<String> = emptyList(),
 

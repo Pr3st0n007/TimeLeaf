@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
+import { taskOccurrenceKey } from '@timeleaf/shared';
 import { nextTaskOccurrence } from '../src/tasks/tasks.service.js';
 
 describe('next recurring task', () => {
@@ -18,5 +19,17 @@ describe('next recurring task', () => {
   it('respects the end of the series and excluded dates', () => {
     expect(nextTaskOccurrence('FREQ=DAILY', '2026-10-15', new Date('2026-10-17T00:00:00Z'), '2026-10-17', new Date('2026-10-17T12:00:00Z'))).toBeNull();
     expect(nextTaskOccurrence('FREQ=DAILY', '2026-10-15', null, '2026-10-17', new Date('2026-10-17T12:00:00Z'), [new Date('2026-10-18T00:00:00Z')])?.dueDate).toBe('2026-10-19');
+  });
+});
+
+describe('task occurrence identity', () => {
+  it('keeps preview identities distinct while retaining the same mutation row id', () => {
+    expect(taskOccurrenceKey({ id: 'series', due_date: '2026-10-01' }))
+      .not.toBe(taskOccurrenceKey({ id: 'series', due_date: '2026-10-02' }));
+  });
+
+  it('retains the identity of a moved override', () => {
+    expect(taskOccurrenceKey({ id: 'override', due_date: '2026-10-02', occurrence_due_date: '2026-10-01' }))
+      .toBe('override:2026-10-01');
   });
 });

@@ -147,23 +147,39 @@ class TaskRepository @Inject constructor(
             assigneeGroupId = assigneeGroupId,
             calendarId = calendarId,
             recurrenceRule = recurrenceRule,
+            pendingTaskChanges = null,
             pendingScope = editScope,
             pendingOccurrenceDueDate = occurrenceDueDate ?: existing.occurrenceDueDate ?: existing.dueDate,
             isDirty = true,
             updatedAt = Instant.now(),
         )
-        taskDao.upsert(updated)
-        mutationQueue.enqueueTaskUpdate(updated)
+        val queued = if (existing.recurrenceRule != null && editScope != "all" && status != TaskStatus.DONE) {
+            // Keep the master/earliest cursor intact while a preview edit waits
+            // offline. The queue sends these changes, not the displayed master.
+            val changes = mapOf("calendar_id" to calendarId, "title" to title,
+                "description" to description, "priority" to priority.toApi(), "status" to status.toApi(),
+                "due_date" to dueDate?.toString(), "assignee_ids" to assigneeIds,
+                "assigned_to" to assigneeIds.firstOrNull(), "assignee_group_id" to assigneeGroupId,
+                "recurrence_rule" to recurrenceRule)
+            existing.copy(isDirty = true, updatedAt = Instant.now(), pendingScope = editScope,
+                pendingOccurrenceDueDate = occurrenceDueDate ?: existing.occurrenceDueDate ?: existing.dueDate,
+                pendingTaskChanges = com.google.gson.GsonBuilder().serializeNulls().create().toJson(changes))
+        } else updated
+        taskDao.upsert(queued)
+        mutationQueue.enqueueTaskUpdate(queued)
     }
 
     /** Status-only update, used by the inline checkbox / chip toggles. */
     suspend fun updateStatus(id: String, status: TaskStatus) {
         val existing = taskDao.getTaskById(id) ?: return
-        if (status == TaskStatus.DONE && existing.status != "done") requireCompletable(existing, null)
+        val selected = if (status == TaskStatus.DONE && existing.status != "done") requireCompletable(existing, null) else null
         val updated = existing.copy(
             status = status.toApi(),
+            dueDate = if (selected != null && existing.recurrenceRule != null) selected.dueDate?.toString() else existing.dueDate,
+            recurrenceRule = selected?.recurrenceRule ?: existing.recurrenceRule,
             pendingScope = "this",
-            pendingOccurrenceDueDate = existing.occurrenceDueDate ?: existing.dueDate,
+            pendingTaskChanges = null,
+            pendingOccurrenceDueDate = selected?.occurrenceDueDate ?: existing.occurrenceDueDate ?: existing.dueDate,
             isDirty = true,
             updatedAt = Instant.now(),
         )
@@ -178,13 +194,13 @@ class TaskRepository @Inject constructor(
             taskDao.delete(id)
             return
         }
-        taskDao.upsert(existing.copy(pendingScope = scope,
+        taskDao.upsert(existing.copy(pendingScope = scope, pendingTaskChanges = null,
             pendingOccurrenceDueDate = occurrenceDueDate ?: existing.occurrenceDueDate ?: existing.dueDate))
         taskDao.softDelete(id)
         mutationQueue.enqueueTaskDelete(id)
     }
 
-    private suspend fun requireCompletable(existing: TaskEntity, occurrence: String?) {
+    private suspend fun requireCompletable(existing: TaskEntity, occurrence: String?): Task {
         val all = taskDao.getActiveTasks().orEmpty().ifEmpty { listOf(existing) }.map { it.toDomain() }
         val candidate = withTaskCompletion(all).firstOrNull { it.id == existing.id }
         require(candidate?.canComplete == true) { "Only the earliest unfinished occurrence can be completed" }
@@ -193,6 +209,7 @@ class TaskRepository @Inject constructor(
             val preview = expandTaskOccurrences(all, date, date).firstOrNull { it.id == existing.id }
             require(preview?.canComplete == true) { "Only the earliest unfinished occurrence can be completed" }
         }
+        return checkNotNull(candidate)
     }
 
     /** Get a task from the local database by ID. */
@@ -238,8 +255,13 @@ class TaskRepository @Inject constructor(
         parentTaskId = parentTaskId,
         recurrenceSeriesId = recurrenceSeriesId,
         occurrenceDueDate = occurrenceDueDate,
-        recurrenceExceptions = recurrenceExceptions,
-        recurrenceUntil = recurrenceUntil,
+        seriesOrderDate = seriesOrderDate,
+        recurrenceExceptions = if (isDeleted && pendingScope == "this" && pendingOccurrenceDueDate != null)
+            recurrenceExceptions + pendingOccurrenceDueDate else recurrenceExceptions,
+        recurrenceUntil = if (isDeleted && pendingScope == "this_and_future")
+            parseApiLocalDate(pendingOccurrenceDueDate)?.minusDays(1)?.atStartOfDay()?.toInstant(java.time.ZoneOffset.UTC)
+            else recurrenceUntil,
+        hasPendingScopedMutation = isDirty && (pendingTaskChanges != null || (isDeleted && pendingScope != "all")),
         assigneeGroupId = assigneeGroupId,
     )
 }

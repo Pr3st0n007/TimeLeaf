@@ -124,4 +124,58 @@ class TaskRepositoryTest {
         assertEquals("2026-10-18", stored.last().dueDate)
         assertTrue(stored.none { it.isDirty })
     }
+    @Test
+    fun `future preview completion is rejected locally before changing the cached master`() = runTest {
+        val dao = Mockito.mock(TaskDao::class.java)
+        val queue = Mockito.mock(MutationQueue::class.java)
+        val existing = taskDto().copy(parent_task_id = null, recurrence_series_id = "series").toEntity()
+        Mockito.`when`(dao.getTaskById(existing.id)).thenReturn(existing)
+        Mockito.`when`(dao.getActiveTasks()).thenReturn(listOf(existing))
+        val repository = TaskRepository(dao, Mockito.mock(TimeLeafApi::class.java), queue)
+        val failure = runCatching {
+            repository.updateTask(existing.id, existing.title, existing.description,
+                com.timeleaf.domain.model.TaskPriority.MEDIUM, TaskStatus.DONE,
+                java.time.LocalDate.parse("2026-10-18"), existing.assigneeIds,
+                calendarId = existing.calendarId, recurrenceRule = existing.recurrenceRule,
+                occurrenceDueDate = "2026-10-18")
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertTrue(Mockito.mockingDetails(queue).invocations.isEmpty())
+        assertTrue(Mockito.mockingDetails(dao).invocations.none { it.method.name == "upsert" })
+    }
+
+    @Test
+    fun `scoped offline deletion persists its selected occurrence in the queue`() = runTest {
+        val dao = Mockito.mock(TaskDao::class.java)
+        val queue = Mockito.mock(MutationQueue::class.java)
+        val existing = taskDto().toEntity()
+        Mockito.`when`(dao.getTaskByIdIncludingDeleted(existing.id)).thenReturn(existing)
+        TaskRepository(dao, Mockito.mock(TimeLeafApi::class.java), queue)
+            .deleteTask(existing.id, "this_and_future", "2026-10-20")
+        val stored = Mockito.mockingDetails(dao).invocations.single { it.method.name == "upsert" }
+            .arguments.first() as com.timeleaf.data.db.entity.TaskEntity
+        assertEquals("this_and_future", stored.pendingScope)
+        assertEquals("2026-10-20", stored.pendingOccurrenceDueDate)
+        assertTrue(Mockito.mockingDetails(queue).invocations.any { it.method.name == "enqueueTaskDelete" })
+    }
+
+    @Test
+    fun `offline future edit retains the earliest master cursor and persists a separate mutation payload`() = runTest {
+        val dao = Mockito.mock(TaskDao::class.java)
+        val queue = Mockito.mock(MutationQueue::class.java)
+        val existing = taskDto().copy(parent_task_id = null).toEntity()
+        Mockito.`when`(dao.getTaskById(existing.id)).thenReturn(existing)
+        TaskRepository(dao, Mockito.mock(TimeLeafApi::class.java), queue).updateTask(
+            existing.id, "Future title", existing.description, com.timeleaf.domain.model.TaskPriority.HIGH,
+            TaskStatus.OPEN, java.time.LocalDate.parse("2026-10-20"), existing.assigneeIds,
+            calendarId = existing.calendarId, recurrenceRule = existing.recurrenceRule,
+            editScope = "this", occurrenceDueDate = "2026-10-20")
+        val queued = Mockito.mockingDetails(queue).invocations.single { it.method.name == "enqueueTaskUpdate" }
+            .arguments.first() as com.timeleaf.data.db.entity.TaskEntity
+        assertEquals(existing.dueDate, queued.dueDate)
+        assertEquals(existing.title, queued.title)
+        assertEquals("2026-10-20", queued.pendingOccurrenceDueDate)
+        assertTrue(queued.pendingTaskChanges!!.contains("Future title"))
+    }
+
 }

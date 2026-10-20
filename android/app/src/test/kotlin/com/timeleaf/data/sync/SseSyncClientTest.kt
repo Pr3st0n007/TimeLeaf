@@ -153,6 +153,17 @@ class SseSyncClientTest {
         assertEquals("evt-private", eventId)
     }
 
+    @Test
+    fun `scoped task mutation invalidates the family instead of deleting the recurring master`() {
+        server.enqueue(sseResponse("data: {\"type\":\"task_updated\",\"payload\":{\"action\":\"invalidate\",\"task_id\":\"master\"}}\n\n"))
+        client = newClient { 0L }
+        client.configure(server.url("/").toString().trimEnd('/'), accessToken = "tok")
+        client.start()
+        val force = runBlocking { withTimeout(5_000L) { sink.pulls.receive() } }
+        assertEquals(false, force)
+        assertTrue(sink.taskDeletes.tryReceive().isFailure)
+    }
+
     private fun newClient(backoff: (Int) -> Long): SseSyncClient =
         SseSyncClient.forTest(sink, http, scope, backoff)
 
@@ -180,6 +191,8 @@ class SseSyncClientTest {
         val events = Channel<EventDto>(capacity = Channel.UNLIMITED)
         val calendars = Channel<CalendarDto>(capacity = Channel.UNLIMITED)
         val pullCount = AtomicInteger(0)
+        val pulls = Channel<Boolean>(capacity = Channel.UNLIMITED)
+        val taskDeletes = Channel<String>(capacity = Channel.UNLIMITED)
         val discussions = Channel<String>(capacity = Channel.UNLIMITED)
 
         override suspend fun applyRemoteEvent(dto: EventDto) {
@@ -188,7 +201,7 @@ class SseSyncClientTest {
 
         override suspend fun applyRemoteEventDelete(eventId: String) {}
         override suspend fun applyRemoteTask(dto: TaskDto) {}
-        override suspend fun applyRemoteTaskDelete(taskId: String) {}
+        override suspend fun applyRemoteTaskDelete(taskId: String) { taskDeletes.send(taskId) }
         override suspend fun applyRemoteCalendar(dto: CalendarDto) {
             calendars.send(dto)
         }
@@ -203,6 +216,7 @@ class SseSyncClientTest {
         ) {}
         override suspend fun pullAll(force: Boolean) {
             pullCount.incrementAndGet()
+            pulls.send(force)
         }
         override suspend fun reloadEventDiscussion(eventId: String) { discussions.send(eventId) }
     }

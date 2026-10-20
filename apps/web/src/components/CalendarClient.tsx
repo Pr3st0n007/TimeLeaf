@@ -8,7 +8,7 @@ import luxon3Plugin from '@fullcalendar/luxon3';
 import type { DateSelectArg, EventClickArg, EventDropArg } from "@fullcalendar/core";
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import type { ConflictDetails, Event, Task, Person } from "@timeleaf/shared";
+import { taskOccurrenceKey, type ConflictDetails, type Event, type Task, type Person } from "@timeleaf/shared";
 import { useAuthStore } from '@/store/auth.store';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
 import { EventDetailDialog } from './calendar/EventDetailDialog';
@@ -193,7 +193,7 @@ export function CalendarClient() {
     .filter((t) => t.due_date && t.status !== 'done' && t.status !== 'cancelled')
     .filter((t) => !t.calendar_id || isCalendarVisible(t.calendar_id))
     .map((t) => ({
-      id: `task_${t.id}_${t.occurrence_due_date ?? t.due_date}`,
+      id: `task_${taskOccurrenceKey(t)}`,
       title: `☑ ${t.title}`,
       start: t.due_date!,
       allDay: true,
