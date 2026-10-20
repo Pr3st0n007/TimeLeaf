@@ -72,6 +72,20 @@ sealed class Screen(val route: String) {
 /** Builds a concrete navigation destination for the event-detail screen (T-D1/T-D2). */
 internal fun eventDetailRoute(eventId: String): String = "event_detail/$eventId"
 
+private val compactHeaderRoutes = setOf(
+    Screen.Tasks.route,
+    Screen.Keep.route,
+    Screen.Notifications.route,
+    Screen.Settings.route,
+)
+
+internal fun Modifier.appContentModifier(
+    innerPadding: PaddingValues,
+    currentRoute: String?,
+): Modifier = padding(innerPadding).then(
+    if (currentRoute in compactHeaderRoutes) consumeWindowInsets(innerPadding) else Modifier,
+)
+
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
@@ -170,7 +184,7 @@ class MainActivity : FragmentActivity() {
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
-                modifier = Modifier.padding(innerPadding),
+                modifier = Modifier.appContentModifier(innerPadding, currentRoute),
             ) {
                 composable(Screen.Splash.route) { SplashScreen(navController) }
                 composable(Screen.Login.route) { LoginScreen(navController) }

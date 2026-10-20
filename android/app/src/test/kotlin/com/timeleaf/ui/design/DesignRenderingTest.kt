@@ -6,6 +6,13 @@ import android.graphics.Canvas
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
@@ -93,6 +100,8 @@ import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.BottomNavigationBar
 import com.timeleaf.ui.Screen
+import com.timeleaf.ui.appContentModifier
+import com.timeleaf.ui.shared.CompactTopAppBar
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.MonthView
 import com.timeleaf.ui.calendar.WeekView
@@ -156,6 +165,145 @@ class DesignRenderingTest {
     @After
     fun tearDown() {
         unmockkObject(SessionStore)
+    }
+
+    @Test
+    fun compactHeaders360Light() = compactHeaders(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactHeaders360Dark() = compactHeaders(true, 360, 800, 1f)
+
+    @Test
+    fun compactHeaders360LightLargeText() = compactHeaders(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactHeaders360DarkLargeText() = compactHeaders(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun compactHeaders480Light() = compactHeaders(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun compactHeaders480Dark() = compactHeaders(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun compactHeaders480LightLargeText() = compactHeaders(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun compactHeaders480DarkLargeText() = compactHeaders(true, 480, 900, 1.3f)
+
+    private fun compactHeaders(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val titles = listOf(
+            compose.activity.getString(R.string.tasks_title),
+            "Keep",
+            compose.activity.getString(R.string.reminder_notifications),
+            "Settings",
+        )
+        val routes = listOf(Screen.Tasks.route, Screen.Keep.route, Screen.Notifications.route, Screen.Settings.route)
+        val readAll = compose.activity.getString(R.string.reminder_read_all)
+        var selected by mutableStateOf(0)
+        var clicks = 0
+        content(dark, fontScale) {
+            // Use deterministic status-bar insets even though the rendering host hides system bars.
+            val insets = WindowInsets(top = 24.dp)
+            Scaffold(
+                contentWindowInsets = insets,
+                bottomBar = { BottomNavigationBar(rememberNavController(), routes[selected]) },
+            ) { outerPadding ->
+                NavHost(
+                    navController = rememberNavController(),
+                    startDestination = "headers",
+                    modifier = Modifier.appContentModifier(outerPadding, routes[selected]),
+                ) {
+                    composable("headers") {
+                        Scaffold(
+                            contentWindowInsets = insets,
+                            topBar = {
+                                CompactTopAppBar(
+                                    modifier = Modifier.testTag("compact-header"),
+                                    windowInsets = insets,
+                                    title = {
+                                        Row {
+                                            Text(titles[selected], Modifier.testTag("header-title"))
+                                            if (selected == 0) {
+                                                Text(
+                                                    "12",
+                                                    modifier = Modifier.padding(start = 12.dp),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    actions = {
+                                        if (selected != 3) {
+                                            IconButton(onClick = { clicks++ }, modifier = Modifier.testTag("header-action")) {
+                                                Icon(
+                                                    if (selected == 0) Icons.Default.Search else Icons.Default.Refresh,
+                                                    contentDescription = "Header action",
+                                                )
+                                            }
+                                        }
+                                        if (selected == 2) {
+                                            TextButton(onClick = { clicks++ }, modifier = Modifier.testTag("header-read-all")) {
+                                                Text(readAll)
+                                            }
+                                        }
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            Box(Modifier.fillMaxSize().padding(innerPadding)) {
+                                Text("Screen content", Modifier.testTag("header-content"))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        titles.indices.forEach { index ->
+            compose.runOnIdle { selected = index }
+            val header = compose.onNodeWithTag("compact-header").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val title = compose.onNodeWithTag("header-title").assertIsDisplayed()
+            val titleBounds = title.fetchSemanticsNode().boundsInRoot
+            compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit)).assertExists()
+            val layouts = mutableListOf<TextLayoutResult>()
+            title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertTrue("Title must not clip at $width dp / font $fontScale", layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
+            assertEquals("Status-bar space is applied once", 24f, header.top, 0.5f)
+            assertEquals("Only text or the 48dp target may determine row height", maxOf(48f, titleBounds.height), header.height, 0.5f)
+            assertTrue("Title stays within the header", titleBounds.top >= header.top && titleBounds.bottom <= header.bottom)
+            assertEquals("Content starts immediately after the header", header.bottom, compose.onNodeWithTag("header-content").fetchSemanticsNode().boundsInRoot.top, 0.5f)
+            val actionTags = when (index) {
+                3 -> emptyList()
+                2 -> listOf("header-action", "header-read-all")
+                else -> listOf("header-action")
+            }
+            var previousRight = titleBounds.right
+            actionTags.forEach { tag ->
+                val action = compose.onNodeWithTag(tag).assertIsDisplayed().assertHasClickAction()
+                val bounds = action.fetchSemanticsNode().boundsInRoot
+                assertTrue("Controls keep a 48dp target", bounds.width >= 48f && bounds.height >= 48f)
+                assertTrue("Title and actions must not overlap", bounds.left >= previousRight)
+                assertTrue("Controls stay inside the header", bounds.top >= header.top && bounds.bottom <= header.bottom && bounds.right <= width)
+                previousRight = bounds.right
+                val before = clicks
+                action.performClick()
+                compose.runOnIdle { assertEquals("Header action reaches its caller", before + 1, clicks) }
+            }
+            if (index == 2) {
+                val actionLayouts = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText(readAll, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(actionLayouts) }
+                assertTrue("Read-all label must not clip", actionLayouts.isNotEmpty() && actionLayouts.none { it.hasVisualOverflow })
+            }
+            screenshot("compact-header-$index", dark, width, height, fontScale)
+        }
     }
 
     @Test

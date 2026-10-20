@@ -28,6 +28,7 @@ import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
+import com.timeleaf.ui.shared.CompactTopAppBar
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -49,7 +50,7 @@ fun TaskBoardScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            CompactTopAppBar(
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -69,9 +70,6 @@ fun TaskBoardScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
                 actions = {
                     IconButton(onClick = {
                         searchOpen = !searchOpen

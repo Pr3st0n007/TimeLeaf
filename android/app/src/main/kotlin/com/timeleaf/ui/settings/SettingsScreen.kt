@@ -26,6 +26,7 @@ import com.timeleaf.ui.widgets.MonthCalendarWidget
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.shared.CompactTopAppBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,7 +57,7 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Settings") }) },
+        topBar = { CompactTopAppBar(title = { Text("Settings") }) },
         snackbarHost = { SnackbarHost(snackbarHost) },
     ) { paddingValues ->
         Column(

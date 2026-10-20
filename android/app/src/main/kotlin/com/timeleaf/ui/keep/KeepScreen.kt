@@ -38,6 +38,7 @@ import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.domain.model.Memo
 import com.timeleaf.ui.calendar.parseHexColor
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.shared.CompactTopAppBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Duration
@@ -86,7 +87,7 @@ fun KeepScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            CompactTopAppBar(
                 title = { Text("Keep", style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     IconButton(onClick = viewModel::refresh, enabled = !uiState.isLoading && uiState.selectedCalendarId != null) {
