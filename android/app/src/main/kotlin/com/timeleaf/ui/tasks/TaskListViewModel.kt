@@ -308,10 +308,10 @@ class TaskListViewModel @Inject constructor(
         }
     }
 
-    fun deleteTask(id: String) {
+    fun deleteTask(id: String, scope: String = "all", occurrenceDueDate: String? = null) {
         viewModelScope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { taskRepository.deleteTask(id) }
+                withContext(Dispatchers.IO) { taskRepository.deleteTask(id, scope, occurrenceDueDate) }
             }.onFailure { e ->
                 error.value = e.message ?: "Failed to delete task"
             }

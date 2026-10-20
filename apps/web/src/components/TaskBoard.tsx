@@ -232,6 +232,7 @@ export function TaskBoard() {
 
     if (!targetStatus) return;
 
+    if (targetStatus === 'done' && activeTask.can_complete === false) return;
     if (targetStatus !== activeTask.status) {
       // Cross-column move → update status via API
       updateMutation.mutate({
@@ -239,7 +240,7 @@ export function TaskBoard() {
         changes: {
           status: targetStatus,
           version: activeTask.version,
-          ...(activeTask.recurrence_rule ? { scope: 'this', occurrence_due_date: activeTask.due_date } : {}),
+          ...(activeTask.recurrence_rule || activeTask.parent_task_id ? { scope: 'this', occurrence_due_date: activeTask.occurrence_due_date ?? activeTask.due_date } : {}),
         },
       });
     } else {

@@ -34,7 +34,9 @@ type RecurringScope = 'this' | 'this_and_future' | 'all';
 function RecurringScopePrompt({
   onSelect,
   onCancel,
+  mode,
 }: {
+  mode: 'save' | 'delete';
   onSelect: (scope: RecurringScope) => void;
   onCancel: () => void;
 }) {
@@ -45,7 +47,7 @@ function RecurringScopePrompt({
           className="bg-white rounded-xl shadow-xl w-full max-w-sm p-6"
           onClick={(e) => e.stopPropagation()}
         >
-          <h2 className="font-semibold text-gray-800 text-lg mb-4">Edit recurring task</h2>
+          <h2 className="font-semibold text-gray-800 text-lg mb-4">{mode === 'delete' ? 'Delete recurring task' : 'Edit recurring task'}</h2>
           <p className="text-sm text-gray-600 mb-4">How far should the changes apply?</p>
           <div className="space-y-2">
             {(
@@ -356,6 +358,8 @@ export function TaskEditorDialog({ task, onClose }: Props) {
     current_server_state: Record<string, unknown>;
   } | null>(null);
   const [showScopePrompt, setShowScopePrompt] = useState(false);
+  const [scopeMode, setScopeMode] = useState<'save' | 'delete'>('save');
+  const recurring = !!(task?.recurrence_rule || task?.parent_task_id);
   const pendingScopePayload = useRef<Record<string, unknown>>({});
 
   // Fetch calendars (always needed)
@@ -471,17 +475,23 @@ export function TaskEditorDialog({ task, onClose }: Props) {
       setError('A recurring task needs a due date.');
       return;
     }
-    if (isEdit && task?.recurrence_rule && status !== 'done') {
+    if (status === 'done' && task?.can_complete === false && task.status !== 'done') {
+      setError('Only the earliest unfinished occurrence can be completed.');
+      return;
+    }
+    if (isEdit && recurring && status !== 'done') {
+      setScopeMode('save');
       pendingScopePayload.current = {};
       setShowScopePrompt(true);
     } else {
-      saveMut.mutate(task?.recurrence_rule ? { scope: 'this', occurrence_due_date: task.due_date } : {});
+      saveMut.mutate(recurring ? { scope: 'this', occurrence_due_date: task?.occurrence_due_date ?? task?.due_date } : {});
     }
   }
 
   function handleScopeSelect(scope: RecurringScope) {
     setShowScopePrompt(false);
-    pendingScopePayload.current = { scope, occurrence_due_date: task?.due_date ?? undefined };
+    if (scopeMode === 'delete') { deleteMut.mutate(scope); return; }
+    pendingScopePayload.current = { scope, occurrence_due_date: task?.occurrence_due_date ?? task?.due_date ?? undefined };
     saveMut.mutate(pendingScopePayload.current);
   }
 
@@ -499,7 +509,14 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   }
 
   const deleteMut = useMutation({
-    mutationFn: () => getApiClient().delete(`/api/v1/tasks/${task?.id}`),
+    mutationFn: async (scope: RecurringScope = 'all') => {
+      const query = new URLSearchParams({ scope, version: String(task?.version) });
+      const occurrence = task?.occurrence_due_date ?? task?.due_date;
+      if (occurrence) query.set('occurrence_due_date', occurrence);
+      const res = await getApiClient().delete(`/api/v1/tasks/${task?.id}?${query}`);
+      if (res.error) throw new Error(res.error.message);
+      return res;
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       onClose();
@@ -520,6 +537,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
       )}
       {showScopePrompt && (
         <RecurringScopePrompt
+          mode={scopeMode}
           onSelect={handleScopeSelect}
           onCancel={() => setShowScopePrompt(false)}
         />
@@ -627,7 +645,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                     >
                       <option value="open">Open</option>
                       <option value="in_progress">In Progress</option>
-                      <option value="done">Done</option>
+                      <option value="done" disabled={task?.can_complete === false && task.status !== 'done'}>Done</option>
                       <option value="cancelled">Cancelled</option>
                     </select>
                   </div>
@@ -705,7 +723,10 @@ export function TaskEditorDialog({ task, onClose }: Props) {
             <div className="flex justify-between mt-6">
               {isEdit ? (
                 <button
-                  onClick={() => deleteMut.mutate()}
+                  onClick={() => {
+                    if (recurring) { setScopeMode('delete'); setShowScopePrompt(true); }
+                    else deleteMut.mutate('all');
+                  }}
                   disabled={deleteMut.isPending}
                   className="text-red-500 hover:text-red-700 text-sm disabled:opacity-50"
                 >

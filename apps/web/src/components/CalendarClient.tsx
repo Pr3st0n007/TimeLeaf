@@ -193,7 +193,7 @@ export function CalendarClient() {
     .filter((t) => t.due_date && t.status !== 'done' && t.status !== 'cancelled')
     .filter((t) => !t.calendar_id || isCalendarVisible(t.calendar_id))
     .map((t) => ({
-      id: `task_${t.id}`,
+      id: `task_${t.id}_${t.occurrence_due_date ?? t.due_date}`,
       title: `☑ ${t.title}`,
       start: t.due_date!,
       allDay: true,

@@ -255,7 +255,7 @@ private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
         occurrenceDueDate: String?,
         changes: Map<String, @JvmSuppressWildcards Any?>,
     ) = error("not used")
-    override suspend fun deleteTask(id: String) = error("not used")
+    override suspend fun deleteTask(id: String, scope: String, occurrenceDueDate: String?, version: Int?) = error("not used")
     override suspend fun getSubtasks(taskId: String) = error("not used")
     override suspend fun createSubtask(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
     override suspend fun updateSubtask(taskId: String, subId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")

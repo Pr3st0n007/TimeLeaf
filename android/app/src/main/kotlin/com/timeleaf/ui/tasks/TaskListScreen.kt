@@ -259,14 +259,14 @@ fun TaskBoardScreen(
                         calendarId = calendarId,
                         recurrenceRule = recurrenceRule,
                         editScope = editScope,
-                        occurrenceDueDate = task.dueDate?.toString(),
+                        occurrenceDueDate = task.occurrenceDueDate ?: task.dueDate?.toString(),
                     )
                     showEditor = false
                 }
             },
             onDelete = task?.let {
-                {
-                    viewModel.deleteTask(it.id)
+                { deleteScope ->
+                    viewModel.deleteTask(it.id, deleteScope, it.occurrenceDueDate ?: it.dueDate?.toString())
                     showEditor = false
                 }
             },
@@ -488,6 +488,7 @@ fun TaskCard(
         ) {
             Checkbox(
                 checked = task.status == TaskStatus.DONE,
+                enabled = task.canComplete || task.status == TaskStatus.DONE,
                 onCheckedChange = { checked ->
                     onStatusChange(if (checked) TaskStatus.DONE else TaskStatus.OPEN)
                 },
@@ -622,7 +623,7 @@ fun TaskCard(
                                     Spacer(Modifier.size(24.dp))
                                 }
                             },
-                            enabled = task.status != status,
+                            enabled = task.status != status && (status != TaskStatus.DONE || task.canComplete),
                             onClick = {
                                 menuExpanded = false
                                 onStatusChange(status)

@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import {
   CreateTaskSchema,
   UpdateTaskSchema,
+  DeleteTaskQuerySchema,
   CreateSubtaskSchema,
   UpdateSubtaskSchema,
   CreateTaskCommentSchema,
@@ -107,8 +108,10 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   fastify.delete<{ Params: { id: string } }>('/api/v1/tasks/:id', async (request, reply) => {
+    const parsed = DeleteTaskQuerySchema.safeParse(request.query);
+    if (!parsed.success) return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Invalid delete scope or occurrence' } });
     try {
-      const deleted = await service.deleteTask(request.params.id, request.user.sub);
+      const deleted = await service.deleteTask(request.params.id, request.user.sub, parsed.data.scope, parsed.data.occurrence_due_date, parsed.data.version);
       if (deleted) void broadcastTaskUpdate(deleted.calendar_id, deleted.created_by, deleted.assigned_to, { action: 'deleted', task_id: request.params.id });
       return reply.send({ data: { message: 'Task deleted' }, error: null });
     } catch (err) {

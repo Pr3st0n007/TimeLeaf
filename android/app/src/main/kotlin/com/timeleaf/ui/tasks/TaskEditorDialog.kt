@@ -65,7 +65,7 @@ fun TaskEditorDialog(
         recurrenceRule: String?,
         editScope: String,
     ) -> Unit,
-    onDelete: (() -> Unit)? = null,
+    onDelete: ((String) -> Unit)? = null,
     existingTask: Task? = null,
 ) {
     val context = LocalContext.current
@@ -116,8 +116,11 @@ fun TaskEditorDialog(
     var repeatEnabled by remember { mutableStateOf(existingTask?.recurrenceRule != null) }
     var recurrenceValue by remember { mutableStateOf(existingTask?.recurrenceRule) }
     var showScopeDialog by remember { mutableStateOf(false) }
+    var deleteScopePrompt by remember { mutableStateOf(false) }
+    val recurring = existingTask?.let { it.recurrenceRule != null || it.parentTaskId != null } == true
 
     fun save(editScope: String) {
+        if (status == TaskStatus.DONE && existingTask?.canComplete == false && existingTask.status != TaskStatus.DONE) return
         val requiredCalendarId = selectedCalendar?.id ?: return
         onSave(
             title.trim(), description.ifBlank { null }, priority, status, dueDate,
@@ -361,6 +364,7 @@ fun TaskEditorDialog(
                             TaskStatus.entries.forEach { s ->
                                 DropdownMenuItem(
                                     text = { Text(s.label(context)) },
+                                    enabled = s != TaskStatus.DONE || existingTask?.canComplete != false || existingTask.status == TaskStatus.DONE,
                                     onClick = {
                                         status = s
                                         statusMenuOpen = false
@@ -701,7 +705,7 @@ fun TaskEditorDialog(
                 ) {
                     if (isEdit && onDelete != null) {
                         TextButton(
-                            onClick = { confirmDelete = true },
+                            onClick = { if (recurring) { deleteScopePrompt = true; showScopeDialog = true } else confirmDelete = true },
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         ) { Text(stringResource(R.string.tasks_delete_action)) }
                     }
@@ -712,7 +716,8 @@ fun TaskEditorDialog(
                             (existingTask != null || inviteesLoaded) && !inviteesLoading &&
                             (!repeatEnabled || (dueDate != null && recurrenceValue != null)),
                         onClick = {
-                            if (existingTask?.recurrenceRule != null && status != TaskStatus.DONE) {
+                            if (recurring && status != TaskStatus.DONE) {
+                                deleteScopePrompt = false
                                 showScopeDialog = true
                             } else save("this")
                         },
@@ -731,7 +736,7 @@ fun TaskEditorDialog(
                 TextButton(
                     onClick = {
                         confirmDelete = false
-                        onDelete()
+                        onDelete("all")
                     },
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
@@ -749,7 +754,7 @@ fun TaskEditorDialog(
     if (showScopeDialog) {
         AlertDialog(
             onDismissRequest = { showScopeDialog = false },
-            title = { Text("Edit recurring task") },
+            title = { Text(if (deleteScopePrompt) "Delete recurring task" else "Edit recurring task") },
             text = {
                 Column {
                     listOf(
@@ -759,7 +764,7 @@ fun TaskEditorDialog(
                     ).forEach { (editScope, label) ->
                         TextButton(onClick = {
                             showScopeDialog = false
-                            save(editScope)
+                            if (deleteScopePrompt) onDelete?.invoke(editScope) else save(editScope)
                         }) { Text(label) }
                     }
                 }

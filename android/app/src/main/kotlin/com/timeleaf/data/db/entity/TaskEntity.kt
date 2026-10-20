@@ -38,4 +38,9 @@ data class TaskEntity(
     /** Original due_date used for recurring partial-scope edits/deletes. */
     val pendingOccurrenceDueDate: String? = null,
     val assigneeGroupId: String? = null,
+    val recurrenceSeriesId: String? = null,
+    val occurrenceDueDate: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "'[]'")
+    val recurrenceExceptions: List<String> = emptyList(),
+
 )

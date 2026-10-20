@@ -47,6 +47,9 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE id = :id")
     suspend fun getTaskByIdIncludingDeleted(id: String): TaskEntity?
 
+    @Query("SELECT * FROM tasks WHERE isDeleted = 0")
+    suspend fun getActiveTasks(): List<TaskEntity>
+
     @Query("SELECT * FROM tasks WHERE isDirty = 1")
     suspend fun getDirtyTasks(): List<TaskEntity>
 

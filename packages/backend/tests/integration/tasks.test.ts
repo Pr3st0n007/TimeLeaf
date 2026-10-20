@@ -240,10 +240,8 @@ describe('Tasks', () => {
     const tasks = (await app.inject({ method: 'GET', url: '/api/v1/tasks', headers })).json().data;
     expect(tasks).toHaveLength(2);
     const next = tasks.find((task: { status: string }) => task.status === 'open');
-    const tomorrow = new Date();
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
     expect(next).toMatchObject({ title: 'Daily routine', due_time: original.due_time });
-    expect(new Date(next.due_date).toISOString().slice(0, 10)).toBe(tomorrow.toISOString().slice(0, 10));
+    expect(new Date(next.due_date).toISOString().slice(0, 10)).toBe('2020-01-02');
     expect(next.recurrence_rule).toContain('DTSTART:20200101T000000Z');
     expect(completed.json().data.next_task.id).toBe(next.id);
     const steps = await app.inject({ method: 'GET', url: `/api/v1/tasks/${next.id}/subtasks`, headers });
@@ -251,7 +249,7 @@ describe('Tasks', () => {
     const oldRange = await app.inject({
       method: 'GET', url: '/api/v1/tasks?status=open&due_from=2020-01-01&due_to=2020-01-07', headers,
     });
-    expect(oldRange.json().data).toHaveLength(0);
+    expect(oldRange.json().data).toHaveLength(6);
 
     const retry = await app.inject({
       method: 'PATCH', url: `/api/v1/tasks/${original.id}`, headers,
