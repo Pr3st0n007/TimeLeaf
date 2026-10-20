@@ -137,11 +137,11 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await mockCalendar(page, 'creator', false, true);
     await page.goto('/calendar');
-    await expect(page.getByText('No-attendee event')).toBeVisible();
+    await expect(page.getByText('No-attendee event').first()).toBeVisible();
 
     await page.getByRole('checkbox', { name: 'Alex', exact: true }).check();
 
-    await expect(page.getByText('No-attendee event')).toBeHidden();
+    await expect(page.getByText('No-attendee event')).toHaveCount(0);
   });
   test(`calendar people filter limits task chips to selected assignees at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
