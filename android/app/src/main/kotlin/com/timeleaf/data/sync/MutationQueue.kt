@@ -256,7 +256,9 @@ class MutationQueue @Inject constructor(
                             }
                         }
                         taskDao.delete(task.id)
-                        if (task.recurrenceRule != null || task.parentTaskId != null) refreshTaskFamily(task)
+                        if (task.recurrenceRule != null || task.parentTaskId != null || task.recurrenceSeriesId != null) {
+                            refreshTaskFamily(task)
+                        }
                         conflictEventBus.clearTaskAssignmentError(task.id)
                     }
                     task.syncedAt == null -> {
@@ -467,7 +469,11 @@ class MutationQueue @Inject constructor(
             val remote = response.data ?: return
             if (response.error != null) return
             val root = changed.parentTaskId ?: changed.id
-            val family = remote.filter { it.id == root || it.parent_task_id == root || it.id == changed.id }
+            val seriesId = changed.recurrenceSeriesId ?: changed.parentTaskId ?: changed.id
+            val family = remote.filter {
+                it.id == root || it.parent_task_id == root || it.id == changed.id ||
+                    it.recurrence_series_id == seriesId
+            }
             val local = taskDao.getActiveTasks().orEmpty()
             for (task in family) {
                 val cached = local.firstOrNull { it.id == task.id }
@@ -475,7 +481,8 @@ class MutationQueue @Inject constructor(
             }
             val present = family.map { it.id }.toSet()
             for (task in local) {
-                if ((task.id == root || task.parentTaskId == root || task.id == changed.id) &&
+                if ((task.id == root || task.parentTaskId == root || task.id == changed.id ||
+                        task.recurrenceSeriesId == seriesId) &&
                     task.id !in present && (!task.isDirty || task.id == changed.id)) taskDao.delete(task.id)
             }
         } catch (failure: Exception) {
