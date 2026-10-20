@@ -144,6 +144,9 @@ class MainActivity : FragmentActivity() {
 
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
+        val hasCompactHeader = currentRoute in listOf(
+            Screen.Tasks.route, Screen.Keep.route, Screen.Notifications.route, Screen.Settings.route,
+        )
         val showBottomBar = currentRoute !in listOf(
             Screen.Splash.route, Screen.Login.route, Screen.Register.route,
         ) && !WindowInsets.isImeVisible
@@ -170,7 +173,10 @@ class MainActivity : FragmentActivity() {
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
-                modifier = Modifier.padding(innerPadding),
+                modifier = Modifier.padding(innerPadding).then(
+                    // These headers must not reapply system insets already handled by this Scaffold.
+                    if (hasCompactHeader) Modifier.consumeWindowInsets(innerPadding) else Modifier,
+                ),
             ) {
                 composable(Screen.Splash.route) { SplashScreen(navController) }
                 composable(Screen.Login.route) { LoginScreen(navController) }
