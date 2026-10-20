@@ -270,8 +270,8 @@ export async function updateTaskWithVersionCheck(
     recurrence_until?: string | null;
     recurrence_exceptions?: string[];
     parent_task_id?: string | null;
-  recurrence_series_id?: string | null;
-  occurrence_due_date?: string | null;
+    recurrence_series_id?: string | null;
+    occurrence_due_date?: string | null;
     reminder_offsets?: number[];
   },
   database?: TaskDatabase,
@@ -305,6 +305,8 @@ export async function updateTaskWithVersionCheck(
       recurrence_until = CASE WHEN ${params.recurrence_until !== undefined}::boolean THEN ${params.recurrence_until ? new Date(params.recurrence_until) : null} ELSE recurrence_until END,
       recurrence_exceptions = CASE WHEN ${params.recurrence_exceptions !== undefined}::boolean THEN ${sql.unsafe(tsArraySql(params.recurrence_exceptions ?? []))} ELSE recurrence_exceptions END,
       parent_task_id = CASE WHEN ${params.parent_task_id !== undefined}::boolean THEN ${params.parent_task_id ?? null} ELSE parent_task_id END,
+      recurrence_series_id = CASE WHEN ${params.recurrence_series_id !== undefined}::boolean THEN ${params.recurrence_series_id ?? null}::uuid ELSE recurrence_series_id END,
+      occurrence_due_date = CASE WHEN ${params.occurrence_due_date !== undefined}::boolean THEN ${params.occurrence_due_date ?? null}::date ELSE occurrence_due_date END,
       reminder_offsets = CASE WHEN ${params.reminder_offsets !== undefined}::boolean THEN ${sql.unsafe(intArraySql(params.reminder_offsets ?? []))} ELSE reminder_offsets END,
       version = version + 1,
       updated_at = now()

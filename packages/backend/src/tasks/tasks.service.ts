@@ -493,6 +493,9 @@ async function updateTaskInTransaction(
     }
   }
   const updateParams: Parameters<typeof repo.updateTaskWithVersionCheck>[2] = {};
+  // PATCH can turn an ordinary task into a series. Persist its identity before
+  // completion rotates the master ID or scoped edits create related segments.
+  if (projectedRule && !existing.recurrence_series_id) updateParams.recurrence_series_id = existing.id;
   if (calendarId !== existing.calendar_id) updateParams.calendar_id = calendarId;
   if (assignmentWasProvided) {
     updateParams.assignee_ids = assigneeIds;

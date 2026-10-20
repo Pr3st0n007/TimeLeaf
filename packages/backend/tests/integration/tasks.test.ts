@@ -5,6 +5,7 @@ import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
 import { loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
+import * as taskRepo from '../../src/tasks/tasks.repo.js';
 
 let app: FastifyInstance;
 
@@ -356,6 +357,42 @@ describe('Tasks', () => {
     expect(created.statusCode).toBe(201);
     return { headers, task: created.json().data };
   }
+
+  it('persists series identity when PATCH enables recurrence and retains it through splits and completion', async () => {
+    const { headers } = await recurringFixture();
+    const created = (await app.inject({ method: 'POST', url: '/api/v1/tasks', headers,
+      payload: { title: 'Initially ordinary', due_date: '2020-01-01' } })).json().data;
+    const enabled = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${created.id}`, headers,
+      payload: { version: created.version, recurrence_rule: 'FREQ=DAILY;COUNT=4' } });
+    expect(enabled.statusCode).toBe(200);
+    expect(enabled.json().data.recurrence_series_id).toBe(created.id);
+    const sql = getTestDb();
+    expect((await sql`SELECT recurrence_series_id FROM tasks WHERE id = ${created.id}`)[0].recurrence_series_id).toBe(created.id);
+    const split = (await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${created.id}`, headers,
+      payload: { version: enabled.json().data.version, scope: 'this_and_future',
+        occurrence_due_date: '2020-01-03', title: 'Future branch' } })).json().data;
+    expect(split).toMatchObject({ recurrence_series_id: created.id, can_complete: false });
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${split.id}`, headers,
+      payload: { version: split.version, status: 'done' } })).statusCode).toBe(400);
+    const current = (await app.inject({ method: 'GET', url: `/api/v1/tasks/${created.id}`, headers })).json().data;
+    const completed = await app.inject({ method: 'PATCH', url: `/api/v1/tasks/${created.id}`, headers,
+      payload: { version: current.version, status: 'done' } });
+    expect(completed.statusCode).toBe(200);
+    expect(completed.json().data).toMatchObject({ recurrence_series_id: created.id, status: 'done',
+      next_task: { recurrence_series_id: created.id, due_date: '2020-01-02', can_complete: true } });
+    expect(completed.json().data.next_task.id).not.toBe(created.id);
+    expect((await app.inject({ method: 'GET', url: `/api/v1/tasks/${split.id}`, headers })).json().data.can_complete).toBe(false);
+  });
+
+  it('persists internal occurrence identity in versioned repository updates without clearing omitted fields', async () => {
+    const { task } = await recurringFixture();
+    const updated = await taskRepo.updateTaskWithVersionCheck(task.id, task.version, {
+      recurrence_series_id: task.id, occurrence_due_date: '2019-12-30',
+    });
+    expect(updated).toMatchObject({ recurrence_series_id: task.id, occurrence_due_date: '2019-12-30' });
+    const renamed = await taskRepo.updateTaskWithVersionCheck(task.id, updated!.version, { title: 'Renamed' });
+    expect(renamed).toMatchObject({ recurrence_series_id: task.id, occurrence_due_date: '2019-12-30' });
+  });
 
   it('shows every future preview despite overdue work, with stable occurrence identity and earliest-only metadata', async () => {
     const { headers, task } = await recurringFixture('FREQ=DAILY');
