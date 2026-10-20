@@ -286,7 +286,6 @@ CREATE TABLE IF NOT EXISTS events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   calendar_id UUID NOT NULL REFERENCES calendars(id),
   attendee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL,
-  attendee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL,
   created_by UUID NOT NULL REFERENCES users(id),
   title VARCHAR(200) NOT NULL,
   description TEXT,
@@ -415,7 +414,6 @@ CREATE TABLE IF NOT EXISTS tasks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   calendar_id UUID REFERENCES calendars(id),
   assignee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL,
-  assignee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL,
   created_by UUID NOT NULL REFERENCES users(id),
   assigned_to UUID REFERENCES users(id),
   title VARCHAR(200) NOT NULL,
@@ -488,11 +486,16 @@ FROM calendars c
 WHERE t.calendar_id IS NULL
   AND c.personal_user_id = t.created_by;
 
-DELETE FROM notifications n
-USING tasks t
-WHERE t.calendar_id IS NULL
-  AND n.reference_type = 'task'
-  AND n.reference_id = t.id;
+DO $$
+BEGIN
+  IF to_regclass('public.notifications') IS NOT NULL THEN
+    DELETE FROM notifications n
+    USING tasks t
+    WHERE t.calendar_id IS NULL
+      AND n.reference_type = 'task'
+      AND n.reference_id = t.id;
+  END IF;
+END $$;
 
 DELETE FROM tasks WHERE calendar_id IS NULL;
 
