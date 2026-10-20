@@ -47,4 +47,20 @@ class CreateEventUseCaseTest {
         assertTrue(stored.last().canEdit)
         assertFalse(stored.last().isDirty)
     }
+
+    @Test
+    fun `creation sends an empty participant list when the event has no attendees`() = runTest {
+        val dao = mockk<EventDao>(relaxed = true)
+        val api = mockk<TimeLeafApi>()
+        val payload = slot<Map<String, Any?>>()
+        val stored = mutableListOf<EventEntity>()
+        coEvery { dao.upsert(capture(stored)) } returns Unit
+        val dto = Gson().fromJson("""{"id":"server","calendar_id":"calendar","created_by":"organizer","title":"Team game","start_at":"2026-10-17T10:00:00Z","end_at":"2026-10-17T11:00:00Z","created_at":"2026-10-17T09:00:00Z","updated_at":"2026-10-17T09:00:00Z","status":"confirmed","version":1,"visibility":"full","can_edit":true}""", EventDto::class.java)
+        coEvery { api.createEvent(capture(payload)) } returns ApiResponse(dto, null)
+
+        assertEquals("server", CreateEventUseCase(api, dao)(params.copy(participantIds = emptyList())))
+
+        assertEquals(emptyList<String>(), payload.captured["participant_ids"])
+        assertTrue(stored.all { it.participantIds.isEmpty() })
+    }
 }
