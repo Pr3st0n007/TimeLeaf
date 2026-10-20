@@ -651,7 +651,7 @@ fun EventEditorDialog(
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Text("Participants", style = MaterialTheme.typography.titleSmall)
+                Text("Attendees (optional)", style = MaterialTheme.typography.titleSmall)
                 participantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (!participantsLoaded) {
                     if (loadingParticipants) {
@@ -667,6 +667,15 @@ fun EventEditorDialog(
                     participantIds = invitees.mapTo(mutableSetOf()) { it.id }
                 }) {
                     Text(if (selectedCalendar?.group_id != null) "Add all current group members" else "Add all calendar members")
+                }
+                TextButton(enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onClick = {
+                    participantSelectionTouched = true
+                    participantIds = emptySet()
+                }) {
+                    Text("No attendees")
+                }
+                if (participantIds.isEmpty()) {
+                    Text("No attendees selected. This event will only appear on its calendar.", style = MaterialTheme.typography.bodySmall)
                 }
                 assignmentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (participantIds.isNotEmpty()) {

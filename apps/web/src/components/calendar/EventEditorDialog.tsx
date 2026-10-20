@@ -729,16 +729,21 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           )}
 
           {!isEdit && <fieldset className="space-y-2 border-t border-gray-100 pt-3">
-            <legend className="text-sm font-medium text-gray-700">Participants</legend>
+            <legend className="text-sm font-medium text-gray-700">Attendees (optional)</legend>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button type="button" disabled={invitees.isFetching || !!invitees.error || !invitees.data} className="text-sm text-green-700 disabled:opacity-50" onClick={() => {
                 assignmentTouched.current = true;
                 setParticipantIds((invitees.data ?? []).map((person) => person.id));
               }}>{groupId ? 'Add all current group members' : 'Add all calendar members'}</button>
+              <button type="button" disabled={invitees.isFetching || !!invitees.error || !invitees.data} className="text-sm text-green-700 disabled:opacity-50" onClick={() => {
+                assignmentTouched.current = true;
+                setParticipantIds([]);
+              }}>No attendees</button>
               <span className="text-xs text-gray-500" aria-live="polite">
                 {`${participantIds.length} selected`}
               </span>
             </div>
+            {participantIds.length === 0 && <p className="text-xs text-gray-500" role="status">No attendees selected. This event will only appear on its calendar.</p>}
             {assignmentNotice && <p role="status" className="text-sm text-amber-700">{assignmentNotice}</p>}
             {participantIds.length > 0 && <ul className="flex flex-wrap gap-1.5" aria-label="Selected participants">
               {participantIds.map((id) => {
