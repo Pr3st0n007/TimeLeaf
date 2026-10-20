@@ -1,4 +1,4 @@
-import { getDb } from '../db/index.js';
+import { taskDb } from '../tasks/tasks.repo.js';
 import type { DbTask } from '../tasks/tasks.repo.js';
 
 /**
@@ -10,7 +10,7 @@ import type { DbTask } from '../tasks/tasks.repo.js';
 export async function scheduleTaskReminders(task: DbTask, userId: string): Promise<void> {
   if (!task.due_date || !task.reminder_offsets || task.reminder_offsets.length === 0) return;
 
-  const sql = getDb();
+  const sql = taskDb();
 
   // Build due datetime from due_date + optional due_time (default 00:00 UTC).
   const dueStr = task.due_time ? `${task.due_date}T${task.due_time}Z` : `${task.due_date}T00:00:00Z`;
@@ -41,7 +41,7 @@ export async function scheduleTaskReminders(task: DbTask, userId: string): Promi
  * Cancel all pending reminder notifications for a task (e.g. on delete or due_date removal).
  */
 export async function cancelTaskReminders(taskId: string): Promise<void> {
-  const sql = getDb();
+  const sql = taskDb();
   await sql`
     DELETE FROM notifications
     WHERE reference_type = 'task' AND reference_id = ${taskId}

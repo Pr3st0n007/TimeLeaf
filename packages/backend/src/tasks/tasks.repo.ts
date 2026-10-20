@@ -5,15 +5,28 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 type TaskDatabase = ReturnType<typeof getDb> | postgres.TransactionSql;
 const transaction = new AsyncLocalStorage<postgres.TransactionSql>();
-const taskDb = (): TaskDatabase => transaction.getStore() ?? getDb();
+export const taskDb = (): TaskDatabase => transaction.getStore() ?? getDb();
 
 // Serialize all mutations in a series, including overrides and split segments.
 // The transaction also makes a scoped edit and its exception/child atomic.
+let activeMutations = 0;
+const mutationWaiters: (() => void)[] = [];
+
 export async function withTaskMutation<T>(seriesId: string, action: () => Promise<T>): Promise<T> {
-  return getDb().begin(async (sql) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${seriesId}, 0))`;
-    return transaction.run(sql, action);
-  }) as Promise<T>;
+  // Authorization/person lookups use the shared ten-connection pool. Reserve
+  // capacity for them rather than letting advisory-lock waiters occupy it all.
+  if (activeMutations < 4) activeMutations++;
+  else await new Promise<void>((resolve) => mutationWaiters.push(resolve));
+  try {
+    return await getDb().begin(async (sql) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${seriesId}, 0))`;
+      return transaction.run(sql, action);
+    }) as T;
+  } finally {
+    const next = mutationWaiters.shift();
+    if (next) next();
+    else activeMutations--;
+  }
 }
 
 export interface DbTask {
@@ -37,6 +50,7 @@ export interface DbTask {
   recurrence_series_id?: string | null;
   occurrence_due_date?: string | null;
   can_complete?: boolean;
+  series_order_date?: string | null;
   reminder_offsets: number[];
   version: number;
   created_at: Date;
@@ -84,6 +98,8 @@ export async function listTasks(params: {
   return sql<DbTask[]>`
     SELECT
       t.*,
+      to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
+      to_char(t.occurrence_due_date, 'YYYY-MM-DD') AS occurrence_due_date,
       ARRAY(
         SELECT DISTINCT assignments.person_id FROM (
           SELECT ta.person_id FROM task_assignees ta WHERE ta.task_id = t.id
@@ -134,6 +150,8 @@ export async function findTaskById(id: string): Promise<DbTask | null> {
   const rows = await sql<DbTask[]>`
     SELECT
       t.*,
+      to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
+      to_char(t.occurrence_due_date, 'YYYY-MM-DD') AS occurrence_due_date,
       ARRAY(
         SELECT DISTINCT assignments.person_id FROM (
           SELECT ta.person_id FROM task_assignees ta WHERE ta.task_id = t.id
@@ -190,7 +208,8 @@ async function insertTask(params: {
       ${params.parent_task_id ?? null}, ${params.recurrence_series_id ?? (params.recurrence_rule ? id : null)}, ${params.occurrence_due_date ?? null},
       ${sql.unsafe(intArraySql(params.reminder_offsets ?? []))}
     )
-    RETURNING *
+    RETURNING *, to_char(due_date, 'YYYY-MM-DD') AS due_date,
+      to_char(occurrence_due_date, 'YYYY-MM-DD') AS occurrence_due_date
   `;
   for (const personId of assigneeIds) {
     await sql`
@@ -290,7 +309,8 @@ export async function updateTaskWithVersionCheck(
       version = version + 1,
       updated_at = now()
     WHERE id = ${id} AND version = ${version} AND deleted_at IS NULL
-    RETURNING *
+    RETURNING *, to_char(due_date, 'YYYY-MM-DD') AS due_date,
+      to_char(occurrence_due_date, 'YYYY-MM-DD') AS occurrence_due_date
   `;
   if (!rows[0]) return null;
   if (assigneeIds !== undefined) {
@@ -348,7 +368,9 @@ export async function completeRecurringTask(
       recurrence_exceptions: existing.recurrence_exceptions.map((date) => new Date(date).toISOString()),
       parent_task_id: null,
       recurrence_series_id: existing.recurrence_series_id ?? existing.id,
-      occurrence_due_date: null,
+      occurrence_due_date: existing.occurrence_due_date && existing.due_date
+        ? new Date(new Date(next.dueDate).getTime() + new Date(existing.occurrence_due_date).getTime() - new Date(existing.due_date).getTime()).toISOString().slice(0, 10)
+        : null,
     }, sql);
     await sql`
       INSERT INTO task_subtasks (task_id, created_by, title, position)
@@ -356,7 +378,7 @@ export async function completeRecurringTask(
     `;
     await sql`
       UPDATE tasks SET parent_task_id = ${following.id}, updated_at = now(), version = version + 1
-      WHERE parent_task_id = ${existing.id} AND COALESCE(occurrence_due_date, due_date) >= ${next.dueDate} AND deleted_at IS NULL
+      WHERE parent_task_id = ${existing.id} AND status NOT IN ('done', 'cancelled') AND deleted_at IS NULL
     `;
     return { completed, next: following };
   };
@@ -405,6 +427,8 @@ export async function findTasksByParent(parentId: string): Promise<DbTask[]> {
   return sql<DbTask[]>`
     SELECT
       t.*,
+      to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
+      to_char(t.occurrence_due_date, 'YYYY-MM-DD') AS occurrence_due_date,
       ARRAY(
         SELECT DISTINCT assignments.person_id FROM (
           SELECT ta.person_id FROM task_assignees ta WHERE ta.task_id = t.id
@@ -422,7 +446,8 @@ export async function findTasksByParent(parentId: string): Promise<DbTask[]> {
 export async function findTasksBySeries(seriesId: string): Promise<DbTask[]> {
   const sql = taskDb();
   return sql<DbTask[]>`
-    SELECT t.* FROM tasks t
+    SELECT t.*, to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
+      to_char(t.occurrence_due_date, 'YYYY-MM-DD') AS occurrence_due_date FROM tasks t
     WHERE COALESCE(t.recurrence_series_id, t.id) = ${seriesId}::uuid
       AND t.deleted_at IS NULL
     ORDER BY COALESCE(t.occurrence_due_date, t.due_date), t.id

@@ -1,7 +1,7 @@
 'use client';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import type { Task } from '@timeleaf/shared';
+import { taskOccurrenceKey, type Task } from '@timeleaf/shared';
 import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
 import {
   DndContext,
@@ -48,7 +48,7 @@ interface SortableTaskCardProps {
 
 function SortableTaskCard({ task, onClick, prefs }: SortableTaskCardProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: task.id });
+    useSortable({ id: taskOccurrenceKey(task) });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -171,7 +171,7 @@ export function TaskBoard() {
   useEffect(() => {
     const newOrder: Record<string, string[]> = {};
     for (const status of STATUS_COLUMNS) {
-      newOrder[status] = tasks.filter((t) => t.status === status).map((t) => t.id);
+      newOrder[status] = tasks.filter((t) => t.status === status).map(taskOccurrenceKey);
     }
     setLocalOrder(newOrder);
   }, [tasks]);
@@ -211,7 +211,7 @@ export function TaskBoard() {
   }
 
   function handleDragStart(event: DragStartEvent) {
-    const found = tasks.find((t) => t.id === event.active.id);
+    const found = tasks.find((t) => taskOccurrenceKey(t) === event.active.id);
     setActiveTask(found ?? null);
   }
 
@@ -223,12 +223,12 @@ export function TaskBoard() {
     const activeId = active.id as string;
     const overId = over.id as string;
 
-    const activeTask = tasks.find((t) => t.id === activeId);
+    const activeTask = tasks.find((t) => taskOccurrenceKey(t) === activeId);
     if (!activeTask) return;
 
     // Determine target column: over might be a column id or a task id
     const targetStatus = STATUS_COLUMNS.find((s) => s === overId)
-      ?? tasks.find((t) => t.id === overId)?.status;
+      ?? tasks.find((t) => taskOccurrenceKey(t) === overId)?.status;
 
     if (!targetStatus) return;
 
@@ -236,7 +236,7 @@ export function TaskBoard() {
     if (targetStatus !== activeTask.status) {
       // Cross-column move → update status via API
       updateMutation.mutate({
-        id: activeId,
+        id: activeTask.id,
         changes: {
           status: targetStatus,
           version: activeTask.version,
@@ -257,7 +257,7 @@ export function TaskBoard() {
     }
   }
 
-  const taskMap = Object.fromEntries(tasks.map((t) => [t.id, t]));
+  const taskMap = Object.fromEntries(tasks.map((t) => [taskOccurrenceKey(t), t]));
 
   function getOrderedTasks(status: string): Task[] {
     const ids = localOrder[status] ?? [];
@@ -334,11 +334,11 @@ export function TaskBoard() {
                     {tr(`status.${status}`)}
                     <span className="text-xs font-normal text-gray-400">{colTasks.length}</span>
                   </h3>
-                  <SortableContext items={colTasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
+                  <SortableContext items={colTasks.map(taskOccurrenceKey)} strategy={verticalListSortingStrategy}>
                     <div className="space-y-2">
                       {colTasks.map((task) => (
                         <SortableTaskCard
-                          key={task.id}
+                          key={taskOccurrenceKey(task)}
                           task={task}
                           prefs={prefs}
                           onClick={() => setEditingTask(task)}

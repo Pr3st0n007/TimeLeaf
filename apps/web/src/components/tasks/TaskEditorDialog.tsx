@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import type { Person, Task, Subtask, TaskComment } from '@timeleaf/shared';
+import type { Person, Task, TaskScope, Subtask, TaskComment } from '@timeleaf/shared';
 import { useAuthStore } from '@/store/auth.store';
 import { ConflictDialog } from '../ConflictDialog';
 import { RecurrenceEditor } from '../calendar/RecurrenceEditor';
@@ -27,7 +27,7 @@ interface Props {
   onClose: () => void;
 }
 
-type RecurringScope = 'this' | 'this_and_future' | 'all';
+type RecurringScope = TaskScope;
 
 // ── Recurring scope mini-dialog ──────────────────────────────────────────────
 

@@ -19,9 +19,11 @@ data class Task(
     val assigneeGroupId: String? = null,
     val recurrenceSeriesId: String? = null,
     val occurrenceDueDate: String? = null,
+    val seriesOrderDate: String? = null,
     val recurrenceExceptions: List<String> = emptyList(),
     val recurrenceUntil: java.time.Instant? = null,
     val canComplete: Boolean = true,
+    val hasPendingScopedMutation: Boolean = false,
 
 )
 

@@ -229,17 +229,26 @@ class MutationQueue @Inject constructor(
                 when {
                     task.isDeleted -> {
                         if (task.syncedAt != null) {
-                            val response = api.deleteTask(task.id, task.pendingScope, task.pendingOccurrenceDueDate, task.version)
+                            val response = api.deleteTask(task.id, task.pendingScope, task.pendingOccurrenceDueDate)
                             if (response.error != null) continue
                             // A scoped delete changes the master rather than deleting it.
                             if (task.recurrenceRule != null && task.pendingScope != "all") {
-                                val master = api.getTasks().data?.firstOrNull { it.id == task.id }
-                                if (master != null) taskDao.upsert(master.toEntity())
-                                else taskDao.delete(task.id)
+                                val date = com.timeleaf.util.parseApiLocalDate(task.pendingOccurrenceDueDate)
+                                // The mutation succeeded even if the following pull fails.
+                                // Never retry it with the old version or overwrite unrelated
+                                // locally queued work while refreshing the changed master.
+                                taskDao.upsert(task.copy(isDirty = false, isDeleted = false, pendingTaskChanges = null,
+                                    recurrenceExceptions = if (task.pendingScope == "this" && date != null)
+                                        task.recurrenceExceptions + date.atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toString()
+                                        else task.recurrenceExceptions,
+                                    recurrenceUntil = if (task.pendingScope == "this_and_future" && date != null)
+                                        date.minusDays(1).atStartOfDay().toInstant(java.time.ZoneOffset.UTC) else task.recurrenceUntil))
+                                refreshTaskFamily(task)
                                 continue
                             }
                         }
                         taskDao.delete(task.id)
+                        if (task.recurrenceRule != null || task.parentTaskId != null) refreshTaskFamily(task)
                         conflictEventBus.clearTaskAssignmentError(task.id)
                     }
                     task.syncedAt == null -> {
@@ -277,7 +286,8 @@ class MutationQueue @Inject constructor(
                                     updatedAt = java.time.Instant.parse(created.updated_at),
                                     recurrenceRule = created.recurrence_rule,
                                     recurrenceSeriesId = created.recurrence_series_id,
-                                    occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(created.occurrence_due_date),
+                                    occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(if (created.recurrence_rule != null) created.due_date else created.occurrence_due_date),
+                                    seriesOrderDate = com.timeleaf.util.normalizeApiLocalDate(created.series_order_date ?: if (created.recurrence_rule != null) created.occurrence_due_date else null),
                                     recurrenceExceptions = created.recurrence_exceptions ?: emptyList(),
                                     recurrenceUntil = created.recurrence_until?.let { java.time.Instant.parse(it) },
                                     reminderOffsets = created.reminder_offsets ?: emptyList(),
@@ -307,7 +317,10 @@ class MutationQueue @Inject constructor(
                                 "parent_task_id" to task.parentTaskId,
                                 "reminder_offsets" to task.reminderOffsets.takeIf { it.isNotEmpty() },
                                 "version" to task.version,
-                            )
+                            ) + (task.pendingTaskChanges?.let { json ->
+                                com.google.gson.Gson().fromJson<Map<String, Any?>>(json,
+                                    object : com.google.gson.reflect.TypeToken<Map<String, Any?>>() {}.type)
+                            } ?: emptyMap())
                         )
                         if (response.error?.code in setOf("FORBIDDEN", "VALIDATION_ERROR", "RESOURCE_NOT_FOUND")) {
                             conflictEventBus.rejectTaskAssignment(task.id, task.title)
@@ -350,9 +363,9 @@ class MutationQueue @Inject constructor(
                         } else if (response.data != null && response.error == null) {
                             conflictEventBus.clearTaskAssignmentError(task.id)
                             val saved = response.data
-                            if (saved.id != task.id) taskDao.delete(task.id)
                             if (saved.id != task.id) {
-                                api.getTasks().data?.forEach { taskDao.upsert(it.toEntity()) }
+                                taskDao.upsert(task.copy(isDirty = false, pendingTaskChanges = null))
+                                refreshTaskFamily(task)
                             }
                             taskDao.upsert(task.copy(
                                 id = saved.id,
@@ -366,7 +379,8 @@ class MutationQueue @Inject constructor(
                                 assigneeGroupId = saved.assignee_group_id,
                                 recurrenceRule = saved.recurrence_rule,
                                 recurrenceSeriesId = saved.recurrence_series_id,
-                                occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(saved.occurrence_due_date),
+                                occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(if (saved.recurrence_rule != null) saved.due_date else saved.occurrence_due_date),
+                                seriesOrderDate = com.timeleaf.util.normalizeApiLocalDate(saved.series_order_date ?: if (saved.recurrence_rule != null) saved.occurrence_due_date else null),
                                 recurrenceExceptions = saved.recurrence_exceptions ?: emptyList(),
                                 recurrenceUntil = saved.recurrence_until?.let { java.time.Instant.parse(it) },
                                 parentTaskId = saved.parent_task_id,
@@ -375,6 +389,7 @@ class MutationQueue @Inject constructor(
                                 isDirty = false,
                                 pendingScope = "this",
                                 pendingOccurrenceDueDate = null,
+                                pendingTaskChanges = null,
                                 version = saved.version,
                             ))
                             saved.next_task?.let { taskDao.upsert(it.toEntity()) }
@@ -387,6 +402,29 @@ class MutationQueue @Inject constructor(
                     conflictEventBus.rejectTaskAssignment(task.id, task.title)
                 }
             }
+        }
+    }
+
+    private suspend fun refreshTaskFamily(changed: com.timeleaf.data.db.entity.TaskEntity) {
+        try {
+            val response = api.getTasks()
+            val remote = response.data ?: return
+            if (response.error != null) return
+            val root = changed.parentTaskId ?: changed.id
+            val family = remote.filter { it.id == root || it.parent_task_id == root || it.id == changed.id }
+            val local = taskDao.getActiveTasks().orEmpty()
+            for (task in family) {
+                val cached = local.firstOrNull { it.id == task.id }
+                if (cached?.isDirty != true || task.id == changed.id) taskDao.upsert(task.toEntity())
+            }
+            val present = family.map { it.id }.toSet()
+            for (task in local) {
+                if ((task.id == root || task.parentTaskId == root || task.id == changed.id) &&
+                    task.id !in present && (!task.isDirty || task.id == changed.id)) taskDao.delete(task.id)
+            }
+        } catch (failure: Exception) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            // The successful mutation is already clean; regular sync will refresh it.
         }
     }
 

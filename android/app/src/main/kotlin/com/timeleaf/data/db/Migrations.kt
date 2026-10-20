@@ -369,6 +369,8 @@ val MIGRATION_13_14: Migration = object : Migration(13, 14) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE tasks ADD COLUMN recurrenceSeriesId TEXT")
         db.execSQL("ALTER TABLE tasks ADD COLUMN occurrenceDueDate TEXT")
+        db.execSQL("ALTER TABLE tasks ADD COLUMN seriesOrderDate TEXT")
+        db.execSQL("ALTER TABLE tasks ADD COLUMN pendingTaskChanges TEXT")
         db.execSQL("ALTER TABLE tasks ADD COLUMN recurrenceExceptions TEXT NOT NULL DEFAULT '[]'")
     }
 }
