@@ -178,4 +178,159 @@ class TaskRepositoryTest {
         assertTrue(queued.pendingTaskChanges!!.contains("Future title"))
     }
 
+    @Test
+    fun `second offline scoped edit is rejected while the first is pending`() = runTest {
+        val dao = Mockito.mock(TaskDao::class.java)
+        val queue = Mockito.mock(MutationQueue::class.java)
+        val existing = taskDto().copy(parent_task_id = null).toEntity().copy(
+            isDirty = true,
+            pendingTaskChanges = """{"title":"First edit"}""",
+        )
+        Mockito.`when`(dao.getTaskById(existing.id)).thenReturn(existing)
+        val result = runCatching {
+            TaskRepository(dao, Mockito.mock(TimeLeafApi::class.java), queue).updateTask(
+                existing.id, "Second edit", existing.description, com.timeleaf.domain.model.TaskPriority.MEDIUM,
+                TaskStatus.OPEN, com.timeleaf.util.parseApiLocalDate(existing.dueDate), existing.assigneeIds,
+                calendarId = existing.calendarId,
+                recurrenceRule = existing.recurrenceRule, editScope = "this",
+                occurrenceDueDate = "2026-10-20",
+            )
+        }
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        assertTrue(Mockito.mockingDetails(queue).invocations.isEmpty())
+        assertTrue(Mockito.mockingDetails(dao).invocations.none { it.method.name == "upsert" })
+    }
+
+    @Test
+    fun `offline scoped delete of an unsynced series retains a queued deletion`() = runTest {
+        val dao = Mockito.mock(TaskDao::class.java)
+        val queue = Mockito.mock(MutationQueue::class.java)
+        val existing = taskDto().copy(parent_task_id = null).toEntity().copy(
+            syncedAt = null,
+            isDirty = true,
+        )
+        Mockito.`when`(dao.getTaskByIdIncludingDeleted(existing.id)).thenReturn(existing)
+        TaskRepository(dao, Mockito.mock(TimeLeafApi::class.java), queue)
+            .deleteTask(existing.id, "this", "2026-10-20")
+        val stored = Mockito.mockingDetails(dao).invocations.single { it.method.name == "upsert" }
+            .arguments.first() as com.timeleaf.data.db.entity.TaskEntity
+        assertTrue(stored.isDeleted)
+        assertEquals("this", stored.pendingScope)
+        assertEquals("2026-10-20", stored.pendingOccurrenceDueDate)
+        assertTrue(Mockito.mockingDetails(queue).invocations.any { it.method.name == "enqueueTaskDelete" })
+        assertTrue(Mockito.mockingDetails(dao).invocations.none { it.method.name == "delete" })
+    }
+
+    @Test
+    fun `offline recurring edit replays after creation with the server id and version`() = runTest {
+        val dao = Mockito.mock(TaskDao::class.java)
+        val created = taskDto().copy(id = "server-task", version = 11, parent_task_id = null)
+        val api = Mockito.mock(TimeLeafApi::class.java) { invocation ->
+            when (invocation.method.name) {
+                "createTask" -> com.timeleaf.data.network.ApiResponse(created, null)
+                "updateTask" -> com.timeleaf.data.network.ApiResponse(created.copy(title = "Future title", version = 12), null)
+                else -> Mockito.RETURNS_DEFAULTS.answer(invocation)
+            }
+        }
+        val existing = taskDto().copy(parent_task_id = null).toEntity().copy(
+            id = "local-task",
+            syncedAt = null,
+            isDirty = true,
+            pendingScope = "this",
+            pendingOccurrenceDueDate = "2026-10-20",
+            pendingTaskChanges = """{"title":"Future title"}""",
+        )
+        Mockito.`when`(dao.getDirtyTasks()).thenReturn(listOf(existing))
+        val queue = MutationQueue(
+            api, Mockito.mock(com.timeleaf.data.db.dao.EventDao::class.java), dao,
+            Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.CalendarDao::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictEventBus::class.java),
+        )
+
+        queue.enqueueTaskUpdate(existing)
+
+        val replay = Mockito.mockingDetails(api).invocations.single { it.method.name == "updateTask" }
+        assertEquals("server-task", replay.arguments[0])
+        assertEquals("this", replay.arguments[1])
+        assertEquals("2026-10-20", replay.arguments[2])
+        assertEquals(11, (replay.arguments[3] as Map<*, *>)["version"])
+        val saved = Mockito.mockingDetails(dao).invocations
+            .filter { it.method.name == "upsert" }
+            .map { it.arguments.first() as com.timeleaf.data.db.entity.TaskEntity }
+        assertTrue(saved.any { it.id == "server-task" && !it.isDirty && it.title == "Future title" })
+    }
+
+    @Test
+    fun `offline scoped delete replays after task creation with its server version`() = runTest {
+        val dao = Mockito.mock(TaskDao::class.java)
+        val created = taskDto().copy(id = "server-task", version = 11, parent_task_id = null)
+        val api = Mockito.mock(TimeLeafApi::class.java) { invocation ->
+            when (invocation.method.name) {
+                "createTask" -> com.timeleaf.data.network.ApiResponse(created, null)
+                "deleteTask" -> com.timeleaf.data.network.ApiResponse(
+                    mapOf("message" to "Task deleted"), null,
+                )
+                else -> Mockito.RETURNS_DEFAULTS.answer(invocation)
+            }
+        }
+        val existing = taskDto().copy(parent_task_id = null).toEntity().copy(
+            id = "local-task",
+            syncedAt = null,
+            isDirty = true,
+            isDeleted = true,
+            pendingScope = "this",
+            pendingOccurrenceDueDate = "2026-10-20",
+        )
+        Mockito.`when`(dao.getDirtyTasks()).thenReturn(listOf(existing))
+        val queue = MutationQueue(
+            api, Mockito.mock(com.timeleaf.data.db.dao.EventDao::class.java), dao,
+            Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.CalendarDao::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictEventBus::class.java),
+        )
+
+        queue.enqueueTaskDelete(existing.id)
+
+        val deletion = Mockito.mockingDetails(api).invocations.single { it.method.name == "deleteTask" }
+        assertEquals("server-task", deletion.arguments[0])
+        assertEquals("this", deletion.arguments[1])
+        assertEquals("2026-10-20", deletion.arguments[2])
+        assertEquals(11, deletion.arguments[3])
+        val saved = Mockito.mockingDetails(dao).invocations
+            .filter { it.method.name == "upsert" }
+            .map { it.arguments.first() as com.timeleaf.data.db.entity.TaskEntity }
+        assertTrue(saved.any { it.id == "server-task" && !it.isDeleted && !it.isDirty })
+    }
+
+    @Test
+    fun `delete replay sends cached version and surfaces a conflict`() = runTest {
+        val dao = Mockito.mock(TaskDao::class.java)
+        val task = taskDto().toEntity().copy(isDeleted = true, isDirty = true)
+        Mockito.`when`(dao.getDirtyTasks()).thenReturn(listOf(task))
+        val conflict = com.timeleaf.data.network.ApiError(
+            "CONFLICT", "Version conflict", mapOf("current_server_state" to mapOf("version" to 9)),
+        )
+        val api = Mockito.mock(TimeLeafApi::class.java) { invocation ->
+            if (invocation.method.name == "deleteTask") {
+                com.timeleaf.data.network.ApiResponse<Map<String, String>>(null, conflict)
+            } else Mockito.RETURNS_DEFAULTS.answer(invocation)
+        }
+        val conflictBus = Mockito.mock(com.timeleaf.data.sync.ConflictEventBus::class.java)
+        val queue = MutationQueue(
+            api, Mockito.mock(com.timeleaf.data.db.dao.EventDao::class.java), dao,
+            Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.CalendarDao::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java), conflictBus,
+        )
+
+        queue.enqueueTaskDelete(task.id)
+
+        Mockito.verify(api).deleteTask(task.id, task.pendingScope, task.pendingOccurrenceDueDate, task.version)
+        Mockito.verify(conflictBus).emitTaskConflict(Mockito.any(com.timeleaf.data.sync.TaskConflictEvent::class.java))
+        assertTrue(Mockito.mockingDetails(dao).invocations.none { it.method.name == "delete" })
+    }
+
 }

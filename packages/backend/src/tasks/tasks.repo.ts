@@ -140,6 +140,7 @@ export async function listTasks(params: {
         OR (${params.due ?? null}::text = 'today' AND t.due_date = ${todayStr})
         OR (${params.due ?? null}::text = 'week' AND t.due_date >= ${todayStr} AND t.due_date <= ${weekEnd})
         OR (${params.due ?? null}::text = 'overdue' AND t.due_date < ${todayStr} AND t.status NOT IN ('done', 'cancelled'))
+        OR (t.recurrence_rule IS NOT NULL AND t.status NOT IN ('done', 'cancelled'))
       )
     ORDER BY t.due_date ASC NULLS LAST, t.created_at DESC
   `;
@@ -450,8 +451,23 @@ export async function findTasksBySeries(seriesId: string): Promise<DbTask[]> {
   return sql<DbTask[]>`
     SELECT t.*, to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
       to_char(t.occurrence_due_date, 'YYYY-MM-DD') AS occurrence_due_date FROM tasks t
-    WHERE COALESCE(t.recurrence_series_id, t.id) = ${seriesId}::uuid
+    WHERE (t.recurrence_series_id = ${seriesId}::uuid
+      OR (t.recurrence_series_id IS NULL AND t.id = ${seriesId}::uuid))
       AND t.deleted_at IS NULL
     ORDER BY COALESCE(t.occurrence_due_date, t.due_date), t.id
+  `;
+}
+
+export async function findTasksBySeriesIds(seriesIds: string[]): Promise<DbTask[]> {
+  if (seriesIds.length === 0) return [];
+  const sql = taskDb();
+  const ids = sql.array([...new Set(seriesIds)], 2950);
+  return sql<DbTask[]>`
+    SELECT t.*, to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
+      to_char(t.occurrence_due_date, 'YYYY-MM-DD') AS occurrence_due_date FROM tasks t
+    WHERE (t.recurrence_series_id = ANY(${ids})
+       OR (t.recurrence_series_id IS NULL AND t.id = ANY(${ids})))
+      AND t.deleted_at IS NULL
+    ORDER BY t.recurrence_series_id, COALESCE(t.occurrence_due_date, t.due_date), t.id
   `;
 }

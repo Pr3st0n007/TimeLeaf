@@ -133,6 +133,10 @@ class TaskRepository @Inject constructor(
         occurrenceDueDate: String? = null,
     ) {
         val existing = taskDao.getTaskById(id) ?: return
+        if (existing.recurrenceRule != null && editScope != "all" && existing.isDirty &&
+            existing.pendingTaskChanges != null) {
+            error("A scoped task change is already waiting to sync")
+        }
         if (status == TaskStatus.DONE && existing.status != "done") {
             requireCompletable(existing, occurrenceDueDate)
         }
@@ -189,7 +193,7 @@ class TaskRepository @Inject constructor(
 
     suspend fun deleteTask(id: String, scope: String = "all", occurrenceDueDate: String? = null) {
         val existing = taskDao.getTaskByIdIncludingDeleted(id) ?: return
-        if (existing.syncedAt == null) {
+        if (existing.syncedAt == null && (scope == "all" || existing.recurrenceRule == null)) {
             // Never synced — drop locally.
             taskDao.delete(id)
             return
