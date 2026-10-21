@@ -97,7 +97,10 @@ export function EventAccessPanel({ event }: { event: Event }) {
                 }} />
                 Optional
               </label>
-              <button type="button" aria-label={`Remove ${person.display_name}`} onClick={() => setSelectedInvitees((current) => current.filter((item) => item !== id))} className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-green-100">
+              <button type="button" aria-label={`Remove ${person.display_name}`} onClick={() => {
+                setSelectedInvitees((current) => current.filter((item) => item !== id));
+                setOptionalInvitees((current) => current.filter((item) => item !== id));
+              }} className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-green-100">
                 <X size={13} aria-hidden="true" />
               </button>
             </li> : null;

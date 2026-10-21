@@ -9,6 +9,7 @@ import {
 import {
   EventSchema, CreateEventSchema, UpdateEventSchema,
   EventAttendeeSchema, EventAttendeeListSchema, AddAttendeeSchema, UpdateAttendeeResponseSchema,
+  UpdateEventAttendeeSchema,
   EventScopeSchema,
 } from '../schemas/event.schema.js';
 import {
@@ -45,6 +46,7 @@ export type EventAttendee = z.infer<typeof EventAttendeeSchema>;
 export type EventAttendeeList = z.infer<typeof EventAttendeeListSchema>;
 export type AddAttendee = z.infer<typeof AddAttendeeSchema>;
 export type UpdateAttendeeResponse = z.infer<typeof UpdateAttendeeResponseSchema>;
+export type UpdateEventAttendee = z.infer<typeof UpdateEventAttendeeSchema>;
 export type EventScope = z.infer<typeof EventScopeSchema>;
 
 export type Task = z.infer<typeof TaskSchema>;

@@ -111,11 +111,11 @@ for (const width of [1440, 390]) {
       await participants.getByRole('button', { name: 'Add all current group members' }).click();
       await expect(participants.getByRole('list', { name: 'Selected participants' }).getByRole('listitem')).toHaveCount(2);
       await participants.getByRole('searchbox', { name: 'Find people' }).clear();
-      await participants.getByRole('checkbox', { name: 'Sam', exact: true }).uncheck();
+      await participants.getByRole('checkbox', { name: 'Sam optional', exact: true }).uncheck();
       await dialog.getByRole('textbox', { name: 'Event title' }).fill('Assignment snapshot');
       await dialog.getByRole('button', { name: 'Create', exact: true }).click();
       await expect.poll(() => saved.length).toBe(1);
-      expect(saved[0]).toMatchObject({ participant_ids: [ownerId], attendee_group_id: null });
+      expect(saved[0]).toMatchObject({ participant_ids: [ownerId, managedId], optional_participant_ids: [ownerId], attendee_group_id: null });
       await expect(dialog).toBeHidden();
     });
   }
