@@ -48,6 +48,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
@@ -115,6 +116,8 @@ import com.timeleaf.data.auth.ThemeMode
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
+import com.timeleaf.data.network.EventAttachmentDto
+import com.timeleaf.domain.model.EventComment
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.Event
@@ -147,6 +150,20 @@ import com.timeleaf.ui.keep.MemoDiscussionSheet
 import com.timeleaf.ui.keep.MemoDiscussionState
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.event.EventDetailContent
+import com.timeleaf.ui.event.EventDetailViewModel
+import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.repository.CommentsRepository
+import com.timeleaf.data.repository.ReactionsRepository
+import com.timeleaf.data.repository.toEntity
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import io.mockk.coEvery
+import io.mockk.mockk
 import com.timeleaf.ui.widgets.MonthWidgetContent
 import com.timeleaf.ui.widgets.MonthWidgetContentPicker
 import io.mockk.coEvery
@@ -853,20 +870,281 @@ class DesignRenderingTest {
     fun compactLightCalendar() = calendar(dark = false, width = 360, height = 800)
 
     @Test
-    fun compactLightEventDetails() {
-        val start = LocalDate.of(2026, 10, 20).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
-        content(false, 1f) {
-            EventDetailContent(
-                event = Event("event", "family", "alex", "Family weekend with a very long event title that needs room to wrap",
-                    "Meet at the entrance. Bring lunch and comfortable shoes.", start, start.plusSeconds(3600),
-                    false, "Botanical garden, main entrance", recurrenceRule = null, status = EventStatus.CONFIRMED,
-                    version = 1, syncedAt = null, isDirty = false),
-                attachments = emptyList(), attachmentsLoading = false,
-            )
+    fun compactLightEventDetails() = eventDetails(false, 360, 800, 1f, false)
+
+    @Test
+    fun compactLightEventDetailsLargeText() = eventDetails(false, 360, 800, 1.3f, true)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkEventDetails() = eventDetails(true, 360, 800, 1f, true)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkEventDetailsLargeText() = eventDetails(true, 360, 800, 1.3f, false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightEventDetails() = eventDetails(false, 480, 900, 1f, true)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightEventDetailsLargeText() = eventDetails(false, 480, 900, 1.3f, false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkEventDetails() = eventDetails(true, 480, 900, 1f, false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkEventDetailsLargeText() = eventDetails(true, 480, 900, 1.3f, true)
+
+    private fun detailEvent(allDay: Boolean = false) = Event(
+        id = "event", calendarId = "calendar-id-not-a-name", createdBy = "alex",
+        title = "Family weekend with a very long event title that needs room to wrap",
+        description = "Meet at the entrance. Bring lunch and comfortable shoes. ".repeat(8),
+        startAt = Instant.parse(if (allDay) "2026-10-20T00:00:00Z" else "2026-10-20T01:00:00Z"),
+        endAt = Instant.parse(if (allDay) "2026-10-23T00:00:00Z" else "2026-10-22T18:00:00Z"),
+        allDay = allDay, location = "Botanical garden, main entrance",
+        url = "https://example.invalid/weekend/meeting-information",
+        recurrenceRule = "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;COUNT=10",
+        reminderOffsets = listOf(0, 60, 1440), status = EventStatus.TENTATIVE,
+        version = 1, syncedAt = null, isDirty = true, canEdit = false,
+    )
+
+    private fun detailFile() = EventAttachmentDto(
+        "file", "event", "alex", "Weekend itinerary and meeting points.pdf", "application/pdf", 4096,
+        null, "2026-10-18T09:00:00Z",
+    )
+
+    private fun eventDetails(dark: Boolean, width: Int, height: Int, fontScale: Float, allDay: Boolean) {
+        val event = detailEvent(allDay)
+        var participation = 0
+        var eventRetries = 0
+        var reminders = 0
+        var openedLocation: String? = null
+        var openedLink: String? = null
+        var openedFile: String? = null
+        val comment = EventComment("comment", "event", "sam", "See you at the entrance!",
+            Instant.parse("2026-10-18T09:00:00Z"), Instant.parse("2026-10-18T09:00:00Z"))
+        content(dark, fontScale) {
+            CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT.copy(
+                dateFormat = "iso", timeFormat = "h12", timezone = "America/Los_Angeles")) {
+                EventDetailContent(
+                    event = event, offline = true, onRetryEvent = { eventRetries++ },
+                    attachments = listOf(detailFile()), attachmentsLoading = false,
+                    comments = listOf(comment), calendarName = "Family calendar",
+                    onOpenCollaboration = { participation++ }, onOpenReminders = { reminders++ },
+                    onOpenLocation = { openedLocation = it }, onOpenLink = { openedLink = it },
+                    onOpenAttachment = { openedFile = it.id },
+                    eventActions = { Text("👍 2", Modifier.testTag("event_reactions_test")) },
+                )
+            }
         }
-        compose.onNodeWithText("Family weekend with a very long event title that needs room to wrap").assertIsDisplayed()
+        val title = compose.onNodeWithTag("event_detail_heading").assertIsDisplayed()
+        val titleLayouts = mutableListOf<TextLayoutResult>()
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(titleLayouts) }
+        assertTrue("Long title wraps without clipping", titleLayouts.isNotEmpty() && titleLayouts.all { it.lineCount > 1 && !it.hasVisualOverflow })
+        val start = compose.onNodeWithTag("event_schedule_start").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val end = compose.onNodeWithTag("event_schedule_end").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Start/end blocks must not overlap", start.right <= end.left)
+        assertTrue("Schedule stays inside the viewport", start.left >= 0 && end.right <= width)
+        compose.onNodeWithText(if (allDay) "2026-10-20" else "2026-10-19").assertIsDisplayed()
+        compose.onNodeWithText("2026-10-22").assertIsDisplayed()
+        if (allDay) {
+            compose.onNodeWithText("2026-10-23").assertDoesNotExist()
+            compose.onAllNodesWithText(compose.activity.getString(R.string.event_all_day)).assertCountEquals(2)
+        } else {
+            compose.onNodeWithText("6:00 PM").assertIsDisplayed()
+            compose.onNodeWithText("11:00 AM").assertIsDisplayed()
+            compose.onNodeWithText("America/Los_Angeles").assertIsDisplayed()
+        }
+        assertDetailTextFits(width)
+        // Capture the opening surface BEFORE scrolling into metadata/discussion.
+        screenshot("event-details-top", dark, width, height, fontScale)
+        compose.onNodeWithText(compose.activity.getString(R.string.event_offline)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_file_retry)).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, eventRetries) }
+        compose.onNodeWithText(compose.activity.getString(R.string.event_read_only)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_pending)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Family calendar").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(event.calendarId).assertDoesNotExist()
+        listOf("event_detail_reminders", "event_detail_participation").forEach { tag ->
+            val action = compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertHasClickAction()
+            val bounds = action.fetchSemanticsNode().boundsInRoot
+            assertTrue("Metadata action needs a 48dp target", bounds.height >= 48f)
+            assertDetailTextFits(width)
+            action.performClick()
+        }
+        compose.runOnIdle { assertEquals(1, participation); assertEquals(1, reminders) }
+        screenshot("event-details-metadata", dark, width, height, fontScale)
+        compose.onNodeWithText(event.recurrenceRule!!, substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("event_detail_location").performScrollTo().performClick()
+        compose.onNodeWithTag("event_detail_description").performScrollTo().assertIsDisplayed()
+        val descriptionLayouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("event_detail_description").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(descriptionLayouts) }
+        assertTrue("Entire description remains laid out, not ellipsized", descriptionLayouts.isNotEmpty() && descriptionLayouts.none { it.hasVisualOverflow })
+        compose.onNodeWithTag("event_detail_link").performScrollTo().performClick()
+        compose.onNodeWithText(detailFile().original_name).performScrollTo().assertHasClickAction().performClick()
+        compose.runOnIdle {
+            assertEquals(event.location, openedLocation)
+            assertEquals(event.url, openedLink)
+            assertEquals("file", openedFile)
+        }
+        compose.onNodeWithTag("event_reactions_test").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.event_detail_section_comments)).performScrollTo().assertIsDisplayed()
-        screenshot("event-details", false, 360, 800, 1f)
+        compose.onNodeWithText(comment.body).performScrollTo().assertIsDisplayed()
+    }
+
+    private fun assertDetailTextFits(width: Int) {
+        val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+        compose.runOnIdle {
+            nodes.forEach { node ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                assertTrue("Visible detail text must not clip", layouts.none { it.hasVisualOverflow })
+                assertTrue("Text stays inside viewport", node.boundsInRoot.left >= 0f && node.boundsInRoot.right <= width.toFloat())
+            }
+        }
+    }
+
+    @Test
+    fun eventDetailsOfflineRefreshKeepsCacheAndClearsOnRetry() {
+        val api = mockk<TimeLeafApi>(relaxed = true)
+        val dao = mockk<EventDao>(relaxed = true)
+        val comments = mockk<CommentsRepository>(relaxed = true)
+        val reactions = mockk<ReactionsRepository>(relaxed = true)
+        val dto = EventDto(
+            id = "event", calendar_id = "family", created_by = "alex", title = "Cached weekend",
+            description = null, start_at = "2026-10-20T12:00:00Z", end_at = "2026-10-20T13:00:00Z",
+            all_day = false, location = null, url = null, label_color = null, recurrence_rule = null,
+            recurrence_until = null, reminder_offsets = emptyList(), status = "confirmed", version = 1,
+            created_at = "2026-10-18T09:00:00Z", updated_at = "2026-10-18T09:00:00Z", visibility = "full",
+        )
+        val cached = dto.toEntity()
+        every { dao.observeEvent("event") } returns MutableStateFlow(cached)
+        coEvery { dao.getEventById("event") } returns cached
+        every { comments.observe("event") } returns MutableStateFlow(CommentsRepository.State())
+        every { reactions.observe("event") } returns MutableStateFlow(ReactionsRepository.State())
+        coEvery { api.getEvent("event") } throws java.io.IOException("Offline")
+        coEvery { api.getMe() } returns ApiResponse(null, null)
+        coEvery { api.getEventAttachments("event") } returns ApiResponse(emptyList(), null)
+        coEvery { api.getCalendarMembers("family") } returns ApiResponse(null, null)
+        content(false, 1f) { Text(dto.title) }
+        lateinit var viewModel: EventDetailViewModel
+        compose.runOnIdle {
+            viewModel = EventDetailViewModel(SavedStateHandle(mapOf("eventId" to "event")), comments, reactions, dao, api)
+        }
+        try {
+            compose.waitUntil { viewModel.offline.value && viewModel.event.value != null }
+            compose.runOnIdle {
+                assertEquals("Cached weekend", viewModel.event.value?.title)
+                assertTrue(!viewModel.eventLoading.value)
+            }
+            coEvery { api.getEvent("event") } returns ApiResponse(dto, null)
+            compose.runOnIdle { viewModel.reload() }
+            compose.waitUntil { !viewModel.offline.value && !viewModel.eventLoading.value }
+            compose.runOnIdle { assertEquals("Cached weekend", viewModel.event.value?.title) }
+        } finally {
+            compose.runOnIdle { viewModel.viewModelScope.cancel() }
+        }
+    }
+
+    @Test
+    fun eventDetailsSingleDayAnd24HourPreferences() {
+        val displayed = mutableStateOf(detailEvent().copy(
+            title = "Weekend", description = null, startAt = Instant.parse("2026-10-20T14:30:00Z"),
+            endAt = Instant.parse("2026-10-20T16:00:00Z"), canEdit = true, isDirty = false,
+            recurrenceRule = "FREQ=DAILY;INTERVAL=3", recurrenceUntil = Instant.parse("2026-10-27T00:00:00Z"),
+        ))
+        val preferences = mutableStateOf(UserFormatPrefs.DEFAULT.copy(dateFormat = "eu_dot", timeFormat = "h24", timezone = "Asia/Tokyo"))
+        content(false, 1f) {
+            CompositionLocalProvider(LocalUserPreferences provides preferences.value) {
+                EventDetailContent(event = displayed.value, attachments = emptyList(), attachmentsLoading = false)
+            }
+        }
+        compose.onNodeWithText("20.10.2026").assertIsDisplayed()
+        compose.onNodeWithText("21.10.2026").assertIsDisplayed()
+        compose.onNodeWithText("23:30").assertIsDisplayed()
+        compose.onNodeWithText("01:00").assertIsDisplayed()
+        compose.onNodeWithText("Asia/Tokyo").assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_recurrence_until, "27.10.2026"), substring = true)
+            .performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            displayed.value = detailEvent(true).copy(title = "Weekend", description = null,
+                endAt = Instant.parse("2026-10-21T00:00:00Z"), canEdit = true, isDirty = false)
+            preferences.value = preferences.value.copy(dateFormat = "iso", timezone = "America/Los_Angeles")
+        }
+        compose.onNodeWithTag("event_detail_heading").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("2026-10-20").assertCountEquals(2)
+        compose.onNodeWithText("2026-10-19").assertDoesNotExist()
+        compose.onNodeWithText("2026-10-21").assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_read_only)).assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_calendar)).assertDoesNotExist()
+        compose.onNodeWithText(displayed.value.calendarId).assertDoesNotExist()
+        assertDetailTextFits(360)
+        screenshot("event-details-single-day", false, 360, 800, 1f)
+    }
+
+    @Test
+    fun eventDetailsLimitedVisibilityDoesNotExposePrivateFields() {
+        val displayed = mutableStateOf(detailEvent().copy(visibility = "busy"))
+        content(true, 1.3f) {
+            EventDetailContent(event = displayed.value, attachments = listOf(detailFile()), attachmentsLoading = false,
+                calendarName = "Private calendar", eventActions = { Text("Private reactions") })
+        }
+        listOf("busy", "title", "none").forEach { visibility ->
+            compose.runOnIdle { displayed.value = detailEvent().copy(visibility = visibility) }
+            compose.onNodeWithText(if (visibility == "title") detailEvent().title else compose.activity.getString(R.string.event_visibility_busy)).assertIsDisplayed()
+            if (visibility != "title") compose.onNodeWithText(detailEvent().title).assertDoesNotExist()
+            compose.onNodeWithText(compose.activity.getString(R.string.event_read_only)).assertIsDisplayed()
+            compose.onNodeWithText(compose.activity.getString(R.string.event_visibility_limited)).assertIsDisplayed()
+            compose.onNodeWithText(detailEvent().description!!).assertDoesNotExist()
+            compose.onNodeWithText(detailEvent().location!!).assertDoesNotExist()
+            compose.onNodeWithText(detailEvent().url!!).assertDoesNotExist()
+            compose.onNodeWithText("Private calendar").assertDoesNotExist()
+            compose.onNodeWithText("Private reactions").assertDoesNotExist()
+            compose.onNodeWithText(detailFile().original_name).assertDoesNotExist()
+            compose.onNodeWithTag("event_detail_participation").assertDoesNotExist()
+            compose.onNodeWithTag("event_detail_reminders").assertDoesNotExist()
+            compose.onNodeWithText(compose.activity.getString(R.string.event_detail_section_comments)).assertDoesNotExist()
+            assertDetailTextFits(360)
+        }
+        screenshot("event-details-limited", true, 360, 800, 1.3f)
+    }
+
+    @Test
+    fun eventDetailsLoadingRetryAndAttachmentErrorsRemainReachable() {
+        val displayed = mutableStateOf<Event?>(null)
+        val loading = mutableStateOf(true)
+        var retries = 0
+        content(false, 1f) {
+            EventDetailContent(event = displayed.value, eventLoading = loading.value,
+                onRetryEvent = { displayed.value = detailEvent().copy(title = "Weekend", description = null) },
+                attachments = emptyList(), attachmentsLoading = false, attachmentsError = true,
+                onRetryAttachments = { retries++ })
+        }
+        compose.onNodeWithText(compose.activity.getString(R.string.event_detail_loading)).assertIsDisplayed()
+        compose.runOnIdle { loading.value = false }
+        compose.onNodeWithText(compose.activity.getString(R.string.event_detail_not_found)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_file_retry)).performClick()
+        compose.onNodeWithText("Weekend").assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_files_error)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_file_retry)).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
+    }
+
+    @Test
+    fun eventDetailsBusyAttachmentDisablesDirectOpen() {
+        var opens = 0
+        content(false, 1f) {
+            EventDetailContent(event = detailEvent().copy(title = "Weekend", description = null),
+                attachments = listOf(detailFile()), attachmentsLoading = false, busyAttachmentId = "file",
+                onOpenAttachment = { opens++ })
+        }
+        compose.onNodeWithText(detailFile().original_name).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle { assertEquals(0, opens) }
     }
 
     @Test

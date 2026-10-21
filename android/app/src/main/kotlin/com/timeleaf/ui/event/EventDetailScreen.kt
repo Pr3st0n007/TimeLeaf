@@ -34,8 +34,13 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,7 +66,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,13 +78,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -90,14 +94,16 @@ import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.domain.model.EventComment
 import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.settings.CalendarRemindersDialog
 import com.timeleaf.ui.calendar.EventEditorDialog
 import com.timeleaf.ui.uiDeps
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -130,7 +136,10 @@ fun EventDetailScreen(
     val attachmentOwners by viewModel.attachmentOwners.collectAsStateWithLifecycle()
     val deletingAttachment by viewModel.deletingAttachment.collectAsStateWithLifecycle()
     val eventLoading by viewModel.eventLoading.collectAsStateWithLifecycle()
+    val offline by viewModel.offline.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val calendars by remember(context) { context.uiDeps().calendarDao().getAllCalendars() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var showCollaboration by rememberSaveable { mutableStateOf(false) }
@@ -181,8 +190,8 @@ fun EventDetailScreen(
             dismissButton = { TextButton(onClick = { deleteAttachment = null }) { Text(stringResource(R.string.event_cancel)) } },
         )
     }
-    if (showReminderSettings) CalendarRemindersDialog(eventId = eventId, onDismiss = { showReminderSettings = false })
-    if (showCollaboration) EventCollaborationDialog(eventId = eventId, onDismiss = { showCollaboration = false })
+    if (showReminderSettings && event?.visibility == "full") CalendarRemindersDialog(eventId = eventId, onDismiss = { showReminderSettings = false })
+    if (showCollaboration && event?.visibility == "full") EventCollaborationDialog(eventId = eventId, onDismiss = { showCollaboration = false })
 
     LaunchedEffect(state.error) {
         val error = state.error
@@ -242,6 +251,7 @@ fun EventDetailScreen(
             onEditComment = viewModel::edit,
             onDeleteComment = viewModel::delete,
             eventLoading = eventLoading,
+            offline = offline,
             onRetryEvent = viewModel::reload,
             attachmentsError = attachmentsError,
             onRetryAttachments = viewModel::refreshAttachments,
@@ -252,10 +262,11 @@ fun EventDetailScreen(
             onDeleteAttachment = { deleteAttachment = it },
             onOpenLocation = { externalAction { openEventLocation(context, it) } },
             onOpenLink = { externalAction { openEventLink(context, it) } },
+            calendarName = calendars.firstOrNull { it.id == event?.calendarId && !it.isDeleted }?.name,
+            onOpenCollaboration = { showCollaboration = true },
+            onOpenReminders = { showReminderSettings = true },
             modifier = Modifier.padding(padding),
             eventActions = {
-                TextButton(onClick = { showCollaboration = true }) { Text(stringResource(R.string.event_participation)) }
-                TextButton(onClick = { showReminderSettings = true }) { Text(stringResource(R.string.reminder_event_mode)) }
                 if (event?.visibility == "full") {
                     ReactionsBar(
                         aggregates = reactionsState.aggregates,
@@ -281,6 +292,7 @@ internal fun EventDetailContent(
     onEditComment: (String, String) -> Unit = { _, _ -> },
     onDeleteComment: (String) -> Unit = {},
     eventLoading: Boolean = false,
+    offline: Boolean = false,
     onRetryEvent: () -> Unit = {},
     attachmentsError: Boolean = false,
     onRetryAttachments: () -> Unit = {},
@@ -291,6 +303,9 @@ internal fun EventDetailContent(
     onDeleteAttachment: (EventAttachmentDto) -> Unit = {},
     onOpenLocation: (String) -> Unit = {},
     onOpenLink: (String) -> Unit = {},
+    calendarName: String? = null,
+    onOpenCollaboration: () -> Unit = {},
+    onOpenReminders: () -> Unit = {},
     modifier: Modifier = Modifier,
     eventActions: @Composable () -> Unit = {},
 ) {
@@ -299,7 +314,8 @@ internal fun EventDetailContent(
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        eventDetails(event, eventLoading, onRetryEvent, onOpenLocation, onOpenLink)
+        eventDetails(event, eventLoading, onRetryEvent, onOpenLocation, onOpenLink,
+            calendarName, onOpenCollaboration, onOpenReminders, offline)
         if (event?.visibility == "full") {
             item("files_heading") {
                 HorizontalDivider()
@@ -319,8 +335,8 @@ internal fun EventDetailContent(
                     { onShareAttachment(attachment) }, { onDeleteAttachment(attachment) })
             }
         }
-        if (event != null) item("actions") { Column { eventActions() } }
         if (event?.visibility == "full") {
+            item("actions") { Column { eventActions() } }
             item("discussion") {
                 HorizontalDivider()
                 Text(stringResource(R.string.event_detail_section_comments), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
@@ -346,105 +362,181 @@ private fun LazyListScope.eventDetails(
     onRetry: () -> Unit,
     onOpenLocation: (String) -> Unit,
     onOpenLink: (String) -> Unit,
+    calendarName: String?,
+    onOpenCollaboration: () -> Unit,
+    onOpenReminders: () -> Unit,
+    offline: Boolean,
 ) {
-            item {
-                Text(
-                    text = stringResource(R.string.event_detail_section_details),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextMid,
-                )
+    if (event == null) {
+        item {
+            Text(stringResource(if (loading) R.string.event_detail_loading else if (offline) R.string.event_offline else R.string.event_detail_not_found), color = TextMid)
+            if (loading) CircularProgressIndicator(Modifier.padding(top = 12.dp).size(24.dp))
+            else TextButton(onClick = onRetry, enabled = !loading) { Text(stringResource(R.string.event_file_retry)) }
+        }
+        return
+    }
+    item("title") {
+        Text(
+            if (event.visibility == "busy" || event.visibility == "none") stringResource(R.string.event_visibility_busy) else event.title,
+            style = MaterialTheme.typography.headlineLarge, color = TextHigh,
+            modifier = Modifier.fillMaxWidth().testTag("event_detail_heading"),
+        )
+    }
+    item("schedule") { EventSchedule(event) }
+    item("status") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (event.visibility == "full") EventMetadataRow(Icons.Default.Info, stringResource(R.string.event_status),
+                stringResource(when (event.status) {
+                    EventStatus.CONFIRMED -> R.string.event_status_confirmed
+                    EventStatus.TENTATIVE -> R.string.event_status_tentative
+                    EventStatus.CANCELLED -> R.string.event_status_cancelled
+                }))
+            if (offline) {
+                Text(stringResource(R.string.event_offline), style = MaterialTheme.typography.bodyMedium, color = TextMid)
+                TextButton(onClick = onRetry, enabled = !loading) { Text(stringResource(R.string.event_file_retry)) }
             }
-
-            if (event == null) {
-                item {
-                    Text(
-                        text = stringResource(if (loading) R.string.event_detail_loading else R.string.event_detail_not_found),
-                        color = TextMid,
-                    )
-                    if (!loading) TextButton(onClick = onRetry) { Text(stringResource(R.string.event_file_retry)) }
+            if (event.isDirty) Text(stringResource(R.string.event_pending), style = MaterialTheme.typography.bodyMedium, color = TextMid)
+            if (!event.canEdit) Text(stringResource(R.string.event_read_only), style = MaterialTheme.typography.bodyMedium, color = TextMid)
+            if (event.visibility != "full") Text(stringResource(R.string.event_visibility_limited), color = TextMid)
+        }
+    }
+    // Never render cached private fields when the server restricts visibility.
+    if (event.visibility != "full") return
+    item("metadata") {
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+            Column {
+                calendarName?.takeIf { it.isNotBlank() }?.let {
+                    EventMetadataRow(Icons.Default.CalendarToday, stringResource(R.string.event_calendar), it)
+                    HorizontalDivider(Modifier.padding(start = 52.dp))
                 }
-                return
-            }
-
-            item {
-                Text(
-                    text = event.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = TextHigh,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Default.Schedule, contentDescription = null, tint = TimeTreeGreen)
-                    Text(text = formatRange(event.startAt, event.endAt, event.allDay), style = MaterialTheme.typography.bodyLarge)
-                }
-                if (event.isDirty) Text(stringResource(R.string.event_pending), color = TextMid, modifier = Modifier.padding(top = 8.dp))
-                if (!event.canEdit) Text(stringResource(R.string.event_read_only), color = TextMid, modifier = Modifier.padding(top = 8.dp))
-            }
-
-            event.location?.takeIf { it.isNotBlank() }?.let {
-                item {
-                    Row(Modifier.fillMaxWidth().clickable { onOpenLocation(it) }.heightIn(min = 48.dp).padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.LocationOn, contentDescription = null, tint = TimeTreeGreen)
-                        Column(Modifier.weight(1f)) {
-                            Text(it, style = MaterialTheme.typography.bodyLarge)
-                            Text(stringResource(R.string.event_open_map), style = MaterialTheme.typography.labelMedium, color = TimeTreeGreen)
-                        }
-                        Icon(Icons.Default.OpenInNew, contentDescription = null, tint = TextMid)
+                EventMetadataRow(Icons.Default.NotificationsNone, stringResource(R.string.event_reminders),
+                    reminderSummary(event.reminderOffsets), onClick = onOpenReminders, tag = "event_detail_reminders")
+                HorizontalDivider(Modifier.padding(start = 52.dp))
+                EventMetadataRow(Icons.Default.Groups, stringResource(R.string.event_participation),
+                    stringResource(R.string.event_participation_summary), onClick = onOpenCollaboration, tag = "event_detail_participation")
+                event.recurrenceRule?.takeIf { it.isNotBlank() }?.let { rule ->
+                    HorizontalDivider(Modifier.padding(start = 52.dp))
+                    val prefs = LocalUserPreferences.current
+                    val until = event.recurrenceUntil?.let {
+                        val zone = if (event.allDay) java.time.ZoneOffset.UTC else prefs.displayZone()
+                        stringResource(R.string.event_recurrence_until, detailDateFormatter(prefs.dateFormat).format(it.atZone(zone)))
                     }
+                    EventMetadataRow(Icons.Default.Repeat, stringResource(R.string.event_recurrence),
+                        listOfNotNull(recurrenceSummary(rule), until).joinToString("\n"))
                 }
             }
+        }
+    }
+    event.location?.takeIf { it.isNotBlank() }?.let { location ->
+        item("location") {
+            EventMetadataRow(Icons.Default.LocationOn, stringResource(R.string.event_location), location,
+                onClick = { onOpenLocation(location) }, tag = "event_detail_location")
+        }
+    }
+    event.description?.takeIf { it.isNotBlank() }?.let { description ->
+        item("description") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.event_description), style = MaterialTheme.typography.titleSmall, color = TextMid)
+                Text(description, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("event_detail_description"))
+            }
+        }
+    }
+    event.url?.takeIf { it.isNotBlank() }?.let { url ->
+        item("link") {
+            EventMetadataRow(Icons.Default.OpenInNew, stringResource(R.string.event_link), url,
+                onClick = { onOpenLink(url) }, tag = "event_detail_link")
+        }
+    }
+}
 
-            event.description?.takeIf { it.isNotBlank() }?.let {
-                item {
-                    Text(stringResource(R.string.event_description), style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+private fun detailDateFormatter(preference: String, locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    when (preference) {
+        "iso" -> DateTimeFormatter.ofPattern("yyyy-MM-dd", locale)
+        "eu_dot" -> DateTimeFormatter.ofPattern("dd.MM.yyyy", locale)
+        "eu_slash" -> DateTimeFormatter.ofPattern("dd/MM/yyyy", locale)
+        "us_slash" -> DateTimeFormatter.ofPattern("MM/dd/yyyy", locale)
+        "long" -> DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
+        else -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+    }
+
+/** API all-day boundaries are UTC dates and the end date is exclusive. */
+@Composable
+private fun EventSchedule(event: Event) {
+    val prefs = LocalUserPreferences.current
+    val locale = Locale.getDefault()
+    val dateFormat = detailDateFormatter(prefs.dateFormat, locale)
+    val timeFormat = when (prefs.timeFormat) {
+        "h24" -> DateTimeFormatter.ofPattern("HH:mm", locale)
+        "h12" -> DateTimeFormatter.ofPattern("h:mm a", locale)
+        else -> DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+    }
+    val zone = if (event.allDay) java.time.ZoneOffset.UTC else prefs.displayZone()
+    val start = event.startAt.atZone(zone)
+    val end = if (event.allDay) event.endAt.atZone(zone).toLocalDate().minusDays(1)
+        .coerceAtLeast(start.toLocalDate()) else event.endAt.atZone(zone).toLocalDate()
+    Surface(color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shape = MaterialTheme.shapes.large) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(Modifier.weight(1f).testTag("event_schedule_start"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.event_start), style = MaterialTheme.typography.labelMedium)
+                    Text(start.toLocalDate().format(dateFormat), style = MaterialTheme.typography.titleMedium)
+                    Text(if (event.allDay) stringResource(R.string.event_all_day) else start.format(timeFormat), style = MaterialTheme.typography.titleLarge)
+                }
+                Column(Modifier.weight(1f).testTag("event_schedule_end"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.event_end), style = MaterialTheme.typography.labelMedium)
+                    Text(end.format(dateFormat), style = MaterialTheme.typography.titleMedium)
+                    Text(if (event.allDay) stringResource(R.string.event_all_day) else event.endAt.atZone(zone).format(timeFormat), style = MaterialTheme.typography.titleLarge)
                 }
             }
+            if (!event.allDay) Text(zone.id, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
 
-            event.url?.takeIf { it.isNotBlank() }?.let { url ->
-                item {
-                    Text(
-                        text = stringResource(R.string.event_link),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMid,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = url,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TimeTreeGreen,
-                        textDecoration = TextDecoration.Underline,
-                        modifier = Modifier
-                            .fillMaxWidth().clickable { onOpenLink(url) }
-                            .heightIn(min = 48.dp).padding(vertical = 12.dp),
-                    )
-                }
-            }
+@Composable
+private fun EventMetadataRow(icon: ImageVector, label: String, value: String, onClick: (() -> Unit)? = null, tag: String = "") {
+    Row(
+        Modifier.fillMaxWidth().testTag(tag)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick, role = androidx.compose.ui.semantics.Role.Button) else Modifier)
+            .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = TimeTreeGreen, modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = TextMid)
+            Text(value, style = MaterialTheme.typography.bodyLarge, color = TextHigh)
+        }
+        if (onClick != null) Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextMid)
+    }
+}
 
-            event.recurrenceRule?.takeIf { it.isNotBlank() }?.let { rrule ->
-                item {
-                    Text(
-                        text = stringResource(R.string.event_recurrence),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMid,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = formatRecurrenceRule(rrule),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextHigh,
-                    )
-                }
-            }
+@Composable
+private fun reminderSummary(offsets: List<Int>): String {
+    val context = LocalContext.current
+    return if (offsets.isEmpty()) stringResource(R.string.reminder_event_mode)
+    else offsets.joinToString(" · ") { minutes ->
+        when {
+            minutes == 0 -> context.getString(R.string.event_reminder_at_start)
+            minutes % 1440 == 0 -> context.getString(R.string.event_reminder_days_before, minutes / 1440)
+            minutes % 60 == 0 -> context.getString(R.string.event_reminder_hours_before, minutes / 60)
+            else -> context.getString(R.string.event_reminder_minutes_before, minutes)
+        }
+    }
+}
 
+@Composable
+private fun recurrenceSummary(rule: String): String {
+    val frequency = rule.removePrefix("RRULE:").split(';').firstOrNull { it.startsWith("FREQ=") }?.substringAfter('=')
+    val label = when (frequency) {
+        "DAILY" -> R.string.event_recurrence_daily
+        "WEEKLY" -> R.string.event_recurrence_weekly
+        "MONTHLY" -> R.string.event_recurrence_monthly
+        "YEARLY" -> R.string.event_recurrence_yearly
+        else -> null
+    }
+    // Keep every interval, weekday and end constraint visible, not just FREQ.
+    return if (label == null) rule else "${stringResource(label)}\n$rule"
 }
 
 @Composable
@@ -501,19 +593,6 @@ private fun AttachmentRow(
                 }
             }
         }
-    }
-}
-
-private fun formatRecurrenceRule(rrule: String): String {
-    // Simple RRULE formatter - handles common patterns
-    return when {
-        rrule.contains("FREQ=DAILY") -> "Täglich"
-        rrule.contains("FREQ=WEEKLY") -> {
-            if (rrule.contains("BYDAY=")) "Wöchentlich" else "Jede Woche"
-        }
-        rrule.contains("FREQ=MONTHLY") -> "Monatlich"
-        rrule.contains("FREQ=YEARLY") -> "Jährlich"
-        else -> rrule
     }
 }
 
@@ -815,7 +894,6 @@ private fun CommentInputBar(
 
 private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
 private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM. HH:mm", Locale.getDefault())
-private val RANGE_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d. MMM, HH:mm", Locale.getDefault())
 
 @Composable
 private fun formatTimestamp(at: Instant): String {
@@ -823,20 +901,6 @@ private fun formatTimestamp(at: Instant): String {
     val zoned = at.atZone(zone)
     val today = Instant.now().atZone(zone).toLocalDate()
     return if (zoned.toLocalDate() == today) TIME_FMT.format(zoned) else DATE_FMT.format(zoned)
-}
-
-@Composable
-private fun formatRange(start: Instant, end: Instant, allDay: Boolean): String {
-    val zoneId = if (allDay) java.time.ZoneOffset.UTC else com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
-    val s = start.atZone(zoneId)
-    val e = end.atZone(zoneId)
-    if (allDay) {
-        val dateOnly = DateTimeFormatter.ofPattern("EEE d. MMM", Locale.getDefault())
-        return dateOnly.format(s)
-    }
-    val startStr = RANGE_DATE.format(s)
-    val endStr = if (s.toLocalDate() == e.toLocalDate()) TIME_FMT.format(e) else RANGE_DATE.format(e)
-    return "$startStr – $endStr"
 }
 
 // ---- T-D2: reactions bar -------------------------------------------------

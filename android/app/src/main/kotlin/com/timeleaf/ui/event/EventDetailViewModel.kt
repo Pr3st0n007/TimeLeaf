@@ -45,6 +45,9 @@ class EventDetailViewModel @Inject constructor(
     val event: StateFlow<Event?> = _event.asStateFlow()
     private val _eventLoading = MutableStateFlow(true)
     val eventLoading = _eventLoading.asStateFlow()
+    private val _offline = MutableStateFlow(false)
+    /** Last event refresh failed for connectivity; cached details stay readable. */
+    val offline = _offline.asStateFlow()
 
     private val _currentUserId = MutableStateFlow<String?>(null)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
@@ -94,14 +97,18 @@ class EventDetailViewModel @Inject constructor(
     private suspend fun loadEvent() {
         _eventLoading.value = true
         try {
-            api.getEvent(eventId).data?.let { eventDao.upsert(it.toEntity()) }
+            val response = api.getEvent(eventId)
+            _offline.value = false
+            response.data?.let { eventDao.upsert(it.toEntity()) }
         } catch (failure: HttpException) {
+            _offline.value = false
             if (failure.code() == 404 || failure.code() == 403) {
                 eventDao.delete(eventId)
                 _event.value = null
                 return
             }
         } catch (_: java.io.IOException) {
+            _offline.value = true
         } finally {
             _eventLoading.value = false
         }
