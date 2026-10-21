@@ -396,6 +396,8 @@ CREATE TABLE IF NOT EXISTS event_attendees (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (event_id, user_id)
 );
+ALTER TABLE event_attendees
+  ADD COLUMN IF NOT EXISTS is_optional BOOLEAN NOT NULL DEFAULT TRUE;
 
 CREATE TABLE IF NOT EXISTS event_permissions (
   event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,

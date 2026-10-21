@@ -353,6 +353,7 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
                            aria-label={attendee.response_status ? `${name}: ${attendee.response_status}` : name}
                          >
                            <span>{name}</span>
+                           {attendee.is_optional && <span className="ml-1 text-gray-500">(Optional)</span>}
                            {attendee.response_status && <span className="ml-1 text-gray-500">({attendee.response_status})</span>}
                          </span>
                        );
