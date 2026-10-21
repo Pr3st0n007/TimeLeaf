@@ -6,12 +6,11 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -187,7 +186,7 @@ private fun recurrenceSummary(
     return core + suffix
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EventEditorDialog(
     initialDate: LocalDate,
@@ -385,6 +384,13 @@ fun EventEditorDialog(
         val existing = queuedAttachmentUris.toSet()
         queuedAttachmentUris.addAll(uris.filterNot { it in existing })
     }
+
+    var attendeesExpanded by remember { mutableStateOf(false) }
+    var locationVisible by remember { mutableStateOf(!existingEvent?.location.isNullOrBlank()) }
+    var urlVisible by remember { mutableStateOf(!existingEvent?.url.isNullOrBlank()) }
+    var descriptionVisible by remember { mutableStateOf(!existingEvent?.description.isNullOrBlank()) }
+    var recurrenceVisible by remember { mutableStateOf(isRecurringEdit) }
+    var filesVisible by remember { mutableStateOf(false) }
 
     var saving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -608,80 +614,98 @@ fun EventEditorDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(if (isEdit) "Edit event" else "New event",
-                        style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onDismiss, enabled = !saving && !deleting && !uploadingAttachments) {
-                        Icon(Icons.Default.Close, contentDescription = "Close event editor")
+        EventComposer(
+            isEdit = isEdit,
+            title = title,
+            onTitleChange = { title = it },
+            saveEnabled = !saving && !deleting && !uploadingAttachments &&
+                (isEdit || (participantsLoaded && inviteesLoaded)) && title.isNotBlank() && selectedCalendar != null,
+            busy = saving || deleting || uploadingAttachments,
+            saveLabel = when {
+                uploadingAttachments -> "Uploading files…"
+                saving -> "Saving…"
+                else -> "Save"
+            },
+            error = saveError,
+            onDismiss = onDismiss,
+            onSave = save@{
+                if (isRecurringEdit) {
+                    scopeDialog = ScopeDialogMode.SAVE
+                    return@save
+                }
+                saving = true
+                saveError = null
+                scope.launch {
+                    try {
+                        runSave(null)
+                        onSaved()
+                    } catch (e: Exception) {
+                        saveError = (if (isEdit) "Failed to update event: " else "Failed to create event: ") +
+                            (e.message ?: "unknown error")
+                    } finally {
+                        saving = false
+                        uploadingAttachments = false
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Box(modifier = Modifier.weight(1f)) {
-            val scrollState = rememberScrollState()
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                if (loadError != null) {
-                    Text(loadError!!, color = MaterialTheme.colorScheme.error)
-                }
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Title") },
-                    textStyle = MaterialTheme.typography.titleLarge,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
+            },
+        ) {
+            loadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            EventComposerRow(Icons.Default.CalendarToday) {
                 ExposedDropdownMenuBox(
                     expanded = calendarMenuOpen,
                     onExpandedChange = { calendarMenuOpen = !calendarMenuOpen && calendars.isNotEmpty() },
                 ) {
-                    OutlinedTextField(
+                    TextField(
                         value = selectedCalendar?.name ?: "—",
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Calendar") },
+                        colors = eventComposerFieldColors(),
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = calendarMenuOpen) },
                         modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
-                    ExposedDropdownMenu(
-                        expanded = calendarMenuOpen,
-                        onDismissRequest = { calendarMenuOpen = false },
-                    ) {
+                    ExposedDropdownMenu(expanded = calendarMenuOpen, onDismissRequest = { calendarMenuOpen = false }) {
                         calendars.forEach { cal ->
-                            DropdownMenuItem(
-                                text = { Text(cal.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                onClick = {
-                                    selectedCalendar = cal
-                                    calendarMenuOpen = false
-                                },
-                            )
+                            DropdownMenuItem(text = { Text(cal.name) }, onClick = {
+                                selectedCalendar = cal
+                                calendarMenuOpen = false
+                            })
                         }
                     }
                 }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Text("Attendees", style = MaterialTheme.typography.titleSmall)
-                participantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (!participantsLoaded) {
-                    if (loadingParticipants) {
-                        Text("Loading participants…", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        TextButton(onClick = { scope.launch { loadParticipants() } }) {
-                            Text("Retry loading participants")
-                        }
-                    }
+            }
+            HorizontalDivider()
+            EventComposerSchedule(
+                allDay = allDay, onAllDayChange = { allDay = it },
+                startDate = startDate.format(dateFmt), startTime = startTime.format(timeFmt),
+                endDate = endDate.format(dateFmt), endTime = endTime.format(timeFmt),
+                onStartDate = { showDate(startDate) { startDate = it } },
+                onStartTime = { showTime(startTime) { startTime = it } },
+                onEndDate = { showDate(endDate) { endDate = it } },
+                onEndTime = { showTime(endTime) { endTime = it } },
+            )
+            HorizontalDivider()
+            EventComposerDisclosure(
+                icon = Icons.Default.People,
+                label = "Attendees",
+                summary = when {
+                    loadingParticipants || loadingInvitees -> "Loading people…"
+                    participantIds.isEmpty() -> "No attendees"
+                    else -> "${participantIds.size - optionalParticipantIds.size} required · ${optionalParticipantIds.size} optional"
+                },
+                expanded = attendeesExpanded,
+                onClick = { attendeesExpanded = !attendeesExpanded },
+            )
+            participantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (!participantsLoaded) {
+                if (loadingParticipants) {
+                    Text("Loading participants…", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    TextButton(onClick = { scope.launch { loadParticipants() } }) { Text("Retry loading participants") }
                 }
+            }
+            if (!attendeesExpanded) assignmentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (attendeesExpanded) {
                 TextButton(enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onClick = {
                     participantSelectionTouched = true
                     val selected = invitees.mapTo(mutableSetOf()) { it.id }
@@ -702,11 +726,12 @@ fun EventEditorDialog(
                 }
                 assignmentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (participantIds.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         participantIds.forEach { personId ->
                             val name = participantNames[personId] ?: invitees.firstOrNull { it.id == personId }?.display_name ?: "Participant"
                             InputChip(
                                 selected = true,
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 enabled = inviteesLoaded && !loadingInvitees,
                                 onClick = {
                                     participantSelectionTouched = true
@@ -719,7 +744,8 @@ fun EventEditorDialog(
                         }
                     }
                 }
-                OutlinedTextField(
+                TextField(
+                    colors = eventComposerFieldColors(),
                     value = participantSearch,
                     onValueChange = { participantSearch = it },
                     label = { Text("Find people") },
@@ -730,7 +756,7 @@ fun EventEditorDialog(
                 val matchingInvitees = invitees.filter { it.display_name.contains(participantSearch.trim(), ignoreCase = true) }
                 matchingInvitees.forEach { person ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Checkbox(checked = person.id in participantIds, enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onCheckedChange = { checked ->
+                        Checkbox(modifier = Modifier.semantics { contentDescription = "Include ${person.display_name}" }, checked = person.id in participantIds, enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onCheckedChange = { checked ->
                             participantSelectionTouched = true
                             participantIds = if (checked) participantIds + person.id else participantIds - person.id
                             optionalParticipantIds = if (checked) optionalParticipantIds else optionalParticipantIds - person.id
@@ -739,6 +765,7 @@ fun EventEditorDialog(
                         if (person.id in participantIds) {
                             Text("Optional", style = MaterialTheme.typography.bodySmall)
                             Checkbox(
+                                modifier = Modifier.semantics { contentDescription = "${person.display_name} is optional" },
                                 checked = person.id in optionalParticipantIds,
                                 enabled = participantsLoaded && inviteesLoaded && !loadingInvitees,
                                 onCheckedChange = { isOptional ->
@@ -751,67 +778,40 @@ fun EventEditorDialog(
                 if (!loadingInvitees && participantSearch.isNotBlank() && matchingInvitees.isEmpty()) {
                     Text("No matching people", style = MaterialTheme.typography.bodySmall)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("All-day", modifier = Modifier.weight(1f))
-                    Switch(checked = allDay, onCheckedChange = { allDay = it })
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            }
+            HorizontalDivider()
+            EventComposerRow(Icons.Default.PushPin) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Pin event", modifier = Modifier.weight(1f))
-                    Switch(checked = pinned, onCheckedChange = { pinned = it })
+                    Switch(checked = pinned, onCheckedChange = { pinned = it },
+                        modifier = Modifier.semantics { contentDescription = "Pin event" })
                 }
-
-                Text("Start", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showDate(startDate) { startDate = it } }) {
-                        Text(startDate.format(dateFmt))
-                    }
-                    if (!allDay) {
-                        OutlinedButton(onClick = { showTime(startTime) { startTime = it } }) {
-                            Text(startTime.format(timeFmt))
-                        }
-                    }
-                }
-
-                Text("End", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showDate(endDate) { endDate = it } }) {
-                        Text(endDate.format(dateFmt))
-                    }
-                    if (!allDay) {
-                        OutlinedButton(onClick = { showTime(endTime) { endTime = it } }) {
-                            Text(endTime.format(timeFmt))
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = location,
-                    onValueChange = { location = it },
-                    label = { Text("Location") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Description") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                )
-
+            }
+            EventComposerDetails(
+                locationVisible, urlVisible, descriptionVisible, recurrenceVisible, filesVisible,
+                onLocation = { locationVisible = true }, onUrl = { urlVisible = true },
+                onDescription = { descriptionVisible = true }, onRecurrence = { recurrenceVisible = true },
+                onFiles = { filesVisible = true },
+            )
+            if (locationVisible) EventComposerRow(Icons.Default.LocationOn) {
+                TextField(value = location, onValueChange = { location = it }, label = { Text("Location") },
+                    colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
+            }
+            if (urlVisible) EventComposerRow(Icons.Default.Link) {
+                TextField(value = url, onValueChange = { url = it }, label = { Text("URL") },
+                    colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
+            }
+            if (descriptionVisible) EventComposerRow(Icons.Default.Notes) {
+                TextField(value = description, onValueChange = { description = it }, label = { Text("Description") },
+                    minLines = 2, colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
+            }
+            if (recurrenceVisible) EventComposerRow(Icons.Default.Repeat) {
                 ExposedDropdownMenuBox(
                     expanded = recurrenceMenuOpen,
                     onExpandedChange = { recurrenceMenuOpen = !recurrenceMenuOpen },
                 ) {
-                    OutlinedTextField(
+                    TextField(
+                        colors = eventComposerFieldColors(),
                         value = recurrenceMode.label,
                         onValueChange = {},
                         readOnly = true,
@@ -844,7 +844,8 @@ fun EventEditorDialog(
                 }
 
                 if (recurrenceMode != RecurrenceMode.NONE) {
-                    OutlinedTextField(
+                    TextField(
+                        colors = eventComposerFieldColors(),
                         value = recurrenceInterval.toString(),
                         onValueChange = { input ->
                             recurrenceInterval = input.toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -867,14 +868,13 @@ fun EventEditorDialog(
 
                 if (recurrenceMode == RecurrenceMode.WEEKLY) {
                     Text("Repeat on", style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         RecurrenceRule.Weekday.entries.forEach { day ->
                             FilterChip(
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 selected = weeklyDays.contains(day),
                                 onClick = {
                                     if (weeklyDays.contains(day)) {
@@ -928,18 +928,21 @@ fun EventEditorDialog(
 
                 if (recurrenceMode != RecurrenceMode.NONE) {
                     Text("Ends", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
+                            modifier = Modifier.heightIn(min = 48.dp),
                             selected = recurrenceEndKind == RecurrenceEndKind.NEVER,
                             onClick = { recurrenceEndKind = RecurrenceEndKind.NEVER },
                             label = { Text("Never") },
                         )
                         FilterChip(
+                            modifier = Modifier.heightIn(min = 48.dp),
                             selected = recurrenceEndKind == RecurrenceEndKind.ON,
                             onClick = { recurrenceEndKind = RecurrenceEndKind.ON },
                             label = { Text("On") },
                         )
                         FilterChip(
+                            modifier = Modifier.heightIn(min = 48.dp),
                             selected = recurrenceEndKind == RecurrenceEndKind.AFTER,
                             onClick = { recurrenceEndKind = RecurrenceEndKind.AFTER },
                             label = { Text("After") },
@@ -962,7 +965,8 @@ fun EventEditorDialog(
                     }
 
                     if (recurrenceEndKind == RecurrenceEndKind.AFTER) {
-                        OutlinedTextField(
+                        TextField(
+                            colors = eventComposerFieldColors(),
                             value = recurrenceCount.toString(),
                             onValueChange = { input ->
                                 recurrenceCount = input.toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -982,6 +986,8 @@ fun EventEditorDialog(
                     )
                 }
 
+            }
+            if (filesVisible || queuedAttachmentUris.isNotEmpty()) EventComposerRow(Icons.Default.AttachFile) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Attachments", style = MaterialTheme.typography.labelMedium)
                     Text(
@@ -1011,7 +1017,8 @@ fun EventEditorDialog(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                TextButton(onClick = { queuedAttachmentUris.remove(uri) }) {
+                                TextButton(onClick = { queuedAttachmentUris.remove(uri) },
+                                    modifier = Modifier.semantics { contentDescription = "Remove attachment ${displayNameFor(uri)}" }) {
                                     Text("Remove")
                                 }
                             }
@@ -1019,69 +1026,23 @@ fun EventEditorDialog(
                     }
                 }
 
-                if (isEdit) {
-                    TextButton(
-                        enabled = !saving && !deleting,
-                        onClick = {
-                            if (isRecurringEdit) {
-                                scopeDialog = ScopeDialogMode.DELETE
-                            } else {
-                                confirmDelete = true
-                            }
-                        },
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
-                        ),
-                    ) { Text(if (deleting) "Deleting…" else "Delete event") }
-                }
-
-                if (saveError != null) {
-                    Text(saveError!!, color = MaterialTheme.colorScheme.error)
-                }
             }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = onDismiss, enabled = !saving && !deleting && !uploadingAttachments) { Text("Cancel") }
-                    Spacer(Modifier.weight(1f))
-            Button(
-                enabled = !saving && !deleting && !uploadingAttachments && (isEdit || (participantsLoaded && inviteesLoaded)) && title.isNotBlank() && selectedCalendar != null,
-                onClick = {
-                    if (isRecurringEdit) {
-                        scopeDialog = ScopeDialogMode.SAVE
-                        return@Button
-                    }
-                    saving = true
-                    saveError = null
-                    scope.launch {
-                        try {
-                            runSave(null)
-                            onSaved()
-                        } catch (e: Exception) {
-                            saveError = (if (isEdit) "Failed to update event: " else "Failed to create event: ") +
-                                (e.message ?: "unknown error")
-                        } finally {
-                            saving = false
-                            uploadingAttachments = false
+            if (isEdit) {
+                TextButton(
+                    enabled = !saving && !deleting,
+                    onClick = {
+                        if (isRecurringEdit) {
+                            scopeDialog = ScopeDialogMode.DELETE
+                        } else {
+                            confirmDelete = true
                         }
-                    }
-                },
-            ) {
-                Text(
-                    when {
-                        uploadingAttachments -> "Uploading files…"
-                        saving -> "Saving…"
-                        isEdit -> "Save"
-                        else -> "Create"
-                    }
-                )
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text(if (deleting) "Deleting…" else "Delete event") }
             }
-                }
-            }
+
         }
     }
 
