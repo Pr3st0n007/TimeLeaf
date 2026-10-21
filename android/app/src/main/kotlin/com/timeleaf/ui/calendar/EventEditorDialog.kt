@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -317,8 +318,8 @@ fun EventEditorDialog(
     val parsedRecurrence = remember(existingEvent?.recurrenceRule) {
         RecurrenceRule.parseOrNull(existingEvent?.recurrenceRule)
     }
-    val isRecurringEdit = isEdit && (existingEvent?.recurrenceRule != null || existingEvent?.parentEventId != null)
-    val isOverride = isEdit && existingEvent?.parentEventId != null
+    val isRecurringEdit = isEdit && (existingEvent.recurrenceRule != null || existingEvent.parentEventId != null)
+    val isOverride = isEdit && existingEvent.parentEventId != null
     var recurrenceMode by remember {
         mutableStateOf(parsedRecurrence?.frequency?.toMode() ?: RecurrenceMode.NONE)
     }
@@ -662,7 +663,7 @@ fun EventEditorDialog(
                         label = { Text("Calendar") },
                         colors = eventComposerFieldColors(),
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = calendarMenuOpen) },
-                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
                     ExposedDropdownMenu(expanded = calendarMenuOpen, onDismissRequest = { calendarMenuOpen = false }) {
                         calendars.forEach { cal ->
@@ -801,7 +802,7 @@ fun EventEditorDialog(
                 TextField(value = url, onValueChange = { url = it }, label = { Text("URL") },
                     colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
             }
-            if (descriptionVisible) EventComposerRow(Icons.Default.Notes) {
+            if (descriptionVisible) EventComposerRow(Icons.AutoMirrored.Filled.Notes) {
                 TextField(value = description, onValueChange = { description = it }, label = { Text("Description") },
                     minLines = 2, colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
             }
@@ -817,7 +818,7 @@ fun EventEditorDialog(
                         readOnly = true,
                         label = { Text("Recurrence") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = recurrenceMenuOpen) },
-                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
                         expanded = recurrenceMenuOpen,
