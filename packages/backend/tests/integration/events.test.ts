@@ -359,9 +359,10 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
       method: "POST",
       url: `/api/v1/events/${eventId}/attendees`,
       headers: { authorization: ["Bearer", ownerToken].join(" ") },
-      payload: { user_id: member.id },
+      payload: { user_id: member.id, is_optional: false },
     });
     expect(added.statusCode).toBe(201);
+    expect(added.json().data.is_optional).toBe(false);
 
     const list = await app.inject({
       method: "GET",
@@ -370,7 +371,7 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
     });
     expect(list.statusCode).toBe(200);
     expect(JSON.parse(list.body).data).toEqual(expect.arrayContaining([
-      expect.objectContaining({ user_id: member.id, response_status: "pending" }),
+      expect.objectContaining({ user_id: member.id, response_status: "pending", is_optional: false }),
       expect.objectContaining({ user_id: owner.id, response_status: "accepted" }),
     ]));
 

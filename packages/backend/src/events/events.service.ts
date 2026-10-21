@@ -398,13 +398,19 @@ export async function updateEvent(
   if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Event not found", 404);
   await assertEventEdit(existing, userId);
   const optionalAttendeeIds = params.optional_attendee_ids;
-  const updateOptionalAttendees = async (eventId: string) => {
-    if (!Array.isArray(optionalAttendeeIds)) return;
-    const current = await repo.listAttendeesByEvent(eventId);
+  if (Array.isArray(optionalAttendeeIds) && (existing.recurrence_rule || existing.parent_event_id) && scope !== 'all') {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Attendee changes can only be applied to the complete series', 400);
+  }
+  if (Array.isArray(optionalAttendeeIds)) {
+    const participationEventId = existing.parent_event_id ?? existing.id;
+    const current = await repo.listAttendeesByEvent(participationEventId);
     const attendeeIds = new Set(current.map((attendee) => attendee.user_id));
     if (optionalAttendeeIds.some((personId) => typeof personId !== 'string' || !attendeeIds.has(personId))) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Optional attendees must already be invited to the event', 400);
     }
+  }
+  const updateOptionalAttendees = async (eventId: string) => {
+    if (!Array.isArray(optionalAttendeeIds)) return;
     await repo.setEventOptionalAttendees(eventId, optionalAttendeeIds as string[]);
   };
   const targetCalendarId = typeof params.calendar_id === "string" ? params.calendar_id : undefined;
@@ -548,7 +554,7 @@ export async function updateEvent(
   if (updated.attendee_group_id && params.attendee_group_id !== undefined) {
     await addGroupEventAttendees(getDb(), updated.id, updated.attendee_group_id, updated.created_by);
   }
-  await updateOptionalAttendees(updated.id);
+  await updateOptionalAttendees(existing.parent_event_id ?? updated.id);
   if (Array.isArray(params.reminder_offsets)) {
     await repo.upsertEventReminders(updated.id, userId, params.reminder_offsets as number[]);
   }
