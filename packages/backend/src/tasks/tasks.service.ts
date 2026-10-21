@@ -4,6 +4,7 @@ import * as repo from './tasks.repo.js';
 import { findCalendarById, findMemberByCalendarAndUser } from '../calendars/calendars.repo.js';
 import { scheduleTaskReminders, cancelTaskReminders } from '../notifications/task-reminders.js';
 import { getDb } from '../db/index.js';
+import { listCalendarInviteeIds } from '../events/events.repo.js';
 import { listEventInvitees } from '../events/events.service.js';
 
 function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
@@ -184,7 +185,7 @@ export async function getTask(id: string, userId: string) {
 
 async function validateAssignees(calendarId: string, userId: string, assigneeIds: string[]) {
   if (assigneeIds.length === 0) return;
-  const inviteablePersonIds = new Set((await listEventInvitees(calendarId, userId)).map((person) => person.id));
+  const inviteablePersonIds = new Set(await listCalendarInviteeIds(calendarId));
   if (assigneeIds.some((assigneeId) => !inviteablePersonIds.has(assigneeId))) {
     throw new AppError(ErrorCodes.FORBIDDEN, 'Assignees must be inviteable people on this calendar', 403);
   }

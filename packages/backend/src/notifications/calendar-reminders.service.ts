@@ -128,7 +128,7 @@ export async function dispatchCalendarReminders() {
       for (const occurrence of occurrences) {
         const originalTrigger = calendarReminderTrigger(occurrence, event.all_day, timing);
         const upcomingAtActivation = event.all_day
-          ? occurrence.toISOString().slice(0, 10) >= formatInTimeZone(subscription.activated_at, timing.timezone, 'yyyy-MM-dd')
+          ? formatInTimeZone(occurrence, timing.timezone, 'yyyy-MM-dd') >= formatInTimeZone(subscription.activated_at, timing.timezone, 'yyyy-MM-dd')
           : occurrence >= subscription.activated_at;
         const trigger = originalTrigger < subscription.activated_at && upcomingAtActivation
           ? subscription.activated_at : originalTrigger;
