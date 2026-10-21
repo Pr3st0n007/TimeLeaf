@@ -33,6 +33,7 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
     var attendees by remember { mutableStateOf<List<EventAttendeeDto>>(emptyList()) }
     var inviteeSearch by remember { mutableStateOf("") }
     var selectedInvitees by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var optionalInvitees by remember { mutableStateOf<Set<String>>(emptySet()) }
     var permissions by remember { mutableStateOf<List<EventPermissionDto>>(emptyList()) }
     var note by remember { mutableStateOf("") }
     var noteInitialized by remember { mutableStateOf(false) }
@@ -67,13 +68,25 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             attendees.forEach { attendee ->
                 val person = people.firstOrNull { it.id == attendee.user_id }
-                if (person?.can_manage == true) SettingChoice(person.display_name, attendee.response_status ?: "pending",
-                    listOf("pending" to "Pending", "accepted" to "Accepted", "tentative" to "Tentative", "declined" to "Declined"), !busy) { response ->
-                    if (response != "pending") run { api.respondEvent(eventId, person.id, mapOf("response_status" to response)).requiredData() }
-                } else Text(buildString {
-                    append(person?.display_name ?: attendee.display_name ?: "Participant")
-                    attendee.response_status?.let { append(": $it") }
-                })
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text(person?.display_name ?: attendee.display_name ?: "Participant", modifier = Modifier.weight(1f))
+                        if (event?.can_edit == true) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Optional", style = MaterialTheme.typography.bodySmall)
+                                Checkbox(checked = attendee.is_optional, enabled = !busy, onCheckedChange = { isOptional ->
+                                    run { api.respondEvent(eventId, attendee.user_id, mapOf("is_optional" to isOptional)).requiredData() }
+                                })
+                            }
+                        } else if (attendee.is_optional) {
+                            Text("Optional", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (person?.can_manage == true) SettingChoice(person.display_name, attendee.response_status ?: "pending",
+                        listOf("pending" to "Pending", "accepted" to "Accepted", "tentative" to "Tentative", "declined" to "Declined"), !busy) { response ->
+                        if (response != "pending") run { api.respondEvent(eventId, person.id, mapOf("response_status" to response)).requiredData() }
+                    } else attendee.response_status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
             }
             if (event?.can_edit == true) {
                 OutlinedTextField(
@@ -104,8 +117,15 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Checkbox(checked = person.id in selectedInvitees, enabled = !busy, onCheckedChange = { checked ->
                                 selectedInvitees = if (checked) selectedInvitees + person.id else selectedInvitees - person.id
+                                optionalInvitees = if (checked) optionalInvitees + person.id else optionalInvitees - person.id
                             })
                             Text(person.display_name, modifier = Modifier.weight(1f), maxLines = 2)
+                            if (person.id in selectedInvitees) {
+                                Text("Optional", style = MaterialTheme.typography.bodySmall)
+                                Checkbox(checked = person.id in optionalInvitees, enabled = !busy, onCheckedChange = { isOptional ->
+                                    optionalInvitees = if (isOptional) optionalInvitees + person.id else optionalInvitees - person.id
+                                })
+                            }
                         }
                     }
                     if (candidates.isEmpty()) Text("No matching people", style = MaterialTheme.typography.bodySmall)
@@ -113,8 +133,9 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                 TextButton(enabled = !busy && selectedInvitees.isNotEmpty(), onClick = {
                     val ids = selectedInvitees.toList()
                     run {
-                        ids.forEach { id -> api.inviteEventPerson(eventId, mapOf("user_id" to id)).requiredData() }
+                        ids.forEach { id -> api.inviteEventPerson(eventId, mapOf("user_id" to id, "is_optional" to (id in optionalInvitees))).requiredData() }
                         selectedInvitees = emptySet()
+                        optionalInvitees = emptySet()
                     }
                 }) { Text("Invite selected") }
             }

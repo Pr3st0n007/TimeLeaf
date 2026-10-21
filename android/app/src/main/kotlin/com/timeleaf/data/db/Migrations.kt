@@ -372,6 +372,8 @@ val MIGRATION_13_14: Migration = object : Migration(13, 14) {
         db.execSQL("ALTER TABLE tasks ADD COLUMN seriesOrderDate TEXT")
         db.execSQL("ALTER TABLE tasks ADD COLUMN pendingTaskChanges TEXT")
         db.execSQL("ALTER TABLE tasks ADD COLUMN recurrenceExceptions TEXT NOT NULL DEFAULT '[]'")
+        db.execSQL("ALTER TABLE events ADD COLUMN optionalParticipantIds TEXT NOT NULL DEFAULT '[]'")
+        db.execSQL("UPDATE events SET optionalParticipantIds = participantIds")
     }
 }
 

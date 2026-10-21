@@ -30,6 +30,7 @@ data class EventAttendeeDto(
     val user_id: String,
     val response_status: String? = null,
     val display_name: String? = null,
+    val is_optional: Boolean = true,
 )
 data class EventPermissionDto(val person_id: String, val visibility: String?, val can_edit: Boolean)
 
@@ -435,14 +436,14 @@ interface TimeLeafApi {
     suspend fun getEventAttendees(@Path("id") id: String): ApiResponse<List<EventAttendeeDto>>
 
     @POST("api/v1/events/{id}/attendees")
-    suspend fun inviteEventPerson(@Path("id") id: String, @Body body: Map<String, String>): ApiResponse<EventAttendeeDto>
+    suspend fun inviteEventPerson(@Path("id") id: String, @Body body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<EventAttendeeDto>
 
     @DELETE("api/v1/events/{id}/attendees/{personId}")
     suspend fun removeEventPerson(@Path("id") id: String, @Path("personId") personId: String): ApiResponse<Map<String, Boolean>>
 
     @PATCH("api/v1/events/{id}/attendees/{personId}")
     suspend fun respondEvent(@Path("id") id: String, @Path("personId") personId: String,
-        @Body body: Map<String, String>): ApiResponse<EventAttendeeDto>
+        @Body body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<EventAttendeeDto>
 
     @GET("api/v1/events/{id}/permissions")
     suspend fun getEventPermissions(@Path("id") id: String): ApiResponse<List<EventPermissionDto>>

@@ -15,6 +15,7 @@ export function EventAccessPanel({ event }: { event: Event }) {
   const client = useQueryClient();
   const [inviteeSearch, setInviteeSearch] = useState('');
   const [selectedInvitees, setSelectedInvitees] = useState<string[]>([]);
+  const [optionalInvitees, setOptionalInvitees] = useState<string[]>([]);
   const [note, setNote] = useState(event.private_note ?? '');
   const [error, setError] = useState<string | null>(null);
   const calendars = useQuery({ queryKey: ['calendars'], queryFn: async () => {
@@ -61,6 +62,12 @@ export function EventAccessPanel({ event }: { event: Event }) {
         const name = attendee.display_name || person?.display_name || 'Participant';
         return <div key={attendee.user_id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="min-w-0 break-words">{name}</span>
+          {event.can_edit ? <label className="flex items-center gap-1 text-xs text-gray-600">
+            <input type="checkbox" aria-label={`${name} optional`} checked={attendee.is_optional} disabled={mutation.isPending} onChange={(change) => {
+              mutation.mutate(() => getApiClient().patch(`/api/v1/events/${event.id}/attendees/${attendee.user_id}`, { is_optional: change.target.checked }));
+            }} />
+            Optional
+          </label> : attendee.is_optional && <span className="text-xs text-gray-500">Optional</span>}
           {(attendee.user_id === user?.id || person?.can_manage) && attendee.response_status ? <select aria-label={`Attendance for ${name}`} value={attendee.response_status} disabled={mutation.isPending} onChange={(change) => {
             const responseStatus = change.target.value;
             mutation.mutate(() => getApiClient().patch(`/api/v1/events/${event.id}/attendees/${attendee.user_id}`, { response_status: responseStatus }));
@@ -71,7 +78,9 @@ export function EventAccessPanel({ event }: { event: Event }) {
       })}
       {event.can_edit && <div className="space-y-2">
         <button type="button" disabled={mutation.isPending || invitees.isFetching || attendees.isPending || !!invitees.error || !invitees.data} onClick={() => {
-          setSelectedInvitees((invitees.data ?? []).filter((person) => !attendees.data?.some((attendee) => attendee.user_id === person.id)).map((person) => person.id));
+          const selected = (invitees.data ?? []).filter((person) => !attendees.data?.some((attendee) => attendee.user_id === person.id)).map((person) => person.id);
+          setSelectedInvitees(selected);
+          setOptionalInvitees(selected);
         }} className="text-sm text-green-700 disabled:opacity-50">
           {calendars.data?.find((calendar) => calendar.id === event.calendar_id)?.group_id ? 'Add all current group members' : 'Add all calendar members'}
         </button>
@@ -82,6 +91,12 @@ export function EventAccessPanel({ event }: { event: Event }) {
             const person = invitees.data?.find((item) => item.id === id);
             return person ? <li key={id} className="inline-flex items-center gap-1 rounded-full bg-green-50 py-0.5 pl-2.5 pr-1 text-xs text-green-900">
               <span>{person.display_name}</span>
+              <label className="flex items-center gap-1 px-1">
+                <input type="checkbox" aria-label={`${person.display_name} optional`} checked={optionalInvitees.includes(id)} onChange={(change) => {
+                  setOptionalInvitees((current) => change.target.checked ? [...new Set([...current, id])] : current.filter((item) => item !== id));
+                }} />
+                Optional
+              </label>
               <button type="button" aria-label={`Remove ${person.display_name}`} onClick={() => setSelectedInvitees((current) => current.filter((item) => item !== id))} className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-green-100">
                 <X size={13} aria-hidden="true" />
               </button>
@@ -95,6 +110,7 @@ export function EventAccessPanel({ event }: { event: Event }) {
               <input type="checkbox" checked={selectedInvitees.includes(person.id)} disabled={mutation.isPending || invitees.isFetching || !!invitees.error} onChange={(change) => {
                 const checked = change.target.checked;
                 setSelectedInvitees((current) => checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id));
+                setOptionalInvitees((current) => checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id));
               }} />
               <span>{person.display_name}</span>
             </label>)}
@@ -104,10 +120,11 @@ export function EventAccessPanel({ event }: { event: Event }) {
         <button type="button" disabled={mutation.isPending || selectedInvitees.length === 0} onClick={() => {
           mutation.mutate(async () => {
             for (const userId of selectedInvitees) {
-              const response = await getApiClient().post(`/api/v1/events/${event.id}/attendees`, { user_id: userId });
+              const response = await getApiClient().post(`/api/v1/events/${event.id}/attendees`, { user_id: userId, is_optional: optionalInvitees.includes(userId) });
               if (response.error) throw new Error(response.error.message);
             }
             setSelectedInvitees([]);
+            setOptionalInvitees([]);
             return { error: null };
           });
         }} className="rounded bg-green-700 px-3 py-1.5 text-sm text-white disabled:opacity-50">Invite selected</button>

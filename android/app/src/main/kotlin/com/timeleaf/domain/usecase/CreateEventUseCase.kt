@@ -21,6 +21,7 @@ data class CreateEventParams(
     val recurrenceRule: String? = null,
     val pinned: Boolean = false,
     val participantIds: List<String> = emptyList(),
+    val optionalParticipantIds: List<String> = participantIds,
     val attendeeGroupId: String? = null,
 )
 
@@ -54,6 +55,7 @@ class CreateEventUseCase @Inject constructor(
             updatedAt = now,
             canEdit = true,
             participantIds = params.participantIds.distinct(),
+            optionalParticipantIds = params.optionalParticipantIds.distinct(),
             attendeeGroupId = params.attendeeGroupId,
         )
         eventDao.upsert(entity)
@@ -73,6 +75,7 @@ class CreateEventUseCase @Inject constructor(
                     "recurrence_rule" to params.recurrenceRule,
                     "pinned" to params.pinned,
                     "participant_ids" to params.participantIds.distinct(),
+                    "optional_participant_ids" to params.optionalParticipantIds.distinct(),
                     "attendee_group_id" to params.attendeeGroupId,
                 )
             )
@@ -87,6 +90,7 @@ class CreateEventUseCase @Inject constructor(
             eventDao.upsert(
                 response.data.toEntity().copy(
                     participantIds = params.participantIds.distinct(),
+                    optionalParticipantIds = params.optionalParticipantIds.distinct(),
                     attendeeGroupId = response.data.attendee_group_id ?: params.attendeeGroupId,
                 )
             )
