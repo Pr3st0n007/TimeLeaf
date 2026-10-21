@@ -720,22 +720,8 @@ internal fun CalendarFilterRow(
     onShowTasksChange: (Boolean) -> Unit,
     onToggle: (String) -> Unit,
 ) {
+    val showTasksDescription = stringResource(R.string.calendar_show_tasks)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            stringResource(R.string.calendar_filters_tasks),
-            modifier = Modifier.padding(start = 16.dp, top = 4.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            FilterChip(
-                selected = showTasks,
-                onClick = { onShowTasksChange(!showTasks) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                label = { Text(stringResource(R.string.calendar_show_tasks)) },
-                leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            )
-        }
         if (calendars.isNotEmpty()) {
             Text(
                 stringResource(R.string.calendar_filters_calendars),
@@ -743,29 +729,42 @@ internal fun CalendarFilterRow(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                calendars.forEach { cal ->
-                    val color = parseHexColor(cal.color, fallbackColor)
-                    val visible = cal.id !in hiddenIds
-                    FilterChip(
-                        selected = visible,
-                        onClick = { onToggle(cal.id) },
-                        label = { Text(cal.name, maxLines = 1) },
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(CircleShape)
-                                    .background(if (visible) color else color.copy(alpha = 0.35f))
-                                    .border(1.dp, color, CircleShape),
-                            )
-                        },
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = showTasks,
+                onClick = { onShowTasksChange(!showTasks) },
+                modifier = Modifier.semantics { contentDescription = showTasksDescription },
+                label = { Text(stringResource(R.string.calendar_filters_tasks), maxLines = 1) },
+                leadingIcon = {
+                    Icon(
+                        if (showTasks) Icons.Default.Check else Icons.Default.Checklist,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
                     )
-                }
+                },
+            )
+            calendars.forEach { cal ->
+                val color = parseHexColor(cal.color, fallbackColor)
+                val visible = cal.id !in hiddenIds
+                FilterChip(
+                    selected = visible,
+                    onClick = { onToggle(cal.id) },
+                    label = { Text(cal.name, maxLines = 1) },
+                    leadingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(if (visible) color else color.copy(alpha = 0.35f))
+                                .border(1.dp, color, CircleShape),
+                        )
+                    },
+                )
             }
         }
     }

@@ -1102,6 +1102,7 @@ class DesignRenderingTest {
 
     private fun calendarTaskFilter(dark: Boolean, width: Int, height: Int) {
         val context = compose.activity
+        var hasCalendars by mutableStateOf(true)
         context.getSharedPreferences("timeleaf_calendar_filter", 0).edit().clear().commit()
         assertTrue(CalendarFilterPrefs.getShowTasks(context))
         content(dark, 1f) {
@@ -1124,8 +1125,8 @@ class DesignRenderingTest {
                             label = { Text("People: Alex with a long display name") },
                         )
                         CalendarFilterRow(
-                            listOf(CalendarEntity("family", "alex", "Family", "#276749", null, false,
-                                null, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)),
+                            if (hasCalendars) listOf(CalendarEntity("family", "alex", "Family", "#276749", null, false,
+                                null, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)) else emptyList(),
                             hiddenCalendars, MaterialTheme.colorScheme.primary,
                             showTasks, { showTasks = it; CalendarFilterPrefs.setShowTasks(context, it) },
                             { id -> hiddenCalendars = if (id in hiddenCalendars) hiddenCalendars - id else hiddenCalendars + id },
@@ -1141,9 +1142,34 @@ class DesignRenderingTest {
                 }
             }
         }
-        val filter = compose.onNodeWithText(context.getString(R.string.calendar_show_tasks))
+        val filter = compose.onNodeWithContentDescription(context.getString(R.string.calendar_show_tasks))
+        val calendar = compose.onNodeWithText("Family")
+        val person = compose.onNodeWithText("People: Alex with a long display name")
+        fun assertCompactRow(withCalendar: Boolean = true) {
+            compose.onAllNodesWithText(context.getString(R.string.calendar_filters_tasks)).assertCountEquals(1)
+            val taskBounds = filter.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+            assertTrue("Task chip keeps a 48dp semantic target", taskBounds.width >= 48f && taskBounds.height >= 48f)
+            assertTrue("Task target stays within the viewport", taskBounds.left >= 0f && taskBounds.right <= width)
+            assertTrue("People and task targets do not overlap", person.fetchSemanticsNode().boundsInRoot.bottom <= taskBounds.top)
+            if (withCalendar) {
+                val calendarBounds = calendar.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+                assertTrue("Calendar chip keeps a 48dp semantic target", calendarBounds.width >= 48f && calendarBounds.height >= 48f)
+                assertEquals("Task and first calendar align in one row", taskBounds.center.y, calendarBounds.center.y, 0.5f)
+                assertTrue("Task comes first without overlapping the calendar target", taskBounds.right <= calendarBounds.left)
+                assertTrue("First calendar stays within the viewport", calendarBounds.right <= width)
+            }
+            val labels = if (withCalendar) listOf(context.getString(R.string.calendar_filters_tasks), "Family")
+                else listOf(context.getString(R.string.calendar_filters_tasks))
+            labels.forEach { label ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText(label, useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                assertTrue("Filter label must not clip: $label", layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
+            }
+        }
         filter.assertIsSelected().assertIsDisplayed()
         compose.onNodeWithText("Wochenplan", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        assertCompactRow()
         screenshot("calendar-task-filter", dark, width, height, 1f)
         filter.performClick().assertIsNotSelected()
         compose.onNodeWithText("Wochenplan", substring = true, useUnmergedTree = true).assertDoesNotExist()
@@ -1151,12 +1177,11 @@ class DesignRenderingTest {
         filter.performClick().assertIsSelected()
         compose.onNodeWithText("Larger text").performClick()
         filter.assertIsDisplayed().assertIsSelected()
+        assertCompactRow()
         screenshot("calendar-task-filter", dark, width, height, 1.3f)
         val hide = context.getString(R.string.calendar_filters_hide)
         val show = context.getString(R.string.calendar_filters_show)
-        val person = compose.onNodeWithText("People: Alex with a long display name")
         person.performClick().assertIsSelected()
-        val calendar = compose.onNodeWithText("Family")
         calendar.performScrollTo().performClick().assertIsNotSelected()
         for (scale in listOf(1.3f, 1f)) {
             // Reuse the existing density toggle to exercise both text sizes.
@@ -1181,7 +1206,19 @@ class DesignRenderingTest {
             filter.assertIsDisplayed().assertIsSelected()
             person.assertIsSelected()
             calendar.assertIsNotSelected()
+            assertCompactRow()
             screenshot("calendar-filters-expanded", dark, width, height, scale)
+        }
+        compose.runOnIdle { hasCalendars = false }
+        for (scale in listOf(1f, 1.3f)) {
+            if (scale == 1.3f) compose.onNodeWithText("Larger text").performClick()
+            calendar.assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.calendar_filters_calendars)).assertDoesNotExist()
+            filter.assertIsSelected().performClick().assertIsNotSelected()
+            compose.runOnIdle { assertEquals(false, CalendarFilterPrefs.getShowTasks(context)) }
+            assertCompactRow(withCalendar = false)
+            screenshot("calendar-task-filter-empty", dark, width, height, scale)
+            filter.performClick().assertIsSelected()
         }
         context.getSharedPreferences("timeleaf_calendar_filter", 0).edit().clear().commit()
     }
