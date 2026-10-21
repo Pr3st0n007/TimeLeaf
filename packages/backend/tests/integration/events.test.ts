@@ -102,6 +102,34 @@ describe('Events', () => {
     expect(updatedEvent.url).toBe('https://example.com/updated');
   });
 
+  it.each(['example.com/meeting', '  example.com/family gathering  ', 'htps://example.com', 'https://'])
+  ('stores event URL text without format validation: %s', async (url) => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const calendarId = await createCalendar(token, 'URL storage');
+    const create = await app.inject({
+      method: 'POST', url: '/api/v1/events', headers,
+      payload: {
+        calendar_id: calendarId, title: 'Plain URL text',
+        start_at: '2026-10-21T10:00:00Z', end_at: '2026-10-21T11:00:00Z', url,
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    expect(create.json().data.url).toBe(url);
+    const event = create.json().data;
+    const updatedUrl = `${url}/updated`;
+    const update = await app.inject({
+      method: 'PATCH', url: `/api/v1/events/${event.id}`, headers,
+      payload: { version: event.version, url: updatedUrl },
+    });
+    expect(update.statusCode).toBe(200);
+    expect(update.json().data.url).toBe(updatedUrl);
+    const reload = await app.inject({ method: 'GET', url: `/api/v1/events/${event.id}`, headers });
+    expect(reload.statusCode).toBe(200);
+    expect(reload.json().data.url).toBe(updatedUrl);
+  });
+
   it('rejects invalid label color', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);

@@ -308,7 +308,6 @@ fun EventEditorDialog(
     var title by remember { mutableStateOf(existingEvent?.title ?: "") }
     var location by remember { mutableStateOf(existingEvent?.location ?: "") }
     var url by remember { mutableStateOf(existingEvent?.url ?: "") }
-    var urlError by remember { mutableStateOf<String?>(null) }
     var description by remember { mutableStateOf(existingEvent?.description ?: "") }
     var allDay by remember { mutableStateOf(existingEvent?.allDay ?: false) }
     var pinned by remember { mutableStateOf(existingEvent?.pinned ?: false) }
@@ -632,14 +631,6 @@ fun EventEditorDialog(
             error = saveError,
             onDismiss = onDismiss,
             onSave = save@{
-                try {
-                    normalizeEventUrl(url)
-                    urlError = null
-                } catch (_: IllegalArgumentException) {
-                    urlError = EVENT_URL_ERROR
-                    urlVisible = true
-                    return@save
-                }
                 if (isRecurringEdit) {
                     scopeDialog = ScopeDialogMode.SAVE
                     return@save
@@ -809,9 +800,7 @@ fun EventEditorDialog(
                     colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
             }
             if (urlVisible) EventComposerRow(Icons.Default.Link) {
-                TextField(value = url, onValueChange = { url = it; urlError = null }, label = { Text("URL") },
-                    isError = urlError != null,
-                    supportingText = urlError?.let { message -> { Text(message) } },
+                TextField(value = url, onValueChange = { url = it }, label = { Text("URL") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
                     colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())

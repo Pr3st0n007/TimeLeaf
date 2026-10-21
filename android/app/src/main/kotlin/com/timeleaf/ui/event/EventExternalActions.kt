@@ -27,10 +27,10 @@ internal fun openEventLocation(context: Context, location: String) {
 }
 
 internal fun openEventLink(context: Context, value: String) {
-    val uri = Uri.parse(value.trim())
-    require(uri.scheme in setOf("https", "http") && !uri.host.isNullOrBlank()) {
-        context.getString(R.string.event_link_invalid)
-    }
+    val link = value.trim()
+    val hostWithPort = Regex("^[^/:?#]+:[0-9]+(?:[/?#].*)?$").matches(link)
+    val hasScheme = Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(link) && !hostWithPort
+    val uri = Uri.parse(if (hasScheme) link else "https://${link.removePrefix("//")}").normalizeScheme()
     context.startActivity(Intent(Intent.ACTION_VIEW, uri))
 }
 

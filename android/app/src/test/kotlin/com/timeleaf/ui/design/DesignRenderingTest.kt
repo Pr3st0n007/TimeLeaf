@@ -436,12 +436,32 @@ class DesignRenderingTest {
     }
 
     @Test
-    fun eventEditorCreateRejectsInvalidUrlAndNormalizesPayload() = eventEditorUrlValidation(false)
+    fun eventEditorCreateStoresUrlWithoutValidation() = eventEditorUrlStorage(false)
 
     @Test
-    fun eventEditorRecurringEditRejectsInvalidUrlBeforeScopeAndNormalizesPayload() = eventEditorUrlValidation(true)
+    fun eventLinksLaunchBrowserWithoutValidation() {
+        val context = mockk<android.content.Context>()
+        val launched = io.mockk.slot<android.content.Intent>()
+        every { context.startActivity(capture(launched)) } returns Unit
+        for ((input, expected) in listOf(
+            "https://example.com/path" to "https://example.com/path",
+            "HTTP://example.com/path" to "http://example.com/path",
+            "  example.com/family gathering  " to "https://example.com/family gathering",
+            "example.com:8443/path" to "https://example.com:8443/path",
+            "localhost:3000/path" to "https://localhost:3000/path",
+            "//example.com/path" to "https://example.com/path",
+            "https://" to "https://",
+        )) {
+            com.timeleaf.ui.event.openEventLink(context, input)
+            assertEquals(android.content.Intent.ACTION_VIEW, launched.captured.action)
+            assertEquals(expected, launched.captured.dataString)
+        }
+    }
 
-    private fun eventEditorUrlValidation(edit: Boolean) {
+    @Test
+    fun eventEditorRecurringEditStoresUrlWithoutValidation() = eventEditorUrlStorage(true)
+
+    private fun eventEditorUrlStorage(edit: Boolean) {
         val deps = mockEventEditorDependencies()
         val create = mockk<com.timeleaf.domain.usecase.CreateEventUseCase>()
         val repository = mockk<com.timeleaf.data.repository.EventRepository>()
@@ -469,27 +489,18 @@ class DesignRenderingTest {
         }
         compose.onNodeWithText("URL").performScrollTo().performClick()
         val url = compose.onNodeWithText("URL")
-        url.performScrollTo().performTextInput("htps://example.com")
+        val input = if (edit) "htps://example.com" else "  example.com/visit?q=family gathering  "
+        url.performScrollTo().performTextInput(input)
         compose.onNodeWithText("Save").assertIsEnabled().performClick()
-        compose.onNodeWithText(com.timeleaf.ui.calendar.EVENT_URL_ERROR).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("htps://example.com").assertExists()
-        url.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
-        compose.onNodeWithText("Apply changes to").assertDoesNotExist()
-        io.mockk.coVerify(exactly = 0) { create(any()) }
-        io.mockk.coVerify(exactly = 0) { repository.updateEvent(any(), any(), any(), any()) }
-        compose.runOnIdle { assertEquals(0, saved) }
-
-        url.performScrollTo().performTextReplacement("  example.com/visit?q=family  ")
-        compose.onNodeWithText(com.timeleaf.ui.calendar.EVENT_URL_ERROR).assertDoesNotExist()
-        compose.onNodeWithText("Save").performClick()
         if (edit) {
             compose.onNodeWithText("Apply changes to").assertIsDisplayed()
-            compose.onNode(hasAnySibling(hasText("Complete series")) and hasClickAction()).performClick()
+            compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role,
+                androidx.compose.ui.semantics.Role.RadioButton)).onLast().performClick()
             compose.onAllNodesWithText("Save").onLast().performClick()
         }
         compose.waitUntil(10_000) { saved == 1 }
         compose.runOnIdle {
-            assertEquals("https://example.com/visit?q=family", if (edit) editPayload.captured.url else createPayload.captured.url)
+            assertEquals(input, if (edit) editPayload.captured.url else createPayload.captured.url)
         }
         if (edit) {
             io.mockk.coVerify(exactly = 1) {
