@@ -181,6 +181,7 @@ class EventRepository @Inject constructor(
                     "recurrence_rule" to recurrenceRule,
                     "pinned" to existing.pinned,
                     "participant_ids" to existing.participantIds,
+                    "optional_participant_ids" to existing.optionalParticipantIds,
                     "attendee_group_id" to existing.attendeeGroupId,
                 )
             )
@@ -190,6 +191,7 @@ class EventRepository @Inject constructor(
             eventDao.upsert(
                 dto.toEntity(syncedAt = Instant.now(), isDirty = false).copy(
                     participantIds = existing.participantIds,
+                    optionalParticipantIds = existing.optionalParticipantIds,
                     attendeeGroupId = dto.attendee_group_id ?: existing.attendeeGroupId,
                 )
             )

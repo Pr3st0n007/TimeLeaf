@@ -215,10 +215,12 @@ fun EventEditorDialog(
     var currentUserId by remember { mutableStateOf<String?>(null) }
     var participantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var participantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var optionalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var assignmentNotice by remember { mutableStateOf<String?>(null) }
     var participantSelectionTouched by remember { mutableStateOf(existingEvent != null) }
     var participantSearch by remember { mutableStateOf("") }
     var originalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var originalOptionalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var participantsLoaded by remember { mutableStateOf(existingEvent == null) }
     var loadingParticipants by remember { mutableStateOf(existingEvent != null) }
     var loadingInvitees by remember { mutableStateOf(false) }
@@ -237,6 +239,9 @@ fun EventEditorDialog(
                 val selected = attendees.mapTo(mutableSetOf()) { it.user_id }
                 participantIds = selected
                 originalParticipantIds = selected
+                val optional = attendees.filter { it.is_optional }.mapTo(mutableSetOf()) { it.user_id }
+                optionalParticipantIds = optional
+                originalOptionalParticipantIds = optional
             }
             participantsLoaded = true
         } catch (failure: Exception) {
@@ -262,10 +267,13 @@ fun EventEditorDialog(
                 if (participantSelectionTouched) {
                     if (participantIds.any { it !in eligibleIds }) assignmentNotice = "People outside the selected calendar were removed."
                     participantIds = participantIds.intersect(eligibleIds)
+                    optionalParticipantIds = optionalParticipantIds.intersect(eligibleIds)
                 } else {
-                    participantIds = com.timeleaf.ui.shared.defaultCalendarParticipantIds(
+                    val selected = com.timeleaf.ui.shared.defaultCalendarParticipantIds(
                         calendar.default_event_assignment, calendar.group_id != null, currentUserId, loadedInvitees,
                     ).toSet()
+                    participantIds = selected
+                    optionalParticipantIds = selected
                 }
             }
             inviteesLoaded = true
@@ -486,7 +494,9 @@ fun EventEditorDialog(
             (existingEvent.recurrenceRule != null || existingEvent.parentEventId != null)
         val participantsChanged = participantsLoaded &&
             participantIds.toSet() != originalParticipantIds.toSet()
-        if (isRecurringRow && participantsChanged && effectiveScope != EventEditScope.ALL) {
+        val optionalityChanged = participantsLoaded &&
+            optionalParticipantIds.toSet() != originalOptionalParticipantIds.toSet()
+        if (isRecurringRow && (participantsChanged || optionalityChanged) && effectiveScope != EventEditScope.ALL) {
             throw IllegalStateException("Participant changes can only be applied to the complete series")
         }
         val effectiveCalendarId = if (
@@ -514,6 +524,7 @@ fun EventEditorDialog(
                         recurrenceRule = recurrenceRule,
                         pinned = pinned,
                         participantIds = participantIds.toList(),
+                        optionalParticipantIds = optionalParticipantIds.toList(),
                         attendeeGroupId = null,
                     )
                 )
@@ -543,10 +554,10 @@ fun EventEditorDialog(
                     occurrenceStart = occurrenceAnchorFor(effectiveScope),
                 )
             }
-            if (participantsChanged && updatedEventId == null) {
+            if ((participantsChanged || optionalityChanged) && updatedEventId == null) {
                 throw IllegalStateException("Participant changes could not be saved while offline. Reconnect and save again.")
             }
-            if (updatedEventId != null && participantsChanged) {
+            if (updatedEventId != null && (participantsChanged || optionalityChanged)) {
                 val api = context.uiDeps().api()
                 for (personId in participantIds - originalParticipantIds) {
                     val response = withContext(Dispatchers.IO) {
@@ -559,6 +570,15 @@ fun EventEditorDialog(
                         api.removeEventPerson(updatedEventId, personId)
                     }
                     check(response.error == null) { response.error?.message ?: "Failed to remove participant" }
+                }
+                val attendeeConfigurationChanged = optionalityChanged || participantsChanged
+                if (attendeeConfigurationChanged) {
+                    for (personId in participantIds) {
+                        val response = withContext(Dispatchers.IO) {
+                            api.respondEvent(updatedEventId, personId, mapOf("is_optional" to (personId in optionalParticipantIds)))
+                        }
+                        check(response.error == null) { response.error?.message ?: "Failed to update attendee optionality" }
+                    }
                 }
             }
             existingEvent.id
@@ -664,13 +684,16 @@ fun EventEditorDialog(
                 }
                 TextButton(enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onClick = {
                     participantSelectionTouched = true
-                    participantIds = invitees.mapTo(mutableSetOf()) { it.id }
+                    val selected = invitees.mapTo(mutableSetOf()) { it.id }
+                    participantIds = selected
+                    optionalParticipantIds = selected
                 }) {
                     Text(if (selectedCalendar?.group_id != null) "Add all current group members" else "Add all calendar members")
                 }
                 TextButton(enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onClick = {
                     participantSelectionTouched = true
                     participantIds = emptySet()
+                    optionalParticipantIds = emptySet()
                 }) {
                     Text("No attendees")
                 }
@@ -688,6 +711,7 @@ fun EventEditorDialog(
                                 onClick = {
                                     participantSelectionTouched = true
                                     participantIds = participantIds - personId
+                                    optionalParticipantIds = optionalParticipantIds - personId
                                 },
                                 label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Remove $name") },
@@ -709,8 +733,19 @@ fun EventEditorDialog(
                         Checkbox(checked = person.id in participantIds, enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onCheckedChange = { checked ->
                             participantSelectionTouched = true
                             participantIds = if (checked) participantIds + person.id else participantIds - person.id
+                            optionalParticipantIds = if (checked) optionalParticipantIds + person.id else optionalParticipantIds - person.id
                         })
                         Text(person.display_name, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (person.id in participantIds) {
+                            Text("Optional", style = MaterialTheme.typography.bodySmall)
+                            Checkbox(
+                                checked = person.id in optionalParticipantIds,
+                                enabled = participantsLoaded && inviteesLoaded && !loadingInvitees,
+                                onCheckedChange = { isOptional ->
+                                    optionalParticipantIds = if (isOptional) optionalParticipantIds + person.id else optionalParticipantIds - person.id
+                                },
+                            )
+                        }
                     }
                 }
                 if (!loadingInvitees && participantSearch.isNotBlank() && matchingInvitees.isEmpty()) {
