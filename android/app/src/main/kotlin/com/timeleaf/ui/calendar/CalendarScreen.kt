@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -914,48 +916,64 @@ internal fun CalendarTopBar(
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val locale = LocalConfiguration.current.locales[0]
+    val textMeasurer = rememberTextMeasurer()
+    val titleStyle = MaterialTheme.typography.titleLarge
+    val subtitleStyle = MaterialTheme.typography.labelMedium
+    val fullDate = selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
     Surface(modifier = modifier, color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth()) {
-            // The date gets its own row so controls cannot truncate the month.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClickLabel = "Choose month and year", role = Role.Button, onClick = onChooseMonthYear)
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    selectedDate.format(DateTimeFormatter.ofPattern("MMMM")),
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                Text(
-                    when (viewMode) {
-                        ViewMode.MONTH -> selectedDate.format(DateTimeFormatter.ofPattern("yyyy"))
-                        ViewMode.WEEK -> "Week ${selectedDate.format(DateTimeFormatter.ofPattern("w · yyyy"))}"
-                        ViewMode.DAY -> selectedDate.format(DateTimeFormatter.ofPattern("EEEE, d · yyyy"))
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onToday, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Today, contentDescription = "Today")
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clickable(onClickLabel = "Choose month and year", role = Role.Button, onClick = onChooseMonthYear)
+                    .semantics { contentDescription = fullDate },
+                contentAlignment = Alignment.CenterStart,
             ) {
-                IconButton(onClick = onToday) {
-                    Icon(Icons.Default.Today, contentDescription = "Today")
+                val availableWidth = constraints.maxWidth
+                // Measure with the rendered theme style and current font scale, not a dp breakpoint.
+                fun fits(text: String, style: androidx.compose.ui.text.TextStyle) =
+                    textMeasurer.measure(text, style, softWrap = false).size.width <= availableWidth
+
+                val fullMonth = selectedDate.month.getDisplayName(DateTextStyle.FULL_STANDALONE, locale)
+                val shortMonth = selectedDate.month.getDisplayName(DateTextStyle.SHORT_STANDALONE, locale)
+                val month = if (fits(fullMonth, titleStyle)) fullMonth else shortMonth
+                val subtitleCandidates = when (viewMode) {
+                    ViewMode.MONTH -> listOf(selectedDate.format(DateTimeFormatter.ofPattern("yyyy", locale)))
+                    ViewMode.WEEK -> listOf(
+                        "Week ${selectedDate.format(DateTimeFormatter.ofPattern("w · yyyy", locale))}",
+                        selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
+                        selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(locale)),
+                    )
+                    ViewMode.DAY -> listOf(
+                        fullDate,
+                        selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
+                        selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(locale)),
+                    )
                 }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onPrevious) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "Previous")
+                val subtitle = subtitleCandidates.firstOrNull { fits(it, subtitleStyle) } ?: subtitleCandidates.last()
+                // Allow wrapping at extreme scales rather than clipping or reducing typography.
+                Column {
+                    Text(month, style = titleStyle)
+                    Text(subtitle, style = subtitleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onNext) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "Next")
-                }
-                CalendarViewMenu(viewMode = viewMode, onViewModeChange = onViewModeChange)
-                IconButton(onClick = onSearch) {
-                    Icon(Icons.Default.Search, contentDescription = "Search events")
-                }
+            }
+            IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.ChevronLeft, contentDescription = "Previous")
+            }
+            IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.ChevronRight, contentDescription = "Next")
+            }
+            CalendarViewMenu(viewMode = viewMode, onViewModeChange = onViewModeChange)
+            IconButton(onClick = onSearch, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Search, contentDescription = "Search events")
             }
         }
     }
@@ -965,7 +983,7 @@ internal fun CalendarTopBar(
 internal fun CalendarViewMenu(viewMode: ViewMode, onViewModeChange: (ViewMode) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.CalendarViewMonth, contentDescription = "Calendar view: ${viewMode.name.lowercase()}")
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {

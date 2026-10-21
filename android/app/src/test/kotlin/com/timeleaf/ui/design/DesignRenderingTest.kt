@@ -53,6 +53,8 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -72,6 +74,9 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.test.performScrollTo
@@ -596,11 +601,48 @@ class DesignRenderingTest {
     @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
     fun calendarHeader480DarkLargeText() = calendarHeader(true, 480, 900, 1.3f)
 
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h800dp-mdpi")
+    fun calendarHeaderGerman360Light() = calendarHeader(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h800dp-night-mdpi")
+    fun calendarHeaderGerman360Dark() = calendarHeader(true, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h800dp-mdpi")
+    fun calendarHeaderGerman360LightLargeText() = calendarHeader(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h800dp-night-mdpi")
+    fun calendarHeaderGerman360DarkLargeText() = calendarHeader(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w480dp-h900dp-mdpi")
+    fun calendarHeaderGerman480Light() = calendarHeader(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w480dp-h900dp-night-mdpi")
+    fun calendarHeaderGerman480Dark() = calendarHeader(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w480dp-h900dp-mdpi")
+    fun calendarHeaderGerman480LightLargeText() = calendarHeader(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w480dp-h900dp-night-mdpi")
+    fun calendarHeaderGerman480DarkLargeText() = calendarHeader(true, 480, 900, 1.3f)
+
     private fun calendarHeader(dark: Boolean, width: Int, height: Int, fontScale: Float) {
         var date by mutableStateOf(LocalDate.of(2026, 9, 20))
         var mode by mutableStateOf(ViewMode.MONTH)
         val clicks = mutableListOf<String>()
+        val locale = compose.activity.resources.configuration.locales[0]
+        lateinit var measurer: TextMeasurer
+        lateinit var titleStyle: TextStyle
         content(dark, fontScale) {
+            measurer = rememberTextMeasurer()
+            titleStyle = MaterialTheme.typography.titleLarge
             Scaffold(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
@@ -626,61 +668,79 @@ class DesignRenderingTest {
                 }
             }
         }
-        for (month in listOf(9, 11, 12)) {
-            compose.runOnIdle { date = LocalDate.of(2026, month, 20) }
-            val monthTitle = date.format(DateTimeFormatter.ofPattern("MMMM"))
+        fun assertSingleRow() {
+            val fullDate = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
             val header = compose.onNodeWithTag("calendar-header").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val picker = compose.onNodeWithText(monthTitle).assertIsDisplayed().assertHasClickAction()
+            val picker = compose.onNodeWithContentDescription(fullDate).assertIsDisplayed().assertHasClickAction()
             val pickerBounds = picker.fetchSemanticsNode().boundsInRoot
-            assertTrue("Month picker keeps a 48dp target", pickerBounds.width >= 48f && pickerBounds.height >= 48f)
-            for (label in listOf(monthTitle, "2026")) {
-                val text = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            val fullMonth = date.month.getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, locale)
+            val shortMonth = date.month.getDisplayName(java.time.format.TextStyle.SHORT_STANDALONE, locale)
+            val fullMonthFits = measurer.measure(fullMonth, titleStyle, softWrap = false).size.width <= pickerBounds.width
+            val displayedMonth = if (fullMonthFits) fullMonth else shortMonth
+            compose.onNodeWithText(displayedMonth, useUnmergedTree = true).assertIsDisplayed()
+            if (width == 480) assertTrue("Wide toolbar retains the full localized month", fullMonthFits)
+            assertEquals("All remaining width belongs to the date, not padding or hidden targets",
+                width - 8f - 5 * 48f, pickerBounds.width, 0.5f)
+            val texts = compose.onAllNodes(
+                hasAnyAncestor(hasContentDescription(fullDate)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+                useUnmergedTree = true,
+            )
+            texts.assertCountEquals(2)
+            texts.fetchSemanticsNodes().indices.forEach { index ->
+                val text = texts[index].assertIsDisplayed()
                 val layouts = mutableListOf<TextLayoutResult>()
                 text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                assertTrue("$label must not overflow at $width dp / font $fontScale",
-                    layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
+                assertTrue("Date text must not overflow at $width dp / font $fontScale / $locale / $mode",
+                    layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow || it.lineCount != 1 })
                 val bounds = text.fetchSemanticsNode().boundsInRoot
-                assertTrue("Date text stays inside the full-width picker",
+                assertTrue("Date text stays inside its target",
                     bounds.left >= pickerBounds.left && bounds.right <= pickerBounds.right &&
                         bounds.top >= pickerBounds.top && bounds.bottom <= pickerBounds.bottom)
             }
-            picker.performClick()
+            val targets = listOf(
+                compose.onNodeWithContentDescription("Today"), picker,
+                compose.onNodeWithContentDescription("Previous"),
+                compose.onNodeWithContentDescription("Next"),
+                compose.onNodeWithContentDescription("Calendar view: ${mode.name.lowercase()}"),
+                compose.onNodeWithContentDescription("Search events"),
+            )
             var previousRight = header.left
-            for (description in listOf("Today", "Previous", "Next", "Calendar view: month", "Search events")) {
-                val action = compose.onNodeWithContentDescription(description).assertIsDisplayed().assertHasClickAction()
-                val bounds = action.fetchSemanticsNode().boundsInRoot
-                assertTrue("Controls keep 48dp targets", bounds.width >= 48f && bounds.height >= 48f)
-                assertTrue("Controls do not overlap each other or the date picker",
-                    bounds.left >= previousRight && bounds.top >= pickerBounds.bottom)
-                assertTrue("Controls remain inside the header",
-                    bounds.left >= header.left && bounds.right <= header.right && bounds.bottom <= header.bottom)
+            targets.forEach { target ->
+                val bounds = target.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+                assertTrue("All controls and the picker keep 48dp targets", bounds.width >= 48f && bounds.height >= 48f)
+                assertTrue("Controls and date must not overlap", bounds.left >= previousRight)
+                assertEquals("Every target shares one vertical center", header.center.y, bounds.center.y, 0.5f)
+                assertTrue("Targets remain inside the header",
+                    bounds.right <= header.right && bounds.top >= header.top && bounds.bottom <= header.bottom)
                 previousRight = bounds.right
-                if (description != "Calendar view: month") action.performClick()
+            }
+            assertEquals("Only date typography or a 48dp target determines row height",
+                maxOf(48f, pickerBounds.height), header.height, 0.5f)
+            assertEquals("Content starts immediately below the single toolbar", header.bottom,
+                compose.onNodeWithTag("calendar-header-content").fetchSemanticsNode().boundsInRoot.top, 0.5f)
+        }
+        for (month in listOf(9, 10, 11, 12)) {
+            compose.runOnIdle { date = LocalDate.of(2026, month, 20) }
+            assertSingleRow()
+            val fullDate = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
+            compose.onNodeWithContentDescription(fullDate).performClick()
+            for (description in listOf("Today", "Previous", "Next", "Search events")) {
+                compose.onNodeWithContentDescription(description).performClick()
             }
             compose.runOnIdle {
                 assertEquals(listOf("picker", "Today", "Previous", "Next", "Search events"), clicks)
                 clicks.clear()
                 assertEquals("Header callbacks do not mutate the supplied date", LocalDate.of(2026, month, 20), date)
             }
-            assertEquals("Content starts below the complete header", header.bottom,
-                compose.onNodeWithTag("calendar-header-content").fetchSemanticsNode().boundsInRoot.top, 0.5f)
-            screenshot("calendar-header-$monthTitle", dark, width, height, fontScale)
-        }
-        for (nextMode in listOf(ViewMode.WEEK, ViewMode.DAY, ViewMode.MONTH)) {
-            compose.onNodeWithContentDescription("Calendar view: ${mode.name.lowercase()}").performClick()
-            compose.onNodeWithText(nextMode.name.lowercase().replaceFirstChar { it.uppercase() })
-                .assertIsDisplayed().performClick()
-            compose.onNodeWithContentDescription("Calendar view: ${nextMode.name.lowercase()}").assertIsDisplayed()
-            compose.runOnIdle { assertEquals(nextMode, mode) }
-            val subtitle = when (nextMode) {
-                ViewMode.MONTH -> date.format(DateTimeFormatter.ofPattern("yyyy"))
-                ViewMode.WEEK -> "Week ${date.format(DateTimeFormatter.ofPattern("w · yyyy"))}"
-                ViewMode.DAY -> date.format(DateTimeFormatter.ofPattern("EEEE, d · yyyy"))
+            screenshot("calendar-header-${locale.language}-$month-month", dark, width, height, fontScale)
+            for (nextMode in listOf(ViewMode.WEEK, ViewMode.DAY, ViewMode.MONTH)) {
+                compose.onNodeWithContentDescription("Calendar view: ${mode.name.lowercase()}").performClick()
+                compose.onNodeWithText(nextMode.name.lowercase().replaceFirstChar { it.uppercase() })
+                    .assertIsDisplayed().performClick()
+                compose.runOnIdle { assertEquals(nextMode, mode) }
+                assertSingleRow()
+                screenshot("calendar-header-${locale.language}-$month-${nextMode.name.lowercase()}", dark, width, height, fontScale)
             }
-            val layouts = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText(subtitle, useUnmergedTree = true).assertIsDisplayed()
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertTrue("View subtitle must not clip", layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
         }
     }
 
