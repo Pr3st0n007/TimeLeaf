@@ -412,6 +412,67 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
     expect(forbidden.statusCode).toBe(404);
   });
 
+  it("defaults invitees to optional and lets event editors change per-attendee optionality", async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: ["Bearer", token].join(" ") };
+    const calId = await createCalendar(token, "Optional attendees");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers,
+      payload: {
+        calendar_id: calId,
+        title: "Optional attendee event",
+        start_at: "2026-07-04T10:00:00Z",
+        end_at: "2026-07-04T11:00:00Z",
+        participant_ids: [user.id],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const event = created.json().data;
+    const initialAttendees = await app.inject({
+      method: "GET",
+      url: `/api/v1/events/${event.id}/attendees`,
+      headers,
+    });
+    expect(initialAttendees.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: user.id, is_optional: true, response_status: "accepted" }),
+    ]));
+
+    const requiredUpdate = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${event.id}`,
+      headers,
+      payload: { optional_attendee_ids: [], version: event.version },
+    });
+    expect(requiredUpdate.statusCode).toBe(200);
+    const markedRequired = await app.inject({
+      method: "GET",
+      url: `/api/v1/events/${event.id}/attendees`,
+      headers,
+    });
+    expect(markedRequired.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: user.id, is_optional: false }),
+    ]));
+
+    const optionalUpdate = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${event.id}/attendees/${user.id}`,
+      headers,
+      payload: { is_optional: true },
+    });
+    expect(optionalUpdate.statusCode).toBe(200);
+    const rsvp = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${event.id}/attendees/me`,
+      headers,
+      payload: { response_status: "tentative" },
+    });
+    expect(rsvp.statusCode).toBe(200);
+    expect(rsvp.json().data).toMatchObject({ is_optional: true, response_status: "tentative" });
+  });
+
   it("returns a conflict for a stale scoped recurring event edit", async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);

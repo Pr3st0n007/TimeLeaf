@@ -3,7 +3,9 @@ package com.timeleaf.di
 import android.content.Context
 import androidx.room.Room
 import com.timeleaf.data.db.TimeLeafDatabase
-import com.timeleaf.data.db.ALL_MIGRATIONS
+import com.timeleaf.data.db.MIGRATION_7_8
+import com.timeleaf.data.db.MIGRATION_8_9
+import com.timeleaf.data.db.MIGRATION_13_14
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.SubtaskDao
@@ -27,7 +29,7 @@ object DatabaseModule {
             TimeLeafDatabase::class.java,
             TimeLeafDatabase.DATABASE_NAME
         )
-            .addMigrations(*ALL_MIGRATIONS)
+            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_13_14)
             .fallbackToDestructiveMigration(true)
             .build()
 
