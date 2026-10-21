@@ -114,8 +114,8 @@ export async function setPrivateNote(eventId: string, personId: string, note: st
 export async function copyParticipation(sourceId: string, targetId: string) {
   const sql = getDb();
   await sql.begin(async (tx) => {
-    await tx`INSERT INTO event_attendees (event_id, user_id, response_status)
-      SELECT ${targetId}, user_id, response_status FROM event_attendees WHERE event_id = ${sourceId}
+    await tx`INSERT INTO event_attendees (event_id, user_id, response_status, is_optional)
+      SELECT ${targetId}, user_id, response_status, is_optional FROM event_attendees WHERE event_id = ${sourceId}
       ON CONFLICT DO NOTHING`;
     await tx`INSERT INTO event_permissions (event_id, person_id, visibility, can_edit)
       SELECT ${targetId}, person_id, visibility, can_edit FROM event_permissions WHERE event_id = ${sourceId}

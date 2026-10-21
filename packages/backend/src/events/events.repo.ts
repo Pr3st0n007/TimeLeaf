@@ -31,6 +31,7 @@ export interface DbEventAttendee {
   user_id: string;
   display_name: string;
   response_status: string;
+  is_optional: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -379,7 +380,7 @@ export async function listEventReminderOffsets(eventId: string, userId: string):
 export async function listAttendeesByEvent(eventId: string): Promise<DbEventAttendee[]> {
   const sql = getDb();
   return sql<DbEventAttendee[]>`
-    SELECT ea.id, ea.event_id, ea.user_id, p.display_name, ea.response_status, ea.created_at, ea.updated_at
+    SELECT ea.id, ea.event_id, ea.user_id, p.display_name, ea.response_status, ea.is_optional, ea.created_at, ea.updated_at
     FROM event_attendees ea JOIN persons p ON p.id = ea.user_id
     WHERE ea.event_id = ${eventId} AND p.deleted_at IS NULL
     ORDER BY ea.created_at ASC
@@ -401,16 +402,40 @@ export async function listAttendeeIdsForEvents(eventIds: string[]): Promise<Arra
 export async function addAttendee(params: {
   event_id: string;
   user_id: string;
+  is_optional?: boolean;
 }): Promise<DbEventAttendee> {
   const sql = getDb();
   const rows = await sql<Omit<DbEventAttendee, 'display_name'>[]>`
-    INSERT INTO event_attendees (event_id, user_id)
-    VALUES (${params.event_id}, ${params.user_id})
+    INSERT INTO event_attendees (event_id, user_id, is_optional)
+    VALUES (${params.event_id}, ${params.user_id}, ${params.is_optional ?? true})
     ON CONFLICT (event_id, user_id) DO UPDATE SET updated_at = now()
-    RETURNING id, event_id, user_id, response_status, created_at, updated_at
+    RETURNING id, event_id, user_id, response_status, is_optional, created_at, updated_at
   `;
   const [person] = await sql<{ display_name: string }[]>`SELECT display_name FROM persons WHERE id = ${params.user_id}`;
   return { ...rows[0], display_name: person.display_name };
+}
+
+export async function setAttendeeOptional(eventId: string, userId: string, isOptional: boolean): Promise<DbEventAttendee | null> {
+  const sql = getDb();
+  const rows = await sql<Omit<DbEventAttendee, 'display_name'>[]>`
+    UPDATE event_attendees
+    SET is_optional = ${isOptional}, updated_at = now()
+    WHERE event_id = ${eventId} AND user_id = ${userId}
+    RETURNING id, event_id, user_id, response_status, is_optional, created_at, updated_at
+  `;
+  const attendee = rows[0];
+  if (!attendee) return null;
+  const [person] = await sql<{ display_name: string }[]>`SELECT display_name FROM persons WHERE id = ${userId}`;
+  return { ...attendee, display_name: person.display_name };
+}
+
+export async function setEventOptionalAttendees(eventId: string, optionalUserIds: string[]): Promise<void> {
+  const sql = getDb();
+  await sql`
+    UPDATE event_attendees
+    SET is_optional = user_id = ANY(${optionalUserIds}::uuid[]), updated_at = now()
+    WHERE event_id = ${eventId}
+  `;
 }
 
 export async function removeAttendee(eventId: string, userId: string): Promise<void> {
@@ -423,7 +448,7 @@ export async function updateAttendeeResponse(eventId: string, userId: string, re
   const rows = await sql<Omit<DbEventAttendee, 'display_name'>[]>`
     UPDATE event_attendees SET response_status = ${responseStatus}, updated_at = now()
     WHERE event_id = ${eventId} AND user_id = ${userId}
-    RETURNING id, event_id, user_id, response_status, created_at, updated_at
+    RETURNING id, event_id, user_id, response_status, is_optional, created_at, updated_at
   `;
   const attendee = rows[0];
   if (!attendee) return null;

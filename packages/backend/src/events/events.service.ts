@@ -25,6 +25,20 @@ async function withReminderOffsets(event: repo.DbEvent, userId: string): Promise
   return projected;
 }
 
+export async function setEventAttendeeOptional(
+  eventId: string,
+  userId: string,
+  attendeeUserId: string,
+  isOptional: boolean,
+) {
+  const event = await getEvent(eventId, userId);
+  if (!event.can_edit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
+  await assertVisiblePerson(userId, attendeeUserId);
+  const attendee = await repo.setAttendeeOptional(event.parent_event_id ?? event.id, attendeeUserId, isOptional);
+  if (!attendee) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Attendee not found', 404);
+  return attendee;
+}
+
 export async function assertEventEdit(event: repo.DbEvent, userId: string) {
   const access = (await accessRepo.eventAccess(userId, [event])).get(event.id);
   if (!access?.canEdit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
@@ -191,14 +205,14 @@ export async function listEventAttendees(eventId: string, userId: string) {
       : { ...attendee, response_status: null });
 }
 
-export async function addEventAttendee(eventId: string, userId: string, attendeeUserId: string) {
+export async function addEventAttendee(eventId: string, userId: string, attendeeUserId: string, isOptional = true) {
   const event = await getEvent(eventId, userId);
   if (!event.can_edit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
   await assertVisiblePerson(userId, attendeeUserId);
   if (!(await repo.listCalendarInviteeIds(event.calendar_id)).includes(attendeeUserId)) {
     throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
   }
-  return repo.addAttendee({ event_id: event.parent_event_id ?? event.id, user_id: attendeeUserId });
+  return repo.addAttendee({ event_id: event.parent_event_id ?? event.id, user_id: attendeeUserId, is_optional: isOptional });
 }
 
 export async function removeEventAttendee(eventId: string, userId: string, attendeeUserId: string) {
@@ -297,6 +311,7 @@ export async function createEvent(userId: string, params: {
   pinned?: boolean;
   reminder_offsets?: number[];
   participant_ids?: string[];
+  optional_participant_ids?: string[];
 }) {
   const sql = getDb();
   const [userDefaults] = await sql<{ default_event_calendar_id: string | null }[]>`
@@ -313,6 +328,7 @@ export async function createEvent(userId: string, params: {
   const hasExplicitAssignment = params.attendee_group_id !== undefined || params.participant_ids !== undefined;
   const attendeeGroupId = params.attendee_group_id ?? null;
   const participantIds = new Set(params.participant_ids ?? []);
+  const optionalParticipantIds = new Set(params.optional_participant_ids ?? []);
   if (!hasExplicitAssignment) {
     switch (calendar.default_event_assignment) {
       case 'creator':
@@ -322,6 +338,12 @@ export async function createEvent(userId: string, params: {
         for (const person of await listEventInvitees(calendarId, userId)) participantIds.add(person.id);
         break;
     }
+  }
+  if (params.optional_participant_ids === undefined) {
+    for (const personId of participantIds) optionalParticipantIds.add(personId);
+  }
+  if ([...optionalParticipantIds].some((personId) => !participantIds.has(personId))) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Optional participants must also be selected participants', 400);
   }
   if (attendeeGroupId && attendeeGroupId !== calendar.group_id) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Attendee group must match the calendar group', 400);
@@ -351,7 +373,7 @@ export async function createEvent(userId: string, params: {
     pinned: params.pinned,
   });
   for (const personId of participantIds) {
-    await repo.addAttendee({ event_id: event.id, user_id: personId });
+    await repo.addAttendee({ event_id: event.id, user_id: personId, is_optional: optionalParticipantIds.has(personId) });
     if (personId === userId || (calendar?.owner_id === personId && await canManage(userId, personId))) {
       await repo.updateAttendeeResponse(event.id, personId, 'accepted');
     }
@@ -375,6 +397,16 @@ export async function updateEvent(
   const existing = await repo.findEventById(id);
   if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Event not found", 404);
   await assertEventEdit(existing, userId);
+  const optionalAttendeeIds = params.optional_attendee_ids;
+  const updateOptionalAttendees = async (eventId: string) => {
+    if (!Array.isArray(optionalAttendeeIds)) return;
+    const current = await repo.listAttendeesByEvent(eventId);
+    const attendeeIds = new Set(current.map((attendee) => attendee.user_id));
+    if (optionalAttendeeIds.some((personId) => typeof personId !== 'string' || !attendeeIds.has(personId))) {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Optional attendees must already be invited to the event', 400);
+    }
+    await repo.setEventOptionalAttendees(eventId, optionalAttendeeIds as string[]);
+  };
   const targetCalendarId = typeof params.calendar_id === "string" ? params.calendar_id : undefined;
   const effectiveCalendarId = targetCalendarId ?? existing.calendar_id;
   const targetCalendar = await findCalendarById(effectiveCalendarId);
@@ -452,6 +484,7 @@ export async function updateEvent(
         ? params.reminder_offsets as number[]
         : await repo.listEventReminderOffsets(existing.id, userId);
       await repo.upsertEventReminders(created.id, userId, offsets);
+      await updateOptionalAttendees(existing.id);
       return withReminderOffsets(created, userId);
     }
 
@@ -480,6 +513,7 @@ export async function updateEvent(
         pinned: (params.pinned as boolean | undefined) ?? existing.pinned,
       });
       await accessRepo.copyParticipation(existing.id, created.id);
+      await updateOptionalAttendees(created.id);
       await repo.reparentOverrides(id, created.id, originalOccurrence);
       const offsets = Array.isArray(params.reminder_offsets)
         ? params.reminder_offsets as number[]
@@ -514,6 +548,7 @@ export async function updateEvent(
   if (updated.attendee_group_id && params.attendee_group_id !== undefined) {
     await addGroupEventAttendees(getDb(), updated.id, updated.attendee_group_id, updated.created_by);
   }
+  await updateOptionalAttendees(updated.id);
   if (Array.isArray(params.reminder_offsets)) {
     await repo.upsertEventReminders(updated.id, userId, params.reminder_offsets as number[]);
   }
