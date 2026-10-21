@@ -166,7 +166,6 @@ export async function updateEventWithVersionCheck(
     UPDATE events SET
       calendar_id = COALESCE(${params.calendar_id ?? null}, calendar_id),
       attendee_group_id = CASE WHEN ${params.attendee_group_id !== undefined}::boolean THEN ${params.attendee_group_id ?? null} ELSE attendee_group_id END,
-      attendee_group_id = CASE WHEN ${params.attendee_group_id !== undefined}::boolean THEN ${params.attendee_group_id ?? null} ELSE attendee_group_id END,
       title = COALESCE(${params.title ?? null}, title),
       description = CASE WHEN ${params.description !== undefined}::boolean THEN ${params.description ?? null} ELSE description END,
       start_at = COALESCE(${params.start_at ?? null}, start_at),

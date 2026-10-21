@@ -189,7 +189,7 @@ describe('Events', () => {
   it('creates attendee-free events on their calendar but excludes them from attendee filters', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);
-    const headers = { authorization: `****** };
+    const headers = { authorization: `Bearer ${token}` };
     const calendarId = await createCalendar(token, 'Work');
     const start = '2025-06-01T10:00:00Z';
     const end = '2025-06-01T11:00:00Z';
@@ -235,6 +235,56 @@ describe('Events', () => {
     });
     expect(filteredEvents.statusCode).toBe(200);
     expect(filteredEvents.json().data.map((event: { id: string }) => event.id)).not.toContain(eventId);
+  });
+
+  it('removes an attendee after a scoped event update', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const calendarId = await createCalendar(token, 'Work');
+    const start = '2026-10-21T00:00:00Z';
+    const create = await app.inject({
+      method: 'POST',
+      url: '/api/v1/events',
+      headers,
+      payload: {
+        calendar_id: calendarId,
+        title: 'Attendee removal',
+        start_at: start,
+        end_at: '2026-10-22T00:00:00Z',
+        all_day: true,
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    const event = create.json().data;
+    const attendeesBefore = await app.inject({
+      method: 'GET', url: `/api/v1/events/${event.id}/attendees`, headers,
+    });
+    expect(attendeesBefore.statusCode).toBe(200);
+    expect(attendeesBefore.json().data).toHaveLength(1);
+
+    const update = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/events/${event.id}?scope=this&occurrence_start=${encodeURIComponent(start)}`,
+      headers,
+      payload: { attendee_group_id: null, version: event.version },
+    });
+    expect(update.statusCode).toBe(200);
+    expect(update.json().data.version).toBe(event.version + 1);
+    expect(update.json().data.attendee_group_id).toBeNull();
+
+    const remove = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/events/${event.id}/attendees/${attendeesBefore.json().data[0].user_id}`,
+      headers,
+    });
+    expect(remove.statusCode).toBe(200);
+
+    const attendeesAfter = await app.inject({
+      method: 'GET', url: `/api/v1/events/${event.id}/attendees`, headers,
+    });
+    expect(attendeesAfter.statusCode).toBe(200);
+    expect(attendeesAfter.json().data).toEqual([]);
   });
 
   it('returns 409 on version conflict', async () => {
