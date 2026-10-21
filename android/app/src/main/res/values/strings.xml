@@ -267,8 +267,31 @@
     <string name="event_recurrence_weekly">Wöchentlich</string>
     <string name="event_recurrence_monthly">Monatlich</string>
     <string name="event_recurrence_yearly">Jährlich</string>
+    <string name="event_recurrence_custom">Benutzerdefinierte Wiederholung</string>
+    <string name="event_recurrence_days">Alle %1$d Tage</string>
+    <string name="event_recurrence_weeks">Alle %1$d Wochen</string>
+    <string name="event_recurrence_months">Alle %1$d Monate</string>
+    <string name="event_recurrence_years">Alle %1$d Jahre</string>
+    <string name="event_recurrence_on_days">Am %1$s</string>
+    <string name="event_recurrence_join_days">%1$s und %2$s</string>
+    <string name="event_recurrence_ordinal_day">Am %1$s %2$s</string>
+    <string name="event_recurrence_from_end">Am %1$d. %2$s vom Monatsende</string>
+    <string name="event_recurrence_month_day">Am %1$d. des Monats</string>
+    <string name="event_recurrence_in_month">Im %1$s</string>
+    <string name="event_recurrence_first">ersten</string>
+    <string name="event_recurrence_second">zweiten</string>
+    <string name="event_recurrence_third">dritten</string>
+    <string name="event_recurrence_fourth">vierten</string>
+    <string name="event_recurrence_fifth">fünften</string>
+    <string name="event_recurrence_last">letzten</string>
+    <plurals name="event_recurrence_occurrences">
+        <item quantity="one">%1$d Termin</item>
+        <item quantity="other">%1$d Termine</item>
+    </plurals>
     <string name="event_recurrence_custom_hint">Für benutzerdefinierte Intervalle und Wochentage tippe einen Preset an.</string>
     <string name="event_status">Status</string>
+    <string name="event_detail_status">Terminstatus: %1$s</string>
+    <string name="event_detail_confirmed">Bestätigt</string>
     <string name="event_status_confirmed">Zugesagt</string>
     <string name="event_status_tentative">Vorläufig</string>
     <string name="event_status_cancelled">Abgesagt</string>
@@ -394,6 +417,9 @@
     <string name="event_optional">Optional</string>
     <string name="event_required">Erforderlich</string>
     <string name="event_response">Antwort</string>
+    <string name="event_attendees_manage">Teilnehmende verwalten</string>
+    <string name="event_attendees_all">Alle anzeigen (%1$d)</string>
+    <string name="event_attendees_less">Weniger anzeigen</string>
     <string name="event_rsvp_pending">Antwort ausstehend</string>
     <string name="event_rsvp_accepted">Zugesagt</string>
     <string name="event_rsvp_declined">Abgelehnt</string>
@@ -413,6 +439,8 @@
     <string name="event_participation">Teilnahme und Freigaben</string>
     <string name="event_detail_back">Zurück</string>
     <string name="event_detail_section_details">Details</string>
+    <string name="event_detail_open_link">Link öffnen</string>
+    <string name="event_detail_reminders_menu">Erinnerungen</string>
     <string name="event_detail_section_comments">Kommentare</string>
     <string name="event_detail_section_reactions">Reaktionen</string>
     <string name="event_detail_section_activity">Aktivität</string>
@@ -434,6 +462,10 @@
 
     <!-- T-D2: Reactions -->
     <string name="reaction_add_cd">Reaktion hinzufügen</string>
+    <string name="reaction_error">Reaktionen konnten nicht geladen oder gespeichert werden. Bitte erneut versuchen.</string>
+    <string name="reaction_people_title">Reagierende Personen anzeigen</string>
+    <string name="reaction_people_empty">Noch keine Reaktionen.</string>
+    <string name="reaction_people_more">Weitere Personen laden</string>
     <string name="reaction_chip_cd">%1$s, %2$d Reaktionen</string>
     <string name="reaction_sheet_title">Reaktion wählen</string>
     <string name="reaction_sheet_more">Mehr…</string>

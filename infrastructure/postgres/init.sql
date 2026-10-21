@@ -373,6 +373,14 @@ CREATE TABLE IF NOT EXISTS event_reactions (
 CREATE INDEX IF NOT EXISTS idx_event_reactions_event_id
   ON event_reactions(event_id);
 
+CREATE TABLE IF NOT EXISTS event_comment_reactions (
+  comment_id UUID NOT NULL REFERENCES event_comments(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  emoji TEXT NOT NULL CHECK (length(emoji) BETWEEN 1 AND 16),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (comment_id, user_id, emoji)
+);
+
 CREATE TABLE IF NOT EXISTS event_reminders (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id    UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,

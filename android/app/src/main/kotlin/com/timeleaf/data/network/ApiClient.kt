@@ -304,6 +304,8 @@ data class EventReactionAggregateDto(
 )
 
 data class AddReactionRequest(val emoji: String)
+data class ReactionPersonDto(val id: String, val display_name: String)
+data class ReactionPeoplePageDto(val people: List<ReactionPersonDto>, val next_cursor: String?)
 
 // ---- T-E2: calendar memos (Keep) -------------------------------------------
 
@@ -723,6 +725,25 @@ interface TimeLeafApi {
         @Path("id") eventId: String,
         @Path(value = "emoji", encoded = false) emoji: String,
     ): ApiResponse<List<EventReactionAggregateDto>>
+
+    @GET("api/v1/events/{id}/comments/{cid}/reactions")
+    suspend fun getCommentReactions(@Path("id") eventId: String, @Path("cid") commentId: String): ApiResponse<List<EventReactionAggregateDto>>
+
+    @POST("api/v1/events/{id}/comments/{cid}/reactions")
+    suspend fun addCommentReaction(@Path("id") eventId: String, @Path("cid") commentId: String,
+        @Body request: AddReactionRequest): ApiResponse<List<EventReactionAggregateDto>>
+
+    @DELETE("api/v1/events/{id}/comments/{cid}/reactions/{emoji}")
+    suspend fun removeCommentReaction(@Path("id") eventId: String, @Path("cid") commentId: String,
+        @Path("emoji") emoji: String): ApiResponse<List<EventReactionAggregateDto>>
+
+    @GET("api/v1/events/{id}/reactions/{emoji}/people")
+    suspend fun getEventReactionPeople(@Path("id") eventId: String, @Path("emoji") emoji: String,
+        @Query("cursor") cursor: String? = null): ApiResponse<ReactionPeoplePageDto>
+
+    @GET("api/v1/events/{id}/comments/{cid}/reactions/{emoji}/people")
+    suspend fun getCommentReactionPeople(@Path("id") eventId: String, @Path("cid") commentId: String,
+        @Path("emoji") emoji: String, @Query("cursor") cursor: String? = null): ApiResponse<ReactionPeoplePageDto>
 
     // ---- T-E2: calendar memos (Keep) ---------------------------------------
 
