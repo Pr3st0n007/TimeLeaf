@@ -339,9 +339,6 @@ export async function createEvent(userId: string, params: {
         break;
     }
   }
-  if (params.optional_participant_ids === undefined) {
-    for (const personId of participantIds) optionalParticipantIds.add(personId);
-  }
   if ([...optionalParticipantIds].some((personId) => !participantIds.has(personId))) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Optional participants must also be selected participants', 400);
   }

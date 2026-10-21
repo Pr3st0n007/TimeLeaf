@@ -407,7 +407,7 @@ export async function addAttendee(params: {
   const sql = getDb();
   const rows = await sql<Omit<DbEventAttendee, 'display_name'>[]>`
     INSERT INTO event_attendees (event_id, user_id, is_optional)
-    VALUES (${params.event_id}, ${params.user_id}, ${params.is_optional ?? true})
+    VALUES (${params.event_id}, ${params.user_id}, ${params.is_optional ?? false})
     ON CONFLICT (event_id, user_id) DO UPDATE SET updated_at = now()
     RETURNING id, event_id, user_id, response_status, is_optional, created_at, updated_at
   `;

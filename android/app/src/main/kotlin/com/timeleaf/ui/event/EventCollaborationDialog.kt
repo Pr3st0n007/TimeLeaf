@@ -117,7 +117,7 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Checkbox(checked = person.id in selectedInvitees, enabled = !busy, onCheckedChange = { checked ->
                                 selectedInvitees = if (checked) selectedInvitees + person.id else selectedInvitees - person.id
-                                optionalInvitees = if (checked) optionalInvitees + person.id else optionalInvitees - person.id
+                                optionalInvitees = if (checked) optionalInvitees else optionalInvitees - person.id
                             })
                             Text(person.display_name, modifier = Modifier.weight(1f), maxLines = 2)
                             if (person.id in selectedInvitees) {

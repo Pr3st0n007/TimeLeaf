@@ -99,7 +99,7 @@ for (const width of [1440, 390]) {
       await page.goto('/calendar');
       await page.getByRole('button', { name: '+ New Event', exact: true }).click();
       const dialog = page.getByRole('dialog');
-      const participants = dialog.getByRole('group', { name: 'Attendees (optional)', exact: true });
+      const participants = dialog.getByRole('group', { name: 'Attendees', exact: true });
       await expect(participants.getByRole('button', { name: 'Add all current group members' })).toBeEnabled();
       if (mode === 'none') await expect(participants.getByRole('checkbox', { name: 'Alex', exact: true })).not.toBeChecked();
       else await expect(participants.getByRole('checkbox', { name: 'Alex', exact: true })).toBeChecked();
@@ -111,11 +111,12 @@ for (const width of [1440, 390]) {
       await participants.getByRole('button', { name: 'Add all current group members' }).click();
       await expect(participants.getByRole('list', { name: 'Selected participants' }).getByRole('listitem')).toHaveCount(2);
       await participants.getByRole('searchbox', { name: 'Find people' }).clear();
-      await participants.getByRole('checkbox', { name: 'Sam optional', exact: true }).uncheck();
+      await expect(participants.getByRole('checkbox', { name: 'Sam optional', exact: true })).not.toBeChecked();
+      await participants.getByRole('checkbox', { name: 'Sam optional', exact: true }).check();
       await dialog.getByRole('textbox', { name: 'Event title' }).fill('Assignment snapshot');
       await dialog.getByRole('button', { name: 'Create', exact: true }).click();
       await expect.poll(() => saved.length).toBe(1);
-      expect(saved[0]).toMatchObject({ participant_ids: [ownerId, managedId], optional_participant_ids: [ownerId], attendee_group_id: null });
+      expect(saved[0]).toMatchObject({ participant_ids: [ownerId, managedId], optional_participant_ids: [managedId], attendee_group_id: null });
       await expect(dialog).toBeHidden();
     });
   }
@@ -125,7 +126,7 @@ for (const width of [1440, 390]) {
     await page.goto('/calendar');
     await page.getByRole('button', { name: '+ New Event', exact: true }).click();
     const dialog = page.getByRole('dialog');
-    const participants = dialog.getByRole('group', { name: 'Attendees (optional)', exact: true });
+    const participants = dialog.getByRole('group', { name: 'Attendees', exact: true });
     await expect(participants.getByRole('checkbox', { name: 'Alex', exact: true })).toBeChecked();
     await participants.getByRole('button', { name: 'No attendees', exact: true }).click();
     await expect(participants.getByRole('status')).toHaveText('No attendees selected. This event will only appear on its calendar.');
