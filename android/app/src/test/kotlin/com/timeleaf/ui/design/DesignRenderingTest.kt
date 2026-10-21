@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
@@ -55,6 +56,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -66,8 +68,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
@@ -261,6 +265,17 @@ class DesignRenderingTest {
         var datePicks = 0
         var timePicks = 0
         content(dark, fontScale) {
+            val fields = eventComposerFieldColors()
+            fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Float {
+                val first = a.luminance()
+                val second = b.luminance()
+                return (maxOf(first, second) + 0.05f) / (minOf(first, second) + 0.05f)
+            }
+            assertTrue("Field text contrast", contrast(fields.unfocusedTextColor, fields.unfocusedContainerColor) >= 4.5f)
+            assertTrue("Field label contrast", contrast(fields.unfocusedLabelColor, fields.unfocusedContainerColor) >= 4.5f)
+            assertTrue("Focused label contrast", contrast(fields.focusedLabelColor, fields.focusedContainerColor) >= 4.5f)
+            assertTrue("Field indicator contrast", contrast(fields.unfocusedIndicatorColor, fields.unfocusedContainerColor) >= 3f)
+            assertTrue("Focused indicator contrast", contrast(fields.focusedIndicatorColor, fields.focusedContainerColor) >= 3f)
             var title by remember { mutableStateOf("Family weekend planning with a very long event title") }
             var allDay by remember { mutableStateOf(false) }
             var expanded by remember { mutableStateOf(false) }
@@ -420,7 +435,72 @@ class DesignRenderingTest {
         compose.onNodeWithText("Save").assertIsEnabled()
     }
 
-    private fun mockEventEditorDependencies() {
+    @Test
+    fun eventEditorCreateRejectsInvalidUrlAndNormalizesPayload() = eventEditorUrlValidation(false)
+
+    @Test
+    fun eventEditorRecurringEditRejectsInvalidUrlBeforeScopeAndNormalizesPayload() = eventEditorUrlValidation(true)
+
+    private fun eventEditorUrlValidation(edit: Boolean) {
+        val deps = mockEventEditorDependencies()
+        val create = mockk<com.timeleaf.domain.usecase.CreateEventUseCase>()
+        val repository = mockk<com.timeleaf.data.repository.EventRepository>()
+        every { deps.createEvent() } returns create
+        every { deps.eventRepository() } returns repository
+        val createPayload = io.mockk.slot<com.timeleaf.domain.usecase.CreateEventParams>()
+        val editPayload = io.mockk.slot<com.timeleaf.data.repository.EventDraft>()
+        coEvery { create(capture(createPayload)) } returns "editor-event"
+        coEvery { repository.updateEvent(any(), capture(editPayload), any(), any()) } returns "editor-event"
+        val start = Instant.parse("2026-10-21T12:00:00Z")
+        val event = if (edit) Event(
+            id = "editor-event", calendarId = "family", createdBy = "alex", title = "URL validation",
+            description = null, startAt = start, endAt = start.plusSeconds(3600),
+            allDay = false, location = null, url = null, recurrenceRule = "FREQ=WEEKLY;BYDAY=WE",
+            pinned = false, status = EventStatus.CONFIRMED, version = 3, syncedAt = null, isDirty = false,
+        ) else null
+        var saved = 0
+        content(dark = edit, fontScale = 1f) {
+            EventEditorDialog(LocalDate.of(2026, 10, 21), onDismiss = {}, onSaved = { saved++ }, existingEvent = event)
+        }
+        if (!edit) compose.onNodeWithText("Title").performTextInput("URL validation")
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("URL").performScrollTo().performClick()
+        val url = compose.onNodeWithText("URL")
+        url.performScrollTo().performTextInput("htps://example.com")
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        compose.onNodeWithText(com.timeleaf.ui.calendar.EVENT_URL_ERROR).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("htps://example.com").assertExists()
+        url.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+        compose.onNodeWithText("Apply changes to").assertDoesNotExist()
+        io.mockk.coVerify(exactly = 0) { create(any()) }
+        io.mockk.coVerify(exactly = 0) { repository.updateEvent(any(), any(), any(), any()) }
+        compose.runOnIdle { assertEquals(0, saved) }
+
+        url.performScrollTo().performTextReplacement("  example.com/visit?q=family  ")
+        compose.onNodeWithText(com.timeleaf.ui.calendar.EVENT_URL_ERROR).assertDoesNotExist()
+        compose.onNodeWithText("Save").performClick()
+        if (edit) {
+            compose.onNodeWithText("Apply changes to").assertIsDisplayed()
+            compose.onNode(hasAnySibling(hasText("Complete series")) and hasClickAction()).performClick()
+            compose.onAllNodesWithText("Save").onLast().performClick()
+        }
+        compose.waitUntil(10_000) { saved == 1 }
+        compose.runOnIdle {
+            assertEquals("https://example.com/visit?q=family", if (edit) editPayload.captured.url else createPayload.captured.url)
+        }
+        if (edit) {
+            io.mockk.coVerify(exactly = 1) {
+                repository.updateEvent("editor-event", any(), com.timeleaf.domain.model.EventEditScope.ALL, null)
+            }
+        } else {
+            io.mockk.coVerify(exactly = 1) { create(any()) }
+        }
+    }
+
+    private fun mockEventEditorDependencies(): UiEntryPoint {
         val api = mockk<TimeLeafApi>()
         val deps = mockk<UiEntryPoint>()
         mockkStatic("com.timeleaf.ui.UiEntryPointKt")
@@ -440,6 +520,7 @@ class DesignRenderingTest {
             EventAttendeeDto("a", "editor-event", "alex", display_name = "Alex", is_optional = false),
             EventAttendeeDto("m", "editor-event", "morgan", display_name = "Morgan with a very long display name", is_optional = true),
         ), null)
+        return deps
     }
 
     @Test

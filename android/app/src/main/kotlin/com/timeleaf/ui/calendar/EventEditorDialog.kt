@@ -308,6 +308,7 @@ fun EventEditorDialog(
     var title by remember { mutableStateOf(existingEvent?.title ?: "") }
     var location by remember { mutableStateOf(existingEvent?.location ?: "") }
     var url by remember { mutableStateOf(existingEvent?.url ?: "") }
+    var urlError by remember { mutableStateOf<String?>(null) }
     var description by remember { mutableStateOf(existingEvent?.description ?: "") }
     var allDay by remember { mutableStateOf(existingEvent?.allDay ?: false) }
     var pinned by remember { mutableStateOf(existingEvent?.pinned ?: false) }
@@ -486,6 +487,7 @@ fun EventEditorDialog(
     }
 
     suspend fun runSave(scopeSelection: EventEditScope?) {
+        val normalizedUrl = normalizeEventUrl(url)
         val cal = selectedCalendar ?: return
         val start = if (allDay) startDate.atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
         else startDate.atTime(startTime).atZone(zone).toInstant()
@@ -527,7 +529,7 @@ fun EventEditorDialog(
                         endAt = end,
                         allDay = allDay,
                         location = location.ifBlank { null },
-                        url = url.ifBlank { null },
+                        url = normalizedUrl,
                         recurrenceRule = recurrenceRule,
                         pinned = pinned,
                         participantIds = participantIds.toList(),
@@ -545,7 +547,7 @@ fun EventEditorDialog(
                 endAt = end,
                 allDay = allDay,
                 location = location.ifBlank { null },
-                url = url.ifBlank { null },
+                url = normalizedUrl,
                 labelColor = existingEvent.labelColor,
                 recurrenceRule = recurrenceRule,
                 recurrenceUntil = RecurrenceRule.parseOrNull(recurrenceRule)?.until,
@@ -630,6 +632,14 @@ fun EventEditorDialog(
             error = saveError,
             onDismiss = onDismiss,
             onSave = save@{
+                try {
+                    normalizeEventUrl(url)
+                    urlError = null
+                } catch (_: IllegalArgumentException) {
+                    urlError = EVENT_URL_ERROR
+                    urlVisible = true
+                    return@save
+                }
                 if (isRecurringEdit) {
                     scopeDialog = ScopeDialogMode.SAVE
                     return@save
@@ -799,7 +809,11 @@ fun EventEditorDialog(
                     colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
             }
             if (urlVisible) EventComposerRow(Icons.Default.Link) {
-                TextField(value = url, onValueChange = { url = it }, label = { Text("URL") },
+                TextField(value = url, onValueChange = { url = it; urlError = null }, label = { Text("URL") },
+                    isError = urlError != null,
+                    supportingText = urlError?.let { message -> { Text(message) } },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
                     colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
             }
             if (descriptionVisible) EventComposerRow(Icons.AutoMirrored.Filled.Notes) {
