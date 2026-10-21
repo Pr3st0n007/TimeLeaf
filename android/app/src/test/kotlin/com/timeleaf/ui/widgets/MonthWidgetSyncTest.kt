@@ -198,6 +198,32 @@ class MonthWidgetSyncTest {
     }
 
     @Test
+    fun `recurring API tasks persist every grid occurrence while hidden and toggle without fetching`() = runBlocking {
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"))
+        coEvery { api.getPeopleEvents(any(), any(), any(), any()) } returns ApiResponse(emptyList(), null)
+        val gridStart = month.minusDays((month.dayOfWeek.value - 1).toLong())
+        val master = task("recurring", "child").copy(due_date = gridStart.minusWeeks(2).toString(),
+            recurrence_rule = "FREQ=DAILY")
+        coEvery { api.getTasks() } returns ApiResponse(listOf(master, master), null)
+
+        assertTrue(MonthWidgetStore.sync(context, widgetId))
+        val stored = snapshot()
+        assertEquals(MONTH_WIDGET_PROJECTION_VERSION, stored.projectionVersion)
+        assertEquals(42, stored.entries.size)
+        assertTrue(stored.entries.all { it.task && it.id == "recurring" })
+        assertEquals(gridStart.atStartOfDay(zone).toInstant().toString(), stored.entries.first().start)
+        assertEquals(gridStart.plusDays(41).atStartOfDay(zone).toInstant().toString(), stored.entries.last().start)
+        assertTrue(model().selectedEvents.isEmpty())
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        val visible = model()
+        assertEquals(42, visible.occurrences.size)
+        assertEquals(1, visible.selectedEvents.size)
+        assertTrue(visible.dayCells.all { it.dotColors.size == 1 })
+        assertEquals(stored, snapshot())
+        coVerify(exactly = 1) { api.getTasks() }
+    }
+
+    @Test
     fun `unversioned and obsolete projections are not rendered offline or after toggling`() = runBlocking {
         MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"))
         val old = MonthWidgetSnapshot(MonthWidgetStore.owner(context)!!, month.toString(), zone.id,

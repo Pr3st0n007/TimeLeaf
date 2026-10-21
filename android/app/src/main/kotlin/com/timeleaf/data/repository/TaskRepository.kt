@@ -232,40 +232,40 @@ class TaskRepository @Inject constructor(
         TaskStatus.DONE -> "done"
         TaskStatus.CANCELLED -> "cancelled"
     }
-
-    private fun TaskEntity.toDomain() = Task(
-        id = id,
-        calendarId = calendarId,
-        createdBy = createdBy,
-        assignedTo = assignedTo,
-        assigneeIds = assigneeIds,
-        title = title,
-        description = description,
-        priority = when (priority) {
-            "low" -> TaskPriority.LOW
-            "high" -> TaskPriority.HIGH
-            "urgent" -> TaskPriority.URGENT
-            else -> TaskPriority.MEDIUM
-        },
-        dueDate = parseApiLocalDate(dueDate),
-        status = when (status) {
-            "in_progress" -> TaskStatus.IN_PROGRESS
-            "done" -> TaskStatus.DONE
-            "cancelled" -> TaskStatus.CANCELLED
-            else -> TaskStatus.OPEN
-        },
-        version = version,
-        recurrenceRule = recurrenceRule,
-        parentTaskId = parentTaskId,
-        recurrenceSeriesId = recurrenceSeriesId,
-        occurrenceDueDate = occurrenceDueDate,
-        seriesOrderDate = seriesOrderDate,
-        recurrenceExceptions = if (isDeleted && pendingScope == "this" && pendingOccurrenceDueDate != null)
-            recurrenceExceptions + pendingOccurrenceDueDate else recurrenceExceptions,
-        recurrenceUntil = if (isDeleted && pendingScope == "this_and_future")
-            parseApiLocalDate(pendingOccurrenceDueDate)?.minusDays(1)?.atStartOfDay()?.toInstant(java.time.ZoneOffset.UTC)
-            else recurrenceUntil,
-        hasPendingScopedMutation = isDirty && (pendingTaskChanges != null || (isDeleted && pendingScope != "all")),
-        assigneeGroupId = assigneeGroupId,
-    )
 }
+
+internal fun TaskEntity.toDomain() = Task(
+    id = id,
+    calendarId = calendarId,
+    createdBy = createdBy,
+    assignedTo = assignedTo,
+    assigneeIds = assigneeIds,
+    title = title,
+    description = description,
+    priority = when (priority) {
+        "low" -> TaskPriority.LOW
+        "high" -> TaskPriority.HIGH
+        "urgent" -> TaskPriority.URGENT
+        else -> TaskPriority.MEDIUM
+    },
+    dueDate = parseApiLocalDate(dueDate),
+    status = when (status) {
+        "in_progress" -> TaskStatus.IN_PROGRESS
+        "done" -> TaskStatus.DONE
+        "cancelled" -> TaskStatus.CANCELLED
+        else -> TaskStatus.OPEN
+    },
+    version = version,
+    recurrenceRule = recurrenceRule,
+    parentTaskId = parentTaskId,
+    recurrenceSeriesId = recurrenceSeriesId,
+    occurrenceDueDate = occurrenceDueDate,
+    seriesOrderDate = seriesOrderDate,
+    recurrenceExceptions = if (isDeleted && pendingScope == "this" && pendingOccurrenceDueDate != null)
+        recurrenceExceptions + pendingOccurrenceDueDate else recurrenceExceptions,
+    recurrenceUntil = if (isDeleted && pendingScope == "this_and_future")
+        parseApiLocalDate(pendingOccurrenceDueDate)?.minusDays(1)?.atStartOfDay()?.toInstant(java.time.ZoneOffset.UTC)
+        else recurrenceUntil,
+    hasPendingScopedMutation = isDirty && (pendingTaskChanges != null || (isDeleted && pendingScope != "all")),
+    assigneeGroupId = assigneeGroupId,
+)

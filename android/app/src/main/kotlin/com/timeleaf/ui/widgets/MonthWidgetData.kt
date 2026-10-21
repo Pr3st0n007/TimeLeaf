@@ -15,7 +15,9 @@ import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TaskDto
-import com.timeleaf.util.parseApiLocalDate
+import com.timeleaf.data.repository.toDomain
+import com.timeleaf.data.repository.toEntity
+import com.timeleaf.util.expandTaskOccurrences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -27,7 +29,7 @@ import java.time.ZoneId
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.flow.first
 
-internal const val MONTH_WIDGET_PROJECTION_VERSION = 1
+internal const val MONTH_WIDGET_PROJECTION_VERSION = 2
 
 internal data class MonthWidgetPerson(val id: String, val name: String, val userId: String? = null)
 
@@ -170,17 +172,21 @@ internal fun projectMonthWidgetTasks(
     selectedCalendars: Set<String>,
     gridStart: LocalDate,
     zone: ZoneId,
-): List<MonthWidgetEntry> = tasks.mapNotNull { task ->
-    val date = parseApiLocalDate(task.due_date) ?: return@mapNotNull null
-    // Match the calendar screen: dated, unfinished tasks within the visible window.
-    // A person's tasks are their assignments; authorship alone is not assignment.
-    if (task.deleted_at != null || task.status in setOf("done", "cancelled") ||
-        date < gridStart || date >= gridStart.plusDays(42) ||
-        ((task.assignee_ids ?: listOfNotNull(task.assigned_to)).none { it in selectedPeople } &&
-            task.calendar_id !in selectedCalendars)) return@mapNotNull null
-    MonthWidgetEntry(task.id, task.title, date.atStartOfDay(zone).toInstant().toString(),
-        date.plusDays(1).atStartOfDay(zone).toInstant().toString(), true, "#6B7280", false, "", false, task = true)
-}.distinctBy { it.id to it.start }
+): List<MonthWidgetEntry> {
+    // Reuse the app's pure mappings, never read Room's membership/task cache.
+    // API-completed masters are not queued offline completions: do not revive their previews.
+    val activeTasks = tasks.filter { it.deleted_at == null && it.status !in setOf("done", "cancelled") }
+        .map { it.toEntity().toDomain() }
+    return expandTaskOccurrences(activeTasks, gridStart, gridStart.plusDays(41))
+        // Expand before date filtering: the master cursor may precede the visible grid.
+        // A person's tasks are their assignments; authorship alone is not assignment.
+        .filter { task -> task.assigneeIds.any { it in selectedPeople } || task.calendarId in selectedCalendars }
+        .mapNotNull { task ->
+            val date = task.dueDate ?: return@mapNotNull null
+            MonthWidgetEntry(task.id, task.title, date.atStartOfDay(zone).toInstant().toString(),
+                date.plusDays(1).atStartOfDay(zone).toInstant().toString(), true, "#6B7280", false, "", false, task = true)
+        }.distinctBy { it.id to it.start }
+}
 
 internal fun projectMonthWidgetEntries(
     events: List<EventDto>,
