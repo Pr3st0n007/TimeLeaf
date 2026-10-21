@@ -273,7 +273,7 @@ fun EventEditorDialog(
                         calendar.default_event_assignment, calendar.group_id != null, currentUserId, loadedInvitees,
                     ).toSet()
                     participantIds = selected
-                    optionalParticipantIds = selected
+                    optionalParticipantIds = emptySet()
                 }
             }
             inviteesLoaded = true
@@ -671,7 +671,7 @@ fun EventEditorDialog(
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Text("Attendees (optional)", style = MaterialTheme.typography.titleSmall)
+                Text("Attendees", style = MaterialTheme.typography.titleSmall)
                 participantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (!participantsLoaded) {
                     if (loadingParticipants) {
@@ -686,7 +686,7 @@ fun EventEditorDialog(
                     participantSelectionTouched = true
                     val selected = invitees.mapTo(mutableSetOf()) { it.id }
                     participantIds = selected
-                    optionalParticipantIds = selected
+                    optionalParticipantIds = emptySet()
                 }) {
                     Text(if (selectedCalendar?.group_id != null) "Add all current group members" else "Add all calendar members")
                 }
@@ -733,7 +733,7 @@ fun EventEditorDialog(
                         Checkbox(checked = person.id in participantIds, enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onCheckedChange = { checked ->
                             participantSelectionTouched = true
                             participantIds = if (checked) participantIds + person.id else participantIds - person.id
-                            optionalParticipantIds = if (checked) optionalParticipantIds + person.id else optionalParticipantIds - person.id
+                            optionalParticipantIds = if (checked) optionalParticipantIds else optionalParticipantIds - person.id
                         })
                         Text(person.display_name, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (person.id in participantIds) {

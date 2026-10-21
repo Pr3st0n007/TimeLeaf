@@ -107,7 +107,7 @@ export const EventAttendeeSchema = z.object({
   user_id: z.string().uuid(),
   display_name: z.string(),
   response_status: z.enum(["accepted", "declined", "tentative", "pending"]).nullable().optional(),
-  is_optional: z.boolean().default(true),
+  is_optional: z.boolean().default(false),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
@@ -116,7 +116,7 @@ export const EventAttendeeListSchema = z.array(EventAttendeeSchema);
 
 export const AddAttendeeSchema = z.object({
   user_id: z.string().uuid(),
-  is_optional: z.boolean().optional().default(true),
+  is_optional: z.boolean().optional().default(false),
 });
 
 export const UpdateEventAttendeeSchema = z.object({

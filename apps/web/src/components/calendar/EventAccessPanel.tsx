@@ -80,7 +80,7 @@ export function EventAccessPanel({ event }: { event: Event }) {
         <button type="button" disabled={mutation.isPending || invitees.isFetching || attendees.isPending || !!invitees.error || !invitees.data} onClick={() => {
           const selected = (invitees.data ?? []).filter((person) => !attendees.data?.some((attendee) => attendee.user_id === person.id)).map((person) => person.id);
           setSelectedInvitees(selected);
-          setOptionalInvitees(selected);
+          setOptionalInvitees([]);
         }} className="text-sm text-green-700 disabled:opacity-50">
           {calendars.data?.find((calendar) => calendar.id === event.calendar_id)?.group_id ? 'Add all current group members' : 'Add all calendar members'}
         </button>
@@ -113,7 +113,7 @@ export function EventAccessPanel({ event }: { event: Event }) {
               <input type="checkbox" checked={selectedInvitees.includes(person.id)} disabled={mutation.isPending || invitees.isFetching || !!invitees.error} onChange={(change) => {
                 const checked = change.target.checked;
                 setSelectedInvitees((current) => checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id));
-                setOptionalInvitees((current) => checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id));
+                setOptionalInvitees((current) => checked ? current : current.filter((id) => id !== person.id));
               }} />
               <span>{person.display_name}</span>
             </label>)}

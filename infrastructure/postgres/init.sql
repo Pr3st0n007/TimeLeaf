@@ -391,13 +391,15 @@ CREATE TABLE IF NOT EXISTS event_attendees (
   event_id UUID NOT NULL REFERENCES events(id),
   user_id UUID NOT NULL REFERENCES persons(id),
   response_status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (response_status IN ('accepted', 'declined', 'tentative', 'pending')),
-  is_optional BOOLEAN NOT NULL DEFAULT TRUE,
+  is_optional BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (event_id, user_id)
 );
 ALTER TABLE event_attendees
-  ADD COLUMN IF NOT EXISTS is_optional BOOLEAN NOT NULL DEFAULT TRUE;
+  ADD COLUMN IF NOT EXISTS is_optional BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE event_attendees
+  ALTER COLUMN is_optional SET DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS event_permissions (
   event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,

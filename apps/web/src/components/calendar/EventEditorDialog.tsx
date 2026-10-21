@@ -264,12 +264,12 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           ? [invitees.data.find((person) => person.user_id === currentUserId)!.id]
           : [];
         setParticipantIds(selected);
-        setOptionalParticipantIds(selected);
+        setOptionalParticipantIds([]);
         break;
         }
       case 'all':
         setParticipantIds([...eligibleIds]);
-        setOptionalParticipantIds([...eligibleIds]);
+        setOptionalParticipantIds([]);
         break;
       case 'none':
         setParticipantIds([]);
@@ -777,13 +777,13 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             )}
           </fieldset>}
           {!isEdit && <fieldset className="space-y-2 border-t border-gray-100 pt-3">
-            <legend className="text-sm font-medium text-gray-700">Attendees (optional)</legend>
+            <legend className="text-sm font-medium text-gray-700">Attendees</legend>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button type="button" disabled={invitees.isFetching || !!invitees.error || !invitees.data} className="text-sm text-green-700 disabled:opacity-50" onClick={() => {
                 assignmentTouched.current = true;
                 const selected = (invitees.data ?? []).map((person) => person.id);
                 setParticipantIds(selected);
-                setOptionalParticipantIds(selected);
+                setOptionalParticipantIds([]);
               }}>{groupId ? 'Add all current group members' : 'Add all calendar members'}</button>
               <button type="button" disabled={invitees.isFetching || !!invitees.error || !invitees.data} className="text-sm text-green-700 disabled:opacity-50" onClick={() => {
                 assignmentTouched.current = true;
@@ -824,7 +824,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                       const checked = change.target.checked;
                       setParticipantIds((current) => checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id));
                       setOptionalParticipantIds((current) => checked
-                        ? [...new Set([...current, person.id])]
+                        ? current
                         : current.filter((id) => id !== person.id));
                     }} />
                     <span className="break-words">{person.display_name}</span>

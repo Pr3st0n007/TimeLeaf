@@ -21,7 +21,7 @@ data class CreateEventParams(
     val recurrenceRule: String? = null,
     val pinned: Boolean = false,
     val participantIds: List<String> = emptyList(),
-    val optionalParticipantIds: List<String> = participantIds,
+    val optionalParticipantIds: List<String> = emptyList(),
     val attendeeGroupId: String? = null,
 )
 
