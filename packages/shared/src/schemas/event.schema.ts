@@ -50,6 +50,7 @@ export const EventSchema = z.object({
 
 export const CreateEventSchema = z.object({
   participant_ids: z.array(z.string().uuid()).max(100).optional(),
+  optional_participant_ids: z.array(z.string().uuid()).max(100).optional(),
   attendee_group_id: z.string().uuid().optional().nullable(),
   calendar_id: z.string().uuid().optional(),
   title: z.string().min(1).max(200),
@@ -70,6 +71,9 @@ export const CreateEventSchema = z.object({
   if (value.attendee_group_id && value.participant_ids?.length) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['participant_ids'], message: 'Choose a group or individual participants' });
   }
+  if (value.optional_participant_ids?.some((id) => !value.participant_ids?.includes(id))) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['optional_participant_ids'], message: 'Optional participants must also be selected participants' });
+  }
 });
 
 export const UpdateEventSchema = z.object({
@@ -78,6 +82,7 @@ export const UpdateEventSchema = z.object({
    *  the source and the target calendar. */
   calendar_id: z.string().uuid().optional(),
   attendee_group_id: z.string().uuid().nullable().optional(),
+  optional_attendee_ids: z.array(z.string().uuid()).max(100).optional(),
   title: z.string().min(1).max(200).optional(),
   description: z.string().nullable().optional(),
   start_at: z.string().datetime().optional(),
@@ -102,6 +107,7 @@ export const EventAttendeeSchema = z.object({
   user_id: z.string().uuid(),
   display_name: z.string(),
   response_status: z.enum(["accepted", "declined", "tentative", "pending"]).nullable().optional(),
+  is_optional: z.boolean().default(true),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
@@ -110,7 +116,13 @@ export const EventAttendeeListSchema = z.array(EventAttendeeSchema);
 
 export const AddAttendeeSchema = z.object({
   user_id: z.string().uuid(),
+  is_optional: z.boolean().optional().default(true),
 });
+
+export const UpdateEventAttendeeSchema = z.object({
+  response_status: z.enum(["accepted", "declined", "tentative"]).optional(),
+  is_optional: z.boolean().optional(),
+}).refine((value) => value.response_status !== undefined || value.is_optional !== undefined);
 
 export const UpdateAttendeeResponseSchema = z.object({
   response_status: z.enum(["accepted", "declined", "tentative"]),

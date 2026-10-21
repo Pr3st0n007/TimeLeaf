@@ -9,9 +9,10 @@ export async function addGroupEventAttendees(
   creatorId: string,
 ): Promise<void> {
   await sql`
-    INSERT INTO event_attendees (event_id, user_id, response_status)
+    INSERT INTO event_attendees (event_id, user_id, response_status, is_optional)
     SELECT ${eventId}, gm.person_id,
-      CASE WHEN gm.person_id = ${creatorId} THEN 'accepted' ELSE 'pending' END
+      CASE WHEN gm.person_id = ${creatorId} THEN 'accepted' ELSE 'pending' END,
+      TRUE
     FROM group_members gm
     WHERE gm.group_id = ${groupId} AND gm.accepted_at IS NOT NULL
     ON CONFLICT (event_id, user_id) DO NOTHING
@@ -32,8 +33,8 @@ export async function refreshGroupAssignments(sql: GroupAssignmentDatabase, grou
       )
   `;
   await sql`
-    INSERT INTO event_attendees (event_id, user_id, response_status)
-    SELECT e.id, gm.person_id, 'pending'
+    INSERT INTO event_attendees (event_id, user_id, response_status, is_optional)
+    SELECT e.id, gm.person_id, 'pending', TRUE
     FROM events e
     JOIN group_members gm ON gm.group_id = ${groupId} AND gm.accepted_at IS NOT NULL
     WHERE e.attendee_group_id = ${groupId} AND e.deleted_at IS NULL

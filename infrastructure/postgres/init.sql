@@ -391,6 +391,7 @@ CREATE TABLE IF NOT EXISTS event_attendees (
   event_id UUID NOT NULL REFERENCES events(id),
   user_id UUID NOT NULL REFERENCES persons(id),
   response_status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (response_status IN ('accepted', 'declined', 'tentative', 'pending')),
+  is_optional BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (event_id, user_id)
