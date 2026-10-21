@@ -164,6 +164,7 @@ class MutationQueue @Inject constructor(
                             "recurrence_rule" to event.recurrenceRule,
                             "pinned" to event.pinned,
                             "participant_ids" to event.participantIds,
+                            "optional_participant_ids" to event.optionalParticipantIds,
                             "attendee_group_id" to event.attendeeGroupId,
                         )
                     )
