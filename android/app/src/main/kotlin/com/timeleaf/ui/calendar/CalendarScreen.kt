@@ -249,63 +249,28 @@ fun CalendarScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Column {
-            TopAppBar(
-                title = {
-                    Column(
-                        modifier = Modifier.clickable(onClickLabel = "Choose month and year", role = Role.Button) { showMonthYearPicker = true }
-                    ) {
-                        Text(
-                            selectedDate.format(DateTimeFormatter.ofPattern("MMMM")),
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            when (viewMode) {
-                                ViewMode.MONTH -> selectedDate.format(DateTimeFormatter.ofPattern("yyyy"))
-                                ViewMode.WEEK -> "Week ${selectedDate.format(DateTimeFormatter.ofPattern("w · yyyy"))}"
-                                ViewMode.DAY -> selectedDate.format(DateTimeFormatter.ofPattern("EEEE, d · yyyy"))
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+            CalendarTopBar(
+                selectedDate = selectedDate,
+                viewMode = viewMode,
+                onChooseMonthYear = { showMonthYearPicker = true },
+                onToday = { selectedDate = LocalDate.now(zone) },
+                onPrevious = {
+                    selectedDate = when (viewMode) {
+                        ViewMode.MONTH -> selectedDate.minusMonths(1)
+                        ViewMode.WEEK -> selectedDate.minusWeeks(1)
+                        ViewMode.DAY -> selectedDate.minusDays(1)
                     }
                 },
-                navigationIcon = {
-                    IconButton(onClick = { selectedDate = LocalDate.now(zone) }) {
-                        Icon(Icons.Default.Today, contentDescription = "Today")
+                onNext = {
+                    selectedDate = when (viewMode) {
+                        ViewMode.MONTH -> selectedDate.plusMonths(1)
+                        ViewMode.WEEK -> selectedDate.plusWeeks(1)
+                        ViewMode.DAY -> selectedDate.plusDays(1)
                     }
                 },
-                actions = {
-                    IconButton(onClick = {
-                        selectedDate = when (viewMode) {
-                            ViewMode.MONTH -> selectedDate.minusMonths(1)
-                            ViewMode.WEEK -> selectedDate.minusWeeks(1)
-                            ViewMode.DAY -> selectedDate.minusDays(1)
-                        }
-                    }) {
-                        Icon(Icons.Default.ChevronLeft, contentDescription = "Previous")
-                    }
-                    IconButton(onClick = {
-                        selectedDate = when (viewMode) {
-                            ViewMode.MONTH -> selectedDate.plusMonths(1)
-                            ViewMode.WEEK -> selectedDate.plusWeeks(1)
-                            ViewMode.DAY -> selectedDate.plusDays(1)
-                        }
-                    }) {
-                        Icon(Icons.Default.ChevronRight, contentDescription = "Next")
-                    }
-                    CalendarViewMenu(viewMode = viewMode, onViewModeChange = { viewMode = it })
-                    IconButton(onClick = { showSearch = true }) {
-                        Icon(Icons.Default.Search, contentDescription = "Search events")
-                    }
-                },
-                windowInsets = WindowInsets(0, 0, 0, 0),
+                onViewModeChange = { viewMode = it },
+                onSearch = { showSearch = true },
             )
-            }
         },
         floatingActionButton = {
             FloatingActionButton(
@@ -933,6 +898,65 @@ fun MonthView(
                 }
             }
             HorizontalDivider(thickness = 0.5.dp, color = gridLine)
+        }
+    }
+}
+
+@Composable
+internal fun CalendarTopBar(
+    selectedDate: LocalDate,
+    viewMode: ViewMode,
+    onChooseMonthYear: () -> Unit,
+    onToday: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onViewModeChange: (ViewMode) -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(modifier = modifier, color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth()) {
+            // The date gets its own row so controls cannot truncate the month.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClickLabel = "Choose month and year", role = Role.Button, onClick = onChooseMonthYear)
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    selectedDate.format(DateTimeFormatter.ofPattern("MMMM")),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    when (viewMode) {
+                        ViewMode.MONTH -> selectedDate.format(DateTimeFormatter.ofPattern("yyyy"))
+                        ViewMode.WEEK -> "Week ${selectedDate.format(DateTimeFormatter.ofPattern("w · yyyy"))}"
+                        ViewMode.DAY -> selectedDate.format(DateTimeFormatter.ofPattern("EEEE, d · yyyy"))
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onToday) {
+                    Icon(Icons.Default.Today, contentDescription = "Today")
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onPrevious) {
+                    Icon(Icons.Default.ChevronLeft, contentDescription = "Previous")
+                }
+                IconButton(onClick = onNext) {
+                    Icon(Icons.Default.ChevronRight, contentDescription = "Next")
+                }
+                CalendarViewMenu(viewMode = viewMode, onViewModeChange = onViewModeChange)
+                IconButton(onClick = onSearch) {
+                    Icon(Icons.Default.Search, contentDescription = "Search events")
+                }
+            }
         }
     }
 }
