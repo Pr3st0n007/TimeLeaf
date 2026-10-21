@@ -46,8 +46,9 @@ class MonthWidgetDataTest {
 
     private val people = listOf(PersonDto("self", "account", "Alex", true), PersonDto("child", null, "Emma", true))
     private fun event(visibility: String = "full", start: String = "2026-10-17T10:00:00Z"): EventDto =
-        Gson().fromJson("""{"id":"event","calendar_id":"calendar","title":"Private title",
+        Gson().fromJson("""{"id":"event","calendar_id":"calendar","created_by":"self","title":"Private title",
             "start_at":"$start","end_at":"2026-10-17T11:00:00Z","visibility":"$visibility",
+            "created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z",
             "status":"confirmed","label_color":"#ff0000","response_status":"pending"}""", EventDto::class.java)
 
     @Test
@@ -100,7 +101,8 @@ class MonthWidgetDataTest {
 
     @Test
     fun `unknown and hidden visibility produce no entries`() {
-        assertTrue(projectMonthWidgetEntries(listOf(event("none"), event("unknown")), people, emptyMap(), emptyMap()).isEmpty())
+        assertTrue(projectMonthWidgetEntries(listOf(event("none"), event("unknown"), event().copy(visibility = null)),
+            people, emptyMap(), emptyMap()).isEmpty())
     }
 
     @Test
@@ -121,6 +123,41 @@ class MonthWidgetDataTest {
             mapOf("event" to attendees.map { it.copy(response_status = "declined") }), emptyMap()).single()
         assertEquals("", declined.people)
         assertFalse(declined.pending)
+    }
+
+    @Test
+    fun `union prefers the most detailed authorized projection in either order`() {
+        for (events in listOf(listOf(event("busy"), event("full")), listOf(event("full"), event("busy")))) {
+            val entry = projectMonthWidgetEntries(events, people, emptyMap(), mapOf("calendar" to "#00ff00")).single()
+            assertEquals("Private title", entry.title)
+            assertFalse(entry.busy)
+            assertEquals("#00ff00", entry.color)
+        }
+        val title = projectMonthWidgetEntries(listOf(event("busy"), event("title")), people, emptyMap(), emptyMap()).single()
+        assertEquals("Private title", title.title)
+        assertNull(title.color)
+    }
+
+    @Test
+    fun `recurring override uses parent attendance and normalized occurrence keys`() {
+        val occurrence = event().copy(parent_event_id = "parent")
+        val entry = projectMonthWidgetEntries(listOf(occurrence,
+            occurrence.copy(start_at = "2026-10-17T12:00:00+02:00")), people,
+            mapOf("event" to listOf(EventAttendeeDto("1", "parent", "child", "pending"))), emptyMap()).single()
+        assertEquals("Emma (Offen)", entry.people)
+        assertTrue(entry.pending)
+    }
+
+    @Test
+    fun `assignment uses Person id never the linked account id`() {
+        val task = Gson().fromJson("""{"id":"task","calendar_id":"other","created_by":"self",
+            "assigned_to":"account","title":"Not assigned to this person","due_date":"2026-10-17","status":"open",
+            "priority":"medium","created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}""",
+            TaskDto::class.java)
+        assertTrue(projectMonthWidgetTasks(listOf(task), setOf("self"), emptySet(),
+            LocalDate.parse("2026-09-28"), ZoneId.of("UTC")).isEmpty())
+        assertEquals(1, projectMonthWidgetTasks(listOf(task.copy(assigned_to = "self")), setOf("self"), emptySet(),
+            LocalDate.parse("2026-09-28"), ZoneId.of("UTC")).size)
     }
 
     @Test

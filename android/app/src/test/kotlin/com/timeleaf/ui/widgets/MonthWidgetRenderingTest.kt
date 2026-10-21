@@ -86,7 +86,8 @@ class MonthWidgetRenderingTest {
                     true, "#6B7280", false, "", false, task = true),
                 MonthWidgetEntry("task-2", "Nur Aufgabe", day.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
                     day.plusDays(2).atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
-                    true, "#6B7280", false, "", false, task = true)), System.currentTimeMillis())
+                    true, "#6B7280", false, "", false, task = true)), System.currentTimeMillis(),
+            projectionVersion = MONTH_WIDGET_PROJECTION_VERSION)
         context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
             .putString("snapshot_$widgetId", Gson().toJson(snapshot)).commit()
     }

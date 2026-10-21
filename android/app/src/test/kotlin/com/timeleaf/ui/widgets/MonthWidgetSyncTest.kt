@@ -1,0 +1,230 @@
+package com.timeleaf.ui.widgets
+
+import android.app.Application
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.google.gson.Gson
+import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.network.EventAttendeeDto
+import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.PersonDto
+import com.timeleaf.data.network.TaskDto
+import com.timeleaf.data.network.TimeLeafApi
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** Exercises API -> authorized projection -> persisted snapshot -> toggle/model, without Room. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class)
+class MonthWidgetSyncTest {
+    private lateinit var context: Context
+    private lateinit var api: TimeLeafApi
+    private val gson = Gson()
+    private val widgetId = 42
+    private val day = LocalDate.now().withDayOfMonth(17)
+    private val month = day.withDayOfMonth(1)
+    private val zone = ZoneId.systemDefault()
+    private val people = listOf(PersonDto("self", "account", "Alex", true), PersonDto("child", null, "Emma", true))
+
+    private fun event(id: String, visibility: String = "full", calendar: String = "chosen"): EventDto =
+        gson.fromJson("""{"id":"$id","calendar_id":"$calendar","created_by":"self","title":"Secret $id",
+            "start_at":"${day.atTime(10, 0).atZone(zone).toInstant()}",
+            "end_at":"${day.atTime(11, 0).atZone(zone).toInstant()}",
+            "status":"confirmed","visibility":"$visibility","participants_visible":false,
+            "created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}""", EventDto::class.java)
+
+    private fun task(id: String, assignee: String? = null, calendar: String = "other"): TaskDto =
+        gson.fromJson("""{"id":"$id","calendar_id":"$calendar","created_by":"self","title":"Task $id",
+            "assigned_to":${assignee?.let { "\"$it\"" } ?: "null"},"due_date":"$day","status":"open",
+            "priority":"medium","created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}""", TaskDto::class.java)
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        mockkObject(SessionStore)
+        every { SessionStore.hasSession(any()) } returns true
+        every { SessionStore.userId(any()) } returns "account"
+        every { SessionStore.serverBaseUrl(any(), any()) } returns "https://example.invalid/"
+        MonthWidgetPrefs.clear(context, widgetId)
+        MonthWidgetStore.clearAll(context)
+        MonthWidgetPrefs.setSelection(context, widgetId, 0, day.toEpochDay())
+        api = mockk()
+        val deps = mockk<WidgetEntryPoint>()
+        mockkStatic("com.timeleaf.ui.widgets.WidgetEntryPointKt")
+        every { any<Context>().widgetDeps() } returns deps
+        every { deps.api() } returns api
+        coEvery { api.getPeople() } returns ApiResponse(people, null)
+        val calendars = listOf("chosen", "other").map { id ->
+            gson.fromJson("""{"id":"$id","owner_id":"self","name":"$id","color":"#368F6A"}""", CalendarDto::class.java)
+        }
+        coEvery { api.getCalendars() } returns ApiResponse(calendars, null)
+        coEvery { api.getTasks() } returns ApiResponse(emptyList(), null)
+    }
+
+    @After
+    fun tearDown() {
+        unmockkObject(SessionStore)
+        unmockkStatic("com.timeleaf.ui.widgets.WidgetEntryPointKt")
+    }
+
+    private fun snapshot() = checkNotNull(MonthWidgetStore.read(context, widgetId, month))
+    private suspend fun model() = MonthWidgetDataSource.getModel(context, widgetId)
+
+    @Test
+    fun `people query uses Person ids and keeps attendance proof with redacted rosters`() = runBlocking {
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("self", "child"))
+        val busy = event("busy", "busy")
+        val title = event("title", "title")
+        val hiddenRoster = event("hidden-roster")
+        val override = event("override").copy(parent_event_id = "parent")
+        val redactedOverride = event("redacted-override", "title").copy(parent_event_id = "parent")
+        // The backend query counts non-declined parent attendance, not created_by/owner_id.
+        // Creator-only, owned-calendar-only and unrelated events are absent from this API;
+        // the widget must not query owned calendars to add them back.
+        coEvery { api.getPeopleEvents(any(), any(), any(), any()) } returns
+            ApiResponse(listOf(busy, title, hiddenRoster, override, override, redactedOverride), null)
+        coEvery { api.getEventAttendees("title") } returns ApiResponse(emptyList(), null)
+        coEvery { api.getEventAttendees("hidden-roster") } returns ApiResponse(emptyList(), null)
+        coEvery { api.getEventAttendees("redacted-override") } returns ApiResponse(emptyList(), null)
+        coEvery { api.getEventAttendees("override") } returns
+            ApiResponse(listOf(EventAttendeeDto("a", "parent", "child", "pending")), null)
+        coEvery { api.getTasks() } returns ApiResponse(listOf(task("assigned", "child"), task("creator-only"),
+            task("unrelated", "stranger"), task("account-id", "account"), task("owned-only", calendar = "chosen")), null)
+
+        assertTrue(MonthWidgetStore.sync(context, widgetId))
+        assertEquals(setOf("busy", "title", "hidden-roster", "override", "redacted-override", "assigned"),
+            snapshot().entries.map { it.id }.toSet())
+        val busyEntry = snapshot().entries.single { it.id == "busy" }
+        assertEquals("Belegt", busyEntry.title)
+        assertTrue(busyEntry.busy)
+        assertNull(busyEntry.color)
+        assertEquals("", busyEntry.people)
+        assertFalse(busyEntry.pending)
+        assertEquals("Emma (Offen)", snapshot().entries.single { it.id == "override" }.people)
+        assertEquals("", snapshot().entries.single { it.id == "redacted-override" }.people)
+        val gridStart = month.minusDays((month.dayOfWeek.value - 1).toLong())
+        coVerify(exactly = 1) { api.getPeopleEvents("self,child", gridStart.atStartOfDay(zone).toInstant().toString(),
+            gridStart.plusDays(42).atStartOfDay(zone).toInstant().toString(), "any") }
+        coVerify(exactly = 0) { api.getEvents(any(), any(), any()) }
+        coVerify(exactly = 0) { api.getEventAttendees("busy") }
+        coVerify(exactly = 1) { api.getEventAttendees("override") }
+        coVerify(exactly = 0) { api.getEventAttendees("parent") }
+        assertEquals(5, model().selectedEvents.size)
+    }
+
+    @Test
+    fun `calendar only includes unrelated and unassigned entries but respects event visibility`() = runBlocking {
+        MonthWidgetPrefs.setPeople(context, widgetId, emptySet(), setOf("chosen"))
+        val full = event("creator-only")
+        coEvery { api.getEvents("chosen", any(), any()) } returns ApiResponse(listOf(full, full,
+            event("unrelated"), event("busy", "busy"), event("title", "title"), event("hidden", "none"),
+            event("unknown", "unknown"), event("cancelled").copy(status = "cancelled"),
+            event("deleted").copy(deleted_at = "2026-01-01T00:00:00Z")), null)
+        coEvery { api.getTasks() } returns ApiResponse(listOf(task("unassigned", calendar = "chosen"),
+            task("unrelated-assignment", "stranger", "chosen"), task("not-chosen", "self"),
+            task("done", calendar = "chosen").copy(status = "done"),
+            task("undated", calendar = "chosen").copy(due_date = null)), null)
+
+        assertTrue(MonthWidgetStore.sync(context, widgetId))
+        assertEquals(setOf("creator-only", "unrelated", "busy", "title", "unassigned", "unrelated-assignment"),
+            snapshot().entries.map { it.id }.toSet())
+        assertEquals("Belegt", snapshot().entries.single { it.id == "busy" }.title)
+        assertNull(snapshot().entries.single { it.id == "busy" }.color)
+        assertNull(snapshot().entries.single { it.id == "title" }.color)
+        assertEquals(listOf("chosen"), snapshot().selectedCalendars)
+        assertTrue(snapshot().selectedPeople.isEmpty())
+        coVerify(exactly = 0) { api.getPeopleEvents(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { api.getEventAttendees(any()) }
+        coVerify(exactly = 0) { api.getEvents("other", any(), any()) }
+        assertEquals(4, model().selectedEvents.size)
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        assertEquals(6, model().selectedEvents.size)
+    }
+
+    @Test
+    fun `combined selection is a union and duplicates use authorized details independently of task toggle`() = runBlocking {
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"), setOf("chosen"))
+        val duplicate = event("duplicate")
+        coEvery { api.getPeopleEvents(any(), any(), any(), any()) } returns ApiResponse(listOf(
+            duplicate.copy(visibility = "busy"), event("person-only", "busy", "other")), null)
+        coEvery { api.getEvents("chosen", any(), any()) } returns ApiResponse(listOf(
+            duplicate, duplicate, event("calendar-only-creator"), event("unrelated-calendar")), null)
+        val both = task("both", "child", "chosen")
+        coEvery { api.getTasks() } returns ApiResponse(listOf(both, both, task("person-task", "child"),
+            task("unassigned-calendar-task", calendar = "chosen"), task("unrelated-calendar-task", "stranger", "chosen"),
+            task("creator-only"), task("outside", "stranger"), task("account-not-person", "account")), null)
+
+        assertTrue(MonthWidgetStore.sync(context, widgetId))
+        val stored = snapshot()
+        assertEquals(8, stored.entries.size)
+        assertEquals(setOf("both", "person-task", "unassigned-calendar-task", "unrelated-calendar-task"),
+            stored.entries.filter { it.task }.map { it.id }.toSet())
+        val merged = stored.entries.single { it.id == "duplicate" }
+        assertEquals("Secret duplicate", merged.title)
+        assertFalse(merged.busy)
+        assertEquals("#368F6A", merged.color)
+        val before = model()
+        assertEquals(4, before.selectedEvents.size)
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        val shown = model()
+        assertEquals(8, shown.selectedEvents.size)
+        assertEquals(before.selectedEvents, shown.selectedEvents.filterNot { it.isTask })
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        assertEquals(before, model())
+        assertEquals(stored, snapshot())
+        coVerify(exactly = 1) { api.getPeopleEvents("child", any(), any(), "any") }
+        coVerify(exactly = 1) { api.getEvents("chosen", any(), any()) }
+        coVerify(exactly = 1) { api.getCalendars() }
+        coVerify(exactly = 1) { api.getTasks() }
+        coVerify(exactly = 0) { api.getEventAttendees(any()) }
+    }
+
+    @Test
+    fun `unversioned and obsolete projections are not rendered offline or after toggling`() = runBlocking {
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"))
+        val old = MonthWidgetSnapshot(MonthWidgetStore.owner(context)!!, month.toString(), zone.id,
+            listOf("child"), listOf(MonthWidgetPerson("child", "Emma")), listOf(
+                MonthWidgetEntry("old-creator-only", "Must disappear", event("old").start_at,
+                    event("old").end_at, false, null, false, "", false)), 1L)
+        val preferences = context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+        for (version in listOf<Int?>(null, MONTH_WIDGET_PROJECTION_VERSION - 1, MONTH_WIDGET_PROJECTION_VERSION + 1)) {
+            val json = gson.toJsonTree(old).asJsonObject
+            if (version == null) json.remove("projectionVersion") else json.addProperty("projectionVersion", version)
+            preferences.edit().putString("snapshot_$widgetId", json.toString()).commit()
+            assertNull(MonthWidgetStore.read(context, widgetId, month))
+            assertTrue(model().selectedEvents.isEmpty())
+            MonthWidgetPrefs.toggleTasks(context, widgetId)
+            assertTrue(model().selectedEvents.isEmpty())
+        }
+        coEvery { api.getPeople() } throws java.io.IOException("offline")
+        try {
+            MonthWidgetStore.sync(context, widgetId)
+            fail("Offline sync must fail")
+        } catch (_: java.io.IOException) {
+            assertNull(model().snapshot)
+        }
+        coEvery { api.getPeople() } returns ApiResponse(people, null)
+        coEvery { api.getPeopleEvents(any(), any(), any(), any()) } returns ApiResponse(emptyList(), null)
+        assertTrue(MonthWidgetStore.sync(context, widgetId))
+        assertEquals(MONTH_WIDGET_PROJECTION_VERSION, snapshot().projectionVersion)
+        assertTrue(snapshot().entries.isEmpty())
+    }
+}

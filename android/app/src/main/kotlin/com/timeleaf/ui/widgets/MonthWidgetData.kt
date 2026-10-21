@@ -27,6 +27,8 @@ import java.time.ZoneId
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.flow.first
 
+internal const val MONTH_WIDGET_PROJECTION_VERSION = 1
+
 internal data class MonthWidgetPerson(val id: String, val name: String, val userId: String? = null)
 
 internal data class MonthWidgetEntry(
@@ -54,6 +56,8 @@ internal data class MonthWidgetSnapshot(
     // Nullable: snapshots persisted by older versions lack these fields.
     val selectedCalendars: List<String>? = emptyList(),
     val calendarNames: List<String>? = emptyList(),
+    // Gson gives absent primitive fields 0: never render unversioned, broader projections.
+    val projectionVersion: Int = MONTH_WIDGET_PROJECTION_VERSION,
 )
 
 internal object MonthWidgetStore {
@@ -73,7 +77,8 @@ internal object MonthWidgetStore {
         val snapshot = gson.fromJson(preferences(context).getString("snapshot_$widgetId", null), MonthWidgetSnapshot::class.java)
             ?: return null
         snapshot.takeIf {
-            it.owner == owner(context) && it.month == month.toString() &&
+            it.projectionVersion == MONTH_WIDGET_PROJECTION_VERSION &&
+                it.owner == owner(context) && it.month == month.toString() &&
                 ZoneId.of(it.zone).rules == zone.rules &&
                 it.selectedPeople.toSet() == MonthWidgetPrefs.getPeople(context, widgetId) &&
                 it.selectedCalendars.orEmpty().toSet() == MonthWidgetPrefs.getCalendars(context, widgetId)
@@ -103,32 +108,37 @@ internal object MonthWidgetStore {
             ?: people.filter { it.user_id == SessionStore.userId(context) }.map { it.id }.toSet()
         val selected = people.filter { it.id in requested }
         val gridStart = month.minusDays((month.dayOfWeek.value - 1).toLong())
+        // /events/people is an attendance query: candidateEventsForPeople counts non-declined
+        // event_attendees on COALESCE(parent_event_id, id), not creators/calendar owners.
+        // Its authorized result proves attendance even for busy/title or hidden rosters.
+        // Do not intersect with /attendees: that endpoint may legitimately omit participants.
+        // Never substitute an owned-calendar query for this people selection.
         val events = if (selected.isEmpty()) emptyList() else api.getPeopleEvents(
             selected.joinToString(",") { it.id },
             gridStart.atStartOfDay(zone).toInstant().toString(),
             gridStart.plusDays(42).atStartOfDay(zone).toInstant().toString(),
             "any",
         ).requireData()
-        val calendars = if (events.any { it.visibility == "full" }) {
-            api.getCalendars().requireData().associate { it.id to it.color }
-        } else emptyMap()
+        val requestedCalendars = MonthWidgetPrefs.getCalendars(context, widgetId)
+        val allCalendars = if (requestedCalendars.isNotEmpty() || events.any { it.visibility == "full" })
+            api.getCalendars().requireData().filter { it.deleted_at == null } else emptyList()
+        val calendars = allCalendars.associate { it.id to it.color }
         val attendees = mutableMapOf<String, List<EventAttendeeDto>>()
-        for (event in events.filter { it.visibility == "full" || it.visibility == "title" }.distinctBy { it.id }) {
+        for (event in events.filter { it.visibility == "full" || it.visibility == "title" }
+            .distinctBy { it.id }) {
+            // Optional display metadata only; this API enforces roster visibility itself.
+            // Authorize via the returned event; the server resolves its parent attendance.
+            // Keep results per event: sibling overrides may have different roster permissions.
             attendees[event.id] = api.getEventAttendees(event.id).requireData()
         }
-        val personEntries = projectMonthWidgetEntries(events, selected, attendees, calendars)
-        val requestedCalendars = MonthWidgetPrefs.getCalendars(context, widgetId)
-        val allCalendars = if (requestedCalendars.isEmpty()) emptyList() else api.getCalendars().requireData()
-        val chosenCalendars = allCalendars.filter { it.id in requestedCalendars && it.deleted_at == null }
-        val calendarEntries = chosenCalendars.flatMap { calendar ->
+        val chosenCalendars = allCalendars.filter { it.id in requestedCalendars }
+        val calendarEvents = chosenCalendars.flatMap { calendar ->
             api.getEvents(calendar.id, gridStart.atStartOfDay(zone).toInstant().toString(),
                 gridStart.plusDays(42).atStartOfDay(zone).toInstant().toString()).requireData()
-                .filter { it.deleted_at == null && it.status != "cancelled" }
-                .map { MonthWidgetEntry(it.id, it.title, Instant.parse(it.start_at).toString(), Instant.parse(it.end_at).toString(),
-                    it.all_day, calendar.color, false, "", false, it.pinned) }
         }
-        val seen = personEntries.mapTo(mutableSetOf()) { it.id to it.start }
-        val entries = personEntries + calendarEntries.filter { seen.add(it.id to it.start) }
+        // Union, not intersection. Both endpoints return per-event authorized projections;
+        // calendar membership must never upgrade a busy event to a title/details entry.
+        val entries = projectMonthWidgetEntries(events + calendarEvents, selected, attendees, calendars)
         // Read the authorized API projection, not Room's potentially stale membership cache.
         // Cache tasks even while hidden so toggling never needs a network request.
         val taskEntries = if (selected.isEmpty() && chosenCalendars.isEmpty()) emptyList() else
@@ -179,7 +189,12 @@ internal fun projectMonthWidgetEntries(
     calendarColors: Map<String, String>,
 ): List<MonthWidgetEntry> = events.asSequence()
     .filter { it.visibility in setOf("busy", "title", "full") && it.deleted_at == null && it.status != "cancelled" }
-    .distinctBy { it.id to it.start_at }
+    // A people-side busy placeholder must not suppress authorized calendar details.
+    // Only compare already-authorized API projections, never infer access from the calendar.
+    .groupBy { it.id to Instant.parse(it.start_at) }
+    .values.map { projections ->
+        projections.maxBy { when (it.visibility) { "full" -> 2; "title" -> 1; else -> 0 } }
+    }
     .map { event ->
         val busy = event.visibility == "busy"
         val visibleAttendees = if (busy) emptyList() else attendees[event.id].orEmpty()
