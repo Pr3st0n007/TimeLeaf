@@ -319,8 +319,9 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     android.text.format.DateFormat.getTimeFormat(context).format(it.syncedAt))
             } ?: "")
 
-            val hasSpans = model.occurrences.any { !it.isTask && eventSpansDays(it.start, it.end, it.calendarZone(model.zone)) }
-            val layout = WidgetGridLayout.forHeight(height, fontScale, hasSpans, model.monthDensity)
+            val weekSpans = model.dayCells.chunked(7).map { week -> weekSpans(model, week.first().date) }
+            val neededLanes = weekSpans.maxOf { spans -> spans.maxOfOrNull { it.lane + 1 } ?: 0 }
+            val layout = WidgetGridLayout.forHeight(height, fontScale, neededLanes, model.monthDensity)
             views.setViewVisibility(R.id.widget_month_sync, if (layout.showSync) android.view.View.VISIBLE else android.view.View.GONE)
             val density = context.resources.displayMetrics.density
             val horizontalPadding = (10 * density).toInt()
@@ -335,11 +336,20 @@ class MonthCalendarWidget : AppWidgetProvider() {
 
             applyWeekdayHeader(views)
             bindHeaderActions(context, views, appWidgetId, model.selectedDate)
-            renderGrid(context, views, appWidgetId, model, layout)
+            renderGrid(context, views, appWidgetId, model, layout, weekSpans)
             renderEvents(context, views, appWidgetId, model)
 
             return views
         }
+
+        /** Multi-day bars (never tasks) laid out in lanes for the week starting at [weekStart]. */
+        private fun weekSpans(model: MonthWidgetModel, weekStart: LocalDate): List<CalendarEventSpan<WidgetOccurrence>> =
+            layoutCalendarSpans(
+                model.occurrences.filter { !it.isTask && eventSpansDays(it.start, it.end, it.calendarZone(model.zone)) },
+                weekStart, 7, model.zone, WidgetOccurrence::start, WidgetOccurrence::end,
+                WidgetOccurrence::pinned,
+                allDay = { it.allDay && !it.isTask },
+            )
 
         /** "12 events · 3 tasks" for the displayed month, or an empty string before the first sync. */
         private fun monthSummary(context: Context, model: MonthWidgetModel): String {
@@ -437,17 +447,19 @@ class MonthCalendarWidget : AppWidgetProvider() {
          * updateAppWidget call, so they are atomically consistent. A collection refreshes through a
          * separate async channel and could display a different selection generation than the label.
          */
-        private fun renderGrid(context: Context, views: RemoteViews, appWidgetId: Int, model: MonthWidgetModel, layout: WidgetGridLayout) {
+        private fun renderGrid(
+            context: Context,
+            views: RemoteViews,
+            appWidgetId: Int,
+            model: MonthWidgetModel,
+            layout: WidgetGridLayout,
+            weekSpans: List<List<CalendarEventSpan<WidgetOccurrence>>>,
+        ) {
             val dateFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault())
             views.removeAllViews(R.id.widget_month_grid)
             model.dayCells.chunked(7).forEachIndexed { weekIndex, week ->
                 val row = RemoteViews(context.packageName, R.layout.widget_month_week_row)
-                val spans = layoutCalendarSpans(
-                    model.occurrences.filter { !it.isTask && eventSpansDays(it.start, it.end, it.calendarZone(model.zone)) },
-                    week.first().date, 7, model.zone, WidgetOccurrence::start, WidgetOccurrence::end,
-                    WidgetOccurrence::pinned,
-                    allDay = { it.allDay && !it.isTask },
-                )
+                val spans = weekSpans[weekIndex]
                 val laneCount = minOf(spans.maxOfOrNull { it.lane + 1 } ?: 0, layout.maxLanes)
                 if (laneCount > 0) {
                     row.setViewVisibility(R.id.widget_week_spans, android.view.View.VISIBLE)
@@ -670,7 +682,9 @@ class MonthCalendarWidget : AppWidgetProvider() {
 /**
  * Size-dependent layout for the month grid. Every value is in dp (or sp for text) and is derived
  * so that a week row can always hold its cells: a date row needs [numberDp] (+ [dotGap] + 5dp of
- * dots when no multi-day bars share the week) and each bar lane needs [lanePitch].
+ * dots when no multi-day bars share the week) and each bar lane needs [lanePitch]. Rows are sized
+ * for the lanes this month actually uses, so surplus widget height flows to the agenda list
+ * instead of stretching the grid.
  */
 internal data class WidgetGridLayout(
     val numberDp: Float,
@@ -688,13 +702,15 @@ internal data class WidgetGridLayout(
     companion object {
         const val DOT_DP = 5f
         private const val LANE_CAP = 3
+        private const val MAX_ROW_SLACK_DP = 8f
 
-        fun forHeight(height: Int, fontScale: Float, hasSpans: Boolean, density: MonthDensity): WidgetGridLayout {
+        /** @param neededLanes the largest number of multi-day lanes any week of the month requires. */
+        fun forHeight(height: Int, fontScale: Float, neededLanes: Int, density: MonthDensity): WidgetGridLayout {
             val compact = height < 380
             val legacy = Build.VERSION.SDK_INT < 31
             // Larger numbers only when the grid is tall and no multi-day bars compete for row height,
             // so every week of a month shares one cell size.
-            val spacious = height >= 480 && !hasSpans && !legacy
+            val spacious = height >= 480 && neededLanes == 0 && !legacy
             val numberDp = if (spacious) 20f else 18f
             val numberSp = if (spacious) 12f else 11f
             val dotGap = when {
@@ -712,10 +728,11 @@ internal data class WidgetGridLayout(
             val stacked = numberDp + dotGap + DOT_DP
             val pitch = kotlin.math.ceil(density.widgetSpanMetrics().pitch(fontScale) * 2) / 2
             val gridBudget = if (legacy) 144f else (height - fixedChrome - 56f).coerceAtLeast(stacked * 6)
-            val maxLanes = if (!hasSpans) 0
-                else ((gridBudget / 6 - numberDp) / pitch).toInt().coerceIn(0, LANE_CAP)
-            val weekHeight = maxOf(stacked, numberDp + maxLanes * pitch)
-            val gridHeight = if (legacy) 144f else weekHeight * 6
+            val maxLanes = ((gridBudget / 6 - numberDp) / pitch).toInt().coerceIn(0, minOf(neededLanes, LANE_CAP))
+            val baseWeek = maxOf(stacked, numberDp + maxLanes * pitch)
+            // A little breathing room on tall widgets, but never more than the list would miss.
+            val slack = kotlin.math.floor(gridBudget / 6 - baseWeek).coerceIn(0f, MAX_ROW_SLACK_DP)
+            val gridHeight = if (legacy) 144f else (baseWeek + slack) * 6
             return WidgetGridLayout(
                 numberDp = numberDp,
                 numberSp = numberSp,

@@ -232,6 +232,16 @@ class MonthWidgetRenderingTest {
         val root = render(480, "month-spanning-events")
         val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
         assertTrue((0 until grid.childCount).any { grid.getChildAt(it).findViewById<View>(R.id.widget_week_spans).visibility == View.VISIBLE })
+        // A single bar lane must not reserve room for three: tall widgets give the surplus to the list.
+        val tall = render(680, "month-spanning-tall")
+        val tallGrid = tall.findViewById<LinearLayout>(R.id.widget_month_grid)
+        val pitch = kotlin.math.ceil(MonthDensity.STANDARD.widgetSpanMetrics().pitch(1f) * 2) / 2
+        assertTrue("Week rows stay tight around one lane", tallGrid.height <= 6 * (18 + pitch + 8))
+        val spanWeek = (0 until tallGrid.childCount).map { tallGrid.getChildAt(it) }
+            .first { it.findViewById<View>(R.id.widget_week_spans).visibility == View.VISIBLE }
+        assertTrue("Bars sit directly under their dates", spanWeek.findViewById<View>(R.id.widget_week_spans).top -
+            spanWeek.findViewById<View>(R.id.widget_week_row).findViewById<View>(R.id.widget_day_number).bottom <= 8)
+        assertTrue(tall.findViewById<ListView>(R.id.widget_month_events).height >= 300)
         assertEquals(1, model().selectedEvents.count { it.id == "trip" })
         assertTrue(model().dayCells.first { it.date == day }.hasMore)
         assertTrue(root.findViewById<ListView>(R.id.widget_month_events).height >= 56)
