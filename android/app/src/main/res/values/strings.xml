@@ -1,83 +1,250 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TimeLeaf</string>
-    <string name="calendar_filters_hide">Auswahl für Personen, Aufgaben und Kalender ausblenden</string>
-    <string name="calendar_filters_show">Auswahl für Personen, Aufgaben und Kalender einblenden</string>
-    <string name="calendar_filters_expanded">Auswahl eingeblendet</string>
-    <string name="calendar_filters_collapsed">Auswahl ausgeblendet</string>
-    <string name="calendar_filters_summary">Personen: %1$d · Kalender: %2$d verborgen · Aufgaben: %3$s</string>
-    <string name="calendar_filters_people">Personen</string>
-    <string name="calendar_filters_calendars">Kalender</string>
-    <string name="calendar_filters_tasks">Aufgaben</string>
-    <string name="calendar_filter_enabled">an</string>
-    <string name="calendar_filter_disabled">aus</string>
-    <string name="calendar_filters_clear_people">Personenauswahl zurücksetzen</string>
-    <string name="tasks_assignee_no_people">Keine Personen für diesen Kalender verfügbar</string>
-    <string name="reminder_settings_title">Kalender-Erinnerungen</string>
-    <string name="reminder_default_enabled">Standard-Erinnerung aktivieren</string>
-    <string name="reminder_personal_enabled">Erinnerungen für mich aktivieren</string>
-    <string name="reminder_days_before">Tage vorher</string>
-    <string name="reminder_time">Uhrzeit für ganztägige Termine (HH:mm)</string>
-    <string name="reminder_repeat">Bis zur Bestätigung wiederholen</string>
-    <string name="reminder_once">Nur einmal</string>
-    <string name="reminder_hourly">Jede Stunde</string>
-    <string name="reminder_daily">Jeden Tag</string>
-    <string name="reminder_weekly">Jede Woche</string>
-    <string name="reminder_until_confirmed">Auch nach dem Anlass weiter erinnern, bis du bestätigst.</string>
-    <string name="reminder_event_mode">Meine Kalender-Erinnerung</string>
-    <string name="reminder_inherit">Kalenderstandard</string>
-    <string name="reminder_off">Keine Erinnerung</string>
-    <string name="reminder_custom">Eigene Erinnerung</string>
-    <string name="reminder_error">Erinnerungen konnten nicht geladen oder gespeichert werden. Bitte erneut versuchen.</string>
-    <string name="reminder_save">Speichern</string>
-    <string name="reminder_confirm">Bestätigen</string>
-    <string name="reminder_confirmed">Bestätigt</string>
-    <string name="reminder_snooze">Später erinnern</string>
-    <string name="reminder_in_hour">In einer Stunde</string>
-    <string name="reminder_in_day">In einem Tag</string>
-    <string name="reminder_in_week">In einer Woche</string>
-    <string name="reminder_next">Nächste Erinnerung: %1$s</string>
-    <string name="reminder_open_event">Termin öffnen</string>
-    <string name="reminder_notifications">Benachrichtigungen</string>
-    <string name="reminder_refresh">Aktualisieren</string>
-    <string name="reminder_read_all">Alle gelesen</string>
-    <string name="reminder_empty">Keine Benachrichtigungen</string>
-    <string name="month_calendar_widget_description">Monthly calendar with event dots</string>
-    <string name="widget_today">Heute</string>
-    <string name="widget_previous_month">Vorheriger Monat</string>
-    <string name="widget_next_month">Nächster Monat</string>
-    <string name="widget_add_event">Termin erstellen</string>
-    <string name="widget_tasks_hidden">Aufgaben ausgeblendet. Aufgaben anzeigen</string>
-    <string name="widget_tasks_shown">Aufgaben sichtbar. Aufgaben ausblenden</string>
-    <string name="widget_task_due">Aufgabe</string>
-    <string name="widget_choose_people">Personen auswählen</string>
-    <string name="widget_all_tasks">Alle Aufgaben</string>
-    <string name="widget_people_title">Personen für dieses Widget</string>
-    <string name="widget_calendars_title">Kalender</string>
-    <string name="widget_content_title">Inhalt</string>
-    <string name="widget_content_events">Nur Termine</string>
-    <string name="widget_content_tasks">Nur Aufgaben</string>
-    <string name="widget_content_both">Beides</string>
-    <string name="widget_configuration_title">Monatswidget</string>
-    <string name="widget_configure_content">Widget konfigurieren: %1$s, %2$s</string>
-    <string name="widget_month_no_tasks">Keine Aufgaben an diesem Tag</string>
-    <string name="widget_month_no_items">Keine Termine oder Aufgaben an diesem Tag</string>
-    <string name="widget_task_label">Aufgabe</string>
-    <string name="widget_people_save">Übernehmen</string>
-    <string name="widget_people_retry">Erneut versuchen</string>
-    <string name="widget_people_error">Personen konnten nicht geladen werden.</string>
-    <string name="widget_sign_in">Bitte in TimeLeaf anmelden</string>
-    <string name="widget_sync_pending">Noch nicht synchronisiert</string>
-    <string name="widget_sync_time">Stand: %1$s</string>
-    <string name="agenda_widget_description">Upcoming events list</string>
+
+    <!-- Common -->
+    <string name="common_error_generic">Something went wrong</string>
+    <string name="common_unknown_error">Unknown error</string>
+    <string name="common_back">Back</string>
+    <string name="common_close">Close</string>
+
+    <!-- Navigation -->
+    <string name="nav_calendar">Calendar</string>
+    <string name="nav_tasks">Tasks</string>
+    <string name="nav_notes">Notes</string>
+    <string name="nav_inbox">Inbox</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_notifications">Notifications</string>
+    <string name="nav_profile">Profile</string>
+
+    <!-- Splash -->
+    <string name="splash_checking_session">Checking your session…</string>
+    <string name="splash_session_expired">Your session has expired. Please sign in again.</string>
+    <string name="splash_server_error">Server error %1$d. Please sign in again.</string>
+    <string name="splash_backend_unreachable">The server cannot be reached. Check your connection and the server address.</string>
+    <string name="splash_unexpected_error">Unexpected error: %1$s</string>
+
+    <!-- Login -->
+    <string name="login_title">Sign in</string>
+    <string name="login_in_progress">Signing in…</string>
+    <string name="login_username">Username or email</string>
+    <string name="login_password">Password</string>
+    <string name="login_show_password">Show password</string>
+    <string name="login_hide_password">Hide password</string>
+    <string name="login_create_account">Create account</string>
+    <string name="login_registration_closed">Sign-up is disabled on this server. Ask an administrator for an account.</string>
+    <string name="login_change_server">Change server</string>
+    <string name="login_current_server">Current: %1$s</string>
+    <string name="login_server_url">Server URL</string>
+    <string name="login_server_not_configured">Not configured</string>
+    <string name="login_server_url_example">Example: http://timeleaf.home.local:3000</string>
+    <string name="login_invalid_url">Invalid server URL.</string>
+    <string name="login_missing_credentials">Please enter your username or email and your password.</string>
+    <string name="login_failed">Sign-in failed</string>
+    <string name="login_unexpected_error">Unexpected error while signing in</string>
+    <string name="login_backend_unreachable">Server not reachable: %1$s</string>
+    <string name="login_error_bad_request">The sign-in data has an invalid format.</string>
+    <string name="login_error_invalid_credentials">Username or password is incorrect.</string>
+    <string name="login_error_rate_limited_minutes">Too many sign-in attempts. Please try again in %1$d minute(s).</string>
+    <string name="login_error_rate_limited">Too many sign-in attempts. Please try again later.</string>
+    <string name="login_error_server">Server error %1$d at %2$s</string>
+    <string name="login_error_http">Sign-in failed (HTTP %1$d).</string>
+    <string name="login_setup_required_title">This server needs to be set up</string>
+    <string name="login_setup_required_body">No account exists yet. Create the first administrator account to get started.</string>
+    <string name="login_setup_required_action">Set up server</string>
+
+    <!-- First-run setup -->
+    <string name="setup_title">Server setup</string>
+    <string name="setup_headline">Welcome to TimeLeaf</string>
+    <string name="setup_intro">Create the first administrator account. You can invite more people or open sign-up afterwards.</string>
+    <string name="setup_server">Server: %1$s</string>
+    <string name="setup_section_admin">Administrator account</string>
+    <string name="setup_section_calendar">Your first calendar</string>
+    <string name="setup_section_access">Access</string>
+    <string name="setup_username_rules">3–40 characters: letters, numbers, dot, underscore or hyphen</string>
+    <string name="setup_password_rules">8–128 characters</string>
+    <string name="setup_calendar_color_hint">Pick a color for your personal calendar. You can change it later.</string>
+    <string name="setup_submit">Create account and start</string>
+    <string name="setup_in_progress">Setting up…</string>
+    <string name="setup_failed">Setup failed. Please try again.</string>
+    <string name="setup_already_done">This server is already set up. Please sign in.</string>
+
+    <!-- Register screen -->
+    <string name="register_title">Create account</string>
+    <string name="register_subtitle">Share your calendar with the people who matter.</string>
+    <string name="register_label_display_name">Display name</string>
+    <string name="register_label_username">Username</string>
+    <string name="register_label_email_optional">Email (optional)</string>
+    <string name="register_label_password">Password (min. 8 characters)</string>
+    <string name="register_confirm_password">Confirm password</string>
+    <string name="register_button">Create account</string>
+    <string name="register_have_account">Already have an account? Sign in</string>
+    <string name="register_link">Don\'t have an account? Create one</string>
+    <string name="register_error_username_required">Please choose a username.</string>
+    <string name="register_error_username_invalid">Username must be 3-40 chars and use only letters, numbers, dot, underscore or hyphen.</string>
+    <string name="register_error_username_taken">That username is already registered.</string>
+    <string name="register_error_email_invalid">Please enter a valid email address.</string>
+    <string name="register_error_password_required">Please choose a password.</string>
+    <string name="register_error_password_too_short">Password must be at least 8 characters.</string>
+    <string name="register_error_password_invalid">Password does not meet the requirements.</string>
+    <string name="register_error_password_mismatch">Passwords do not match.</string>
+    <string name="register_error_display_name_required">Please enter a display name.</string>
+    <string name="register_error_display_name_invalid">Display name is not valid.</string>
+    <string name="register_error_validation_generic">Some fields are invalid. Please review and try again.</string>
+    <string name="register_error_network">Network error. Please check your connection.</string>
+    <string name="register_error_server">Server error. Please try again later.</string>
+    <string name="register_error_disabled">Sign-up is disabled on this server. Ask an administrator for an account.</string>
+    <string name="register_error_generic">Something went wrong. Please try again.</string>
+
+    <!-- Settings -->
+    <string name="settings_unknown_user">Unknown user</string>
+    <string name="settings_section_account">Account</string>
+    <string name="settings_profile">Profile</string>
+    <string name="settings_profile_subtitle">Account, language, formats and security</string>
+    <string name="settings_people_groups">People and groups</string>
+    <string name="settings_people_groups_subtitle">Who you share calendars with</string>
+    <string name="settings_admin_subtitle">Users and sign-up policy</string>
+    <string name="settings_section_calendars">Calendars</string>
+    <string name="settings_manage_calendars">Manage calendars</string>
+    <string name="settings_manage_calendars_subtitle">Calendars, members and invitations</string>
+    <string name="settings_section_app">App</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_system">System default</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_month_density">Month event density</string>
+    <string name="settings_month_density_subtitle">%1$s · App and all month widgets</string>
+    <string name="settings_section_advanced">Advanced</string>
+    <string name="settings_sync_now">Sync now</string>
+    <string name="settings_sync_now_subtitle">Fetch latest changes from server</string>
+    <string name="settings_sync_started">Sync started</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_version_value">%1$s (build %2$d)</string>
+    <string name="settings_sign_out">Sign Out</string>
+    <string name="settings_sign_out_confirm">Are you sure you want to sign out?</string>
+
+    <!-- Administration -->
+    <string name="admin_title">Administration</string>
+    <string name="admin_refresh">Refresh</string>
+    <string name="admin_forbidden">You need administrator rights for this.</string>
+    <string name="admin_section_access">Access</string>
+    <string name="admin_allow_self_registration">Allow self sign-up</string>
+    <string name="admin_allow_self_registration_hint">When off, only administrators can create accounts.</string>
+    <string name="admin_self_registration_enabled">Self sign-up is now enabled.</string>
+    <string name="admin_self_registration_disabled">Self sign-up is now disabled.</string>
+    <plurals name="admin_users_header">
+        <item quantity="one">%1$d user</item>
+        <item quantity="other">%1$d users</item>
+    </plurals>
+    <string name="admin_no_users">No users found.</string>
+    <string name="admin_badge">Admin</string>
+    <string name="admin_you">(you)</string>
+    <string name="admin_create_user">Create user</string>
+    <string name="admin_create">Create</string>
+    <string name="admin_initial_password">Initial password</string>
+    <string name="admin_make_admin">Grant administrator rights</string>
+    <string name="admin_user_created">User %1$s was created.</string>
+    <string name="admin_reset_password_cd">Reset password for %1$s</string>
+    <string name="admin_reset_password_title">Reset password</string>
+    <string name="admin_reset_password_body">Set a new password for %1$s. Share it with them securely; they will stay signed in on other devices until they sign out.</string>
+    <string name="admin_new_password">New password</string>
+    <string name="admin_reset_password_action">Reset password</string>
+    <string name="admin_password_reset_done">Password for %1$s was reset.</string>
+    <string name="admin_delete_user_cd">Delete %1$s</string>
+    <string name="admin_delete_user_title">Delete user?</string>
+    <string name="admin_delete_user_body">%1$s (@%2$s) and their personal data will be permanently removed. Shared calendars stay with the remaining members.</string>
+    <string name="admin_user_deleted">User %1$s was deleted.</string>
+
+    <!-- Profile -->
+    <string name="profile_title">Profile</string>
+    <string name="profile_no_name">Profile</string>
+    <string name="profile_avatar_cd">Profile picture</string>
+    <string name="profile_change_avatar">Change profile picture</string>
+    <string name="profile_avatar_uploading">Uploading picture…</string>
+    <string name="profile_load_failed">Profile could not be loaded.</string>
+    <string name="profile_update_failed">Profile could not be saved.</string>
+    <string name="profile_updated">Profile saved.</string>
+    <string name="profile_reload">Reload</string>
+    <string name="profile_save">Save changes</string>
+    <string name="profile_section_language">Language</string>
+    <string name="profile_language">App language</string>
+    <string name="profile_language_hint">Applies to this device and is stored in your account for the web app.</string>
+    <string name="profile_language_system">Use device language</string>
+    <string name="profile_language_en">English</string>
+    <string name="profile_language_de">Deutsch</string>
+    <string name="profile_language_es">Español</string>
+    <string name="profile_section_account">Account</string>
+    <string name="profile_username">Username</string>
+    <string name="profile_email">Email</string>
+    <string name="profile_not_set">Not set</string>
+    <string name="profile_display_name">Display name</string>
+    <string name="profile_section_time">Time zone</string>
+    <string name="profile_use_device_timezone">Use device time zone</string>
+    <string name="profile_default_timezone">Default time zone</string>
+    <string name="profile_timezone_help">Used when the device time zone is not applied.</string>
+    <string name="profile_section_format">Formats</string>
+    <string name="profile_date_format">Date format</string>
+    <string name="profile_date_auto">Automatic (device)</string>
+    <string name="profile_date_iso">2026-10-21 (ISO)</string>
+    <string name="profile_date_eu_dot">21.10.2026</string>
+    <string name="profile_date_eu_slash">21/10/2026</string>
+    <string name="profile_date_us_slash">10/21/2026</string>
+    <string name="profile_date_long">October 21, 2026</string>
+    <string name="profile_time_format">Time format</string>
+    <string name="profile_time_auto">Automatic (device)</string>
+    <string name="profile_time_h24">24-hour (13:00)</string>
+    <string name="profile_time_h12">12-hour (1:00 PM)</string>
+    <string name="profile_preview">Preview: %1$s</string>
+    <string name="profile_week_start">Week starts on</string>
+    <string name="profile_weekstart_monday">Monday</string>
+    <string name="profile_weekstart_sunday">Sunday</string>
+    <string name="profile_weekstart_saturday">Saturday</string>
+    <string name="profile_value_auto">Automatic</string>
+    <string name="profile_section_default_calendars">Default calendars</string>
+    <string name="profile_default_event_calendar">New events go to</string>
+    <string name="profile_default_task_calendar">New tasks go to</string>
+    <string name="profile_default_memo_calendar">New notes go to</string>
+    <string name="profile_section_security">Security</string>
+    <string name="profile_section_push">Push notifications</string>
+
+    <!-- Biometric / device-credential app lock -->
+    <string name="biometric_setting_label">Protect app with biometrics</string>
+    <string name="biometric_setting_hint">Ask for fingerprint, face or PIN when the app opens</string>
+    <string name="biometric_unavailable_none_enrolled">Please set up a screen lock or fingerprint first.</string>
+    <string name="biometric_unavailable_unsupported">This device does not support secure unlock.</string>
+    <string name="biometric_lock_title">TimeLeaf is locked</string>
+    <string name="biometric_lock_subtitle">Unlock to continue</string>
+    <string name="biometric_unlock_button">Unlock</string>
+    <string name="biometric_prompt_title">Unlock TimeLeaf</string>
+    <string name="biometric_prompt_subtitle">Use your fingerprint, face or screen lock.</string>
+
+    <!-- Calendar screen -->
+    <string name="calendar_title">Calendar</string>
+    <string name="calendar_empty">No events</string>
+    <string name="calendar_show_tasks">Show tasks</string>
+    <string name="calendar_filters_hide">Hide people, task and calendar filters</string>
+    <string name="calendar_filters_show">Show people, task and calendar filters</string>
+    <string name="calendar_filters_expanded">Filters shown</string>
+    <string name="calendar_filters_collapsed">Filters hidden</string>
+    <string name="calendar_filters_summary">People: %1$d · Calendars: %2$d hidden · Tasks: %3$s</string>
+    <string name="calendar_filters_people">People</string>
+    <string name="calendar_filters_calendars">Calendars</string>
+    <string name="calendar_filters_tasks">Tasks</string>
+    <string name="calendar_filter_enabled">on</string>
+    <string name="calendar_filter_disabled">off</string>
+    <string name="calendar_filters_clear_people">Reset people selection</string>
 
     <!-- Tasks screen -->
     <string name="tasks_title">Tasks</string>
-    <string name="calendar_show_tasks">Aufgaben anzeigen</string>
+    <string name="tasks_empty">No tasks</string>
+    <string name="tasks_nav_back_to_calendar">← Calendar</string>
     <string name="tasks_search_placeholder">Search tasks</string>
     <string name="tasks_search_label">Search</string>
     <string name="tasks_clear_search">Clear search</string>
+    <string name="tasks_clear_filters">Clear filters</string>
     <string name="tasks_filter_label">Filter</string>
+    <string name="tasks_filter_calendar_all">All calendars</string>
     <string name="tasks_empty_with_filters">No tasks match your filters</string>
     <string name="tasks_empty_default">No tasks yet. Tap + to create one.</string>
     <string name="tasks_new">New task</string>
@@ -130,350 +297,7 @@
     <string name="tasks_save_error_update">Failed to update task</string>
     <string name="tasks_save_error_delete">Failed to delete task</string>
     <string name="tasks_due_prefix">Due: %1$s</string>
-
-    <!-- Register screen -->
-    <string name="register_title">Create account</string>
-    <string name="register_subtitle">Share your calendar with the people who matter.</string>
-    <string name="register_label_display_name">Display name</string>
-    <string name="register_label_username">Username</string>
-    <string name="register_label_email_optional">Email (optional)</string>
-    <string name="register_label_password">Password (min. 8 characters)</string>
-    <string name="register_button">Create account</string>
-    <string name="register_have_account">Already have an account? Sign in</string>
-    <string name="register_link">Don\'t have an account? Create one</string>
-
-    <!-- Validation / API errors -->
-    <string name="register_error_username_required">Please choose a username.</string>
-    <string name="register_error_username_invalid">Username must be 3-40 chars and use only letters, numbers, dot, underscore or hyphen.</string>
-    <string name="register_error_username_taken">That username is already registered.</string>
-    <string name="register_error_email_invalid">Please enter a valid email address.</string>
-    <string name="register_error_password_required">Please choose a password.</string>
-    <string name="register_error_password_too_short">Password must be at least 8 characters.</string>
-    <string name="register_error_password_invalid">Password does not meet the requirements.</string>
-    <string name="register_error_display_name_required">Please enter a display name.</string>
-    <string name="register_error_display_name_invalid">Display name is not valid.</string>
-    <string name="register_error_validation_generic">Some fields are invalid. Please review and try again.</string>
-    <string name="register_error_network">Network error. Please check your connection.</string>
-    <string name="register_error_server">Server error. Please try again later.</string>
-    <string name="register_error_generic">Something went wrong. Please try again.</string>
-
-    <!-- Calendars list -->
-    <string name="calendars_title">Kalender</string>
-    <string name="calendars_empty">Noch keine Kalender</string>
-    <string name="calendars_pending_invites">Ausstehende Einladungen</string>
-    <string name="calendars_pending_count">%1$d ausstehend</string>
-    <string name="calendars_manage_title">Kalender verwalten</string>
-    <string name="calendars_manage_subtitle">Erstelle neue Kalender oder bearbeite bestehende direkt in dieser Ansicht.</string>
-    <string name="calendars_list_title">Deine Kalender</string>
-    <string name="calendars_create_action">Kalender erstellen</string>
-    <string name="calendars_create_title">Neuen Kalender erstellen</string>
-    <string name="calendars_create_name_label">Name</string>
-    <string name="calendars_create_description_label">Beschreibung (optional)</string>
-    <string name="calendars_create_cancel">Abbrechen</string>
-    <string name="calendars_delete_action">Löschen</string>
-    <string name="calendars_delete_title">Kalender löschen?</string>
-    <string name="calendars_delete_message">„%1$s“ wird für alle Mitglieder entfernt.</string>
-    <string name="calendars_no_description">Keine Beschreibung</string>
-    <string name="calendars_label_default">Standard</string>
-    <string name="calendars_label_custom">Kalender</string>
-    <string name="calendars_label_invites">Einladungen</string>
-
-    <!-- Calendar detail -->
-    <string name="calendar_detail_members">Mitglieder</string>
-    <string name="calendar_detail_description_hint">Beschreibung hinzufügen</string>
-    <string name="calendar_detail_edit">Bearbeiten</string>
-    <string name="calendar_detail_invite">Einladen</string>
-    <string name="calendar_detail_leave">Kalender verlassen</string>
-    <string name="calendar_detail_delete">Kalender löschen</string>
-    <string name="calendar_detail_loading">Wird geladen…</string>
-
-    <!-- Member roles -->
-    <string name="role_owner">Owner</string>
-    <string name="role_member">Editor</string>
-
-    <!-- Member actions -->
-    <string name="member_action_make_owner">Zum Owner machen</string>
-    <string name="member_action_make_member">Zum Editor machen</string>
-    <string name="member_action_remove">Entfernen</string>
-    <string name="member_remove_confirm_title">Mitglied entfernen?</string>
-    <string name="member_remove_confirm_message">Das Mitglied verliert den Zugriff auf diesen Kalender. Termine, Aufgaben, Zuweisungen und Historie bleiben erhalten.</string>
-    <string name="group_member_remove_confirm_message">Das Mitglied verliert den Zugriff auf Kalender dieser Gruppe. Termine, Aufgaben, Zuweisungen und Historie bleiben erhalten.</string>
-    <string name="member_actions_label">Mitglieder-Aktionen</string>
-
-    <!-- Invite dialog -->
-    <string name="invite_dialog_title">Mitglied einladen</string>
-    <string name="invite_dialog_username">Benutzername</string>
-    <string name="invite_dialog_send">Senden</string>
-    <string name="invite_dialog_cancel">Abbrechen</string>
-    <string name="invite_dialog_username_invalid">Bitte einen gültigen Benutzernamen eingeben (3–40 Zeichen)</string>
-    <string name="invite_dialog_user_not_found">Benutzer nicht gefunden</string>
-    <string name="invite_dialog_already_member">Bereits Mitglied oder eingeladen</string>
-
-    <!-- Edit dialog -->
-    <string name="edit_dialog_title">Kalender bearbeiten</string>
-    <string name="edit_dialog_description">Beschreibung</string>
-    <string name="edit_dialog_duration">Standard-Event-Dauer (Minuten)</string>
-    <string name="edit_dialog_start_hour">Standard-Start-Stunde (0–23)</string>
-    <string name="edit_dialog_save">Speichern</string>
-    <string name="edit_dialog_cancel">Abbrechen</string>
-
-    <!-- Invites screen -->
-    <string name="invites_title">Einladungen</string>
-    <string name="invites_empty">Keine ausstehenden Einladungen</string>
-    <string name="invites_accept">Annehmen</string>
-    <string name="invites_decline">Ablehnen</string>
-
-    <!-- Common -->
-    <string name="common_error_generic">Etwas ist schiefgelaufen</string>
-    <string name="common_back">Zurück</string>
-
-    <string name="notifications_title">Benachrichtigungen</string>
-    <string name="notifications_empty">Keine Benachrichtigungen</string>
-    <string name="notifications_mark_all_read">Alle gelesen</string>
-    <string name="nav_calendar">Kalender</string>
-    <string name="nav_tasks">Aufgaben</string>
-    <string name="nav_notifications">Benachrichtigungen</string>
-    <string name="nav_profile">Profil</string>
-
-    <!-- Profile / settings (T-B4) -->
-    <string name="profile_title">Profil</string>
-    <string name="profile_section_format">Format</string>
-    <string name="profile_date_format">Datumsformat</string>
-    <string name="profile_time_format">Zeitformat</string>
-    <string name="profile_week_start">Wochenbeginn</string>
-    <string name="profile_weekstart_monday">Montag</string>
-    <string name="profile_weekstart_sunday">Sonntag</string>
-    <string name="profile_weekstart_saturday">Samstag</string>
-    <string name="profile_value_auto">Automatisch</string>
-    <string name="profile_avatar_cd">Profilbild</string>
-    <string name="profile_no_name">Profil</string>
-
-    <!-- Calendar / Tasks screens (T-B3) -->
-    <string name="calendar_title">Kalender</string>
-    <string name="calendar_empty">Keine Termine</string>
-    <string name="tasks_empty">Keine Aufgaben</string>
-    <string name="tasks_nav_back_to_calendar">← Kalender</string>
-
-    <!-- Event editor (T-B1) -->
-    <string name="event_editor_title_new">Neuer Termin</string>
-    <string name="event_editor_title_edit">Termin bearbeiten</string>
-    <string name="event_title_placeholder">Titel hinzufügen</string>
-    <string name="event_all_day">Ganztägig</string>
-    <string name="event_start">Start</string>
-    <string name="event_end">Ende</string>
-    <string name="event_recurrence">Wiederholung</string>
-    <string name="event_recurrence_never">Nie</string>
-    <string name="event_recurrence_daily">Täglich</string>
-    <string name="event_recurrence_weekly">Wöchentlich</string>
-    <string name="event_recurrence_monthly">Monatlich</string>
-    <string name="event_recurrence_yearly">Jährlich</string>
-    <string name="event_recurrence_custom">Benutzerdefinierte Wiederholung</string>
-    <string name="event_recurrence_days">Alle %1$d Tage</string>
-    <string name="event_recurrence_weeks">Alle %1$d Wochen</string>
-    <string name="event_recurrence_months">Alle %1$d Monate</string>
-    <string name="event_recurrence_years">Alle %1$d Jahre</string>
-    <string name="event_recurrence_on_days">Am %1$s</string>
-    <string name="event_recurrence_join_days">%1$s und %2$s</string>
-    <string name="event_recurrence_ordinal_day">Am %1$s %2$s</string>
-    <string name="event_recurrence_from_end">Am %1$d. %2$s vom Monatsende</string>
-    <string name="event_recurrence_month_day">Am %1$d. des Monats</string>
-    <string name="event_recurrence_in_month">Im %1$s</string>
-    <string name="event_recurrence_first">ersten</string>
-    <string name="event_recurrence_second">zweiten</string>
-    <string name="event_recurrence_third">dritten</string>
-    <string name="event_recurrence_fourth">vierten</string>
-    <string name="event_recurrence_fifth">fünften</string>
-    <string name="event_recurrence_last">letzten</string>
-    <plurals name="event_recurrence_occurrences">
-        <item quantity="one">%1$d Termin</item>
-        <item quantity="other">%1$d Termine</item>
-    </plurals>
-    <string name="event_recurrence_custom_hint">Für benutzerdefinierte Intervalle und Wochentage tippe einen Preset an.</string>
-    <string name="event_status">Status</string>
-    <string name="event_detail_status">Terminstatus: %1$s</string>
-    <string name="event_detail_confirmed">Bestätigt</string>
-    <string name="event_status_confirmed">Zugesagt</string>
-    <string name="event_status_tentative">Vorläufig</string>
-    <string name="event_status_cancelled">Abgesagt</string>
-    <string name="event_label_color">Label-Farbe</string>
-    <string name="event_label_color_none">Keine Farbe</string>
-    <string name="event_reminders">Erinnerung</string>
-    <string name="event_reminder_lead_in">Sie werden erinnert im Voraus: %1$s</string>
-    <string name="event_reminder_at_start">Zur Startzeit</string>
-    <string name="event_reminder_at_start_short">zur Startzeit</string>
-    <string name="event_reminder_5min">5 Min vorher</string>
-    <string name="event_reminder_15min">15 Min vorher</string>
-    <string name="event_reminder_1h">1 Std vorher</string>
-    <string name="event_reminder_1d">1 Tag vorher</string>
-    <string name="event_reminder_minutes_before">%1$d Min vorher</string>
-    <string name="event_reminder_hours_before">%1$d Std vorher</string>
-    <string name="event_reminder_days_before">%1$d Tag vorher</string>
-    <string name="event_url">URL</string>
-    <string name="event_location">Ort</string>
-    <string name="event_location_placeholder">Ort hinzufügen</string>
-    <string name="event_save">Speichern</string>
-    <string name="event_delete">Termin löschen</string>
-    <string name="event_cancel">Abbrechen</string>
-    <string name="event_scope_save_title">Welche Termine ändern?</string>
-    <string name="event_scope_delete_title">Welche Termine löschen?</string>
-    <string name="event_scope_this">Nur diesen Termin</string>
-    <string name="event_scope_this_and_future">Diesen und alle künftigen</string>
-    <string name="event_scope_all">Alle Termine</string>
-    <string name="event_chip_recurrence">Wiederholung</string>
-    <string name="event_chip_countdown">Countdown</string>
-    <string name="event_chip_url">URL</string>
-    <string name="event_chip_note">Notiz</string>
-    <string name="event_chip_file">Datei</string>
-
-    <!-- Reminder notifications (T-C1) -->
-    <string name="reminder_default_title">Termin</string>
-    <string name="reminder_body_now">Beginnt jetzt</string>
-    <string name="reminder_body_in_minutes">Beginnt in %1$d Min</string>
-    <string name="reminder_body_in_hours">Beginnt in %1$d Std</string>
-    <string name="reminder_body_tomorrow">Beginnt morgen</string>
-    <string name="reminder_body_in_days">Beginnt in %1$d Tagen</string>
-    <string name="reminder_exact_alarm_blocked">Exakte Erinnerungen sind deaktiviert. In den Systemeinstellungen freigeben.</string>
-    <string name="reminder_exact_alarm_open_settings">Einstellungen öffnen</string>
-
-    <!-- Push notifications via UnifiedPush / Ntfy (T-C2) -->
-    <string name="push_channel_name">Push-Mitteilungen</string>
-    <string name="push_channel_description">Server-Benachrichtigungen für geteilte Kalender und Einladungen.</string>
-    <string name="push_default_title">TimeLeaf</string>
-    <string name="profile_section_push">Push-Mitteilungen</string>
-    <string name="push_status_label">Status</string>
-    <string name="push_status_registered">Aktiv (%1$s)</string>
-    <string name="push_status_picking">Verteiler wird ausgewählt…</string>
-    <string name="push_status_no_distributor">Kein UnifiedPush-Verteiler installiert</string>
-    <string name="push_status_unregistered">Nicht registriert</string>
-    <string name="push_status_failed">Registrierung fehlgeschlagen: %1$s</string>
-    <string name="push_action_register">Push aktivieren</string>
-    <string name="push_action_change_distributor">Verteiler wechseln</string>
-    <string name="push_distributor_picker_title">Verteiler auswählen</string>
-    <string name="push_no_distributor_hint">Installiere Ntfy oder einen anderen UnifiedPush-kompatiblen Verteiler, um Push-Mitteilungen zu empfangen.</string>
-
-    <!-- Quick-Add home-screen widget (T-C4) -->
-    <string name="widget_quick_add_label">Termin</string>
-    <string name="widget_quick_add_cd">Neuen Termin anlegen</string>
-    <string name="widget_quick_add_description">Schnell einen neuen Termin anlegen.</string>
-    <string name="widget_month_no_events">Keine Termine</string>
-    <string name="quick_add_login_required">Bitte erst anmelden, um schnell einen Termin anzulegen.</string>
-    <string name="quick_add_no_calendar">Kein Kalender verfügbar.</string>
-
-    <!-- Device-calendar overlay (T-C5) -->
-    <string name="device_cal_section">Geräte-Kalender</string>
-    <string name="device_cal_toggle_label">Geräte-Kalender anzeigen</string>
-    <string name="device_cal_toggle_hint">Nur Anzeige · Termine werden nicht synchronisiert</string>
-    <string name="device_cal_permission_missing">Berechtigung „Kalender lesen“ erforderlich.</string>
-    <string name="device_cal_permission_rationale">TimeLeaf liest deine Geräte-Kalender nur lokal aus, um sie in der Monats- und Wochenansicht überlagert anzuzeigen. Es werden keine Daten an den Server gesendet.</string>
-    <string name="device_cal_permission_grant">Berechtigung erteilen</string>
-    <string name="device_cal_no_calendars">Keine Geräte-Kalender gefunden.</string>
-    <string name="device_cal_list_label">Sichtbare Kalender</string>
-    <string name="device_cal_event_badge_cd">Geräte-Termin (nicht editierbar)</string>
-    <string name="device_cal_event_badge">Gerät</string>
-
-    <!-- T-C6 — Biometric / device-credential app lock -->
-    <string name="profile_section_security">Sicherheit</string>
-    <string name="biometric_setting_label">App mit Biometrie schützen</string>
-    <string name="biometric_setting_hint">Beim Start Fingerabdruck, Gesicht oder PIN abfragen</string>
-    <string name="biometric_unavailable_none_enrolled">Bitte zuerst eine Bildschirmsperre oder Fingerabdruck einrichten.</string>
-    <string name="biometric_unavailable_unsupported">Dieses Gerät unterstützt keine sichere Entsperrung.</string>
-    <string name="biometric_lock_title">TimeLeaf gesperrt</string>
-    <string name="biometric_lock_subtitle">Zum Fortfahren bitte entsperren</string>
-    <string name="biometric_unlock_button">Entsperren</string>
-    <string name="biometric_prompt_title">TimeLeaf entsperren</string>
-    <string name="biometric_prompt_subtitle">Verwende deinen Fingerabdruck, dein Gesicht oder die Bildschirmsperre.</string>
-
-    <string name="event_detail_title">Termin</string>
-    <string name="event_edit">Termin bearbeiten</string>
-    <string name="event_open_map">In Karten öffnen</string>
-    <string name="event_description">Beschreibung</string>
-    <string name="event_link">Link öffnen</string>
-    <string name="event_link_invalid">Bitte einen gültigen http- oder https-Link verwenden.</string>
-    <string name="event_action_error">Keine passende App gefunden. Bitte eine andere Aktion versuchen.</string>
-    <string name="event_files">Dateien</string>
-    <string name="event_files_empty">Keine Dateien angehängt.</string>
-    <string name="event_files_error">Dateien konnten nicht geladen werden. Verbindung prüfen und erneut versuchen.</string>
-    <string name="event_file_download_error">Datei konnte nicht geladen werden. Bitte erneut versuchen.</string>
-    <string name="event_file_open">Datei öffnen</string>
-    <string name="event_file_share">Datei teilen</string>
-    <string name="event_file_delete">Datei löschen</string>
-    <string name="event_file_delete_confirm">„%1$s“ für alle entfernen?</string>
-    <string name="event_file_retry">Erneut versuchen</string>
-    <string name="event_read_only">Nur Lesezugriff</string>
-    <string name="event_offline">Offline. Verbindung prüfen und erneut laden.</string>
-    <string name="event_pending">Synchronisierung ausstehend</string>
-    <string name="event_calendar">Kalender</string>
-    <string name="event_participation_summary">Teilnehmende, Antworten, Privatsphäre und private Notiz</string>
-    <string name="event_visibility_limited">Nur freigegebene Informationen werden angezeigt.</string>
-    <string name="event_visibility_none">Keine Informationen</string>
-    <string name="event_visibility_busy">Belegt</string>
-    <string name="event_visibility_title">Titel und Zeit</string>
-    <string name="event_visibility_full">Alle Details</string>
-    <string name="event_visibility">Sichtbarkeit des Termins</string>
-    <string name="event_close">Schließen</string>
-    <string name="event_attendees">Teilnehmende</string>
-    <string name="event_attendees_empty">Noch keine Teilnehmenden.</string>
-    <string name="event_participant">Teilnehmende Person</string>
-    <string name="event_optional">Optional</string>
-    <string name="event_required">Erforderlich</string>
-    <string name="event_response">Antwort</string>
-    <string name="event_attendees_manage">Teilnehmende verwalten</string>
-    <string name="event_attendees_all">Alle anzeigen (%1$d)</string>
-    <string name="event_attendees_less">Weniger anzeigen</string>
-    <string name="event_rsvp_pending">Antwort ausstehend</string>
-    <string name="event_rsvp_accepted">Zugesagt</string>
-    <string name="event_rsvp_declined">Abgelehnt</string>
-    <string name="event_invite_search">Personen zum Einladen suchen</string>
-    <string name="event_invitee_remove">%1$s entfernen</string>
-    <string name="event_invite_empty">Keine passenden Personen.</string>
-    <string name="event_invite_selected">Ausgewählte einladen</string>
-    <string name="event_privacy">Freigaben und Privatsphäre</string>
-    <string name="event_permissions_for">Freigabe für</string>
-    <string name="event_permissions_default">Standardfreigaben</string>
-    <string name="event_can_edit">Darf bearbeiten</string>
-    <string name="event_private_note">Private Notiz</string>
-    <string name="event_private_note_hint">Nur für dich sichtbar.</string>
-    <string name="event_private_note_save">Private Notiz speichern</string>
-    <string name="event_collaboration_error">Teilnahme und Freigaben konnten nicht geladen oder gespeichert werden. Verbindung prüfen und erneut versuchen.</string>
-    <string name="event_recurrence_until">Bis %1$s</string>
-    <string name="event_participation">Teilnahme und Freigaben</string>
-    <string name="event_detail_back">Zurück</string>
-    <string name="event_detail_section_details">Details</string>
-    <string name="event_detail_open_link">Link öffnen</string>
-    <string name="event_detail_reminders_menu">Erinnerungen</string>
-    <string name="event_detail_section_comments">Kommentare</string>
-    <string name="event_detail_section_reactions">Reaktionen</string>
-    <string name="event_detail_section_activity">Aktivität</string>
-    <string name="event_detail_loading">Wird geladen…</string>
-    <string name="event_detail_not_found">Termin nicht gefunden.</string>
-    <string name="comment_input_hint">Nachricht schreiben…</string>
-    <string name="comment_send_cd">Senden</string>
-    <string name="comment_load_more">Ältere laden</string>
-    <string name="comment_empty">Noch keine Kommentare. Schreibe den ersten.</string>
-    <string name="comment_action_edit">Bearbeiten</string>
-    <string name="comment_action_delete">Löschen</string>
-    <string name="comment_action_cancel">Abbrechen</string>
-    <string name="comment_action_save">Speichern</string>
-    <string name="comment_edited_marker">bearbeitet</string>
-    <string name="comment_overflow_cd">Aktionen</string>
-    <string name="comment_error_generic">Konnte den Kommentar nicht senden.</string>
-    <string name="comment_delete_confirm_title">Kommentar löschen?</string>
-    <string name="comment_delete_confirm_body">Dieser Kommentar wird für alle Mitglieder entfernt.</string>
-
-    <!-- T-D2: Reactions -->
-    <string name="reaction_add_cd">Reaktion hinzufügen</string>
-    <string name="reaction_error">Reaktionen konnten nicht geladen oder gespeichert werden. Bitte erneut versuchen.</string>
-    <string name="reaction_people_title">Reagierende Personen anzeigen</string>
-    <string name="reaction_people_empty">Noch keine Reaktionen.</string>
-    <string name="reaction_people_more">Weitere Personen laden</string>
-    <string name="reaction_chip_cd">%1$s, %2$d Reaktionen</string>
-    <string name="reaction_sheet_title">Reaktion wählen</string>
-    <string name="reaction_sheet_more">Mehr…</string>
-    <string name="reaction_sheet_custom_hint">Eigenes Emoji eingeben</string>
-    <string name="reaction_sheet_apply">Anwenden</string>
-    <string name="reaction_sheet_cancel">Abbrechen</string>
-
-    <!-- Tasks Phase 4: Subtasks, Comments, Assignment, Recurrence (STEPS 20-23) -->
+    <string name="tasks_assignee_no_people">No people available for this calendar</string>
     <string name="tasks_field_unassigned">Unassigned</string>
     <string name="tasks_field_select_calendar_first">Select a calendar first</string>
     <string name="tasks_field_repeat">Repeat</string>
@@ -486,4 +310,469 @@
     <string name="tasks_field_cancel">Cancel</string>
     <string name="tasks_field_new_comment">Add a comment…</string>
     <string name="tasks_field_post">Post</string>
+
+    <!-- Calendar reminders -->
+    <string name="reminder_settings_title">Calendar reminders</string>
+    <string name="reminder_default_enabled">Enable default reminder</string>
+    <string name="reminder_personal_enabled">Enable reminders for me</string>
+    <string name="reminder_days_before">Days before</string>
+    <string name="reminder_time">Time for all-day events (HH:mm)</string>
+    <string name="reminder_repeat">Repeat until confirmed</string>
+    <string name="reminder_once">Only once</string>
+    <string name="reminder_hourly">Every hour</string>
+    <string name="reminder_daily">Every day</string>
+    <string name="reminder_weekly">Every week</string>
+    <string name="reminder_until_confirmed">Keep reminding after the event until you confirm.</string>
+    <string name="reminder_event_mode">My calendar reminder</string>
+    <string name="reminder_inherit">Calendar default</string>
+    <string name="reminder_off">No reminder</string>
+    <string name="reminder_custom">Custom reminder</string>
+    <string name="reminder_error">Reminders could not be loaded or saved. Please try again.</string>
+    <string name="reminder_save">Save</string>
+    <string name="reminder_confirm">Confirm</string>
+    <string name="reminder_confirmed">Confirmed</string>
+    <string name="reminder_snooze">Remind me later</string>
+    <string name="reminder_in_hour">In an hour</string>
+    <string name="reminder_in_day">In a day</string>
+    <string name="reminder_in_week">In a week</string>
+    <string name="reminder_next">Next reminder: %1$s</string>
+    <string name="reminder_open_event">Open event</string>
+    <string name="reminder_notifications">Notifications</string>
+    <string name="reminder_refresh">Refresh</string>
+    <string name="reminder_read_all">Mark all read</string>
+    <string name="reminder_empty">No notifications</string>
+
+    <!-- Widgets -->
+    <string name="month_calendar_widget_description">Monthly calendar with event dots</string>
+    <string name="agenda_widget_description">Upcoming events list</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_previous_month">Previous month</string>
+    <string name="widget_next_month">Next month</string>
+    <string name="widget_add_event">Create event</string>
+    <string name="widget_tasks_hidden">Tasks hidden. Show tasks</string>
+    <string name="widget_tasks_shown">Tasks visible. Hide tasks</string>
+    <string name="widget_task_due">Task</string>
+    <string name="widget_choose_people">Choose people</string>
+    <string name="widget_all_tasks">All tasks</string>
+    <string name="widget_people_title">People for this widget</string>
+    <string name="widget_calendars_title">Calendars</string>
+    <string name="widget_content_title">Content</string>
+    <string name="widget_content_events">Events only</string>
+    <string name="widget_content_tasks">Tasks only</string>
+    <string name="widget_content_both">Both</string>
+    <string name="widget_configuration_title">Month widget</string>
+    <string name="widget_configure_content">Configure widget: %1$s, %2$s</string>
+    <string name="widget_month_no_tasks">No tasks on this day</string>
+    <string name="widget_month_no_items">No events or tasks on this day</string>
+    <string name="widget_month_no_events">No events</string>
+    <string name="widget_all_day">All day</string>
+    <string name="widget_from_time">from %1$s</string>
+    <string name="widget_until_time">until %1$s</string>
+    <string name="widget_multi_day">Multi-day (%1$s – %2$s)</string>
+    <string name="widget_day_selected_suffix">, selected</string>
+    <string name="widget_day_today_suffix">, today</string>
+    <string name="widget_task_label">Task</string>
+    <string name="widget_people_save">Apply</string>
+    <string name="widget_people_retry">Try again</string>
+    <string name="widget_people_error">People could not be loaded.</string>
+    <string name="widget_sign_in">Please sign in to TimeLeaf</string>
+    <string name="widget_sync_pending">Not synced yet</string>
+    <string name="widget_sync_time">Updated: %1$s</string>
+    <string name="widget_quick_add_label">Event</string>
+    <string name="widget_quick_add_cd">Create new event</string>
+    <string name="widget_quick_add_description">Quickly create a new event.</string>
+    <string name="quick_add_login_required">Please sign in first to quickly add an event.</string>
+    <string name="quick_add_no_calendar">No calendar available.</string>
+
+    <!-- Calendars list -->
+    <string name="calendars_title">Calendars</string>
+    <string name="calendars_empty">No calendars yet</string>
+    <string name="calendars_pending_invites">Pending invitations</string>
+    <string name="calendars_pending_count">%1$d pending</string>
+    <string name="calendars_manage_title">Manage calendars</string>
+    <string name="calendars_manage_subtitle">Create new calendars or edit existing ones right here.</string>
+    <string name="calendars_list_title">Your calendars</string>
+    <string name="calendars_create_action">Create calendar</string>
+    <string name="calendars_create_title">Create new calendar</string>
+    <string name="calendars_create_name_label">Name</string>
+    <string name="calendars_create_description_label">Description (optional)</string>
+    <string name="calendars_create_cancel">Cancel</string>
+    <string name="calendars_delete_action">Delete</string>
+    <string name="calendars_delete_title">Delete calendar?</string>
+    <string name="calendars_delete_message">“%1$s” will be removed for all members.</string>
+    <string name="calendars_no_description">No description</string>
+    <string name="calendars_label_default">Default</string>
+    <string name="calendars_label_custom">Calendar</string>
+    <string name="calendars_label_invites">Invitations</string>
+
+    <!-- Calendar detail -->
+    <string name="calendar_detail_members">Members</string>
+    <string name="calendar_detail_description_hint">Add a description</string>
+    <string name="calendar_detail_edit">Edit</string>
+    <string name="calendar_detail_invite">Invite</string>
+    <string name="calendar_detail_leave">Leave calendar</string>
+    <string name="calendar_detail_delete">Delete calendar</string>
+    <string name="calendar_detail_loading">Loading…</string>
+
+    <!-- Member roles and actions -->
+    <string name="role_owner">Owner</string>
+    <string name="role_member">Editor</string>
+    <string name="member_action_make_owner">Make owner</string>
+    <string name="member_action_make_member">Make editor</string>
+    <string name="member_action_remove">Remove</string>
+    <string name="member_remove_confirm_title">Remove member?</string>
+    <string name="member_remove_confirm_message">The member loses access to this calendar. Events, tasks, assignments and history are kept.</string>
+    <string name="group_member_remove_confirm_message">The member loses access to this group\'s calendars. Events, tasks, assignments and history are kept.</string>
+    <string name="member_actions_label">Member actions</string>
+
+    <!-- Invite dialog -->
+    <string name="invite_dialog_title">Invite member</string>
+    <string name="invite_dialog_username">Username</string>
+    <string name="invite_dialog_send">Send</string>
+    <string name="invite_dialog_cancel">Cancel</string>
+    <string name="invite_dialog_username_invalid">Please enter a valid username (3–40 characters)</string>
+    <string name="invite_dialog_user_not_found">User not found</string>
+    <string name="invite_dialog_already_member">Already a member or invited</string>
+
+    <!-- Edit calendar dialog -->
+    <string name="edit_dialog_title">Edit calendar</string>
+    <string name="edit_dialog_description">Description</string>
+    <string name="edit_dialog_duration">Default event duration (minutes)</string>
+    <string name="edit_dialog_start_hour">Default start hour (0–23)</string>
+    <string name="edit_dialog_save">Save</string>
+    <string name="edit_dialog_cancel">Cancel</string>
+
+    <!-- Invites screen -->
+    <string name="invites_title">Invitations</string>
+    <string name="invites_empty">No pending invitations</string>
+    <string name="invites_accept">Accept</string>
+    <string name="invites_decline">Decline</string>
+
+    <!-- Notifications -->
+    <string name="notifications_title">Notifications</string>
+    <string name="notifications_empty">No notifications</string>
+    <string name="notifications_mark_all_read">Mark all read</string>
+
+    <!-- Event editor -->
+    <string name="event_editor_title_new">New event</string>
+    <string name="event_editor_title_edit">Edit event</string>
+    <string name="event_editor_close">Close event editor</string>
+    <string name="event_title">Title</string>
+    <string name="event_title_placeholder">Add title</string>
+    <string name="event_all_day">All-day</string>
+    <string name="event_start">Start</string>
+    <string name="event_end">End</string>
+    <string name="event_editor_date_description">%1$s date: %2$s</string>
+    <string name="event_editor_time_description">%1$s time: %2$s</string>
+    <string name="event_editor_expanded">Details expanded</string>
+    <string name="event_editor_collapsed">Details collapsed</string>
+    <string name="event_editor_add_details">Add details</string>
+    <string name="event_editor_color_chip">Color</string>
+    <string name="event_calendar">Calendar</string>
+    <string name="event_editor_calendars_load_error">Calendars could not be loaded: %1$s</string>
+    <string name="event_editor_end_before_start">End must be after start</string>
+    <string name="event_editor_create_failed">Failed to create event: %1$s</string>
+    <string name="event_editor_update_failed">Failed to update event: %1$s</string>
+    <string name="event_editor_delete_failed">Failed to delete event: %1$s</string>
+    <string name="event_editor_uploading_files">Uploading files…</string>
+    <string name="event_editor_single_override">This is a single changed occurrence of a repeating event.</string>
+    <string name="event_editor_part_of_series">Part of a repeating series</string>
+
+    <!-- Event editor: recurrence -->
+    <string name="event_recurrence">Repeat</string>
+    <string name="event_editor_repeat_none">Does not repeat</string>
+    <string name="event_recurrence_never">Never</string>
+    <string name="event_recurrence_daily">Daily</string>
+    <string name="event_recurrence_weekly">Weekly</string>
+    <string name="event_recurrence_monthly">Monthly</string>
+    <string name="event_recurrence_yearly">Yearly</string>
+    <string name="event_recurrence_custom">Custom repeat</string>
+    <string name="event_recurrence_days">Every %1$d days</string>
+    <string name="event_recurrence_weeks">Every %1$d weeks</string>
+    <string name="event_recurrence_months">Every %1$d months</string>
+    <string name="event_recurrence_years">Every %1$d years</string>
+    <string name="event_recurrence_on_days">On %1$s</string>
+    <string name="event_recurrence_join_days">%1$s and %2$s</string>
+    <string name="event_recurrence_ordinal_day">On the %1$s %2$s</string>
+    <string name="event_recurrence_from_end">On the %1$d. %2$s from the end of the month</string>
+    <string name="event_recurrence_month_day">On day %1$d of the month</string>
+    <string name="event_recurrence_in_month">In %1$s</string>
+    <string name="event_recurrence_first">first</string>
+    <string name="event_recurrence_second">second</string>
+    <string name="event_recurrence_third">third</string>
+    <string name="event_recurrence_fourth">fourth</string>
+    <string name="event_recurrence_fifth">fifth</string>
+    <string name="event_recurrence_last">last</string>
+    <plurals name="event_recurrence_occurrences">
+        <item quantity="one">%1$d occurrence</item>
+        <item quantity="other">%1$d occurrences</item>
+    </plurals>
+    <string name="event_recurrence_until">Until %1$s</string>
+    <string name="event_recurrence_custom_hint">Tap a preset to configure custom intervals and weekdays.</string>
+    <string name="event_editor_interval_days">Every … days</string>
+    <string name="event_editor_interval_weeks">Every … weeks</string>
+    <string name="event_editor_interval_months">Every … months</string>
+    <string name="event_editor_interval_years">Every … years</string>
+    <string name="event_editor_interval_generic">Interval</string>
+    <string name="event_editor_repeat_on">Repeat on</string>
+    <string name="event_editor_ends">Ends</string>
+    <string name="event_editor_ends_never">Never</string>
+    <string name="event_editor_ends_on">On</string>
+    <string name="event_editor_ends_after">After</string>
+    <string name="event_editor_select_end_date">Select end date</string>
+    <string name="event_editor_occurrences">Occurrences</string>
+    <string name="event_editor_weekly_on">Weekly on %1$s</string>
+    <string name="event_editor_every_weeks_on">Every %1$d weeks on %2$s</string>
+    <string name="event_editor_monthly_on">Monthly on the %1$s %2$s</string>
+    <string name="event_editor_every_months_on">Every %1$d months on the %2$s %3$s</string>
+    <string name="event_editor_yearly_on">Yearly on the %1$s %2$s of %3$s</string>
+    <string name="event_editor_every_years_on">Every %1$d years on the %2$s %3$s of %4$s</string>
+    <string name="event_editor_until_suffix">\u0020until %1$s</string>
+    <plurals name="event_editor_times_suffix">
+        <item quantity="one">, %1$d time</item>
+        <item quantity="other">, %1$d times</item>
+    </plurals>
+
+    <!-- Event editor: attendees -->
+    <string name="event_attendees">Attendees</string>
+    <string name="event_editor_find_people">Find people</string>
+    <string name="event_editor_loading_people">Loading people…</string>
+    <string name="event_editor_loading_participants">Loading participants…</string>
+    <string name="event_editor_retry_participants">Retry</string>
+    <string name="event_editor_no_attendees">No attendees</string>
+    <string name="event_editor_no_attendees_hint">Add people from this calendar or search by name.</string>
+    <string name="event_editor_attendee_summary">%1$d required · %2$d optional</string>
+    <string name="event_editor_add_all_group_members">Add all group members</string>
+    <string name="event_editor_add_all_calendar_members">Add all calendar members</string>
+    <string name="event_editor_include_person">Include %1$s</string>
+    <string name="event_editor_person_optional">%1$s is optional</string>
+    <string name="event_editor_pin">Pin</string>
+    <string name="event_editor_participants_series_only">Attendees can only be changed for the whole series.</string>
+    <string name="event_editor_participants_offline">Attendees need a connection to the server.</string>
+    <string name="event_editor_participants_removed_notice">Removed attendees will lose access to this event.</string>
+    <string name="event_editor_participant_add_failed">Could not add attendee: %1$s</string>
+    <string name="event_editor_participant_remove_failed">Could not remove attendee: %1$s</string>
+    <string name="event_editor_participant_optional_failed">Could not update attendee: %1$s</string>
+    <string name="event_participant">Attendee</string>
+    <string name="event_optional">Optional</string>
+    <string name="event_required">Required</string>
+    <string name="event_invite_search">Search people to invite</string>
+    <string name="event_invitee_remove">Remove %1$s</string>
+    <string name="event_invite_empty">No matching people.</string>
+    <string name="event_invite_selected">Invite selected</string>
+
+    <!-- Event editor: reminders -->
+    <string name="event_reminders">Reminders</string>
+    <string name="event_editor_reminders_hint">You will be notified before the event starts.</string>
+    <string name="event_reminder_lead_in">You will be reminded in advance: %1$s</string>
+    <string name="event_reminder_at_start">At start time</string>
+    <string name="event_reminder_at_start_short">at start time</string>
+    <string name="event_reminder_5min">5 min before</string>
+    <string name="event_reminder_15min">15 min before</string>
+    <string name="event_reminder_1h">1 hr before</string>
+    <string name="event_reminder_1d">1 day before</string>
+    <string name="event_reminder_minutes_before">%1$d min before</string>
+    <string name="event_reminder_hours_before">%1$d hr before</string>
+    <string name="event_reminder_days_before">%1$d day before</string>
+    <plurals name="event_reminder_hours_before_plural">
+        <item quantity="one">%1$d hour before</item>
+        <item quantity="other">%1$d hours before</item>
+    </plurals>
+    <plurals name="event_reminder_days_before_plural">
+        <item quantity="one">%1$d day before</item>
+        <item quantity="other">%1$d days before</item>
+    </plurals>
+    <plurals name="event_reminder_weeks_before">
+        <item quantity="one">%1$d week before</item>
+        <item quantity="other">%1$d weeks before</item>
+    </plurals>
+
+    <!-- Event editor: color -->
+    <string name="event_label_color">Label color</string>
+    <string name="event_label_color_none">No color</string>
+    <string name="event_editor_custom_color">Custom color</string>
+    <string name="event_editor_custom_color_hint">Off: the event uses its calendar\'s color.</string>
+    <string name="event_editor_color_swatch">Color %1$s</string>
+
+    <!-- Event editor: fields -->
+    <string name="event_status">Status</string>
+    <string name="event_status_confirmed">Confirmed</string>
+    <string name="event_status_tentative">Tentative</string>
+    <string name="event_status_cancelled">Cancelled</string>
+    <string name="event_url">URL</string>
+    <string name="event_location">Location</string>
+    <string name="event_location_placeholder">Add location</string>
+    <string name="event_description">Description</string>
+    <string name="event_files">Files</string>
+    <string name="event_editor_attachments">Attachments</string>
+    <string name="event_editor_no_files_selected">No files selected</string>
+    <plurals name="event_editor_files_selected">
+        <item quantity="one">%1$d file selected</item>
+        <item quantity="other">%1$d files selected</item>
+    </plurals>
+    <string name="event_editor_add_file">Add file</string>
+    <string name="event_editor_remove_attachment">Remove %1$s</string>
+    <string name="event_editor_attachment_read_failed">Could not read %1$s</string>
+    <string name="event_editor_attachment_upload_failed">Could not upload %1$s: %2$s</string>
+    <string name="event_chip_recurrence">Repeat</string>
+    <string name="event_chip_countdown">Countdown</string>
+    <string name="event_chip_url">URL</string>
+    <string name="event_chip_note">Note</string>
+    <string name="event_chip_file">File</string>
+
+    <!-- Event editor: actions -->
+    <string name="event_save">Save</string>
+    <string name="event_delete">Delete event</string>
+    <string name="event_cancel">Cancel</string>
+    <string name="event_editor_more_actions">More actions</string>
+    <string name="event_editor_duplicate">Duplicate</string>
+    <string name="event_editor_duplicating">Duplicating…</string>
+    <string name="event_editor_duplicated">A copy of this event was created.</string>
+    <string name="event_editor_duplicate_failed">Could not duplicate event: %1$s</string>
+    <string name="event_editor_series_restore_hint">Bring back occurrences you deleted from this series.</string>
+    <string name="event_editor_restore_occurrences">Restore occurrences</string>
+    <string name="event_editor_restoring">Restoring…</string>
+    <string name="event_editor_restored">Deleted occurrences were restored.</string>
+    <string name="event_editor_restore_failed">Could not restore occurrences: %1$s</string>
+    <string name="event_editor_restore_title">Restore deleted occurrences</string>
+    <string name="event_editor_restore_body">Choose which deleted occurrences of this series to bring back.</string>
+    <string name="event_editor_restore_all">All deleted occurrences</string>
+    <string name="event_editor_restore_single_day">Only this day</string>
+    <string name="event_editor_restore_range">Date range</string>
+    <string name="event_editor_restore_action">Restore</string>
+    <string name="event_editor_delete_title">Delete event?</string>
+    <string name="event_editor_delete_body">“%1$s” will be removed for everyone with access.</string>
+    <string name="event_editor_scope_delete_title">Delete recurring event</string>
+    <string name="event_editor_scope_save_title">Apply changes to</string>
+    <string name="event_editor_scope_occurrence">Occurrence on %1$s</string>
+    <string name="event_editor_scope_only_this">Only this occurrence</string>
+    <string name="event_editor_scope_this_and_future">This and all future occurrences</string>
+    <string name="event_editor_scope_complete_series">The complete series</string>
+    <string name="event_scope_save_title">Which events should change?</string>
+    <string name="event_scope_delete_title">Which events should be deleted?</string>
+    <string name="event_scope_this">Only this event</string>
+    <string name="event_scope_this_and_future">This and all future events</string>
+    <string name="event_scope_all">All events</string>
+
+    <!-- Reminder notifications -->
+    <string name="reminder_channel_name">Reminders</string>
+    <string name="reminder_channel_description">Reminders for upcoming events</string>
+    <string name="reminder_default_title">Event</string>
+    <string name="reminder_body_now">Starts now</string>
+    <string name="reminder_body_in_minutes">Starts in %1$d min</string>
+    <string name="reminder_body_in_hours">Starts in %1$d hr</string>
+    <string name="reminder_body_tomorrow">Starts tomorrow</string>
+    <string name="reminder_body_in_days">Starts in %1$d days</string>
+    <string name="reminder_exact_alarm_blocked">Exact reminders are disabled. Allow them in the system settings.</string>
+    <string name="reminder_exact_alarm_open_settings">Open settings</string>
+
+    <!-- Push notifications via UnifiedPush / Ntfy -->
+    <string name="push_channel_name">Push notifications</string>
+    <string name="push_channel_description">Server notifications for shared calendars and invitations.</string>
+    <string name="push_default_title">TimeLeaf</string>
+    <string name="push_status_label">Status</string>
+    <string name="push_status_registered">Active (%1$s)</string>
+    <string name="push_status_picking">Choosing distributor…</string>
+    <string name="push_status_no_distributor">No UnifiedPush distributor installed</string>
+    <string name="push_status_unregistered">Not registered</string>
+    <string name="push_status_failed">Registration failed: %1$s</string>
+    <string name="push_action_register">Enable push</string>
+    <string name="push_action_change_distributor">Change distributor</string>
+    <string name="push_distributor_picker_title">Choose distributor</string>
+    <string name="push_no_distributor_hint">Install Ntfy or another UnifiedPush-compatible distributor to receive push notifications.</string>
+
+    <!-- Device-calendar overlay -->
+    <string name="device_cal_section">Device calendars</string>
+    <string name="device_cal_toggle_label">Show device calendars</string>
+    <string name="device_cal_toggle_hint">Display only · events are not synced</string>
+    <string name="device_cal_permission_missing">“Read calendar” permission required.</string>
+    <string name="device_cal_permission_rationale">TimeLeaf reads your device calendars locally only, to overlay them in the month and week views. No data is sent to the server.</string>
+    <string name="device_cal_permission_grant">Grant permission</string>
+    <string name="device_cal_no_calendars">No device calendars found.</string>
+    <string name="device_cal_list_label">Visible calendars</string>
+    <string name="device_cal_event_badge_cd">Device event (read-only)</string>
+    <string name="device_cal_event_badge">Device</string>
+
+    <!-- Event detail -->
+    <string name="event_detail_title">Event</string>
+    <string name="event_edit">Edit event</string>
+    <string name="event_open_map">Open in maps</string>
+    <string name="event_link">Open link</string>
+    <string name="event_link_invalid">Please use a valid http or https link.</string>
+    <string name="event_action_error">No suitable app found. Please try another action.</string>
+    <string name="event_files_empty">No files attached.</string>
+    <string name="event_files_error">Files could not be loaded. Check your connection and try again.</string>
+    <string name="event_file_download_error">File could not be loaded. Please try again.</string>
+    <string name="event_file_open">Open file</string>
+    <string name="event_file_share">Share file</string>
+    <string name="event_file_delete">Delete file</string>
+    <string name="event_file_delete_confirm">Remove “%1$s” for everyone?</string>
+    <string name="event_file_retry">Try again</string>
+    <string name="event_read_only">Read-only</string>
+    <string name="event_offline">Offline. Check your connection and reload.</string>
+    <string name="event_pending">Sync pending</string>
+    <string name="event_detail_status">Event status: %1$s</string>
+    <string name="event_detail_confirmed">Confirmed</string>
+    <string name="event_participation_summary">Attendees, responses, privacy and private note</string>
+    <string name="event_visibility_limited">Only shared information is shown.</string>
+    <string name="event_visibility_none">No information</string>
+    <string name="event_visibility_busy">Busy</string>
+    <string name="event_visibility_title">Title and time</string>
+    <string name="event_visibility_full">All details</string>
+    <string name="event_visibility">Event visibility</string>
+    <string name="event_close">Close</string>
+    <string name="event_attendees_empty">No attendees yet.</string>
+    <string name="event_response">Response</string>
+    <string name="event_attendees_manage">Manage attendees</string>
+    <string name="event_attendees_all">Show all (%1$d)</string>
+    <string name="event_attendees_less">Show less</string>
+    <string name="event_rsvp_pending">Response pending</string>
+    <string name="event_rsvp_accepted">Accepted</string>
+    <string name="event_rsvp_declined">Declined</string>
+    <string name="event_privacy">Sharing and privacy</string>
+    <string name="event_permissions_for">Share with</string>
+    <string name="event_permissions_default">Default sharing</string>
+    <string name="event_can_edit">Can edit</string>
+    <string name="event_private_note">Private note</string>
+    <string name="event_private_note_hint">Only visible to you.</string>
+    <string name="event_private_note_save">Save private note</string>
+    <string name="event_collaboration_error">Participation and sharing could not be loaded or saved. Check your connection and try again.</string>
+    <string name="event_participation">Participation and sharing</string>
+    <string name="event_detail_back">Back</string>
+    <string name="event_detail_section_details">Details</string>
+    <string name="event_detail_open_link">Open link</string>
+    <string name="event_detail_reminders_menu">Reminders</string>
+    <string name="event_detail_section_comments">Comments</string>
+    <string name="event_detail_section_reactions">Reactions</string>
+    <string name="event_detail_section_activity">Activity</string>
+    <string name="event_detail_loading">Loading…</string>
+    <string name="event_detail_not_found">Event not found.</string>
+
+    <!-- Comments -->
+    <string name="comment_input_hint">Write a message…</string>
+    <string name="comment_send_cd">Send</string>
+    <string name="comment_load_more">Load older</string>
+    <string name="comment_empty">No comments yet. Write the first one.</string>
+    <string name="comment_action_edit">Edit</string>
+    <string name="comment_action_delete">Delete</string>
+    <string name="comment_action_cancel">Cancel</string>
+    <string name="comment_action_save">Save</string>
+    <string name="comment_edited_marker">edited</string>
+    <string name="comment_overflow_cd">Actions</string>
+    <string name="comment_error_generic">Could not send the comment.</string>
+    <string name="comment_delete_confirm_title">Delete comment?</string>
+    <string name="comment_delete_confirm_body">This comment will be removed for all members.</string>
+
+    <!-- Reactions -->
+    <string name="reaction_add_cd">Add reaction</string>
+    <string name="reaction_error">Reactions could not be loaded or saved. Please try again.</string>
+    <string name="reaction_people_title">Show people who reacted</string>
+    <string name="reaction_people_empty">No reactions yet.</string>
+    <string name="reaction_people_more">Load more people</string>
+    <string name="reaction_chip_cd">%1$s, %2$d reactions</string>
+    <string name="reaction_sheet_title">Choose reaction</string>
+    <string name="reaction_sheet_more">More…</string>
+    <string name="reaction_sheet_custom_hint">Enter your own emoji</string>
+    <string name="reaction_sheet_apply">Apply</string>
+    <string name="reaction_sheet_cancel">Cancel</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.timeleaf.ui.auth
 
+import com.timeleaf.R
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -22,7 +23,7 @@ class LoginErrorMessageTest {
     @Test
     fun `400 explains invalid request format`() {
         assertEquals(
-            "Die Anmeldedaten haben ein ungültiges Format.",
+            LoginErrorMessage(R.string.login_error_bad_request),
             loginHttpErrorMessage(400, null, "http://10.0.0.3:3000/"),
         )
     }
@@ -30,7 +31,7 @@ class LoginErrorMessageTest {
     @Test
     fun `401 explains invalid credentials`() {
         assertEquals(
-            "Benutzername oder Passwort ist falsch.",
+            LoginErrorMessage(R.string.login_error_invalid_credentials),
             loginHttpErrorMessage(401, null, "http://10.0.0.3:3000/"),
         )
     }
@@ -38,7 +39,7 @@ class LoginErrorMessageTest {
     @Test
     fun `429 reports rounded up retry delay`() {
         assertEquals(
-            "Zu viele Anmeldeversuche. Bitte in 12 Minute(n) erneut versuchen.",
+            LoginErrorMessage(R.string.login_error_rate_limited_minutes, listOf(12L)),
             loginHttpErrorMessage(429, 701, "http://10.0.0.3:3000/"),
         )
     }

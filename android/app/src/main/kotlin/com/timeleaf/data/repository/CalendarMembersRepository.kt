@@ -152,7 +152,7 @@ class CalendarMembersRepository @Inject constructor(
             if (defaultTaskAssignment != null) put("default_task_assignment", defaultTaskAssignment)
         }
         if (body.isEmpty()) {
-            return CalendarUpdateResult.Failure("VALIDATION_ERROR", "Keine Änderungen")
+            return CalendarUpdateResult.Failure("VALIDATION_ERROR", "No changes")
         }
         return try {
             val response = api.updateCalendar(calendarId, body)
@@ -192,4 +192,4 @@ class CalendarMembersRepository @Inject constructor(
 }
 
 internal fun ApiError?.code(): String = this?.code ?: "UNKNOWN_ERROR"
-internal fun ApiError?.messageOrDefault(): String = this?.message ?: "Unbekannter Fehler"
+internal fun ApiError?.messageOrDefault(): String = this?.message ?: "Unknown error"

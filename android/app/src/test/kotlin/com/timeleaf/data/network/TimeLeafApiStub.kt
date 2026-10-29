@@ -1,6 +1,17 @@
 package com.timeleaf.data.network
 
 abstract class TimeLeafApiStub : TimeLeafApi {
+    override suspend fun getSetupStatus(): ApiResponse<SetupStatusDto> = error("Unexpected setup status request")
+    override suspend fun bootstrap(request: BootstrapRequest): ApiResponse<AuthResponse> = error("Unexpected bootstrap request")
+    override suspend fun getAdminSettings(): ApiResponse<AdminSettingsDto> = error("Unexpected admin settings request")
+    override suspend fun updateAdminSettings(request: AdminSettingsRequest): ApiResponse<AdminSettingsDto> = error("Unexpected admin settings update")
+    override suspend fun getAdminUsers(): ApiResponse<AdminUserListDto> = error("Unexpected admin users request")
+    override suspend fun createAdminUser(request: AdminCreateUserRequest): ApiResponse<AdminUserDto> = error("Unexpected admin user creation")
+    override suspend fun resetAdminUserPassword(id: String, request: AdminResetPasswordRequest): ApiResponse<Map<String, Boolean>> = error("Unexpected admin password reset")
+    override suspend fun deleteAdminUser(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected admin user deletion")
+    override suspend fun searchUsers(query: String): ApiResponse<UserSearchPageDto> = error("Unexpected user search")
+    override suspend fun duplicateEvent(id: String): ApiResponse<EventDto> = error("Unexpected event duplication")
+    override suspend fun restoreEventOccurrences(id: String, body: RestoreOccurrencesRequest): ApiResponse<EventDto> = error("Unexpected event restore")
     override suspend fun getCalendarReminders(id: String): ApiResponse<CalendarReminderSettingsDto> = error("Unexpected reminders request")
     override suspend fun saveCalendarReminders(id: String, body: Map<String, Any?>): ApiResponse<CalendarReminderDefaultsDto> = error("Unexpected reminder defaults update")
     override suspend fun subscribeCalendarReminders(id: String, body: ReminderSubscriptionDto): ApiResponse<ReminderSubscriptionDto> = error("Unexpected reminder subscription")

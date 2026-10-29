@@ -314,7 +314,7 @@ class MonthWidgetRenderingTest {
         val shown = model()
         assertEquals(13, shown.selectedEvents.size)
         assertEquals("task-1", shown.selectedEvents.single { it.isTask }.id)
-        assertEquals("Aufgabe", shown.selectedEvents.single { it.isTask }.timeLabel)
+        assertEquals(context.getString(R.string.widget_task_label), shown.selectedEvents.single { it.isTask }.timeLabel)
         assertEquals(1, shown.dayCells.single { it.date == day.plusDays(1) }.dotColors.size)
         assertEquals(snapshot, shown.snapshot)
         assertEquals(day, shown.selectedDate)
@@ -618,7 +618,7 @@ class MonthWidgetRenderingTest {
                 if (content.includesTasks) {
                     val list = root.findViewById<ListView>(R.id.widget_month_events)
                     val taskRow = list.adapter.getView(0, null, list)
-                    assertEquals("Aufgabe", taskRow.findViewById<TextView>(R.id.widget_event_time).text.toString())
+                    assertEquals(context.getString(R.string.widget_task_label), taskRow.findViewById<TextView>(R.id.widget_event_time).text.toString())
                     assertTrue(taskRow.findViewById<TextView>(R.id.widget_event_title).text.startsWith("\u2611 "))
                 }
             }

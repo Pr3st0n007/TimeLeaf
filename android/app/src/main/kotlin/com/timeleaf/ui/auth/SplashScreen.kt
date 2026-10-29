@@ -19,11 +19,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
@@ -46,25 +48,27 @@ fun SplashScreen(navController: NavController) {
     LaunchedEffect(Unit) {
         val sessionError: String? = try {
             val resp = withContext(Dispatchers.IO) { context.uiDeps().api().getMe() }
-            if (resp.data != null) {
+            val user = resp.data
+            if (user != null) {
+                SessionStore.setIsAdmin(context, user.is_admin)
                 null
             } else {
-                resp.error?.message ?: "Sitzung abgelaufen. Bitte erneut anmelden."
+                resp.error?.message ?: context.getString(R.string.splash_session_expired)
             }
         } catch (e: HttpException) {
             if (e.code() == 401) {
-                "Sitzung abgelaufen. Bitte erneut anmelden."
+                context.getString(R.string.splash_session_expired)
             } else {
-                "Serverfehler ${e.code()}. Bitte erneut anmelden."
+                context.getString(R.string.splash_server_error, e.code())
             }
         } catch (_: IOException) {
             if (SessionStore.hasSession(context)) {
-                "Backend nicht erreichbar. Bitte Server-URL prüfen."
+                context.getString(R.string.splash_backend_unreachable)
             } else {
-                "Sitzung abgelaufen. Bitte erneut anmelden."
+                context.getString(R.string.splash_session_expired)
             }
         } catch (e: Exception) {
-            "Unerwarteter Fehler: ${e.message ?: e::class.simpleName}"
+            context.getString(R.string.splash_unexpected_error, e.message ?: e::class.simpleName.orEmpty())
         }
 
         if (sessionError == null || SessionStore.hasSession(context)) {
@@ -92,7 +96,7 @@ fun SplashScreen(navController: NavController) {
         Spacer(modifier = Modifier.height(32.dp))
         CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
         Spacer(modifier = Modifier.height(16.dp))
-        Text("Sitzung wird geprüft …", style = MaterialTheme.typography.bodyMedium,
+        Text(stringResource(R.string.splash_checking_session), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }

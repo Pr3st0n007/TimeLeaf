@@ -80,6 +80,7 @@ data class UpdateUserRequest(
     val avatar_url: String? = null,
     val timezone: String? = null,
     val use_browser_timezone: Boolean? = null,
+    val language: String? = null,
     val date_format: String? = null,
     val time_format: String? = null,
     val week_start: Int? = null,
@@ -87,6 +88,65 @@ data class UpdateUserRequest(
     val default_task_calendar_id: String? = null,
     val default_memo_calendar_id: String? = null,
 )
+
+// ---- First-run setup / bootstrap -------------------------------------------
+
+data class SetupStatusDto(val needs_setup: Boolean, val allow_self_registration: Boolean = false)
+
+data class BootstrapRequest(
+    val username: String,
+    val email: String? = null,
+    val password: String,
+    val display_name: String,
+    val timezone: String? = null,
+    val language: String? = null,
+    val calendar_color: String = "#2E6F40",
+    val allow_self_registration: Boolean = false,
+)
+
+// ---- Admin -----------------------------------------------------------------
+
+data class AdminSettingsDto(val allow_self_registration: Boolean)
+data class AdminSettingsRequest(val allow_self_registration: Boolean)
+
+data class AdminUserDto(
+    val id: String,
+    val username: String,
+    val email: String?,
+    val display_name: String,
+    val is_admin: Boolean = false,
+    val created_at: String,
+    val updated_at: String,
+)
+
+data class AdminUserListDto(val items: List<AdminUserDto>)
+
+data class AdminCreateUserRequest(
+    val username: String,
+    val email: String? = null,
+    val password: String,
+    val display_name: String,
+    val timezone: String? = null,
+    val language: String? = null,
+    val is_admin: Boolean = false,
+)
+
+data class AdminResetPasswordRequest(val password: String)
+
+// ---- User search (calendar invites) ----------------------------------------
+
+data class UserSearchItemDto(
+    val id: String,
+    val username: String,
+    val display_name: String,
+    val email: String? = null,
+    val avatar_url: String? = null,
+)
+
+data class UserSearchPageDto(val items: List<UserSearchItemDto>)
+
+/** Body for `POST /events/:id/restore`; null bounds mean "unbounded". */
+data class RestoreOccurrencesRequest(val from: String?, val to: String?)
 
 data class EventDto(
     val id: String,
@@ -352,6 +412,33 @@ interface TimeLeafApi {
     @GET("api/v1/auth/me")
     suspend fun getMe(): ApiResponse<UserDto>
 
+    @GET("api/v1/setup/status")
+    suspend fun getSetupStatus(): ApiResponse<SetupStatusDto>
+
+    @POST("api/v1/setup/bootstrap")
+    suspend fun bootstrap(@Body request: BootstrapRequest): ApiResponse<AuthResponse>
+
+    @GET("api/v1/admin/settings")
+    suspend fun getAdminSettings(): ApiResponse<AdminSettingsDto>
+
+    @PATCH("api/v1/admin/settings")
+    suspend fun updateAdminSettings(@Body request: AdminSettingsRequest): ApiResponse<AdminSettingsDto>
+
+    @GET("api/v1/admin/users")
+    suspend fun getAdminUsers(): ApiResponse<AdminUserListDto>
+
+    @POST("api/v1/admin/users")
+    suspend fun createAdminUser(@Body request: AdminCreateUserRequest): ApiResponse<AdminUserDto>
+
+    @POST("api/v1/admin/users/{id}/reset-password")
+    suspend fun resetAdminUserPassword(@Path("id") id: String, @Body request: AdminResetPasswordRequest): ApiResponse<Map<String, Boolean>>
+
+    @DELETE("api/v1/admin/users/{id}")
+    suspend fun deleteAdminUser(@Path("id") id: String): ApiResponse<Map<String, Boolean>>
+
+    @GET("api/v1/users/search")
+    suspend fun searchUsers(@Query("query") query: String): ApiResponse<UserSearchPageDto>
+
     @GET("api/v1/users/me")
     suspend fun getUsersMe(): ApiResponse<UserDto>
 
@@ -498,6 +585,12 @@ interface TimeLeafApi {
         @Query("scope") scope: String = "this",
         @Query("occurrence_start") occurrenceStart: String? = null,
     ): ApiResponse<Map<String, String>>
+
+    @POST("api/v1/events/{id}/duplicate")
+    suspend fun duplicateEvent(@Path("id") id: String): ApiResponse<EventDto>
+
+    @POST("api/v1/events/{id}/restore")
+    suspend fun restoreEventOccurrences(@Path("id") id: String, @Body body: RestoreOccurrencesRequest): ApiResponse<EventDto>
 
     @Multipart
     @POST("api/v1/events/{id}/attachments")

@@ -13,10 +13,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.work.WorkManager
+import com.timeleaf.BuildConfig
+import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.network.LogoutRequest
@@ -27,6 +30,7 @@ import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.shared.CompactTopAppBar
+import com.timeleaf.util.AppLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,8 +52,14 @@ fun SettingsScreen(
     val monthDensity = LocalUserPreferences.current.monthDensity
     var showPeopleManagement by remember { mutableStateOf(false) }
 
-    val displayName = remember { SessionStore.displayName(context).ifBlank { "Unknown User" } }
-    val userEmail = remember { SessionStore.email(context).ifBlank { "-" } }
+    val unknownUser = stringResource(R.string.settings_unknown_user)
+    val displayName = remember(unknownUser) { SessionStore.displayName(context).ifBlank { unknownUser } }
+    val userEmail = remember { SessionStore.email(context).ifBlank { "–" } }
+    val isAdmin = remember { SessionStore.isAdmin(context) }
+    val languageLabel = stringResource(
+        LANGUAGE_OPTIONS.firstOrNull { it.first == AppLanguage.current(context) }?.second ?: R.string.profile_language_system
+    )
+    val syncStartedMessage = stringResource(R.string.settings_sync_started)
     val initials = remember(displayName) {
         displayName.trim().split(" ").filter { it.isNotBlank() }
             .take(2).map { it.first().uppercaseChar() }
@@ -57,7 +67,7 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        topBar = { CompactTopAppBar(title = { Text("Settings") }) },
+        topBar = { CompactTopAppBar(title = { Text(stringResource(R.string.nav_settings)) }) },
         snackbarHost = { SnackbarHost(snackbarHost) },
     ) { paddingValues ->
         Column(
@@ -98,67 +108,78 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            SettingsSection(title = "Account") {
+            SettingsSection(title = stringResource(R.string.settings_section_account)) {
                 SettingsItem(
                     icon = Icons.Default.Person,
-                    title = "Profile",
-                    subtitle = "Account, defaults and security",
+                    title = stringResource(R.string.settings_profile),
+                    subtitle = stringResource(R.string.settings_profile_subtitle),
                     onClick = { navController.navigate(Screen.Profile.route) },
                 )
                 SettingsItem(
                     icon = Icons.Default.Groups,
-                    title = "People and groups",
+                    title = stringResource(R.string.settings_people_groups),
+                    subtitle = stringResource(R.string.settings_people_groups_subtitle),
                     onClick = { showPeopleManagement = true },
                 )
+                if (isAdmin) {
+                    SettingsItem(
+                        icon = Icons.Default.AdminPanelSettings,
+                        title = stringResource(R.string.admin_title),
+                        subtitle = stringResource(R.string.settings_admin_subtitle),
+                        onClick = { navController.navigate(Screen.Admin.route) },
+                    )
+                }
             }
 
-            SettingsSection(title = "Calendars") {
+            SettingsSection(title = stringResource(R.string.settings_section_calendars)) {
                 SettingsItem(
                     icon = Icons.Default.CalendarMonth,
-                    title = "Manage calendars",
-                    subtitle = "Calendars, members and invitations",
+                    title = stringResource(R.string.settings_manage_calendars),
+                    subtitle = stringResource(R.string.settings_manage_calendars_subtitle),
                     onClick = { navController.navigate(Screen.Calendars.route) },
                 )
             }
 
-            SettingsSection(title = "App") {
+            SettingsSection(title = stringResource(R.string.settings_section_app)) {
                 SettingsItem(
                     icon = Icons.Default.DarkMode,
-                    title = "Theme",
-                    subtitle = when (themeMode) {
-                        ThemeMode.SYSTEM -> "System default"
-                        ThemeMode.LIGHT -> "Light"
-                        ThemeMode.DARK -> "Dark"
-                    },
+                    title = stringResource(R.string.settings_theme),
+                    subtitle = stringResource(themeMode.labelRes()),
                     onClick = { showThemeDialog = true },
                 )
                 SettingsItem(
+                    icon = Icons.Default.Language,
+                    title = stringResource(R.string.profile_language),
+                    subtitle = languageLabel,
+                    onClick = { navController.navigate(Screen.Profile.route) },
+                )
+                SettingsItem(
                     icon = Icons.Default.CalendarViewMonth,
-                    title = "Month event density",
-                    subtitle = "${monthDensity.label} · App and all month widgets",
+                    title = stringResource(R.string.settings_month_density),
+                    subtitle = stringResource(R.string.settings_month_density_subtitle, monthDensity.label),
                     onClick = { showDensityDialog = true },
                 )
             }
 
-            SettingsSection(title = "Advanced") {
+            SettingsSection(title = stringResource(R.string.settings_section_advanced)) {
                 SettingsItem(
                     icon = Icons.Default.Sync,
-                    title = "Sync now",
-                    subtitle = "Fetch latest changes from server",
+                    title = stringResource(R.string.settings_sync_now),
+                    subtitle = stringResource(R.string.settings_sync_now_subtitle),
                     onClick = {
                         WorkManager.getInstance(context).enqueue(
                             SyncWorker.forceRequest()
                         )
-                        scope.launch { snackbarHost.showSnackbar("Sync started") }
+                        scope.launch { snackbarHost.showSnackbar(syncStartedMessage) }
                     },
                 )
             }
 
-            SettingsSection(title = "About") {
+            SettingsSection(title = stringResource(R.string.settings_section_about)) {
                 SettingsItem(
                     icon = Icons.Default.Info,
-                    title = "Version",
-                    subtitle = "1.0.0 (build 1)",
+                    title = stringResource(R.string.settings_version),
+                    subtitle = stringResource(R.string.settings_version_value, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
                     onClick = {},
                 )
             }
@@ -174,7 +195,7 @@ fun SettingsScreen(
             ) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Sign Out")
+                Text(stringResource(R.string.settings_sign_out))
             }
 
             Spacer(modifier = Modifier.height(32.dp))
@@ -188,7 +209,7 @@ fun SettingsScreen(
     if (showThemeDialog) {
         AlertDialog(
             onDismissRequest = { showThemeDialog = false },
-            title = { Text("Theme") },
+            title = { Text(stringResource(R.string.settings_theme)) },
             text = {
                 Column {
                     ThemeMode.entries.forEach { mode ->
@@ -206,19 +227,13 @@ fun SettingsScreen(
                                 onClick = null,
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                when (mode) {
-                                    ThemeMode.SYSTEM -> "System default"
-                                    ThemeMode.LIGHT -> "Light"
-                                    ThemeMode.DARK -> "Dark"
-                                }
-                            )
+                            Text(stringResource(mode.labelRes()))
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showThemeDialog = false }) { Text("Close") }
+                TextButton(onClick = { showThemeDialog = false }) { Text(stringResource(R.string.common_close)) }
             },
         )
     }
@@ -226,7 +241,7 @@ fun SettingsScreen(
     if (showDensityDialog) {
         AlertDialog(
             onDismissRequest = { showDensityDialog = false },
-            title = { Text("Month event density") },
+            title = { Text(stringResource(R.string.settings_month_density)) },
             text = {
                 Column {
                     MonthDensity.entries.forEach { density ->
@@ -250,15 +265,15 @@ fun SettingsScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showDensityDialog = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showDensityDialog = false }) { Text(stringResource(R.string.common_close)) } },
         )
     }
 
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
-            title = { Text("Sign Out") },
-            text = { Text("Are you sure you want to sign out?") },
+            title = { Text(stringResource(R.string.settings_sign_out)) },
+            text = { Text(stringResource(R.string.settings_sign_out_confirm)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -281,10 +296,10 @@ fun SettingsScreen(
                             }
                         }
                     }
-                ) { Text("Sign Out") }
+                ) { Text(stringResource(R.string.settings_sign_out)) }
             },
             dismissButton = {
-                TextButton(onClick = { showLogoutDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showLogoutDialog = false }) { Text(stringResource(R.string.event_cancel)) }
             },
         )
     }
@@ -341,4 +356,10 @@ private fun SettingsItem(
             )
         }
     }
+}
+
+private fun ThemeMode.labelRes(): Int = when (this) {
+    ThemeMode.SYSTEM -> R.string.settings_theme_system
+    ThemeMode.LIGHT -> R.string.settings_theme_light
+    ThemeMode.DARK -> R.string.settings_theme_dark
 }

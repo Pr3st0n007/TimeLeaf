@@ -460,7 +460,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     cell.setViewVisibility(R.id.widget_day_more, if (hiddenCount > 0) android.view.View.VISIBLE else android.view.View.GONE)
                     cell.setContentDescription(R.id.widget_day_click_target,
                         day.date.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.getDefault())) +
-                            (if (day.isSelected) ", ausgewählt" else if (day.isToday) ", heute" else "") +
+                            (if (day.isSelected) context.getString(R.string.widget_day_selected_suffix) else if (day.isToday) context.getString(R.string.widget_day_today_suffix) else "") +
                             if (hiddenCount > 0) ", +$hiddenCount" else "")
 
                     val epochDay = day.date.toEpochDay()
@@ -852,7 +852,7 @@ internal object MonthWidgetDataSource {
                 WidgetDayEvent(
                     id = it.id,
                     title = it.title,
-                    timeLabel = if (it.isTask) context.getString(R.string.widget_task_label) else it.toTimeLabel(selectedDate, zone),
+                    timeLabel = if (it.isTask) context.getString(R.string.widget_task_label) else it.toTimeLabel(context, selectedDate, zone),
                     colorInt = parseCalendarColorInt(it.colorHex),
                     busy = it.busy,
                     people = it.people,
@@ -958,8 +958,8 @@ private fun WidgetOccurrence.inclusiveEndDate(zone: ZoneId): LocalDate {
     return endZdt.toLocalDate()
 }
 
-private fun WidgetOccurrence.toTimeLabel(day: LocalDate, zone: ZoneId): String {
-    if (allDay) return "Ganztägig"
+private fun WidgetOccurrence.toTimeLabel(context: Context, day: LocalDate, zone: ZoneId): String {
+    if (allDay) return context.getString(R.string.widget_all_day)
     val dateFormatter = DateTimeFormatter.ofPattern("dd.MM", Locale.getDefault())
     val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
     val startLocal = start.atZone(zone)
@@ -969,9 +969,9 @@ private fun WidgetOccurrence.toTimeLabel(day: LocalDate, zone: ZoneId): String {
 
     return when {
         startsToday && endsToday -> "${startLocal.format(timeFormatter)}\n${endLocal.format(timeFormatter)}"
-        startsToday -> "ab ${startLocal.format(timeFormatter)}"
-        endsToday -> "bis ${endLocal.format(timeFormatter)}"
-        else -> "Mehrtägig (${startLocal.format(dateFormatter)} - ${endLocal.format(dateFormatter)})"
+        startsToday -> context.getString(R.string.widget_from_time, startLocal.format(timeFormatter))
+        endsToday -> context.getString(R.string.widget_until_time, endLocal.format(timeFormatter))
+        else -> context.getString(R.string.widget_multi_day, startLocal.format(dateFormatter), endLocal.format(dateFormatter))
     }
 }
 
