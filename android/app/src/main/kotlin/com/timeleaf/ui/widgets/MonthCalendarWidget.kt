@@ -731,7 +731,7 @@ internal data class WidgetGridLayout(
             val maxLanes = ((gridBudget / 6 - numberDp) / pitch).toInt().coerceIn(0, minOf(neededLanes, LANE_CAP))
             val baseWeek = maxOf(stacked, numberDp + maxLanes * pitch)
             // A little breathing room on tall widgets, but never more than the list would miss.
-            val slack = kotlin.math.floor(gridBudget / 6 - baseWeek).coerceIn(0f, MAX_ROW_SLACK_DP)
+            val slack = if (compact) 0f else kotlin.math.floor(gridBudget / 6 - baseWeek).coerceIn(0f, MAX_ROW_SLACK_DP)
             val gridHeight = if (legacy) 144f else (baseWeek + slack) * 6
             return WidgetGridLayout(
                 numberDp = numberDp,
