@@ -322,9 +322,14 @@ class MonthCalendarWidget : AppWidgetProvider() {
             val hasSpans = model.occurrences.any { !it.isTask && eventSpansDays(it.start, it.end, it.calendarZone(model.zone)) }
             val layout = WidgetGridLayout.forHeight(height, fontScale, hasSpans, model.monthDensity)
             views.setViewVisibility(R.id.widget_month_sync, if (layout.showSync) android.view.View.VISIBLE else android.view.View.GONE)
+            val density = context.resources.displayMetrics.density
+            val horizontalPadding = (10 * density).toInt()
+            val verticalPadding = (layout.rootVerticalPadding * density).toInt()
+            views.setViewPadding(R.id.widget_month_root, horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
             if (Build.VERSION.SDK_INT >= 31) {
                 views.setViewLayoutHeight(R.id.widget_month_grid, layout.gridHeight, TypedValue.COMPLEX_UNIT_DIP)
                 views.setViewLayoutHeight(R.id.widget_month_subtitle, layout.subtitleHeight, TypedValue.COMPLEX_UNIT_DIP)
+                views.setViewLayoutHeight(R.id.widget_month_selected_header, layout.selectedHeaderHeight, TypedValue.COMPLEX_UNIT_DIP)
                 views.setTextViewTextSize(R.id.widget_month_title, TypedValue.COMPLEX_UNIT_SP, layout.titleSp)
             }
 
@@ -476,11 +481,11 @@ class MonthCalendarWidget : AppWidgetProvider() {
                         else -> context.getColor(R.color.widget_text)
                     }
                     cell.setTextColor(R.id.widget_day_number, textColor)
-                    setDot(cell, R.id.widget_day_dot_1, day.dotColors.getOrNull(0), day.pendingDots.getOrNull(0) == true)
-                    setDot(cell, R.id.widget_day_dot_2, day.dotColors.getOrNull(1), day.pendingDots.getOrNull(1) == true)
-                    setDot(cell, R.id.widget_day_dot_3, day.dotColors.getOrNull(2), day.pendingDots.getOrNull(2) == true)
                     // Adjacent-month days keep their dots for orientation, but recede visually.
-                    cell.setFloat(R.id.widget_day_dots, "setAlpha", if (day.isCurrentMonth) 1f else 0.4f)
+                    val dotAlpha = if (day.isCurrentMonth) 255 else 102
+                    setDot(cell, R.id.widget_day_dot_1, day.dotColors.getOrNull(0), day.pendingDots.getOrNull(0) == true, dotAlpha)
+                    setDot(cell, R.id.widget_day_dot_2, day.dotColors.getOrNull(1), day.pendingDots.getOrNull(1) == true, dotAlpha)
+                    setDot(cell, R.id.widget_day_dot_3, day.dotColors.getOrNull(2), day.pendingDots.getOrNull(2) == true, dotAlpha)
                     val singleCount = model.occurrences.count { it.overlaps(day.date, model.zone) &&
                         !eventSpansDays(it.start, it.end, it.calendarZone(model.zone)) }
                     val spanCount = spans.count { dayIndex in it.startDay until it.endDayExclusive }
@@ -630,13 +635,15 @@ class MonthCalendarWidget : AppWidgetProvider() {
             return text
         }
 
-        private fun setDot(views: RemoteViews, viewId: Int, color: Int?, pending: Boolean) {
+        private fun setDot(views: RemoteViews, viewId: Int, color: Int?, pending: Boolean, alpha: Int) {
             if (color == null) {
                 views.setViewVisibility(viewId, android.view.View.GONE)
             } else {
                 views.setViewVisibility(viewId, android.view.View.VISIBLE)
                 views.setImageViewResource(viewId, if (pending) R.drawable.widget_dot_pending else R.drawable.widget_dot)
                 views.setInt(viewId, "setColorFilter", color)
+                // ImageView.setImageAlpha is remotable on every supported API; View.setAlpha is not before 31.
+                views.setInt(viewId, "setImageAlpha", alpha)
             }
         }
 
@@ -673,6 +680,8 @@ internal data class WidgetGridLayout(
     val maxLanes: Int,
     val gridHeight: Float,
     val subtitleHeight: Float,
+    val selectedHeaderHeight: Float,
+    val rootVerticalPadding: Float,
     val titleSp: Float,
     val showSync: Boolean,
 ) {
@@ -694,9 +703,12 @@ internal data class WidgetGridLayout(
                 else -> 1f
             }
             val subtitleHeight = if (compact) 16f else 20f
+            val selectedHeaderHeight = if (compact && !legacy) 20f else 24f
+            val rootVerticalPadding = if (compact) 6f else 8f
             val showSync = height >= 440
             val weekdayRow = kotlin.math.ceil(11f * fontScale * 1.2f) + 4f
-            val fixedChrome = 16f + 48f + subtitleHeight + weekdayRow + 3f + 24f + (if (showSync) 16f else 0f)
+            val fixedChrome = rootVerticalPadding * 2 + 48f + subtitleHeight + weekdayRow + 3f + selectedHeaderHeight +
+                (if (showSync) 16f else 0f)
             val stacked = numberDp + dotGap + DOT_DP
             val pitch = kotlin.math.ceil(density.widgetSpanMetrics().pitch(fontScale) * 2) / 2
             val gridBudget = if (legacy) 144f else (height - fixedChrome - 56f).coerceAtLeast(stacked * 6)
@@ -712,6 +724,8 @@ internal data class WidgetGridLayout(
                 maxLanes = maxLanes,
                 gridHeight = gridHeight,
                 subtitleHeight = subtitleHeight,
+                selectedHeaderHeight = selectedHeaderHeight,
+                rootVerticalPadding = rootVerticalPadding,
                 titleSp = if (height >= 480) 16f else 15f,
                 showSync = showSync,
             )
