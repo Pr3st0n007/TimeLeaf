@@ -21,7 +21,7 @@ import android.graphics.drawable.BitmapDrawable
 import com.timeleaf.data.preferences.MonthDensity
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.ui.calendar.widgetSpanMetrics
-import android.widget.Button
+import android.widget.ImageButton
 import androidx.test.core.app.ApplicationProvider
 import com.google.gson.Gson
 import com.timeleaf.R
@@ -282,8 +282,8 @@ class MonthWidgetRenderingTest {
     @Test
     fun `320dp header preserves compact layout and exposes a stateful accessible task toggle`() {
         val hidden = render(320, "month-320-hidden", width = 320)
-        val toggle = hidden.findViewById<Button>(R.id.widget_month_tasks)
-        assertEquals("☐", toggle.text.toString())
+        val toggle = hidden.findViewById<ImageButton>(R.id.widget_month_tasks)
+        assertEquals(R.drawable.widget_tasks_off, shadowOf(toggle.drawable).createdFromResId)
         assertEquals(context.getString(R.string.widget_tasks_hidden), toggle.contentDescription)
         val title = hidden.findViewById<TextView>(R.id.widget_month_title)
         assertTrue(title.width >= 100)
@@ -291,10 +291,65 @@ class MonthWidgetRenderingTest {
         assertTrue(toggle.height >= 48)
         assertTrue(toggle.isClickable)
         assertTrue(hidden.findViewById<ListView>(R.id.widget_month_events).height >= 56)
+        assertHeaderSummary(hidden, showTasks = false)
         MonthWidgetPrefs.toggleTasks(context, widgetId)
-        val shown = render(320, "month-320-shown", width = 320).findViewById<Button>(R.id.widget_month_tasks)
-        assertEquals("☑", shown.text.toString())
+        val shownRoot = render(320, "month-320-shown", width = 320)
+        val shown = shownRoot.findViewById<ImageButton>(R.id.widget_month_tasks)
+        assertEquals(R.drawable.widget_tasks_on, shadowOf(shown.drawable).createdFromResId)
         assertEquals(context.getString(R.string.widget_tasks_shown), shown.contentDescription)
+        assertHeaderSummary(shownRoot, showTasks = true)
+    }
+
+    /** The month summary and the selected-day count answer "how much is going on" at a glance. */
+    private fun assertHeaderSummary(root: View, showTasks: Boolean) {
+        val model = model()
+        val summary = root.findViewById<TextView>(R.id.widget_month_summary).text.toString()
+        val events = model.occurrences.count { !it.isTask }
+        assertTrue(summary, summary.contains(context.resources.getQuantityString(R.plurals.widget_month_event_count, events, events)))
+        assertEquals(showTasks, summary.contains(" \u00b7 "))
+        val count = root.findViewById<TextView>(R.id.widget_month_selected_count).text.toString()
+        val selected = model.selectedEvents.size
+        assertEquals(context.resources.getQuantityString(R.plurals.widget_day_entry_count, selected, selected), count)
+        assertTrue(root.findViewById<View>(R.id.widget_month_selected_header).contentDescription.toString().contains(count))
+    }
+
+    @Test
+    fun `day cells render dots as tinted images that fit inside their week row`() {
+        for ((height, name) in listOf(320 to "month-cells-320", 480 to "month-cells-480", 680 to "month-cells-680")) {
+            val root = render(height, name)
+            val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+            var visibleDots = 0
+            var visibleMore = 0
+            for (weekIndex in 0 until grid.childCount) {
+                val week = grid.getChildAt(weekIndex)
+                val dateRow = week.findViewById<LinearLayout>(R.id.widget_week_row)
+                for (dayIndex in 0 until dateRow.childCount) {
+                    val cell = dateRow.getChildAt(dayIndex)
+                    val content = cell.findViewById<LinearLayout>(R.id.widget_day_root)
+                    val number = cell.findViewById<TextView>(R.id.widget_day_number)
+                    val dots = cell.findViewById<View>(R.id.widget_day_dots)
+                    assertTrue("$name week $weekIndex day $dayIndex overflows its row",
+                        content.getChildAt(0).top >= 0 && dots.bottom <= content.height && number.bottom <= content.height)
+                    assertTrue(number.textSize >= 11f * context.resources.displayMetrics.scaledDensity - 0.5f)
+                    listOf(R.id.widget_day_dot_1, R.id.widget_day_dot_2, R.id.widget_day_dot_3).forEach { id ->
+                        val dot = cell.findViewById<ImageView>(id)
+                        if (dot.visibility == View.VISIBLE) {
+                            visibleDots++
+                            assertNotNull(dot.colorFilter)
+                            assertTrue(dot.width >= 5 && dot.height >= 5)
+                        }
+                    }
+                    val more = cell.findViewById<TextView>(R.id.widget_day_more)
+                    if (more.visibility == View.VISIBLE) {
+                        visibleMore++
+                        assertTrue(more.text.startsWith("+"))
+                        assertTrue(more.textSize >= 9f * context.resources.displayMetrics.scaledDensity - 0.5f)
+                    }
+                }
+            }
+            assertTrue("$name shows no dots", visibleDots >= 3)
+            assertTrue("$name hides the overflow count", visibleMore >= 1)
+        }
     }
 
     @Test
@@ -460,7 +515,8 @@ class MonthWidgetRenderingTest {
         // Inflating the provider on API 28 also guards against unsupported RemoteViews controls.
         val root = MonthCalendarWidget.createViews(context, widgetId, model(), 320)
             .apply(context, AppWidgetHostView(context))
-        assertEquals("☑", root.findViewById<Button>(R.id.widget_month_tasks).text.toString())
+        assertEquals(R.drawable.widget_tasks_on,
+            shadowOf(root.findViewById<ImageButton>(R.id.widget_month_tasks).drawable).createdFromResId)
         MonthWidgetPrefs.toggleTasks(context, widgetId)
         assertEquals(0, shown.count)
         val hiddenAgain = factory()
