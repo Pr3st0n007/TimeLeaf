@@ -775,4 +775,23 @@
     <string name="reaction_sheet_custom_hint">Introduce tu propio emoji</string>
     <string name="reaction_sheet_apply">Aplicar</string>
     <string name="reaction_sheet_cancel">Cancelar</string>
+
+    <!-- Calendar color & edit dialog -->
+    <string name="calendar_color">Color del calendario</string>
+    <string name="calendar_color_hex">Color (hex)</string>
+    <string name="calendar_color_invalid">Usa un color hexadecimal como #2E6F40</string>
+    <string name="edit_dialog_name_required">El nombre es obligatorio</string>
+    <string name="edit_dialog_duration_invalid">La duración debe estar entre 1 y 1440 minutos</string>
+    <string name="edit_dialog_start_hour_invalid">La hora de inicio debe estar entre 0 y 23</string>
+    <string name="edit_dialog_default_visibility">Visibilidad predeterminada</string>
+    <string name="edit_dialog_default_attendees">Asistentes predeterminados de eventos</string>
+    <string name="edit_dialog_default_assignees">Responsables predeterminados de tareas</string>
+    <string name="edit_dialog_assign_creator">Creador</string>
+    <string name="edit_dialog_assign_all">Todos los miembros del calendario</string>
+    <string name="edit_dialog_assign_none">Nadie</string>
+    <string name="visibility_choice_none">Nada</string>
+    <string name="visibility_choice_busy">Solo ocupado</string>
+    <string name="visibility_choice_title">Título y hora</string>
+    <string name="visibility_choice_full">Todos los detalles</string>
+    <string name="visibility_for_person">Visibilidad para %1$s</string>
 </resources>

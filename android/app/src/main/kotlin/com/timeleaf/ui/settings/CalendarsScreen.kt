@@ -28,6 +28,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.timeleaf.R
+import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
+import com.timeleaf.ui.shared.CalendarColorPicker
+import com.timeleaf.ui.shared.isValidCalendarColor
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.network.CalendarDto
@@ -111,11 +114,17 @@ class CalendarsViewModel @Inject constructor(
     fun createCalendar(
         name: String,
         description: String?,
+        color: String = CALENDAR_COLOR_PRESETS.first(),
         onResult: (String?) -> Unit,
     ) {
         val trimmedName = name.trim()
         if (trimmedName.isBlank()) {
             onResult("Name is required")
+            return
+        }
+        val normalizedColor = color.trim().uppercase()
+        if (!isValidCalendarColor(normalizedColor)) {
+            onResult("Invalid color")
             return
         }
 
@@ -125,7 +134,7 @@ class CalendarsViewModel @Inject constructor(
                 mutationQueue.enqueueCalendarCreate(
                     id = calendarId,
                     name = trimmedName,
-                    color = "#2E6F40", // Default TimeTree green
+                    color = normalizedColor,
                     description = description?.trim()?.ifBlank { null },
                 )
                 refresh()
@@ -306,8 +315,8 @@ fun CalendarsScreen(navController: NavController) {
             if (showCreateDialog) {
                 CreateCalendarDialog(
                     onDismiss = { showCreateDialog = false },
-                    onSubmit = { name, description, onResult ->
-                        vm.createCalendar(name, description) { error ->
+                    onSubmit = { name, description, color, onResult ->
+                        vm.createCalendar(name, description, color) { error ->
                             onResult(error)
                             if (error == null) {
                                 showCreateDialog = false
@@ -420,10 +429,11 @@ private fun CalendarRow(
 @Composable
 private fun CreateCalendarDialog(
     onDismiss: () -> Unit,
-    onSubmit: (String, String?, (String?) -> Unit) -> Unit,
+    onSubmit: (String, String?, String, (String?) -> Unit) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var color by remember { mutableStateOf(CALENDAR_COLOR_PRESETS.first()) }
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -454,6 +464,14 @@ private fun CreateCalendarDialog(
                     enabled = !submitting,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.calendar_color),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                CalendarColorPicker(value = color, onValueChange = { color = it; error = null }, enabled = !submitting)
                 error?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -465,11 +483,16 @@ private fun CreateCalendarDialog(
             }
         },
         confirmButton = {
+            val nameRequiredMessage = stringResource(R.string.edit_dialog_name_required)
             Button(
-                enabled = !submitting,
+                enabled = !submitting && isValidCalendarColor(color),
                 onClick = {
+                    if (name.isBlank()) {
+                        error = nameRequiredMessage
+                        return@Button
+                    }
                     submitting = true
-                    onSubmit(name, description.ifBlank { null }) { submitError ->
+                    onSubmit(name, description.ifBlank { null }, color) { submitError ->
                         submitting = false
                         error = submitError
                     }

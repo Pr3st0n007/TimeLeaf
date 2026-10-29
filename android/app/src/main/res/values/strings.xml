@@ -775,4 +775,23 @@
     <string name="reaction_sheet_custom_hint">Enter your own emoji</string>
     <string name="reaction_sheet_apply">Apply</string>
     <string name="reaction_sheet_cancel">Cancel</string>
+
+    <!-- Calendar color & edit dialog -->
+    <string name="calendar_color">Calendar color</string>
+    <string name="calendar_color_hex">Color (hex)</string>
+    <string name="calendar_color_invalid">Use a hex color like #2E6F40</string>
+    <string name="edit_dialog_name_required">Name is required</string>
+    <string name="edit_dialog_duration_invalid">Duration must be between 1 and 1440 minutes</string>
+    <string name="edit_dialog_start_hour_invalid">Start hour must be between 0 and 23</string>
+    <string name="edit_dialog_default_visibility">Default visibility</string>
+    <string name="edit_dialog_default_attendees">Default event attendees</string>
+    <string name="edit_dialog_default_assignees">Default task assignees</string>
+    <string name="edit_dialog_assign_creator">Creator</string>
+    <string name="edit_dialog_assign_all">All calendar members</string>
+    <string name="edit_dialog_assign_none">Nobody</string>
+    <string name="visibility_choice_none">Nothing</string>
+    <string name="visibility_choice_busy">Busy only</string>
+    <string name="visibility_choice_title">Title and time</string>
+    <string name="visibility_choice_full">All details</string>
+    <string name="visibility_for_person">Visibility for %1$s</string>
 </resources>

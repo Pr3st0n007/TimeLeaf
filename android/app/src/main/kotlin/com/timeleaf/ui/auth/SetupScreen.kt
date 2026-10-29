@@ -1,16 +1,12 @@
 package com.timeleaf.ui.auth
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
@@ -18,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -35,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.timeleaf.BuildConfig
 import com.timeleaf.R
+import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
+import com.timeleaf.ui.shared.CalendarColorPicker
+import com.timeleaf.ui.shared.isValidCalendarColor
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.BootstrapRequest
 import com.timeleaf.data.network.createApiClient
@@ -50,9 +48,6 @@ import retrofit2.HttpException
 import java.io.IOException
 import java.time.ZoneId
 
-internal val SETUP_CALENDAR_COLORS = listOf(
-    "#2E6F40", "#1D4ED8", "#7C3AED", "#DB2777", "#DC2626", "#EA580C", "#CA8A04", "#0891B2",
-)
 
 private val USERNAME_PATTERN = Regex("^[a-zA-Z0-9._-]{3,40}$")
 
@@ -73,7 +68,7 @@ fun SetupScreen(navController: NavController) {
     var password by rememberSaveable { mutableStateOf("") }
     var confirm by rememberSaveable { mutableStateOf("") }
     var showPassword by rememberSaveable { mutableStateOf(false) }
-    var calendarColor by rememberSaveable { mutableStateOf(SETUP_CALENDAR_COLORS.first()) }
+    var calendarColor by rememberSaveable { mutableStateOf(CALENDAR_COLOR_PRESETS.first()) }
     var allowSelfRegistration by rememberSaveable { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -82,7 +77,7 @@ fun SetupScreen(navController: NavController) {
     val passwordValid = password.length in 8..128
     val confirmValid = confirm == password
     val emailValid = email.isBlank() || android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
-    val canSubmit = !loading && displayName.isNotBlank() && usernameValid && passwordValid && confirmValid && emailValid
+    val canSubmit = !loading && displayName.isNotBlank() && usernameValid && passwordValid && confirmValid && emailValid && isValidCalendarColor(calendarColor)
 
     fun submit() {
         if (!canSubmit) return
@@ -248,28 +243,7 @@ fun SetupScreen(navController: NavController) {
             SetupSection(stringResource(R.string.setup_section_calendar))
             Text(stringResource(R.string.setup_calendar_color_hint), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                SETUP_CALENDAR_COLORS.forEach { hex ->
-                    val selected = hex.equals(calendarColor, ignoreCase = true)
-                    val swatchLabel = stringResource(R.string.event_editor_color_swatch, hex)
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color(android.graphics.Color.parseColor(hex)))
-                            .border(
-                                width = if (selected) 3.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
-                                shape = CircleShape,
-                            )
-                            .selectable(selected = selected, role = Role.RadioButton, enabled = !loading) { calendarColor = hex }
-                            .semantics { contentDescription = swatchLabel },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
+            CalendarColorPicker(value = calendarColor, onValueChange = { calendarColor = it }, enabled = !loading)
 
             SetupSection(stringResource(R.string.setup_section_access))
             Row(

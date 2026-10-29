@@ -142,8 +142,12 @@ class CalendarMembersRepository @Inject constructor(
         defaultVisibility: String? = null,
         defaultEventAssignment: String? = null,
         defaultTaskAssignment: String? = null,
+        name: String? = null,
+        color: String? = null,
     ): CalendarUpdateResult {
         val body = buildMap<String, Any?> {
+            if (name != null) put("name", name)
+            if (color != null) put("color", color)
             if (description != null) put("description", description)
             if (defaultDurationMinutes != null) put("default_event_duration_minutes", defaultDurationMinutes)
             if (defaultStartHour != null) put("default_event_start_hour", defaultStartHour)
