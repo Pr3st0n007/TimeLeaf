@@ -38,7 +38,7 @@ internal fun CalendarSpanBars(
     onClick: (Event, Int) -> Unit,
     modifier: Modifier = Modifier,
     rowHeight: Dp = 19.5.dp,
-    metrics: MonthChipMetrics = com.timeleaf.data.preferences.MonthDensity.STANDARD.chipMetrics(),
+    metrics: MonthChipMetrics = MonthChipMetrics(11f, 16f, 1f, 1.5f),
 ) {
     Layout(
         modifier = modifier.fillMaxWidth().height(rowHeight * laneCount),

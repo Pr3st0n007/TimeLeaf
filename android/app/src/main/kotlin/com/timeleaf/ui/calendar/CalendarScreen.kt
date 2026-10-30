@@ -847,31 +847,34 @@ fun MonthView(
                         allDay = Event::allDay,
                     )
                     val overflowHeight = monthOverflowHeight()
-                    val capacity = ((maxHeight - 30.dp) / rowHeight).toInt().coerceAtLeast(0)
-                    val hasOtherItems = events.any {
-                        !eventSpansDays(it.startAt, it.endAt, it.calendarZone(zone)) &&
-                            (0..6).any { day -> it.occursOn(weekStart.plusDays(day.toLong()), zone) }
-                    } || tasks.any { task -> task.dueDate?.let { it in weekStart..weekStart.plusDays(6) } == true }
-                    val spanRows = (minOf(spans.maxOfOrNull { it.lane + 1 } ?: 0, capacity) downTo 0)
-                        .firstOrNull { count ->
-                            val needsOverflow = hasOtherItems || spans.any { it.lane >= count }
-                            rowHeight * count + (if (needsOverflow) overflowHeight else 0.dp) <= maxHeight - 30.dp
-                        } ?: 0
+                    val eventsByDay = (0..6).map { dayIndex ->
+                        val date = weekStart.plusDays(dayIndex.toLong())
+                        events.filter {
+                            it.occursOn(date, zone) &&
+                                !eventSpansDays(it.startAt, it.endAt, it.calendarZone(zone))
+                        }.sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt })
+                    }
+                    val tasksByDay = (0..6).map { dayIndex ->
+                        tasks.filter { it.dueDate == weekStart.plusDays(dayIndex.toLong()) }
+                    }
+                    val spanRows = monthVisibleSpanRows(
+                        spans = spans,
+                        dayItemCounts = (0..6).map { eventsByDay[it].size + tasksByDay[it].size },
+                        availableHeight = (maxHeight - 30.dp).value,
+                        rowHeight = rowHeight.value,
+                        chipHeight = chipHeight.value,
+                        overflowHeight = overflowHeight.value,
+                    )
                     Row(modifier = Modifier.fillMaxSize()) {
                         for (dayIndex in 0..6) {
                             val date = weekStart.plusDays(dayIndex.toLong())
-                            val dayEvents = events.filter {
-                                it.occursOn(date, zone) &&
-                                    !eventSpansDays(it.startAt, it.endAt, it.calendarZone(zone))
-                            }.sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt })
-                            val dayTasks = tasks.filter { it.dueDate == date }
                             MonthDayCell(
                                 date = date,
                                 inMonth = YearMonth.from(date) == month,
                                 isToday = date == today,
-                                events = dayEvents,
-                                tasks = dayTasks,
-                                spanRows = spanRows,
+                                events = eventsByDay[dayIndex],
+                                tasks = tasksByDay[dayIndex],
+                                spanRows = monthSpanRowsForDay(spans, spanRows, dayIndex),
                                 hiddenSpans = spans.count { it.lane >= spanRows && dayIndex in it.startDay until it.endDayExclusive },
                                 calendarsById = calendarsById,
                                 fallbackColor = fallbackColor,

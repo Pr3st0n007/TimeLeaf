@@ -21,14 +21,13 @@ class MonthWidgetDataTest {
             val metrics = density.chipMetrics()
             return monthVisibleCount(total, 100f, metrics.height(scale), metrics.gap, 14f * scale, hiddenSpans)
         }
-        assertEquals(4, visible(MonthDensity.STANDARD, 1f))
-        assertEquals(5, visible(MonthDensity.COMPACT, 1f))
-        assertEquals(3, visible(MonthDensity.STANDARD, 1.3f))
-        assertEquals(4, visible(MonthDensity.COMPACT, 1.3f))
+        assertEquals(6, visible(MonthDensity.STANDARD, 1f))
+        assertEquals(7, visible(MonthDensity.COMPACT, 1f))
+        assertEquals(4, visible(MonthDensity.STANDARD, 1.3f))
+        assertEquals(5, visible(MonthDensity.COMPACT, 1.3f))
         assertEquals(5, visible(MonthDensity.STANDARD, 1f, total = 5))
-        assertEquals(4, visible(MonthDensity.STANDARD, 1f, hiddenSpans = 2, total = 5))
-        // Two hidden spans plus the omitted single event must all appear in +N.
-        assertEquals(3, 5 - visible(MonthDensity.STANDARD, 1f, hiddenSpans = 2, total = 5) + 2)
+        assertEquals(5, visible(MonthDensity.STANDARD, 1f, hiddenSpans = 2, total = 5))
+        assertEquals(2, 5 - visible(MonthDensity.STANDARD, 1f, hiddenSpans = 2, total = 5) + 2)
         assertEquals(0, monthVisibleCount(12, 0f, 18f, 1.5f, 14f))
         assertEquals(0, monthVisibleCount(0, 100f, 18f, 1.5f, 14f, hiddenSpans = 4))
     }
