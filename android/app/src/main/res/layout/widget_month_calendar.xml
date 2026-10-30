@@ -85,23 +85,10 @@
         android:paddingHorizontal="4dp">
 
         <TextView
-            android:id="@+id/widget_month_summary"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:textSize="11sp"
-            android:textColor="@color/widget_secondary" />
-
-        <TextView
             android:id="@+id/widget_month_people"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center_vertical|end"
-            android:maxWidth="160dp"
-            android:paddingStart="8dp"
+            android:gravity="center_vertical|start"
             android:text="@string/widget_choose_people"
             android:textSize="11sp"
             android:fontFamily="sans-serif-medium"
@@ -150,7 +137,7 @@
     <LinearLayout
         android:id="@+id/widget_month_grid"
         android:layout_width="match_parent"
-        android:layout_height="144dp"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
         android:divider="@drawable/widget_grid_line"
         android:showDividers="beginning|middle" />

@@ -297,7 +297,6 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 context.getColor(if (model.showTasks) R.color.widget_primary else R.color.widget_secondary))
             views.setContentDescription(R.id.widget_month_tasks, context.getString(
                 if (model.showTasks) R.string.widget_tasks_shown else R.string.widget_tasks_hidden))
-            views.setTextViewText(R.id.widget_month_summary, monthSummary(context, model))
             val people = snapshot?.people.orEmpty().map { it.name } + snapshot?.calendarNames.orEmpty()
             val contentLabel = context.getString(if (model.showTasks) R.string.widget_content_both else R.string.widget_content_events)
             val selectionLabel = if (people.isEmpty()) context.getString(R.string.widget_choose_people)
@@ -310,8 +309,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     android.text.format.DateFormat.getTimeFormat(context).format(it.syncedAt))
             } ?: "")
 
-            // Depends only on the widget size, so every month renders with the same grid height.
-            val layout = WidgetGridLayout.forHeight(height, fontScale)
+            val layout = WidgetGridLayout.forHeight(height, fontScale, model.dayCells.size / 7)
             views.setViewVisibility(R.id.widget_month_sync, if (layout.showSync) android.view.View.VISIBLE else android.view.View.GONE)
             val density = context.resources.displayMetrics.density
             val horizontalPadding = (10 * density).toInt()
@@ -330,23 +328,6 @@ class MonthCalendarWidget : AppWidgetProvider() {
             renderEvents(context, views, appWidgetId, model)
 
             return views
-        }
-
-        /** "12 events · 3 tasks" for the displayed month, or an empty string before the first sync. */
-        private fun monthSummary(context: Context, model: MonthWidgetModel): String {
-            if (model.snapshot == null) return ""
-            val monthStart = model.currentMonth
-            val monthEnd = monthStart.plusMonths(1).minusDays(1)
-            val inMonth = model.occurrences.filter { occurrence ->
-                val zone = occurrence.calendarZone(model.zone)
-                val first = occurrence.start.atZone(zone).toLocalDate()
-                !first.isAfter(monthEnd) && !occurrence.inclusiveEndDate(zone).isBefore(monthStart)
-            }
-            val events = inMonth.count { !it.isTask }
-            val tasks = inMonth.count { it.isTask }
-            val parts = mutableListOf(context.resources.getQuantityString(R.plurals.widget_month_event_count, events, events))
-            if (model.showTasks) parts += context.resources.getQuantityString(R.plurals.widget_month_task_count, tasks, tasks)
-            return parts.joinToString(" · ")
         }
 
         private fun applyWeekdayHeader(views: RemoteViews) {
@@ -422,7 +403,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
         }
 
         /**
-         * Renders the 6x7 day grid inline into the parent RemoteViews. Inline rendering (instead of
+         * Renders the month's four to six weeks inline into the parent RemoteViews. Inline rendering (instead of
          * a RemoteViewsService/Factory collection) is deliberate: the selected-date label, the grid
          * highlight and the event list are all built from the SAME [model] and pushed in a single
          * updateAppWidget call, so they are atomically consistent. A collection refreshes through a
@@ -433,6 +414,9 @@ class MonthCalendarWidget : AppWidgetProvider() {
             views.removeAllViews(R.id.widget_month_grid)
             model.dayCells.chunked(7).forEachIndexed { weekIndex, week ->
                 val row = RemoteViews(context.packageName, R.layout.widget_month_week_row)
+                if (Build.VERSION.SDK_INT >= 31) {
+                    row.setViewLayoutHeight(R.id.widget_week_row, 0f, TypedValue.COMPLEX_UNIT_DIP)
+                }
                 week.forEachIndexed { dayIndex, day ->
                     val cell = RemoteViews(context.packageName, R.layout.widget_month_day_cell)
                     cell.setTextViewText(R.id.widget_day_number, day.date.dayOfMonth.toString())
@@ -591,9 +575,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
 }
 
 /**
- * Size-dependent layout for the month grid (dp, or sp for text). It deliberately ignores the
- * month's content: six equal week rows always fill the same height, and any height beyond a
- * comfortable row size goes to the selected day's agenda.
+ * Size-dependent layout for the month grid (dp, or sp for text). Week rows keep the same
+ * compact height across months; fewer weeks leave more room for the selected day's agenda.
  */
 internal data class WidgetGridLayout(
     val numberDp: Float,
@@ -612,7 +595,7 @@ internal data class WidgetGridLayout(
         /** One full two-line agenda row (56dp minimum plus text growth) must always stay visible. */
         private const val MIN_LIST_DP = 64f
 
-        fun forHeight(height: Int, fontScale: Float): WidgetGridLayout {
+        fun forHeight(height: Int, fontScale: Float, weekCount: Int): WidgetGridLayout {
             val compact = height < 380
             val legacy = Build.VERSION.SDK_INT < 31
             val subtitleHeight = if (compact) 16f else 20f
@@ -624,20 +607,22 @@ internal data class WidgetGridLayout(
             val fixedChrome = rootVerticalPadding * 2 + 48f + subtitleHeight + weekdayRow + 7f + selectedHeaderHeight +
                 (if (showSync) 16f else 0f)
             val available = height - fixedChrome
-            // The grid gets at most ~60% of the free space so the selected day's agenda stays useful.
-            val row = if (legacy) 24f
+            val originalRow = if (legacy) 24f
                 else kotlin.math.floor(minOf(available - MIN_LIST_DP, available * 0.6f) / 6).coerceIn(23f, MAX_ROW_DP)
             val (numberDp, numberSp) = when {
-                row >= 38f -> 24f to 13f
-                row >= 30f -> 22f to 12f
+                originalRow >= 38f -> 24f to 13f
+                originalRow >= 30f -> 22f to 12f
                 else -> 18f to 11f
             }
+            // Six weeks use roughly the space five previously used, without shrinking dates/dots.
+            val row = if (legacy) 24f else kotlin.math.floor(originalRow * (5f / 6f))
+                .coerceAtLeast(numberDp + DOT_DP)
             val dotGap = (row - numberDp - DOT_DP).coerceIn(0f, 3f)
             return WidgetGridLayout(
                 numberDp = numberDp,
                 numberSp = numberSp,
                 dotGap = dotGap,
-                gridHeight = if (legacy) 144f else row * 6 + 6,
+                gridHeight = (row + 1) * weekCount,
                 subtitleHeight = subtitleHeight,
                 selectedHeaderHeight = selectedHeaderHeight,
                 rootVerticalPadding = rootVerticalPadding,
@@ -861,9 +846,8 @@ internal object MonthWidgetDataSource {
                 isTask = entry.task, pinned = entry.pinned)
         }
 
-        val weeks = (0..5).flatMap { week ->
-            (0..6).map { day -> gridStart.plusDays((week * 7 + day).toLong()) }
-        }
+        val weekCount = (currentMonth.dayOfWeek.value - 1 + currentMonth.lengthOfMonth() + 6) / 7
+        val weeks = (0 until weekCount * 7).map { gridStart.plusDays(it.toLong()) }
 
         val dayCells = weeks.map { date ->
             val daily = occurrences.filter { it.overlaps(date, zone) }

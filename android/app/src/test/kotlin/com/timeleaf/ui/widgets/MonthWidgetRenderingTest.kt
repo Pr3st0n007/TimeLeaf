@@ -13,6 +13,7 @@ import android.appwidget.AppWidgetManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -47,8 +48,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "mdpi")
@@ -237,7 +240,7 @@ class MonthWidgetRenderingTest {
             assertEquals("$name: the month keeps its height with multi-day events", plainHeights.getValue(height), grid.height)
             assertTrue(root.findViewById<ListView>(R.id.widget_month_events).height >= 56)
             val rowHeights = (0 until grid.childCount).map { grid.getChildAt(it).height }.distinct()
-            assertTrue("$name: all six weeks are equally tall, got $rowHeights", rowHeights.max() - rowHeights.min() <= 1)
+            assertTrue("$name: all weeks are equally tall, got $rowHeights", rowHeights.max() - rowHeights.min() <= 1)
             for (weekIndex in 0 until grid.childCount) {
                 val dateRow = grid.getChildAt(weekIndex).findViewById<LinearLayout>(R.id.widget_week_row)
                 for (dayIndex in 0 until dateRow.childCount) {
@@ -274,7 +277,7 @@ class MonthWidgetRenderingTest {
         val root = render(320, "month-compact")
         val list = root.findViewById<ListView>(R.id.widget_month_events)
         assertTrue("The compact layout needs at least one full event row", list.height >= 56)
-        assertEquals(6, root.findViewById<LinearLayout>(R.id.widget_month_grid).childCount)
+        assertEquals(model().dayCells.size / 7, root.findViewById<LinearLayout>(R.id.widget_month_grid).childCount)
         assertEquals(12, list.adapter.count)
         assertEquals(View.GONE, root.findViewById<View>(R.id.widget_month_sync).visibility)
         assertTrue(list.getChildAt(0).height <= list.height)
@@ -292,26 +295,97 @@ class MonthWidgetRenderingTest {
         assertTrue(toggle.height >= 48)
         assertTrue(toggle.isClickable)
         assertTrue(hidden.findViewById<ListView>(R.id.widget_month_events).height >= 56)
-        assertHeaderSummary(hidden, showTasks = false)
+        assertHeaderSelection(hidden)
         MonthWidgetPrefs.toggleTasks(context, widgetId)
         val shownRoot = render(320, "month-320-shown", width = 320)
         val shown = shownRoot.findViewById<ImageButton>(R.id.widget_month_tasks)
         assertEquals(R.drawable.widget_tasks_on, shadowOf(shown.drawable).createdFromResId)
         assertEquals(context.getString(R.string.widget_tasks_shown), shown.contentDescription)
-        assertHeaderSummary(shownRoot, showTasks = true)
+        assertHeaderSelection(shownRoot)
     }
 
-    /** The month summary and the selected-day count answer "how much is going on" at a glance. */
-    private fun assertHeaderSummary(root: View, showTasks: Boolean) {
+    private fun assertHeaderSelection(root: View) {
         val model = model()
-        val summary = root.findViewById<TextView>(R.id.widget_month_summary).text.toString()
-        val events = model.occurrences.count { !it.isTask }
-        assertTrue(summary, summary.contains(context.resources.getQuantityString(R.plurals.widget_month_event_count, events, events)))
-        assertEquals(showTasks, summary.contains(" \u00b7 "))
+        val people = root.findViewById<TextView>(R.id.widget_month_people)
+        assertEquals("Alex · Emma", people.text.toString())
+        assertEquals(Gravity.START, people.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+        assertTrue(people.isClickable)
+        val subtitle = root.findViewById<LinearLayout>(R.id.widget_month_subtitle)
+        assertEquals(1, subtitle.childCount)
+        assertEquals(subtitle.paddingLeft, people.left)
+        assertEquals(subtitle.width - subtitle.paddingRight, people.right)
         val count = root.findViewById<TextView>(R.id.widget_month_selected_count).text.toString()
         val selected = model.selectedEvents.size
-        assertEquals(context.resources.getQuantityString(R.plurals.widget_day_entry_count, selected, selected), count)
-        assertTrue(root.findViewById<View>(R.id.widget_month_selected_header).contentDescription.toString().contains(count))
+        val selectedLabel = context.resources.getQuantityString(R.plurals.widget_day_entry_count, selected, selected)
+        assertEquals(if (selected > 0) selectedLabel else "", count)
+        assertTrue(root.findViewById<View>(R.id.widget_month_selected_header).contentDescription.toString().contains(selectedLabel))
+    }
+
+    @Test
+    fun `month week count matrix light 360`() = monthWeekCounts(360)
+
+    @Test
+    fun `month week count matrix light 480`() = monthWeekCounts(480)
+
+    @Test
+    @Config(qualifiers = "night-mdpi")
+    fun `month week count matrix dark 360`() = monthWeekCounts(360)
+
+    @Test
+    @Config(qualifiers = "night-mdpi")
+    fun `month week count matrix dark 480`() = monthWeekCounts(480)
+
+    @Test
+    @Config(sdk = [28])
+    fun `legacy month grid shrinks with its week count`() = monthWeekCounts(360)
+
+    private fun monthWeekCounts(width: Int) {
+        val baseContext = context
+        val snapshot = checkNotNull(model().snapshot)
+        val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val months = listOf(
+            LocalDate.of(2021, 2, 1) to 4,
+            LocalDate.of(2024, 2, 1) to 5,
+            LocalDate.of(2026, 10, 1) to 5,
+            LocalDate.of(2026, 8, 1) to 6,
+        )
+        for (scale in listOf(1f, 1.3f)) {
+            context = baseContext.createConfigurationContext(Configuration(baseContext.resources.configuration).apply { fontScale = scale })
+            val heights = mutableMapOf<Int, Int>()
+            for ((month, weeks) in months) {
+                val offset = ChronoUnit.MONTHS.between(LocalDate.now().withDayOfMonth(1), month).toInt()
+                MonthWidgetPrefs.setSelection(context, widgetId, offset, month.plusDays(16).toEpochDay())
+                val dateShift = ChronoUnit.DAYS.between(day, month.plusDays(16))
+                val entries = snapshot.entries.map { entry ->
+                    entry.copy(
+                        start = Instant.parse(entry.start).atZone(ZoneId.of(snapshot.zone)).plusDays(dateShift).toInstant().toString(),
+                        end = Instant.parse(entry.end).atZone(ZoneId.of(snapshot.zone)).plusDays(dateShift).toInstant().toString(),
+                    )
+                }
+                context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
+                    .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(month = month.toString(), entries = entries))).commit()
+                val cells = model().dayCells
+                assertEquals(weeks * 7, cells.size)
+                assertEquals(month.minusDays((month.dayOfWeek.value - 1).toLong()), cells.first().date)
+                assertEquals(cells.first().date.plusDays((weeks * 7 - 1).toLong()), cells.last().date)
+                assertEquals(month.lengthOfMonth(), cells.count { it.isCurrentMonth })
+                assertEquals(1, cells.count { it.isSelected })
+                val root = render(680, "month-weeks-$month-$width-night$night-font$scale-sdk${android.os.Build.VERSION.SDK_INT}", width)
+                val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+                assertEquals(weeks, grid.childCount)
+                heights[weeks] = grid.height
+                assertHeaderSelection(root)
+                assertTrue(root.findViewById<ListView>(R.id.widget_month_events).height >= 4 * 56)
+                val rowHeights = (0 until weeks).map { grid.getChildAt(it).height }
+                assertTrue(rowHeights.max() - rowHeights.min() <= 1)
+            }
+            assertTrue(heights.getValue(4) < heights.getValue(5))
+            assertTrue(heights.getValue(5) < heights.getValue(6))
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                // Five old maximum-height rows were 5 * (44dp + 1dp divider).
+                assertEquals(225f, heights.getValue(6).toFloat(), 5f)
+            }
+        }
     }
 
     @Test
