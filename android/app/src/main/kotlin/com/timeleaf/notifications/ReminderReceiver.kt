@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.timeleaf.R
+import com.timeleaf.util.AppLanguage
 import com.timeleaf.ui.MainActivity
 import dagger.hilt.android.AndroidEntryPoint
 import java.time.Duration
@@ -29,7 +30,8 @@ class ReminderReceiver : BroadcastReceiver() {
 
     @Inject lateinit var scheduler: ReminderScheduler
 
-    override fun onReceive(context: Context, intent: Intent) {
+    override fun onReceive(rawContext: Context, intent: Intent) {
+        val context = AppLanguage.wrap(rawContext)
         val eventId = intent.getStringExtra(ReminderScheduler.EXTRA_EVENT_ID) ?: return
         val offset = intent.getIntExtra(ReminderScheduler.EXTRA_OFFSET, 0)
         val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE)

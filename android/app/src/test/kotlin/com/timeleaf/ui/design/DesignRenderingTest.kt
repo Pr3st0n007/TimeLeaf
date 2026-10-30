@@ -1103,8 +1103,8 @@ class DesignRenderingTest {
         compose.onNodeWithTag("attendee_person-7").assertDoesNotExist()
         detailNode(hasTestTag("event_detail_recurrence")).assertIsDisplayed()
         compose.onNodeWithText(event.recurrenceRule!!, substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Alle 2 Wochen", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("10 Termine", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_recurrence_weeks, 2), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.event_recurrence_occurrences, 10, 10), substring = true).assertIsDisplayed()
         detailNode(hasTestTag("event_detail_location")).performClick()
         detailNode(hasTestTag("event_detail_description")).assertIsDisplayed()
         val descriptionLayouts = mutableListOf<TextLayoutResult>()
@@ -1148,8 +1148,8 @@ class DesignRenderingTest {
         val privacyNode = compose.onNodeWithTag("event_detail_participation").assertHasClickAction()
         assertTrue("Settings follow link in reading order", link.bottom <= reminderNode.fetchSemanticsNode().boundsInRoot.top)
         assertTrue("Privacy follows reminders", reminderNode.fetchSemanticsNode().boundsInRoot.bottom <= privacyNode.fetchSemanticsNode().boundsInRoot.top)
-        assertEquals(listOf("Erinnerungen"), reminderNode.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
-        assertEquals(listOf("Freigaben und Privatsphäre"), privacyNode.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
+        assertEquals(listOf(compose.activity.getString(R.string.event_detail_reminders_menu)), reminderNode.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
+        assertEquals(listOf(compose.activity.getString(R.string.event_privacy)), privacyNode.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
         screenshot("event-details-settings", false, 360, 800, 1.3f)
         reminderNode.performClick()
         privacyNode.performClick()
@@ -1178,19 +1178,26 @@ class DesignRenderingTest {
     fun eventDetailsRecurrenceUsesFriendlyDaysCountsAndDates() {
         val displayed = mutableStateOf(detailEvent().copy(recurrenceRule = "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;COUNT=10"))
         content(false, 1.3f) { Text(recurrenceSummary(displayed.value)) }
-        compose.onNodeWithText("Alle 2 Wochen", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("10 Termine", substring = true).assertIsDisplayed()
+        val res = compose.activity.resources
+        compose.onNodeWithText(res.getString(R.string.event_recurrence_weeks, 2), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(res.getQuantityString(R.plurals.event_recurrence_occurrences, 10, 10), substring = true).assertIsDisplayed()
         val tuesday = java.time.DayOfWeek.TUESDAY.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
         val thursday = java.time.DayOfWeek.THURSDAY.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
-        compose.onNodeWithText("$tuesday und $thursday", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(res.getString(R.string.event_recurrence_join_days, tuesday, thursday), substring = true).assertIsDisplayed()
         compose.runOnIdle { displayed.value = displayed.value.copy(recurrenceRule = "FREQ=MONTHLY;BYDAY=TU;BYSETPOS=1;COUNT=1") }
-        compose.onNodeWithText("Monatlich · Am ersten $tuesday · 1 Termin").assertIsDisplayed()
+        val monthlyFirstTuesday = listOf(
+            res.getString(R.string.event_recurrence_monthly),
+            res.getString(R.string.event_recurrence_ordinal_day, res.getString(R.string.event_recurrence_first), tuesday),
+            res.getQuantityString(R.plurals.event_recurrence_occurrences, 1, 1),
+        ).joinToString(" · ")
+        compose.onNodeWithText(monthlyFirstTuesday).assertIsDisplayed()
         compose.runOnIdle { displayed.value = displayed.value.copy(recurrenceRule = "FREQ=DAILY;UNTIL=20261031T000000Z") }
-        compose.onNodeWithText("Täglich · Bis", substring = true).assertIsDisplayed()
+        val untilPrefix = res.getString(R.string.event_recurrence_until, "").trim()
+        compose.onNodeWithText(res.getString(R.string.event_recurrence_daily) + " · " + untilPrefix, substring = true).assertIsDisplayed()
         compose.runOnIdle { displayed.value = displayed.value.copy(recurrenceRule = "FREQ=MONTHLY;BYDAY=1TU") }
-        compose.onNodeWithText("Benutzerdefinierte Wiederholung").assertIsDisplayed()
+        compose.onNodeWithText(res.getString(R.string.event_recurrence_custom)).assertIsDisplayed()
         compose.runOnIdle { displayed.value = displayed.value.copy(recurrenceRule = "FREQ=MONTHLY;BYMONTHDAY=1,15") }
-        compose.onNodeWithText("Benutzerdefinierte Wiederholung").assertIsDisplayed()
+        compose.onNodeWithText(res.getString(R.string.event_recurrence_custom)).assertIsDisplayed()
     }
 
     private fun detailNode(matcher: SemanticsMatcher): SemanticsNodeInteraction {
@@ -1958,20 +1965,27 @@ class DesignRenderingTest {
         content(dark, fontScale) {
             LoginScreen(rememberNavController())
         }
-        compose.onNodeWithText("Benutzername oder E-Mail").assertIsDisplayed()
-        compose.onNodeWithText("Passwort").assertIsDisplayed()
-        compose.onNodeWithText("Konto erstellen").performScrollTo()
+        val usernameLabel = compose.activity.getString(R.string.login_username)
+        val passwordLabel = compose.activity.getString(R.string.login_password)
+        val createAccount = compose.activity.getString(R.string.login_create_account)
+        val showPassword = compose.activity.getString(R.string.login_show_password)
+        val hidePassword = compose.activity.getString(R.string.login_hide_password)
+        val signIn = compose.activity.getString(R.string.login_title)
+        val missingCredentials = compose.activity.getString(R.string.login_missing_credentials)
+        compose.onNodeWithText(usernameLabel).assertIsDisplayed()
+        compose.onNodeWithText(passwordLabel).assertIsDisplayed()
+        compose.onNodeWithText(createAccount).performScrollTo()
             .assertIsDisplayed().assertHasClickAction()
-        compose.onNodeWithContentDescription("Passwort anzeigen")
+        compose.onNodeWithContentDescription(showPassword)
             .performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Passwort verbergen")
+        compose.onNodeWithContentDescription(hidePassword)
             .assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Passwort anzeigen").assertIsDisplayed()
+        compose.onNodeWithContentDescription(showPassword).assertIsDisplayed()
         screenshot("login", dark, width, height, fontScale)
 
-        compose.onNode(hasText("Anmelden") and hasClickAction())
+        compose.onNode(hasText(signIn) and hasClickAction())
             .performScrollTo().assertIsEnabled().performClick()
-        compose.onNodeWithText("Bitte Benutzername oder E-Mail und Passwort eingeben.")
+        compose.onNodeWithText(missingCredentials)
             .performScrollTo().assertIsDisplayed()
         screenshot("login-validation", dark, width, height, fontScale)
     }
@@ -2071,7 +2085,7 @@ class DesignRenderingTest {
                 }
             }
         }
-        val tasks = compose.onNodeWithText("Aufgaben anzeigen")
+        val tasks = compose.onNodeWithText(compose.activity.getString(R.string.calendar_show_tasks))
         tasks.assertIsOff().assertIsDisplayed().performClick().assertIsOn()
         screenshot("widget-content-picker", dark, width, height, 1f)
         compose.onNodeWithText("Larger text").performClick()

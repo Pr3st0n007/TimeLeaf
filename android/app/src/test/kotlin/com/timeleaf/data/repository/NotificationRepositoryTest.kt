@@ -120,7 +120,7 @@ class NotificationRepositoryTest {
             error = null,
         )
         repo.sync()
-        assertEquals("Kalender aktualisiert", dao.storage["n1"]?.title)
+        assertEquals("Calendar updated", dao.storage["n1"]?.title)
         assertNull(dao.storage["n1"]?.readAt)
     }
 

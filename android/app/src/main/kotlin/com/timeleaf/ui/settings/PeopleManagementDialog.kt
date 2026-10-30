@@ -17,13 +17,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.timeleaf.data.auth.SessionStore
+import androidx.compose.ui.res.stringResource
+import com.timeleaf.R
 import com.timeleaf.data.network.*
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.launch
 import com.timeleaf.data.repository.toApiError
 import retrofit2.HttpException
 
-internal val visibilityChoices = listOf("none" to "Nothing", "busy" to "Busy only", "title" to "Title and time", "full" to "All details")
+@Composable
+internal fun localizedVisibilityChoices(): List<Pair<String, String>> = listOf(
+    "none" to stringResource(R.string.visibility_choice_none),
+    "busy" to stringResource(R.string.visibility_choice_busy),
+    "title" to stringResource(R.string.visibility_choice_title),
+    "full" to stringResource(R.string.visibility_choice_full),
+)
 
 internal fun <Value> ApiResponse<Value>.requiredData(): Value {
     check(error == null) { error?.message.orEmpty() }
@@ -200,7 +208,7 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
                                     HorizontalDivider()
                                     Text("Calendar privacy", style = MaterialTheme.typography.titleSmall)
                                     people.filter { it.id != person.id }.forEach { recipient ->
-                                        SettingChoice("Visibility for ${recipient.display_name}", shares.firstOrNull { it.recipient_id == recipient.id }?.visibility ?: "none", visibilityChoices, !busy) { visibility ->
+                                        SettingChoice(stringResource(R.string.visibility_for_person, recipient.display_name), shares.firstOrNull { it.recipient_id == recipient.id }?.visibility ?: "none", localizedVisibilityChoices(), !busy) { visibility ->
                                             run("Privacy updated") { api.setPersonShare(person.id, mapOf("recipient_id" to recipient.id, "visibility" to visibility)).requiredData() }
                                         }
                                     }
@@ -337,7 +345,7 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
                             Text("New calendar", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(value = calendarName, onValueChange = { calendarName = it.take(120) }, enabled = !busy, singleLine = true, label = { Text("Calendar name") }, modifier = Modifier.fillMaxWidth())
                             SettingChoice("Owner", calendarOwner, people.filter { it.can_manage }.map { "person:${it.id}" to "${it.display_name} · Person" } + groups.filter { it.accepted_at != null && it.role == "admin" }.map { "group:${it.id}" to "${it.name} · Group" }, !busy) { calendarOwner = it }
-                            SettingChoice("Default visibility", calendarVisibility, visibilityChoices, !busy) { calendarVisibility = it }
+                            SettingChoice(stringResource(R.string.edit_dialog_default_visibility), calendarVisibility, localizedVisibilityChoices(), !busy) { calendarVisibility = it }
                             Button(enabled = !busy && calendarName.isNotBlank() && calendarOwner.isNotBlank(), onClick = {
                                 val owner = calendarOwner
                                 val body = mapOf("name" to calendarName.trim(), (if (owner.startsWith("group:")) "group_id" else "owner_id") to owner.substringAfter(':'), "default_visibility" to calendarVisibility)

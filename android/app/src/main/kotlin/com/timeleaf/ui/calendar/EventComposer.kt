@@ -14,11 +14,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.timeleaf.R
 
 /** Presentation only; the editor retains ownership of drafts, loading and mutations. */
 @Composable
@@ -41,10 +43,10 @@ internal fun EventComposer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onDismiss, enabled = !busy) {
-                    Icon(Icons.Default.Close, contentDescription = "Close event editor")
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.event_editor_close))
                 }
                 Text(
-                    if (isEdit) "Edit event" else "New event",
+                    stringResource(if (isEdit) R.string.event_editor_title_edit else R.string.event_editor_title_new),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                 )
@@ -65,8 +67,8 @@ internal fun EventComposer(
                 TextField(
                     value = title,
                     onValueChange = onTitleChange,
-                    label = { Text("Title") },
-                    placeholder = { Text("Event title", style = MaterialTheme.typography.headlineLarge) },
+                    label = { Text(stringResource(R.string.event_title)) },
+                    placeholder = { Text(stringResource(R.string.event_title_placeholder), style = MaterialTheme.typography.headlineLarge) },
                     textStyle = MaterialTheme.typography.headlineLarge,
                     colors = eventComposerFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
@@ -114,13 +116,14 @@ internal fun EventComposerSchedule(
 ) {
     EventComposerRow(Icons.Default.Schedule) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("All-day", modifier = Modifier.weight(1f))
+            val allDayLabel = stringResource(R.string.event_all_day)
+            Text(allDayLabel, modifier = Modifier.weight(1f))
             Switch(checked = allDay, onCheckedChange = onAllDayChange,
-                modifier = Modifier.semantics { contentDescription = "All-day" })
+                modifier = Modifier.semantics { contentDescription = allDayLabel })
         }
     }
-    EventComposerDateRow("Start", startDate, if (allDay) null else startTime, onStartDate, onStartTime)
-    EventComposerDateRow("End", endDate, if (allDay) null else endTime, onEndDate, onEndTime)
+    EventComposerDateRow(stringResource(R.string.event_start), startDate, if (allDay) null else startTime, onStartDate, onStartTime)
+    EventComposerDateRow(stringResource(R.string.event_end), endDate, if (allDay) null else endTime, onEndDate, onEndTime)
 }
 
 /** Date and time wrap instead of squeezing at large font sizes. */
@@ -136,15 +139,17 @@ internal fun EventComposerDateRow(
     EventComposerRow(Icons.Default.Schedule) {
         Text(label, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        val dateDescription = stringResource(R.string.event_editor_date_description, label, date)
+        val timeDescription = stringResource(R.string.event_editor_time_description, label, time ?: "")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onDateClick, modifier = Modifier.heightIn(min = 48.dp)
-                .semantics { contentDescription = "$label date: $date" },
+                .semantics { contentDescription = dateDescription },
                 contentPadding = PaddingValues(horizontal = 0.dp)) {
                 Text(date, color = MaterialTheme.colorScheme.onSurface)
             }
             if (time != null) {
                 TextButton(onClick = onTimeClick, modifier = Modifier.heightIn(min = 48.dp)
-                    .semantics { contentDescription = "$label time: $time" }) {
+                    .semantics { contentDescription = timeDescription }) {
                     Text(time, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
@@ -160,10 +165,12 @@ internal fun EventComposerDisclosure(
     expanded: Boolean,
     onClick: () -> Unit,
 ) {
+    val expandedState = stringResource(R.string.event_editor_expanded)
+    val collapsedState = stringResource(R.string.event_editor_collapsed)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .semantics { stateDescription = if (expanded) expandedState else collapsedState }
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -191,16 +198,22 @@ internal fun EventComposerDetails(
     onDescription: () -> Unit,
     onRecurrence: () -> Unit,
     onFiles: () -> Unit,
+    remindersVisible: Boolean = true,
+    colorVisible: Boolean = true,
+    onReminders: () -> Unit = {},
+    onColor: () -> Unit = {},
 ) {
-    if (locationVisible && urlVisible && descriptionVisible && recurrenceVisible && filesVisible) return
+    if (locationVisible && urlVisible && descriptionVisible && recurrenceVisible && filesVisible && remindersVisible && colorVisible) return
     HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
-    Text("Add details", style = MaterialTheme.typography.labelLarge,
+    Text(stringResource(R.string.event_editor_add_details), style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!locationVisible) AssistChip(onClick = onLocation, label = { Text("Location") }, modifier = Modifier.heightIn(min = 48.dp))
-        if (!urlVisible) AssistChip(onClick = onUrl, label = { Text("URL") }, modifier = Modifier.heightIn(min = 48.dp))
-        if (!descriptionVisible) AssistChip(onClick = onDescription, label = { Text("Description") }, modifier = Modifier.heightIn(min = 48.dp))
-        if (!recurrenceVisible) AssistChip(onClick = onRecurrence, label = { Text("Recurrence") }, modifier = Modifier.heightIn(min = 48.dp))
-        if (!filesVisible) AssistChip(onClick = onFiles, label = { Text("Files") }, modifier = Modifier.heightIn(min = 48.dp))
+        if (!locationVisible) AssistChip(onClick = onLocation, label = { Text(stringResource(R.string.event_location)) }, modifier = Modifier.heightIn(min = 48.dp))
+        if (!urlVisible) AssistChip(onClick = onUrl, label = { Text(stringResource(R.string.event_url)) }, modifier = Modifier.heightIn(min = 48.dp))
+        if (!descriptionVisible) AssistChip(onClick = onDescription, label = { Text(stringResource(R.string.event_description)) }, modifier = Modifier.heightIn(min = 48.dp))
+        if (!recurrenceVisible) AssistChip(onClick = onRecurrence, label = { Text(stringResource(R.string.event_recurrence)) }, modifier = Modifier.heightIn(min = 48.dp))
+        if (!remindersVisible) AssistChip(onClick = onReminders, label = { Text(stringResource(R.string.event_reminders)) }, modifier = Modifier.heightIn(min = 48.dp))
+        if (!colorVisible) AssistChip(onClick = onColor, label = { Text(stringResource(R.string.event_editor_color_chip)) }, modifier = Modifier.heightIn(min = 48.dp))
+        if (!filesVisible) AssistChip(onClick = onFiles, label = { Text(stringResource(R.string.event_files)) }, modifier = Modifier.heightIn(min = 48.dp))
     }
 }

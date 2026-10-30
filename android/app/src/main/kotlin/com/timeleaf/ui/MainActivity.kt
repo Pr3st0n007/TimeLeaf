@@ -1,6 +1,7 @@
 package com.timeleaf.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -21,6 +22,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -30,6 +32,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.preferences.UserFormatPrefs
@@ -40,11 +43,13 @@ import com.timeleaf.ui.auth.BiometricGate
 import com.timeleaf.ui.auth.BiometricLockController
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.auth.RegisterScreen
+import com.timeleaf.ui.auth.SetupScreen
 import com.timeleaf.ui.auth.SplashScreen
 import com.timeleaf.ui.calendar.CalendarScreen
 import com.timeleaf.ui.event.EventDetailScreen
 import com.timeleaf.ui.keep.KeepScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
+import com.timeleaf.ui.settings.AdminScreen
 import com.timeleaf.ui.settings.CalendarDetailScreen
 import com.timeleaf.ui.settings.CalendarsScreen
 import com.timeleaf.ui.settings.LocalUserPreferences
@@ -53,6 +58,7 @@ import com.timeleaf.ui.settings.SettingsScreen
 import com.timeleaf.ui.tasks.TaskBoardScreen
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.widgets.QuickAddWidget
+import com.timeleaf.util.AppLanguage
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -60,6 +66,7 @@ sealed class Screen(val route: String) {
     data object Splash : Screen("splash")
     data object Login : Screen("login")
     data object Register : Screen("register")
+    data object Setup : Screen("setup")
     data object Calendar : Screen("calendar")
     data object Tasks : Screen("tasks")
     data object Keep : Screen("keep")
@@ -67,6 +74,7 @@ sealed class Screen(val route: String) {
     data object Settings : Screen("settings")
     data object Profile : Screen("settings/profile")
     data object Calendars : Screen("settings/calendars")
+    data object Admin : Screen("settings/admin")
 }
 
 /** Builds a concrete navigation destination for the event-detail screen (T-D1/T-D2). */
@@ -95,6 +103,10 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
     @Inject lateinit var syncRepository: SyncRepository
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Forward QuickAdd / reminder intent extras onto the in-app buses.
@@ -118,7 +130,7 @@ class MainActivity : FragmentActivity() {
                 .collectAsState(initial = UserFormatPrefs.DEFAULT)
             TimeLeafTheme(darkTheme = darkTheme) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    NotificationPermissionRequest()
+                    AppPermissionRequest()
                     CompositionLocalProvider(LocalUserPreferences provides prefs) {
                         BiometricGate(biometricLockController) {
                             AppContent(
@@ -159,14 +171,17 @@ class MainActivity : FragmentActivity() {
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
         val showBottomBar = currentRoute !in listOf(
-            Screen.Splash.route, Screen.Login.route, Screen.Register.route,
+            Screen.Splash.route, Screen.Login.route, Screen.Register.route, Screen.Setup.route,
         ) && !WindowInsets.isImeVisible
 
         LaunchedEffect(showBottomBar) {
             if (showBottomBar) {
                 try {
                     val user = context.uiDeps().api().getMe().data
-                    if (user != null) userPreferencesRepository.setTimezone(user.timezone, user.use_browser_timezone)
+                    if (user != null) {
+                        userPreferencesRepository.setTimezone(user.timezone, user.use_browser_timezone)
+                        SessionStore.setIsAdmin(context, user.is_admin)
+                    }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -189,6 +204,7 @@ class MainActivity : FragmentActivity() {
                 composable(Screen.Splash.route) { SplashScreen(navController) }
                 composable(Screen.Login.route) { LoginScreen(navController) }
                 composable(Screen.Register.route) { RegisterScreen(navController) }
+                composable(Screen.Setup.route) { SetupScreen(navController) }
                 composable(Screen.Calendar.route) { CalendarScreen(navController) }
                 composable(Screen.Tasks.route) { TaskBoardScreen(navController) }
                 composable(Screen.Keep.route) { KeepScreen(navController) }
@@ -202,6 +218,7 @@ class MainActivity : FragmentActivity() {
                 }
                 composable(Screen.Profile.route) { ProfileScreen(navController) }
                 composable(Screen.Calendars.route) { CalendarsScreen(navController) }
+                composable(Screen.Admin.route) { AdminScreen(navController) }
                 composable(
                     route = "calendar_detail/{calendarId}",
                     arguments = listOf(navArgument("calendarId") { type = NavType.StringType }),
@@ -323,22 +340,24 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-/**
- * Asks for `POST_NOTIFICATIONS` once on first composition on Android 13+.
- */
 @Composable
-private fun NotificationPermissionRequest() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+private fun AppPermissionRequest() {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { /* best-effort; receiver skips notifications when denied. */ }
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { }
     LaunchedEffect(Unit) {
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val permissions = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (Build.VERSION.SDK_INT >= 37) {
+                add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            }
+        }.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (permissions.isNotEmpty()) launcher.launch(permissions.toTypedArray())
     }
 }
 
@@ -353,11 +372,11 @@ fun BottomNavigationBar(
         else -> currentRoute
     }
     val destinations = listOf(
-        Triple(Screen.Calendar, "Calendar", if (selectedRoute == Screen.Calendar.route) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth),
-        Triple(Screen.Tasks, "Tasks", if (selectedRoute == Screen.Tasks.route) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle),
-        Triple(Screen.Keep, "Notes", Icons.AutoMirrored.Filled.StickyNote2),
-        Triple(Screen.Notifications, "Inbox", if (selectedRoute == Screen.Notifications.route) Icons.Filled.Notifications else Icons.Outlined.Notifications),
-        Triple(Screen.Settings, "Settings", if (selectedRoute == Screen.Settings.route) Icons.Filled.Settings else Icons.Outlined.Settings),
+        Triple(Screen.Calendar, stringResource(R.string.nav_calendar), if (selectedRoute == Screen.Calendar.route) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth),
+        Triple(Screen.Tasks, stringResource(R.string.nav_tasks), if (selectedRoute == Screen.Tasks.route) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle),
+        Triple(Screen.Keep, stringResource(R.string.nav_notes), Icons.AutoMirrored.Filled.StickyNote2),
+        Triple(Screen.Notifications, stringResource(R.string.nav_inbox), if (selectedRoute == Screen.Notifications.route) Icons.Filled.Notifications else Icons.Outlined.Notifications),
+        Triple(Screen.Settings, stringResource(R.string.nav_settings), if (selectedRoute == Screen.Settings.route) Icons.Filled.Settings else Icons.Outlined.Settings),
     )
     Column {
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

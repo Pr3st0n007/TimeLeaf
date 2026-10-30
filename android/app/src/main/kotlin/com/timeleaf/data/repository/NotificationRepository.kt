@@ -147,18 +147,18 @@ class NotificationRepository @Inject constructor(
         runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
 
     private fun defaultTitleForType(type: String): String = when (type) {
-        "reminder" -> "Erinnerung"
-        "invite" -> "Kalender-Einladung"
-        "update" -> "Kalender aktualisiert"
-        "comment" -> "Neuer Kommentar"
-        "reaction" -> "Neue Reaktion"
+        "reminder" -> "Reminder"
+        "invite" -> "Calendar invitation"
+        "update" -> "Calendar updated"
+        "comment" -> "New comment"
+        "reaction" -> "New reaction"
         else -> "TimeLeaf"
     }
 
     private fun defaultBodyForType(type: String): String = when (type) {
-        "reminder" -> "Du hast ein bevorstehendes Ereignis."
-        "invite" -> "Du wurdest zu einem geteilten Kalender eingeladen."
-        "update" -> "Ein geteilter Kalender wurde aktualisiert."
+        "reminder" -> "You have an upcoming event."
+        "invite" -> "You were invited to a shared calendar."
+        "update" -> "A shared calendar was updated."
         else -> ""
     }
 }

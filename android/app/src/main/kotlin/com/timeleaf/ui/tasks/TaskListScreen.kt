@@ -150,6 +150,13 @@ fun TaskBoardScreen(
                 onDueDateFilterChange = viewModel::setDueDateFilter,
                 customRange = uiState.customDueDateRange,
                 onCustomRangeApply = viewModel::setCustomDueDateRange,
+                priorityFilter = uiState.priorityFilter,
+                onPriorityToggle = viewModel::togglePriorityFilter,
+                calendars = uiState.calendars,
+                calendarFilter = uiState.calendarFilter,
+                onCalendarFilterChange = viewModel::setCalendarFilter,
+                hasActiveFilters = uiState.hasActiveFilters,
+                onClearFilters = viewModel::clearFilters,
             )
 
             HorizontalDivider()
@@ -186,10 +193,7 @@ fun TaskBoardScreen(
                         )
                         Text(
                             stringResource(
-                                if (uiState.filter.isNotEmpty() ||
-                                    uiState.dueDateFilter != TaskDueDateFilter.ALL ||
-                                    uiState.query.isNotBlank()
-                                )
+                                if (uiState.hasActiveFilters || uiState.filter.isNotEmpty())
                                     R.string.tasks_empty_with_filters
                                 else R.string.tasks_empty_default
                             ),
@@ -205,9 +209,9 @@ fun TaskBoardScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.tasks_create_action))
                         }
-                        if (uiState.query.isNotEmpty()) {
-                            TextButton(onClick = { viewModel.setQuery("") }) {
-                                Text(stringResource(R.string.tasks_clear_search))
+                        if (uiState.hasActiveFilters) {
+                            TextButton(onClick = { viewModel.clearFilters() }) {
+                                Text(stringResource(R.string.tasks_clear_filters))
                             }
                         }
                     }
@@ -301,8 +305,16 @@ internal fun TaskFilterRows(
     onDueDateFilterChange: (TaskDueDateFilter) -> Unit,
     customRange: CustomDueDateRange = CustomDueDateRange(),
     onCustomRangeApply: (CustomDueDateRange) -> Unit = {},
+    priorityFilter: Set<TaskPriority> = emptySet(),
+    onPriorityToggle: (TaskPriority) -> Unit = {},
+    calendars: List<TaskCalendarOption> = emptyList(),
+    calendarFilter: String? = null,
+    onCalendarFilterChange: (String?) -> Unit = {},
+    hasActiveFilters: Boolean = false,
+    onClearFilters: () -> Unit = {},
 ) {
     var showCustomDialog by remember { mutableStateOf(false) }
+    var calendarMenuOpen by remember { mutableStateOf(false) }
     if (showCustomDialog) {
         CustomDueDateDialog(
             initial = customRange,
@@ -361,8 +373,81 @@ internal fun TaskFilterRows(
                 )
             }
         }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (calendars.size > 1) {
+                val selectedCalendar = calendars.firstOrNull { it.id == calendarFilter }
+                Box {
+                    FilterChip(
+                        selected = selectedCalendar != null,
+                        onClick = { calendarMenuOpen = true },
+                        label = { Text(selectedCalendar?.name ?: stringResource(R.string.tasks_filter_calendar_all)) },
+                        leadingIcon = {
+                            Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        trailingIcon = {
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                    )
+                    DropdownMenu(expanded = calendarMenuOpen, onDismissRequest = { calendarMenuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.tasks_filter_calendar_all)) },
+                            onClick = { onCalendarFilterChange(null); calendarMenuOpen = false },
+                            trailingIcon = if (calendarFilter == null) {
+                                { Icon(Icons.Default.Check, contentDescription = null) }
+                            } else null,
+                        )
+                        calendars.forEach { calendar ->
+                            DropdownMenuItem(
+                                text = { Text(calendar.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = { onCalendarFilterChange(calendar.id); calendarMenuOpen = false },
+                                trailingIcon = if (calendarFilter == calendar.id) {
+                                    { Icon(Icons.Default.Check, contentDescription = null) }
+                                } else null,
+                            )
+                        }
+                    }
+                }
+            }
+            TaskPriority.entries.reversed().forEach { priority ->
+                val selected = priority in priorityFilter
+                FilterChip(
+                    selected = selected,
+                    onClick = { onPriorityToggle(priority) },
+                    label = { Text(taskPriorityLabel(priority)) },
+                    leadingIcon = if (selected) {
+                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    } else {
+                        { Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    },
+                )
+            }
+            if (hasActiveFilters) {
+                TextButton(onClick = onClearFilters) {
+                    Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.tasks_clear_filters))
+                }
+            }
+        }
     }
 }
+
+@Composable
+internal fun taskPriorityLabel(priority: TaskPriority): String = stringResource(
+    when (priority) {
+        TaskPriority.LOW -> R.string.tasks_priority_low
+        TaskPriority.MEDIUM -> R.string.tasks_priority_medium
+        TaskPriority.HIGH -> R.string.tasks_priority_high
+        TaskPriority.URGENT -> R.string.tasks_priority_urgent
+    },
+)
 
 @Composable
 private fun taskDueDateFilterLabel(filter: TaskDueDateFilter): String = stringResource(
@@ -476,14 +561,7 @@ fun TaskCard(
     val statusLabel = taskStatusLabel(task.status)
     val editLabel = stringResource(R.string.tasks_edit)
     val statusFieldLabel = stringResource(R.string.tasks_field_status)
-    val priorityLabel = stringResource(
-        when (task.priority) {
-            TaskPriority.LOW -> R.string.tasks_priority_low
-            TaskPriority.MEDIUM -> R.string.tasks_priority_medium
-            TaskPriority.HIGH -> R.string.tasks_priority_high
-            TaskPriority.URGENT -> R.string.tasks_priority_urgent
-        },
-    )
+    val priorityLabel = taskPriorityLabel(task.priority)
     val priorityColor = when (task.priority) {
         TaskPriority.URGENT -> MaterialTheme.colorScheme.error
         TaskPriority.HIGH -> MaterialTheme.colorScheme.tertiary

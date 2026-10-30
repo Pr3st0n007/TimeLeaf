@@ -16,6 +16,7 @@ private const val KEY_USER_EMAIL = "user_email"
 private const val KEY_USER_ID = "user_id"
 private const val KEY_SERVER_BASE_URL = "server_base_url"
 private const val KEY_THEME_MODE = "theme_mode"
+private const val KEY_IS_ADMIN = "user_is_admin"
 
 /** App theme override; SYSTEM follows OS setting. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -112,6 +113,13 @@ object SessionStore {
             .apply()
     }
 
+    /** Cached server-side admin flag; refreshed whenever `/users/me` is loaded. */
+    fun isAdmin(context: Context): Boolean = prefs(context).getBoolean(KEY_IS_ADMIN, false)
+
+    fun setIsAdmin(context: Context, isAdmin: Boolean) {
+        prefs(context).edit().putBoolean(KEY_IS_ADMIN, isAdmin).apply()
+    }
+
     fun accessToken(context: Context): String? =
         prefs(context).getString(KEY_ACCESS_TOKEN, null)
 
@@ -166,6 +174,7 @@ object SessionStore {
             .remove(KEY_USER_DISPLAY_NAME)
             .remove(KEY_USER_EMAIL)
             .remove(KEY_USER_ID)
+            .remove(KEY_IS_ADMIN)
             .apply()
         com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
     }
