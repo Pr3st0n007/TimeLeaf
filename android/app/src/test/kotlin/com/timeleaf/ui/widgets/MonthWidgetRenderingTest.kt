@@ -17,10 +17,8 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.ImageView
-import android.graphics.drawable.BitmapDrawable
 import com.timeleaf.data.preferences.MonthDensity
 import com.timeleaf.data.preferences.UserPreferencesRepository
-import com.timeleaf.ui.calendar.widgetSpanMetrics
 import android.widget.ImageButton
 import androidx.test.core.app.ApplicationProvider
 import com.google.gson.Gson
@@ -171,8 +169,8 @@ class MonthWidgetRenderingTest {
             .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + spans))).commit()
         for (scale in listOf(1f, 1.3f)) {
             context = baseContext.createConfigurationContext(Configuration(baseContext.resources.configuration).apply { fontScale = scale })
-            val laneCounts = mutableListOf<Int>()
             val rowHeights = mutableListOf<Int>()
+            val gridHeights = mutableListOf<Int>()
             for (density in MonthDensity.entries) {
                 runBlocking { UserPreferencesRepository(context).setMonthDensity(density) }
                 assertEquals(density, model().monthDensity)
@@ -180,17 +178,11 @@ class MonthWidgetRenderingTest {
                 val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
                 val root = render(480, "month-density-${density.name.lowercase()}-$width-${if (night) "dark" else "light"}-font$scale", width)
                 val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+                gridHeights += grid.height
                 val dayIndex = model().dayCells.indexOfFirst { it.date == day }
-                val week = grid.getChildAt(dayIndex / 7)
-                val cell = week.findViewById<LinearLayout>(R.id.widget_week_row).getChildAt(dayIndex % 7)
-                val image = week.findViewById<ImageView>(R.id.widget_week_span_image)
-                val bitmap = (image.drawable as BitmapDrawable).bitmap
-                val rowPixels = kotlin.math.ceil(density.widgetSpanMetrics().pitch(scale) * 2).toInt()
-                val lanes = bitmap.height / rowPixels
-                laneCounts += lanes
-                assertEquals("+${9 + 5 - lanes}", cell.findViewById<TextView>(R.id.widget_day_more).text.toString())
-                assertTrue("Date header and spans must not overlap", week.findViewById<View>(R.id.widget_week_row).bottom <=
-                    week.findViewById<View>(R.id.widget_week_spans).top)
+                val cell = grid.getChildAt(dayIndex / 7).findViewById<LinearLayout>(R.id.widget_week_row).getChildAt(dayIndex % 7)
+                // 12 events + 5 multi-day events: three dots, the rest counted.
+                assertEquals("+14", cell.findViewById<TextView>(R.id.widget_day_more).text.toString())
                 val list = root.findViewById<ListView>(R.id.widget_month_events)
                 assertEquals(17, list.adapter.count)
                 val eventRow = list.adapter.getView(5, null, list)
@@ -200,8 +192,7 @@ class MonthWidgetRenderingTest {
                 rowHeights += eventRow.minimumHeight
             }
             assertTrue(rowHeights[1] < rowHeights[0])
-            assertTrue(laneCounts[1] >= laneCounts[0])
-            if (scale > 1f) assertTrue("Compact fits an extra span at large fonts", laneCounts[1] > laneCounts[0])
+            assertEquals("Agenda density never changes the month grid", 1, gridHeights.distinct().size)
         }
     }
 
@@ -221,7 +212,10 @@ class MonthWidgetRenderingTest {
     }
 
     @Test
-    fun `multi-day widget bars span dates without duplicating agenda entries`() {
+    fun `multi-day events are dots on every covered date and never resize the month`() {
+        val plainHeights = listOf(320, 480, 680).associateWith { height ->
+            render(height, "month-plain-$height").findViewById<LinearLayout>(R.id.widget_month_grid).height
+        }
         val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
         val start = day.minusDays(2).atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant()
         val entry = MonthWidgetEntry("trip", "Family trip across several dates", start.toString(),
@@ -229,37 +223,34 @@ class MonthWidgetRenderingTest {
             false, "#368F6A", false, "Alex", false)
         context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
             .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry))).commit()
-        val root = render(480, "month-spanning-events")
-        val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
-        assertTrue((0 until grid.childCount).any { grid.getChildAt(it).findViewById<View>(R.id.widget_week_spans).visibility == View.VISIBLE })
-        // A single bar lane must not reserve room for three: tall widgets give the surplus to the list.
-        val tall = render(680, "month-spanning-tall")
-        val tallGrid = tall.findViewById<LinearLayout>(R.id.widget_month_grid)
-        val pitch = kotlin.math.ceil(MonthDensity.STANDARD.widgetSpanMetrics().pitch(1f) * 2) / 2
-        assertTrue("Week rows stay tight around one lane", tallGrid.height <= 6 * (18 + pitch + 8))
-        val spanWeek = (0 until tallGrid.childCount).map { tallGrid.getChildAt(it) }
-            .first { it.findViewById<View>(R.id.widget_week_spans).visibility == View.VISIBLE }
-        assertTrue("Bars sit directly under their dates", spanWeek.findViewById<View>(R.id.widget_week_spans).top -
-            spanWeek.findViewById<View>(R.id.widget_week_row).findViewById<View>(R.id.widget_day_number).bottom <= 8)
-        assertTrue(tall.findViewById<ListView>(R.id.widget_month_events).height >= 300)
+        val tripColor = parseCalendarColorInt("#368F6A")
+        val cells = model().dayCells
+        for (offset in listOf(-2L, -1L, 1L, 2L, 3L)) {
+            assertTrue("Day $offset shows the trip as a dot", tripColor in cells.single { it.date == day.plusDays(offset) }.dotColors)
+        }
         assertEquals(1, model().selectedEvents.count { it.id == "trip" })
-        assertTrue(model().dayCells.first { it.date == day }.hasMore)
-        assertTrue(root.findViewById<ListView>(R.id.widget_month_events).height >= 56)
-        val compact = render(320, "month-spanning-compact")
-        assertTrue(compact.findViewById<ListView>(R.id.widget_month_events).height >= 56)
-        val compactGrid = compact.findViewById<LinearLayout>(R.id.widget_month_grid)
-        for (weekIndex in 0 until compactGrid.childCount) {
-            val week = compactGrid.getChildAt(weekIndex)
-            val dateRow = week.findViewById<LinearLayout>(R.id.widget_week_row)
-            for (dayIndex in 0 until dateRow.childCount) {
-                val number = dateRow.getChildAt(dayIndex).findViewById<TextView>(R.id.widget_day_number)
-                assertEquals("Dates stay start-aligned with or without events", 0, number.left)
-            }
-            if (week.findViewById<View>(R.id.widget_week_spans).visibility == View.VISIBLE) {
-                val number = dateRow.getChildAt(0).findViewById<TextView>(R.id.widget_day_number)
-                assertTrue("Date numbers must fit above spanning bars", dateRow.height >= number.height)
+        assertTrue(cells.first { it.date == day }.hasMore)
+
+        for ((height, name) in listOf(320 to "month-spanning-compact", 480 to "month-spanning-events", 680 to "month-spanning-tall")) {
+            val root = render(height, name)
+            val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+            assertEquals("$name: the month keeps its height with multi-day events", plainHeights.getValue(height), grid.height)
+            assertTrue(root.findViewById<ListView>(R.id.widget_month_events).height >= 56)
+            val rowHeights = (0 until grid.childCount).map { grid.getChildAt(it).height }.distinct()
+            assertTrue("$name: all six weeks are equally tall, got $rowHeights", rowHeights.max() - rowHeights.min() <= 1)
+            for (weekIndex in 0 until grid.childCount) {
+                val dateRow = grid.getChildAt(weekIndex).findViewById<LinearLayout>(R.id.widget_week_row)
+                for (dayIndex in 0 until dateRow.childCount) {
+                    val cell = dateRow.getChildAt(dayIndex)
+                    val content = cell.findViewById<View>(R.id.widget_day_root)
+                    val number = cell.findViewById<TextView>(R.id.widget_day_number)
+                    assertTrue("$name: dates are centered in their cell",
+                        kotlin.math.abs((number.left + number.right) - content.width) <= 2)
+                }
             }
         }
+        val tall = render(680, "month-spanning-tall")
+        assertTrue(tall.findViewById<ListView>(R.id.widget_month_events).height >= 300)
     }
 
     private fun render(height: Int, name: String, width: Int = 360): View {

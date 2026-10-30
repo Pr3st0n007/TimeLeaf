@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Weekday labels are start-aligned so they line up with the start-aligned day numbers. -->
+    <!-- Weekday labels are centered over the centered day numbers. -->
     <style name="WidgetWeekdayLabel">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_weight">1</item>
-        <item name="android:gravity">start</item>
-        <item name="android:paddingStart">2dp</item>
+        <item name="android:gravity">center</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:maxLines">1</item>
         <item name="android:textSize">11sp</item>

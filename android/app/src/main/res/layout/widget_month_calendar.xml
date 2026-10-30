@@ -151,13 +151,14 @@
         android:id="@+id/widget_month_grid"
         android:layout_width="match_parent"
         android:layout_height="144dp"
-        android:orientation="vertical" />
+        android:orientation="vertical"
+        android:divider="@drawable/widget_grid_line"
+        android:showDividers="beginning|middle" />
 
     <FrameLayout
         android:id="@+id/widget_month_divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:layout_marginTop="2dp"
         android:background="@color/widget_divider" />
 
     <LinearLayout
