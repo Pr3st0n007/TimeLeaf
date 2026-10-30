@@ -441,6 +441,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
                         cell.setViewLayoutHeight(R.id.widget_day_number, layout.numberDp, TypedValue.COMPLEX_UNIT_DIP)
                         cell.setTextViewTextSize(R.id.widget_day_number, TypedValue.COMPLEX_UNIT_SP, layout.numberSp)
                         cell.setViewLayoutMargin(R.id.widget_day_dots, RemoteViews.MARGIN_TOP, layout.dotGap, TypedValue.COMPLEX_UNIT_DIP)
+                        // A corner badge, not body text: the full count is in the cell's content description.
+                        cell.setTextViewTextSize(R.id.widget_day_more, TypedValue.COMPLEX_UNIT_DIP, 9f)
                     }
                     cell.setInt(R.id.widget_day_click_target, "setBackgroundResource",
                         if (day.isSelected) R.drawable.widget_day_cell_selected else 0)
@@ -621,8 +623,10 @@ internal data class WidgetGridLayout(
             // Grid lines: one above each week plus the closing divider.
             val fixedChrome = rootVerticalPadding * 2 + 48f + subtitleHeight + weekdayRow + 7f + selectedHeaderHeight +
                 (if (showSync) 16f else 0f)
+            val available = height - fixedChrome
+            // The grid gets at most ~60% of the free space so the selected day's agenda stays useful.
             val row = if (legacy) 24f
-                else kotlin.math.floor((height - fixedChrome - MIN_LIST_DP) / 6).coerceIn(23f, MAX_ROW_DP)
+                else kotlin.math.floor(minOf(available - MIN_LIST_DP, available * 0.6f) / 6).coerceIn(23f, MAX_ROW_DP)
             val (numberDp, numberSp) = when {
                 row >= 38f -> 24f to 13f
                 row >= 30f -> 22f to 12f

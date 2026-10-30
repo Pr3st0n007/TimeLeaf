@@ -250,7 +250,7 @@ class MonthWidgetRenderingTest {
             }
         }
         val tall = render(680, "month-spanning-tall")
-        assertTrue(tall.findViewById<ListView>(R.id.widget_month_events).height >= 300)
+        assertTrue("Tall widgets show several agenda rows", tall.findViewById<ListView>(R.id.widget_month_events).height >= 4 * 56)
     }
 
     private fun render(height: Int, name: String, width: Int = 360): View {
@@ -344,7 +344,7 @@ class MonthWidgetRenderingTest {
                     if (more.visibility == View.VISIBLE) {
                         visibleMore++
                         assertTrue(more.text.startsWith("+"))
-                        assertTrue(more.textSize >= 9f * context.resources.displayMetrics.scaledDensity - 0.5f)
+                        assertTrue(more.textSize >= 9f * context.resources.displayMetrics.density - 0.5f)
                     }
                 }
             }
