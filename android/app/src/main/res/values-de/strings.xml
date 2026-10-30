@@ -378,6 +378,20 @@
     <string name="widget_sign_in">Bitte in TimeLeaf anmelden</string>
     <string name="widget_sync_pending">Noch nicht synchronisiert</string>
     <string name="widget_sync_time">Stand: %1$s</string>
+    <string name="widget_pending">Offen</string>
+    <string name="widget_selected_day_entries">%1$s, %2$s</string>
+    <plurals name="widget_month_event_count">
+        <item quantity="one">%1$d Termin</item>
+        <item quantity="other">%1$d Termine</item>
+    </plurals>
+    <plurals name="widget_month_task_count">
+        <item quantity="one">%1$d Aufgabe</item>
+        <item quantity="other">%1$d Aufgaben</item>
+    </plurals>
+    <plurals name="widget_day_entry_count">
+        <item quantity="one">%1$d Eintrag</item>
+        <item quantity="other">%1$d Einträge</item>
+    </plurals>
     <string name="widget_quick_add_label">Termin</string>
     <string name="widget_quick_add_cd">Neuen Termin anlegen</string>
     <string name="widget_quick_add_description">Schnell einen neuen Termin anlegen.</string>

@@ -1,18 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Day cell: centered date with up to three calendar dots beneath it. Every entry touching the
+    day - including each day of a multi-day event - contributes a dot, so the grid shows how
+    full a day is without ever changing height. "+N" sits in the top-end corner as a badge.
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_day_click_target"
     android:layout_width="0dp"
     android:layout_height="match_parent"
-    android:layout_weight="1"
-    android:padding="0dp">
+    android:layout_weight="1">
 
     <LinearLayout
         android:id="@+id/widget_day_root"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:gravity="start|center_vertical"
-        android:background="#00000000">
+        android:gravity="center">
 
         <TextView
             android:id="@+id/widget_day_number"
@@ -20,56 +23,58 @@
             android:layout_height="18dp"
             android:gravity="center"
             android:includeFontPadding="false"
+            android:maxLines="1"
             android:textSize="11sp"
             android:textColor="@color/widget_text"
             android:fontFamily="sans-serif-medium" />
 
         <LinearLayout
+            android:id="@+id/widget_day_dots"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="5dp"
+            android:layout_marginTop="1dp"
             android:orientation="horizontal"
-            android:layout_marginTop="0dp">
+            android:gravity="center">
 
-            <TextView
+            <ImageView
                 android:id="@+id/widget_day_dot_1"
-                android:layout_width="wrap_content"
-                android:layout_height="6dp"
-                android:includeFontPadding="false"
-                android:text="●"
-                android:textSize="6sp"
-                android:textColor="#FF3B8752"
-                android:visibility="invisible" />
+                android:layout_width="5dp"
+                android:layout_height="5dp"
+                android:src="@drawable/widget_dot"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/widget_day_dot_2"
-                android:layout_width="wrap_content"
-                android:layout_height="6dp"
-                android:includeFontPadding="false"
-                android:text="●"
-                android:textSize="6sp"
-                android:textColor="#FF3B8752"
-                android:layout_marginStart="1dp"
-                android:visibility="invisible" />
+                android:layout_width="5dp"
+                android:layout_height="5dp"
+                android:layout_marginStart="2dp"
+                android:src="@drawable/widget_dot"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/widget_day_dot_3"
-                android:layout_width="wrap_content"
-                android:layout_height="6dp"
-                android:includeFontPadding="false"
-                android:text="●"
-                android:textSize="6sp"
-                android:textColor="#FF3B8752"
-                android:layout_marginStart="1dp"
-                android:visibility="invisible" />
-            <TextView
-                android:id="@+id/widget_day_more"
-                android:layout_width="wrap_content"
-                android:layout_height="6dp"
-                android:includeFontPadding="false"
-                android:text="+"
-                android:textSize="6sp"
-                android:textColor="@color/widget_secondary"
+                android:layout_width="5dp"
+                android:layout_height="5dp"
+                android:layout_marginStart="2dp"
+                android:src="@drawable/widget_dot"
+                android:importantForAccessibility="no"
                 android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_day_more"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="1dp"
+        android:layout_marginEnd="2dp"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textSize="9sp"
+        android:fontFamily="sans-serif-medium"
+        android:textColor="@color/widget_secondary"
+        android:visibility="gone" />
 </FrameLayout>

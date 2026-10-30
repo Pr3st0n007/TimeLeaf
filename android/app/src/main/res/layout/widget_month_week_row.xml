@@ -1,32 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- One week of the month grid; hairline dividers separate the day cells like a paper calendar. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_week_row"
     android:layout_width="match_parent"
     android:layout_height="0dp"
     android:layout_weight="1"
-    android:orientation="vertical">
-    <LinearLayout
-        android:id="@+id/widget_week_row"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="horizontal"
-        android:weightSum="7" />
-    <FrameLayout
-        android:id="@+id/widget_week_spans"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:visibility="gone">
-        <ImageView
-            android:id="@+id/widget_week_span_image"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:scaleType="fitXY"
-            android:importantForAccessibility="no" />
-        <LinearLayout
-            android:id="@+id/widget_week_span_targets"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="horizontal"
-            android:weightSum="7" />
-    </FrameLayout>
-</LinearLayout>
+    android:orientation="horizontal"
+    android:divider="@drawable/widget_grid_line"
+    android:showDividers="middle" />

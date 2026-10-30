@@ -378,6 +378,20 @@
     <string name="widget_sign_in">Please sign in to TimeLeaf</string>
     <string name="widget_sync_pending">Not synced yet</string>
     <string name="widget_sync_time">Updated: %1$s</string>
+    <string name="widget_pending">Pending</string>
+    <string name="widget_selected_day_entries">%1$s, %2$s</string>
+    <plurals name="widget_month_event_count">
+        <item quantity="one">%1$d event</item>
+        <item quantity="other">%1$d events</item>
+    </plurals>
+    <plurals name="widget_month_task_count">
+        <item quantity="one">%1$d task</item>
+        <item quantity="other">%1$d tasks</item>
+    </plurals>
+    <plurals name="widget_day_entry_count">
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
+    </plurals>
     <string name="widget_quick_add_label">Event</string>
     <string name="widget_quick_add_cd">Create new event</string>
     <string name="widget_quick_add_description">Quickly create a new event.</string>
