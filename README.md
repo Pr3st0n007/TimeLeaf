@@ -90,6 +90,13 @@ when the roster is unavailable and disables selection controls. Rejected offline
 task changes remain queued and show a correction message rather than being
 silently marked synced.
 
+## Android Month Widget
+
+The Android month home-screen widget shows only the four, five, or six weeks
+needed for the month. Compact week rows leave more room for the selected day's
+agenda. Selected people and calendars appear at the top left; tap their names to
+configure the widget. Entry counts remain in the selected-day agenda header.
+
 ## Project Structure
 
 ```
