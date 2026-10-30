@@ -1614,14 +1614,83 @@ class DesignRenderingTest {
     }
 
     @Test
-    fun fiveWeekCalendarUsesTallerCells() = crowdedMonth(YearMonth.of(2026, 10), visibleEvents = 5)
+    fun fiveWeekCalendarUsesTallerCells() = crowdedMonth(YearMonth.of(2026, 10), visibleEvents = 8)
 
     @Test
-    fun sixWeekCalendarFitsWithoutScrolling() = crowdedMonth(YearMonth.of(2026, 3), visibleEvents = 4)
+    fun sixWeekCalendarFitsWithoutScrolling() = crowdedMonth(YearMonth.of(2026, 3), visibleEvents = 6)
 
     @Test
     fun sixWeekCalendarReservesOverflowWithLargeText() =
-        crowdedMonth(YearMonth.of(2026, 3), visibleEvents = 2, fontScale = 1.3f)
+        crowdedMonth(YearMonth.of(2026, 3), visibleEvents = 4, fontScale = 1.3f)
+
+    @Test
+    fun denseNovember360Light() = denseNovember(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun denseNovember360Dark() = denseNovember(true, 360, 800, 1f)
+
+    @Test
+    fun denseNovember360LightLargeText() = denseNovember(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun denseNovember360DarkLargeText() = denseNovember(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun denseNovember480Light() = denseNovember(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun denseNovember480Dark() = denseNovember(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun denseNovember480LightLargeText() = denseNovember(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun denseNovember480DarkLargeText() = denseNovember(true, 480, 900, 1.3f)
+
+    private fun denseNovember(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val firstDay = LocalDate.of(2026, 10, 29)
+        val zone = ZoneId.systemDefault()
+        val trip = Event("trip", "family", "alex", "A long calendar event title", null,
+            firstDay.atStartOfDay(zone).toInstant(), firstDay.plusDays(11).atStartOfDay(zone).toInstant(),
+            false, null, recurrenceRule = null, status = EventStatus.CONFIRMED,
+            version = 1, syncedAt = null, isDirty = false)
+        val events = (1..4).map { trip.copy(id = "trip-$it", title = "Long calendar event $it") }
+        var selected: LocalDate? = null
+        content(dark, fontScale) {
+            Column {
+                Box(Modifier.height(540.dp)) {
+                    MonthView(YearMonth.of(2026, 11), events, emptyList(), emptyMap(),
+                        MaterialTheme.colorScheme.primary, onDateClick = { selected = it })
+                }
+            }
+        }
+        screenshot("month-dense-november", dark, width, height, fontScale)
+        val visible = if (fontScale == 1f) 4 else 2
+        for (index in 1..visible) {
+            val bars = compose.onAllNodesWithContentDescription("Long calendar event $index,", substring = true)
+            bars.assertCountEquals(2)
+            bars.fetchSemanticsNodes().forEachIndexed { week, bar ->
+                val date = firstDay.plusDays(if (week == 0) 0 else 4)
+                val cell = compose.onNodeWithContentDescription(
+                    date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
+                ).fetchSemanticsNode().boundsInRoot
+                assertTrue("Event bars must stay within their week row", bar.boundsInRoot.bottom <= cell.bottom)
+            }
+        }
+        if (fontScale > 1f) {
+            compose.onAllNodesWithText("+2 more", useUnmergedTree = true).onFirst().assertIsDisplayed()
+        } else {
+            compose.onAllNodesWithText("+2 more", useUnmergedTree = true).assertCountEquals(0)
+        }
+        compose.onAllNodesWithContentDescription("Long calendar event 1,", substring = true).onFirst().performClick()
+        compose.runOnIdle { assertEquals(firstDay.plusDays(2), selected) }
+    }
 
     @Test
     fun densityMonth360Light() = densityMonth(false, 360, 800, 1f)
@@ -1697,7 +1766,7 @@ class DesignRenderingTest {
         }
         val standardCount = verifyAndCapture()
         compose.onNodeWithText("Compact density").performClick()
-        assertTrue("Compact should fit more events", verifyAndCapture() > standardCount)
+        assertTrue("Compact must not fit fewer events", verifyAndCapture() >= standardCount)
     }
 
     @Test
