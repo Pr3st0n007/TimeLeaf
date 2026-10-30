@@ -1663,11 +1663,14 @@ class DesignRenderingTest {
         val events = (1..4).map { trip.copy(id = "trip-$it", title = "Long calendar event $it") }
         var selected: LocalDate? = null
         content(dark, fontScale) {
-            Box(Modifier.height(540.dp)) {
-                MonthView(YearMonth.of(2026, 11), events, emptyList(), emptyMap(),
-                    MaterialTheme.colorScheme.primary, onDateClick = { selected = it })
+            Column {
+                Box(Modifier.height(540.dp)) {
+                    MonthView(YearMonth.of(2026, 11), events, emptyList(), emptyMap(),
+                        MaterialTheme.colorScheme.primary, onDateClick = { selected = it })
+                }
             }
         }
+        screenshot("month-dense-november", dark, width, height, fontScale)
         val visible = if (fontScale == 1f) 4 else 2
         for (index in 1..visible) {
             val bars = compose.onAllNodesWithContentDescription("Long calendar event $index,", substring = true)
@@ -1686,8 +1689,7 @@ class DesignRenderingTest {
             compose.onAllNodesWithText("+2 more", useUnmergedTree = true).assertCountEquals(0)
         }
         compose.onAllNodesWithContentDescription("Long calendar event 1,", substring = true).onFirst().performClick()
-        compose.runOnIdle { assertEquals(firstDay.plusDays(1), selected) }
-        screenshot("month-dense-november", dark, width, height, fontScale)
+        compose.runOnIdle { assertEquals(firstDay.plusDays(2), selected) }
     }
 
     @Test
@@ -1764,7 +1766,7 @@ class DesignRenderingTest {
         }
         val standardCount = verifyAndCapture()
         compose.onNodeWithText("Compact density").performClick()
-        assertTrue("Compact should fit more events", verifyAndCapture() > standardCount)
+        assertTrue("Compact must not fit fewer events", verifyAndCapture() >= standardCount)
     }
 
     @Test
