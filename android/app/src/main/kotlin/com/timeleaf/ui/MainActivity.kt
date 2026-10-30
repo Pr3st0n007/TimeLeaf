@@ -130,7 +130,7 @@ class MainActivity : FragmentActivity() {
                 .collectAsState(initial = UserFormatPrefs.DEFAULT)
             TimeLeafTheme(darkTheme = darkTheme) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    NotificationPermissionRequest()
+                    AppPermissionRequest()
                     CompositionLocalProvider(LocalUserPreferences provides prefs) {
                         BiometricGate(biometricLockController) {
                             AppContent(
@@ -340,22 +340,24 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-/**
- * Asks for `POST_NOTIFICATIONS` once on first composition on Android 13+.
- */
 @Composable
-private fun NotificationPermissionRequest() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+private fun AppPermissionRequest() {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { /* best-effort; receiver skips notifications when denied. */ }
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { }
     LaunchedEffect(Unit) {
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val permissions = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (Build.VERSION.SDK_INT >= 37) {
+                add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            }
+        }.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (permissions.isNotEmpty()) launcher.launch(permissions.toTypedArray())
     }
 }
 
