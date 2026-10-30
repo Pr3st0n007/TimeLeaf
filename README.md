@@ -142,16 +142,15 @@ docker compose down --volumes --remove-orphans
 # (create first admin + initial calendar)
 ```
 
-When running inside the VS Code dev container, connect it to the Compose
-network after starting the dependencies:
+The VS Code dev container automatically starts PostgreSQL and ntfy, connects to
+their Compose network, and normalizes local database URLs to `postgres:5432` on
+each start. Credentials and remote database URLs are preserved. If you create
+`infrastructure/.env` after opening the dev container, rerun its setup:
 
 ```bash
-docker network connect infrastructure_default "$(hostname)"
+node .devcontainer/start-services.cjs
 ```
 
-Skip this command if Docker reports that the container is already connected.
-In `infrastructure/.env`, change only the database URL's host and port from
-`localhost:5435` to `postgres:5432`, preserving the credentials and database name.
 Restart the local backend after changing the environment file. The web app can
 keep using `http://localhost:3000` when the backend runs in the same dev container.
 For development directly on the Docker host, keep `localhost:5435` instead.
