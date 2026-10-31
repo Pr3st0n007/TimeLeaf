@@ -19,9 +19,11 @@ data class CreateEventParams(
     val url: String? = null,
     val labelColor: String? = null,
     val recurrenceRule: String? = null,
+    val reminderOffsets: List<Int> = emptyList(),
     val pinned: Boolean = false,
     val participantIds: List<String> = emptyList(),
-    val participantsVisible: Boolean = false,
+    val optionalParticipantIds: List<String> = emptyList(),
+    val attendeeGroupId: String? = null,
 )
 
 class CreateEventUseCase @Inject constructor(
@@ -44,6 +46,7 @@ class CreateEventUseCase @Inject constructor(
             url = params.url,
             labelColor = params.labelColor,
             recurrenceRule = params.recurrenceRule,
+            reminderOffsets = params.reminderOffsets,
             parentEventId = null,
             pinned = params.pinned,
             status = "confirmed",
@@ -54,7 +57,8 @@ class CreateEventUseCase @Inject constructor(
             updatedAt = now,
             canEdit = true,
             participantIds = params.participantIds.distinct(),
-            participantsVisible = params.participantsVisible,
+            optionalParticipantIds = params.optionalParticipantIds.distinct(),
+            attendeeGroupId = params.attendeeGroupId,
         )
         eventDao.upsert(entity)
 
@@ -71,9 +75,11 @@ class CreateEventUseCase @Inject constructor(
                     "url" to params.url,
                     "label_color" to params.labelColor,
                     "recurrence_rule" to params.recurrenceRule,
+                    "reminder_offsets" to params.reminderOffsets,
                     "pinned" to params.pinned,
                     "participant_ids" to params.participantIds.distinct(),
-                    "participants_visible" to params.participantsVisible,
+                    "optional_participant_ids" to params.optionalParticipantIds.distinct(),
+                    "attendee_group_id" to params.attendeeGroupId,
                 )
             )
         } catch (e: Exception) {
@@ -84,7 +90,13 @@ class CreateEventUseCase @Inject constructor(
 
         if (response.data != null) {
             eventDao.delete(tempId)
-            eventDao.upsert(response.data.toEntity())
+            eventDao.upsert(
+                response.data.toEntity().copy(
+                    participantIds = params.participantIds.distinct(),
+                    optionalParticipantIds = params.optionalParticipantIds.distinct(),
+                    attendeeGroupId = response.data.attendee_group_id ?: params.attendeeGroupId,
+                )
+            )
             return response.data.id
         } else if (response.error != null) {
             throw IllegalStateException("API error: ${response.error.code} ${response.error.message}")

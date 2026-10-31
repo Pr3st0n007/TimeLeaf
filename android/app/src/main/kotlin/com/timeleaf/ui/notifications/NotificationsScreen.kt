@@ -19,6 +19,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.data.repository.Notification
+import com.timeleaf.ui.shared.CompactTopAppBar
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -45,14 +46,18 @@ fun NotificationsScreen(navController: NavController) {
     
     Scaffold(
         topBar = {
-            TopAppBar(
+            CompactTopAppBar(
                 title = { Text(stringResource(R.string.reminder_notifications)) },
                 actions = {
-                    IconButton(onClick = viewModel::refresh, enabled = !state.isRefreshing) {
+                    IconButton(
+                        onClick = viewModel::refresh,
+                        enabled = !state.isRefreshing,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.reminder_refresh))
                     }
                     if (notifications.any { it.isUnread }) {
-                        TextButton(onClick = viewModel::markAllRead) {
+                        TextButton(onClick = viewModel::markAllRead, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.reminder_read_all))
                         }
                     }

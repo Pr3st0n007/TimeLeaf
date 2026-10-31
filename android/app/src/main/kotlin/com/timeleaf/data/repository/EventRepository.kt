@@ -56,7 +56,7 @@ class EventRepository @Inject constructor(
                     listOf(master)
                 } else {
                     val duration = java.time.Duration.between(entity.startAt, entity.endAt)
-                    rule.expand(entity.startAt, from, to).map { occurrenceStart ->
+                    rule.expand(entity.startAt, from, to, zoneId = java.time.ZoneOffset.UTC).map { occurrenceStart ->
                         master.copy(
                             startAt = occurrenceStart,
                             endAt = occurrenceStart.plus(duration),
@@ -180,12 +180,21 @@ class EventRepository @Inject constructor(
                     "label_color" to existing.labelColor,
                     "recurrence_rule" to recurrenceRule,
                     "pinned" to existing.pinned,
+                    "participant_ids" to existing.participantIds,
+                    "optional_participant_ids" to existing.participantIds,
+                    "attendee_group_id" to existing.attendeeGroupId,
                 )
             )
             val dto = response.data
                 ?: throw IllegalStateException(response.error?.message ?: "Failed to create event")
             eventDao.delete(existing.id)
-            eventDao.upsert(dto.toEntity(syncedAt = Instant.now(), isDirty = false))
+            eventDao.upsert(
+                dto.toEntity(syncedAt = Instant.now(), isDirty = false).copy(
+                    participantIds = existing.participantIds,
+                    optionalParticipantIds = existing.participantIds,
+                    attendeeGroupId = dto.attendee_group_id ?: existing.attendeeGroupId,
+                )
+            )
             return
         }
 
@@ -423,6 +432,8 @@ class EventRepository @Inject constructor(
         occurrenceStartAt = null,
         canEdit = canEdit,
         visibility = visibility,
+        participantIds = participantIds,
+        attendeeGroupId = attendeeGroupId,
     )
 
     private fun parseInstant(value: String?, fallback: Instant = Instant.now()): Instant {

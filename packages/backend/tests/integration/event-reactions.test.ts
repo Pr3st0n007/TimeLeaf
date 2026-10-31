@@ -63,6 +63,91 @@ async function inviteAndAccept(ownerToken: string, calId: string, memberUsername
 }
 
 describe('Event reactions', () => {
+  it('persists independent comment emojis, lists names, and removes only the caller reaction', async () => {
+    const owner = await createTestUser();
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const calendarId = await createCalendar(ownerToken);
+    const eventId = await createEvent(ownerToken, calendarId);
+    const member = await createTestUser();
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    await inviteAndAccept(ownerToken, calendarId, member.username, memberToken);
+    const comment = await app.inject({ method: 'POST', url: `/api/v1/events/${eventId}/comments`,
+      headers: { authorization: `Bearer ${ownerToken}` }, payload: { body: 'Meet at the entrance' } });
+    expect(comment.statusCode).toBe(201);
+    const commentId = comment.json().data.id;
+    const url = `/api/v1/events/${eventId}/comments/${commentId}/reactions`;
+    for (const token of [ownerToken, ownerToken, memberToken]) {
+      const added = await app.inject({ method: 'POST', url,
+        headers: { authorization: `Bearer ${token}` }, payload: { emoji: '👍' } });
+      expect(added.statusCode).toBe(201);
+    }
+    const additional = await app.inject({ method: 'POST', url,
+      headers: { authorization: `Bearer ${ownerToken}` }, payload: { emoji: '🎉' } });
+    expect(additional.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ emoji: '👍', count: 2, reactedByMe: true }),
+      expect.objectContaining({ emoji: '🎉', count: 1, reactedByMe: true }),
+    ]));
+    const headers = { authorization: `Bearer ${ownerToken}` };
+    const people = await app.inject({ method: 'GET', url: `${url}/${encodeURIComponent('👍')}/people`, headers });
+    expect(people.statusCode).toBe(200);
+    expect(people.json().data.people).toHaveLength(2);
+    expect(people.json().data.people.every((person: { display_name: string }) => person.display_name.length > 0)).toBe(true);
+    expect(people.json().data.next_cursor).toBeNull();
+    const removed = await app.inject({ method: 'DELETE', url: `${url}/${encodeURIComponent('👍')}`, headers });
+    expect(removed.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ emoji: '👍', count: 1, reactedByMe: false }),
+      expect.objectContaining({ emoji: '🎉', count: 1, reactedByMe: true }),
+    ]));
+    const eventReactions = await app.inject({ method: 'GET', url: `/api/v1/events/${eventId}/reactions`, headers });
+    expect(eventReactions.json().data).toEqual([]);
+    const refreshed = await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${memberToken}` } });
+    expect(refreshed.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ emoji: '👍', count: 1, reactedByMe: true }),
+    ]));
+  });
+
+  it('protects comment reactions and people from outsiders, wrong parents and deleted comments', async () => {
+    const owner = await createTestUser();
+    const token = await loginAndGetToken(app, owner.username, owner.password);
+    const calendarId = await createCalendar(token);
+    const eventId = await createEvent(token, calendarId);
+    const otherEventId = await createEvent(token, calendarId);
+    const headers = { authorization: `Bearer ${token}` };
+    const comment = await app.inject({ method: 'POST', url: `/api/v1/events/${eventId}/comments`, headers, payload: { body: 'Private discussion' } });
+    const commentId = comment.json().data.id;
+    const url = `/api/v1/events/${eventId}/comments/${commentId}/reactions`;
+    expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
+    const stranger = await createTestUser();
+    const strangerToken = await loginAndGetToken(app, stranger.username, stranger.password);
+    const strangerHeaders = { authorization: `Bearer ${strangerToken}` };
+    for (const method of ['GET', 'POST', 'DELETE'] as const) {
+      const result = await app.inject({ method, url: method === 'DELETE' ? `${url}/test` : url,
+        headers: strangerHeaders, ...(method === 'POST' ? { payload: { emoji: '👍' } } : {}) });
+      expect(result.statusCode).toBe(403);
+    }
+    expect((await app.inject({ method: 'GET', url: `${url}/test/people`, headers: strangerHeaders })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: `/api/v1/events/${otherEventId}/comments/${commentId}/reactions`, headers })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url, headers, payload: { emoji: '' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: `${url}/test/people?cursor=invalid`, headers })).statusCode).toBe(400);
+    await app.inject({ method: 'DELETE', url: `/api/v1/events/${eventId}/comments/${commentId}`, headers });
+    expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url, headers, payload: { emoji: '👍' } })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `${url}/test/people`, headers })).statusCode).toBe(404);
+  });
+
+  it('lists event reactor names independently of comment reactions', async () => {
+    const owner = await createTestUser();
+    const token = await loginAndGetToken(app, owner.username, owner.password);
+    const calendarId = await createCalendar(token);
+    const eventId = await createEvent(token, calendarId);
+    const headers = { authorization: `Bearer ${token}` };
+    await app.inject({ method: 'POST', url: `/api/v1/events/${eventId}/reactions`, headers, payload: { emoji: '👍' } });
+    const people = await app.inject({ method: 'GET', url: `/api/v1/events/${eventId}/reactions/${encodeURIComponent('👍')}/people`, headers });
+    expect(people.statusCode).toBe(200);
+    expect(people.json().data.people).toHaveLength(1);
+    expect(people.json().data.next_cursor).toBeNull();
+  });
+
   it('requires authentication', async () => {
     const res = await app.inject({
       method: 'GET',

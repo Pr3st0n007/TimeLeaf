@@ -29,12 +29,16 @@ import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.LoginRequest
 import com.timeleaf.data.network.createApiClient
-import com.timeleaf.data.sync.SseService
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
+import android.content.res.Resources
+import androidx.compose.ui.res.stringResource
+import com.timeleaf.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.net.URI
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -53,8 +57,31 @@ fun LoginScreen(navController: NavController) {
     var passwordVisible by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+    // null = unknown (server not asked yet / unreachable). Mirrors web `/setup/status` gating.
+    var needsSetup by remember { mutableStateOf<Boolean?>(null) }
+    var allowSelfRegistration by remember { mutableStateOf<Boolean?>(null) }
 
-    val currentServerLabel = remember(serverInput) { serverDisplayName(serverInput) }
+    val notConfiguredLabel = stringResource(R.string.login_server_not_configured)
+    val currentServerLabel = remember(serverInput, notConfiguredLabel) { serverDisplayName(serverInput, notConfiguredLabel) }
+    val invalidUrlMessage = stringResource(R.string.login_invalid_url)
+    val missingCredentialsMessage = stringResource(R.string.login_missing_credentials)
+    val loginFailedMessage = stringResource(R.string.login_failed)
+    val unexpectedErrorMessage = stringResource(R.string.login_unexpected_error)
+
+    // Ask the server whether it still needs its first admin and whether sign-up is open.
+    // Failures are ignored: the regular login form keeps working without this information.
+    LaunchedEffect(serverInput) {
+        needsSetup = null
+        allowSelfRegistration = null
+        val normalized = normalizeBaseUrl(serverInput) ?: return@LaunchedEffect
+        val status = withContext(Dispatchers.IO) {
+            runCatching { createApiClient(normalized) { null }.getSetupStatus().data }.getOrNull()
+        }
+        if (status != null) {
+            needsSetup = status.needs_setup
+            allowSelfRegistration = status.allow_self_registration
+        }
+    }
 
     // Pick up an error message handed over from SplashScreen (e.g. expired session,
     // backend unreachable). Consume it so it does not reappear on recomposition.
@@ -94,14 +121,14 @@ fun LoginScreen(navController: NavController) {
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Server wechseln")
+                        Text(stringResource(R.string.login_change_server))
                     }
                     DropdownMenu(
                         expanded = serverMenuOpen,
                         onDismissRequest = { serverMenuOpen = false },
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Server wechseln") },
+                            text = { Text(stringResource(R.string.login_change_server)) },
                             onClick = {
                                 serverMenuOpen = false
                                 serverDialogInput = serverInput
@@ -110,7 +137,7 @@ fun LoginScreen(navController: NavController) {
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Aktuell: $currentServerLabel") },
+                            text = { Text(stringResource(R.string.login_current_server, currentServerLabel)) },
                             onClick = { serverMenuOpen = false },
                             enabled = false,
                         )
@@ -121,7 +148,7 @@ fun LoginScreen(navController: NavController) {
             Spacer(Modifier.height(16.dp))
             AuthBrand()
             Spacer(modifier = Modifier.height(32.dp))
-            Text("Anmelden", style = MaterialTheme.typography.headlineSmall,
+            Text(stringResource(R.string.login_title), style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.semantics { heading() })
             Spacer(modifier = Modifier.height(6.dp))
             Text(
@@ -129,12 +156,31 @@ fun LoginScreen(navController: NavController) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(24.dp))
+
+            if (needsSetup == true) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.login_setup_required_title), style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer)
+                        Text(stringResource(R.string.login_setup_required_body), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer)
+                        Button(
+                            onClick = { navController.navigate(Screen.Setup.route) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) { Text(stringResource(R.string.login_setup_required_action)) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+            }
 
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it; error = null },
-                label = { Text("Benutzername oder E-Mail") },
+                label = { Text(stringResource(R.string.login_username)) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
@@ -145,13 +191,13 @@ fun LoginScreen(navController: NavController) {
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it; error = null },
-                label = { Text("Passwort") },
+                label = { Text(stringResource(R.string.login_password)) },
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
                         Icon(
                             if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = if (passwordVisible) "Passwort verbergen" else "Passwort anzeigen",
+                            contentDescription = stringResource(if (passwordVisible) R.string.login_hide_password else R.string.login_show_password),
                         )
                     }
                 },
@@ -174,16 +220,17 @@ fun LoginScreen(navController: NavController) {
                 onClick = {
                     val normalizedServerUrl = normalizeBaseUrl(serverInput)
                     if (normalizedServerUrl == null) {
-                        error = "Ungültige Backend API URL."
+                        error = invalidUrlMessage
                         return@Button
                     }
                     if (username.isBlank() || password.isBlank()) {
-                        error = "Bitte Benutzername oder E-Mail und Passwort eingeben."
+                        error = missingCredentialsMessage
                         return@Button
                     }
 
                     val previousBaseUrl = SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)
                     val backendChanged = previousBaseUrl.trimEnd('/') != normalizedServerUrl.trimEnd('/')
+                    if (backendChanged) context.uiDeps().foregroundSync().stop()
                     SessionStore.setServerBaseUrl(context, normalizedServerUrl)
                     serverInput = normalizedServerUrl
                     scope.launch {
@@ -197,10 +244,10 @@ fun LoginScreen(navController: NavController) {
                             val auth = response.data
                             if (auth != null) {
                                 val syncRepository = context.uiDeps().syncRepository()
-                                if (backendChanged) {
-                                    // Environment isolation: drop old backend data before hydrating
-                                    // from the newly selected server.
-                                    SseService.stop(context)
+                                context.uiDeps().foregroundSync().stop()
+                                val accountChanged = SessionStore.userId(context)?.let { it != auth.user.id } == true
+                                if (backendChanged || accountChanged) {
+                                    // Isolate both backend and account changes before hydration.
                                     syncRepository.cancelSync()
                                     syncRepository.resetLocalStateForEnvironmentSwitch()
                                 }
@@ -217,8 +264,7 @@ fun LoginScreen(navController: NavController) {
                                 // Login can happen without an Activity restart.
                                 // Start/reconfigure real-time sync immediately so
                                 // an already-open calendar view updates live.
-                                SseService.start(context)
-                                runCatching { syncRepository.pullAll(force = backendChanged) }
+                                context.uiDeps().foregroundSync().sessionChanged()
 
                                 navController.navigate(Screen.Calendar.route) {
                                     popUpTo(Screen.Login.route) { inclusive = true }
@@ -227,7 +273,7 @@ fun LoginScreen(navController: NavController) {
                                 Log.e("LoginScreen", "Login error: ${response.error}")
                                 error = response.error?.let { 
                                     "${it.message}${it.details?.let { d -> "\nDetails: $d" } ?: ""}"
-                                } ?: "Login failed"
+                                } ?: loginFailedMessage
                             }
                         } catch (httpError: HttpException) {
                             Log.e("LoginScreen", "HttpException: ${httpError.code()} - ${httpError.message()}")
@@ -236,11 +282,12 @@ fun LoginScreen(navController: NavController) {
                                 ?.get("Retry-After")
                                 ?.toLongOrNull()
                             error = loginHttpErrorMessage(httpError.code(), retryAfterSeconds, normalizedServerUrl)
+                                .resolve(context.resources)
                         } catch (_: IOException) {
-                            error = "Backend nicht erreichbar: $normalizedServerUrl"
+                            error = context.getString(R.string.login_backend_unreachable, normalizedServerUrl)
                         } catch (ex: Exception) {
-                            Log.e("LoginScreen", "Unbekannter Fehler", ex)
-                            error = "Unerwarteter Fehler beim Login"
+                            Log.e("LoginScreen", "Unexpected login failure", ex)
+                            error = unexpectedErrorMessage
                         } finally {
                             loading = false
                         }
@@ -255,25 +302,34 @@ fun LoginScreen(navController: NavController) {
                         color = MaterialTheme.colorScheme.onPrimary)
                     Spacer(Modifier.width(10.dp))
                 }
-                Text(if (loading) "Anmeldung läuft..." else "Anmelden")
+                Text(stringResource(if (loading) R.string.login_in_progress else R.string.login_title))
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            TextButton(
-                onClick = {
-                    val normalizedServerUrl = normalizeBaseUrl(serverInput)
-                    if (normalizedServerUrl == null) {
-                        error = "Ungültige Backend API URL."
-                        return@TextButton
-                    }
-                    SessionStore.setServerBaseUrl(context, normalizedServerUrl)
-                    serverInput = normalizedServerUrl
-                    navController.navigate(Screen.Register.route)
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Konto erstellen")
+            if (allowSelfRegistration != false) {
+                TextButton(
+                    onClick = {
+                        val normalizedServerUrl = normalizeBaseUrl(serverInput)
+                        if (normalizedServerUrl == null) {
+                            error = invalidUrlMessage
+                            return@TextButton
+                        }
+                        SessionStore.setServerBaseUrl(context, normalizedServerUrl)
+                        serverInput = normalizedServerUrl
+                        navController.navigate(Screen.Register.route)
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.login_create_account))
+                }
+            } else {
+                Text(
+                    stringResource(R.string.login_registration_closed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             }
         }
@@ -285,12 +341,12 @@ fun LoginScreen(navController: NavController) {
                 serverDialogOpen = false
                 serverDialogError = null
             },
-            title = { Text("Server wechseln") },
+            title = { Text(stringResource(R.string.login_change_server)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Aktuell: $currentServerLabel",
+                        text = stringResource(R.string.login_current_server, currentServerLabel),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
@@ -299,8 +355,8 @@ fun LoginScreen(navController: NavController) {
                             serverDialogInput = it
                             serverDialogError = null
                         },
-                        label = { Text("Backend API URL") },
-                        supportingText = { Text("Beispiel: http://timeleaf.home.local:3000") },
+                        label = { Text(stringResource(R.string.login_server_url)) },
+                        supportingText = { Text(stringResource(R.string.login_server_url_example)) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
@@ -318,12 +374,13 @@ fun LoginScreen(navController: NavController) {
                     onClick = {
                         val normalizedServerUrl = normalizeBaseUrl(serverDialogInput)
                         if (normalizedServerUrl == null) {
-                            serverDialogError = "Ungültige Backend API URL."
+                            serverDialogError = invalidUrlMessage
                             return@Button
                         }
 
                         val previousBaseUrl = SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)
                         val backendChanged = previousBaseUrl.trimEnd('/') != normalizedServerUrl.trimEnd('/')
+                        if (backendChanged) context.uiDeps().foregroundSync().stop()
                         SessionStore.setServerBaseUrl(context, normalizedServerUrl)
                         serverInput = normalizedServerUrl
                         serverDialogInput = normalizedServerUrl
@@ -333,7 +390,6 @@ fun LoginScreen(navController: NavController) {
 
                         if (backendChanged) {
                             scope.launch {
-                                runCatching { SseService.stop(context) }
                                 runCatching {
                                     val syncRepository = context.uiDeps().syncRepository()
                                     syncRepository.cancelSync()
@@ -344,7 +400,7 @@ fun LoginScreen(navController: NavController) {
                         }
                     },
                 ) {
-                    Text("Speichern")
+                    Text(stringResource(R.string.event_save))
                 }
             },
             dismissButton = {
@@ -354,7 +410,7 @@ fun LoginScreen(navController: NavController) {
                         serverDialogError = null
                     },
                 ) {
-                    Text("Abbrechen")
+                    Text(stringResource(R.string.event_cancel))
                 }
             },
         )
@@ -379,23 +435,28 @@ internal fun AuthBrand() {
     }
 }
 
+/** Localizable login error: a string resource plus its format arguments. */
+internal data class LoginErrorMessage(val resId: Int, val args: List<Any> = emptyList()) {
+    fun resolve(resources: Resources): String = resources.getString(resId, *args.toTypedArray())
+}
+
 internal fun loginHttpErrorMessage(
     statusCode: Int,
     retryAfterSeconds: Long?,
     serverBaseUrl: String,
-): String = when (statusCode) {
-    400 -> "Die Anmeldedaten haben ein ungültiges Format."
-    401 -> "Benutzername oder Passwort ist falsch."
+): LoginErrorMessage = when (statusCode) {
+    400 -> LoginErrorMessage(R.string.login_error_bad_request)
+    401 -> LoginErrorMessage(R.string.login_error_invalid_credentials)
     429 -> {
         val waitMinutes = retryAfterSeconds?.let { (it + 59) / 60 }
         if (waitMinutes != null) {
-            "Zu viele Anmeldeversuche. Bitte in $waitMinutes Minute(n) erneut versuchen."
+            LoginErrorMessage(R.string.login_error_rate_limited_minutes, listOf(waitMinutes))
         } else {
-            "Zu viele Anmeldeversuche. Bitte später erneut versuchen."
+            LoginErrorMessage(R.string.login_error_rate_limited)
         }
     }
-    in 500..599 -> "Serverfehler $statusCode bei $serverBaseUrl"
-    else -> "Anmeldung fehlgeschlagen (HTTP $statusCode)."
+    in 500..599 -> LoginErrorMessage(R.string.login_error_server, listOf(statusCode, serverBaseUrl))
+    else -> LoginErrorMessage(R.string.login_error_http, listOf(statusCode))
 }
 
 internal fun normalizeBaseUrl(raw: String): String? {
@@ -424,9 +485,9 @@ internal fun normalizeBaseUrl(raw: String): String? {
     }.getOrNull()
 }
 
-private fun serverDisplayName(baseUrl: String): String {
+private fun serverDisplayName(baseUrl: String, notConfigured: String): String {
     val trimmed = baseUrl.trim()
-    if (trimmed.isBlank()) return "Nicht konfiguriert"
+    if (trimmed.isBlank()) return notConfigured
 
     return runCatching {
         val uri = URI(trimmed)

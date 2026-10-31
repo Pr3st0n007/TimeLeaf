@@ -1,6 +1,7 @@
 package com.timeleaf.ui.widgets
 
 import android.content.Context
+import com.timeleaf.ui.calendar.CalendarFilterPrefs
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -28,6 +29,7 @@ class MonthWidgetPrefsSelectionTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         MonthWidgetPrefs.clear(context, widgetId)
+        MonthWidgetPrefs.clear(context, widgetId + 1)
     }
 
     @Test
@@ -99,12 +101,71 @@ class MonthWidgetPrefsSelectionTest {
     }
 
     @Test
-    fun `clear resets selection and version`() {
+    fun `task visibility persists per widget without changing selection or global filters`() {
+        CalendarFilterPrefs.setHiddenIds(context, setOf("global-hidden"))
+        val globalBefore = context.getSharedPreferences("timeleaf_calendar_filter", Context.MODE_PRIVATE).all
+        MonthWidgetPrefs.setSelection(context, widgetId, 2, 19_500L)
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("self"), setOf("calendar"))
+        MonthWidgetPrefs.setCache(context, widgetId, 2, "preserved")
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+
+        assertEquals(false, MonthWidgetPrefs.getShowTasks(context, widgetId))
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        assertEquals(true, MonthWidgetPrefs.getShowTasks(context, widgetId))
+        assertEquals(true, context.getSharedPreferences("month_widget_state", Context.MODE_PRIVATE)
+            .getBoolean("show_tasks_$widgetId", false))
+        assertEquals(false, MonthWidgetPrefs.getShowTasks(context, widgetId + 1))
+        assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) > version)
+        val shownVersion = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        assertEquals(false, MonthWidgetPrefs.getShowTasks(context, widgetId))
+        assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) > shownVersion)
+        assertEquals(2, MonthWidgetPrefs.getMonthOffset(context, widgetId))
+        assertEquals(19_500L, MonthWidgetPrefs.getSelectedEpochDay(context, widgetId))
+        assertEquals(setOf("self"), MonthWidgetPrefs.getPeople(context, widgetId))
+        assertEquals(setOf("calendar"), MonthWidgetPrefs.getCalendars(context, widgetId))
+        assertEquals("preserved", MonthWidgetPrefs.getCachePayload(context, widgetId))
+        assertEquals(globalBefore, context.getSharedPreferences("timeleaf_calendar_filter", Context.MODE_PRIVATE).all)
+    }
+
+    @Test
+    fun `changing people and calendars keeps the widget task toggle`() {
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"), setOf("calendar"))
+        assertTrue(MonthWidgetPrefs.getShowTasks(context, widgetId))
+    }
+
+    @Test
+    fun `clear resets selection and task visibility without reusing an old version`() {
         MonthWidgetPrefs.setSelection(context, widgetId, 5, 19_500L)
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
         MonthWidgetPrefs.clear(context, widgetId)
 
         assertEquals(null, MonthWidgetPrefs.getSelectedEpochDay(context, widgetId))
         assertEquals(0, MonthWidgetPrefs.getMonthOffset(context, widgetId))
-        assertEquals(0L, MonthWidgetPrefs.getSelectionVersion(context, widgetId))
+        assertEquals(false, MonthWidgetPrefs.getShowTasks(context, widgetId))
+        assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) > version)
+        val clearedVersion = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        MonthWidgetPrefs.setSelection(context, widgetId, 0, 19_500L)
+        assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) > clearedVersion)
+    }
+
+    @Test
+    fun `content defaults to events and is persisted independently per widget`() {
+        MonthWidgetPrefs.clear(context, widgetId + 1)
+        assertEquals(MonthWidgetContent.EVENTS, MonthWidgetPrefs.getContent(context, widgetId))
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("self"), setOf("family"), MonthWidgetContent.TASKS)
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        assertEquals(MonthWidgetContent.BOTH, MonthWidgetPrefs.getContent(context, widgetId))
+        assertEquals(MonthWidgetContent.EVENTS, MonthWidgetPrefs.getContent(context, widgetId + 1))
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"))
+        assertEquals(MonthWidgetContent.BOTH, MonthWidgetPrefs.getContent(context, widgetId))
+        assertEquals(setOf("family"), MonthWidgetPrefs.getCalendars(context, widgetId))
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"), content = MonthWidgetContent.BOTH)
+        assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) > version)
+        assertEquals(MonthWidgetContent.BOTH, MonthWidgetPrefs.getContent(context, widgetId))
+        MonthWidgetPrefs.clear(context, widgetId)
+        assertEquals(MonthWidgetContent.EVENTS, MonthWidgetPrefs.getContent(context, widgetId))
     }
 }

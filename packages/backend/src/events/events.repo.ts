@@ -3,6 +3,7 @@ import { getDb } from '../db/index.js';
 export interface DbEvent {
   id: string;
   calendar_id: string;
+  attendee_group_id: string | null;
   created_by: string;
   title: string;
   description: string | null;
@@ -17,7 +18,6 @@ export interface DbEvent {
   parent_event_id: string | null;
   status: string;
   pinned: boolean;
-  participants_visible: boolean;
   version: number;
   created_at: Date;
   updated_at: Date;
@@ -29,7 +29,9 @@ export interface DbEventAttendee {
   id: string;
   event_id: string;
   user_id: string;
+  display_name: string;
   response_status: string;
+  is_optional: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -58,6 +60,21 @@ export async function findEventById(id: string): Promise<DbEvent | null> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`SELECT * FROM events WHERE id = ${id} AND deleted_at IS NULL LIMIT 1`;
   return rows[0] ?? null;
+}
+
+export async function listCalendarInviteeIds(calendarId: string): Promise<string[]> {
+  const sql = getDb();
+  const rows = await sql<{ id: string }[]>`
+    SELECT DISTINCT p.id FROM persons p
+    WHERE p.deleted_at IS NULL AND (
+      EXISTS (SELECT 1 FROM calendars c WHERE c.id = ${calendarId} AND c.owner_id = p.id)
+      OR EXISTS (SELECT 1 FROM calendar_members cm
+        WHERE cm.calendar_id = ${calendarId} AND cm.user_id = p.id AND cm.accepted_at IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM calendars c JOIN group_members gm ON gm.group_id = c.group_id
+        WHERE c.id = ${calendarId} AND gm.person_id = p.id AND gm.accepted_at IS NOT NULL)
+    )
+  `;
+  return rows.map((row) => row.id);
 }
 
 /**
@@ -94,6 +111,7 @@ export async function searchEvents(params: {
 
 export async function createEvent(params: {
   calendar_id: string;
+  attendee_group_id?: string | null;
   created_by: string;
   parent_event_id?: string | null;
   title: string;
@@ -108,16 +126,15 @@ export async function createEvent(params: {
   recurrence_until?: Date | null;
   status?: string;
   pinned?: boolean;
-  participants_visible?: boolean;
 }): Promise<DbEvent> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`
-    INSERT INTO events (calendar_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, pinned, participants_visible)
+    INSERT INTO events (calendar_id, attendee_group_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, pinned)
     VALUES (
-      ${params.calendar_id}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
+      ${params.calendar_id}, ${params.attendee_group_id ?? null}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
       ${params.start_at}, ${params.end_at}, ${params.all_day ?? false},
       ${params.location ?? null}, ${params.label_color ?? null}, ${params.url ?? null}, ${params.recurrence_rule ?? null}, ${params.recurrence_until ?? null},
-      ${params.status ?? 'confirmed'}, ${params.pinned ?? false}, ${params.participants_visible ?? false}
+      ${params.status ?? 'confirmed'}, ${params.pinned ?? false}
     )
     RETURNING *
   `;
@@ -129,6 +146,7 @@ export async function updateEventWithVersionCheck(
   version: number,
   params: {
     calendar_id?: string;
+    attendee_group_id?: string | null;
     title?: string;
     description?: string | null;
     start_at?: Date;
@@ -141,13 +159,13 @@ export async function updateEventWithVersionCheck(
     recurrence_until?: Date | null;
     status?: string;
     pinned?: boolean;
-    participants_visible?: boolean;
   },
 ): Promise<DbEvent | null> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`
     UPDATE events SET
       calendar_id = COALESCE(${params.calendar_id ?? null}, calendar_id),
+      attendee_group_id = CASE WHEN ${params.attendee_group_id !== undefined}::boolean THEN ${params.attendee_group_id ?? null} ELSE attendee_group_id END,
       title = COALESCE(${params.title ?? null}, title),
       description = CASE WHEN ${params.description !== undefined}::boolean THEN ${params.description ?? null} ELSE description END,
       start_at = COALESCE(${params.start_at ?? null}, start_at),
@@ -160,7 +178,6 @@ export async function updateEventWithVersionCheck(
       recurrence_until = CASE WHEN ${params.recurrence_until !== undefined}::boolean THEN ${params.recurrence_until ?? null} ELSE recurrence_until END,
       status = COALESCE(${params.status ?? null}, status),
       pinned = CASE WHEN ${params.pinned !== undefined}::boolean THEN ${params.pinned ?? false} ELSE pinned END,
-      participants_visible = COALESCE(${params.participants_visible ?? null}, participants_visible),
       version = version + 1,
       updated_at = now()
     WHERE id = ${id} AND version = ${version} AND deleted_at IS NULL
@@ -362,25 +379,62 @@ export async function listEventReminderOffsets(eventId: string, userId: string):
 export async function listAttendeesByEvent(eventId: string): Promise<DbEventAttendee[]> {
   const sql = getDb();
   return sql<DbEventAttendee[]>`
-    SELECT id, event_id, user_id, response_status, created_at, updated_at
-    FROM event_attendees
-    WHERE event_id = ${eventId}
-    ORDER BY created_at ASC
+    SELECT ea.id, ea.event_id, ea.user_id, p.display_name, ea.response_status, ea.is_optional, ea.created_at, ea.updated_at
+    FROM event_attendees ea JOIN persons p ON p.id = ea.user_id
+    WHERE ea.event_id = ${eventId} AND p.deleted_at IS NULL
+    ORDER BY ea.created_at ASC
+  `;
+}
+
+export async function listAttendeeIdsForEvents(eventIds: string[]): Promise<Array<{ event_id: string; user_id: string }>> {
+  if (eventIds.length === 0) return [];
+  const sql = getDb();
+  return sql<Array<{ event_id: string; user_id: string }>>`
+    SELECT e.id AS event_id, ea.user_id
+    FROM events e
+    JOIN event_attendees ea ON ea.event_id = COALESCE(e.parent_event_id, e.id)
+    WHERE e.id = ANY(${eventIds}::uuid[])
+      AND ea.response_status <> 'declined'
   `;
 }
 
 export async function addAttendee(params: {
   event_id: string;
   user_id: string;
+  is_optional?: boolean;
 }): Promise<DbEventAttendee> {
   const sql = getDb();
-  const rows = await sql<DbEventAttendee[]>`
-    INSERT INTO event_attendees (event_id, user_id)
-    VALUES (${params.event_id}, ${params.user_id})
+  const rows = await sql<Omit<DbEventAttendee, 'display_name'>[]>`
+    INSERT INTO event_attendees (event_id, user_id, is_optional)
+    VALUES (${params.event_id}, ${params.user_id}, ${params.is_optional ?? false})
     ON CONFLICT (event_id, user_id) DO UPDATE SET updated_at = now()
-    RETURNING *
+    RETURNING id, event_id, user_id, response_status, is_optional, created_at, updated_at
   `;
-  return rows[0];
+  const [person] = await sql<{ display_name: string }[]>`SELECT display_name FROM persons WHERE id = ${params.user_id}`;
+  return { ...rows[0], display_name: person.display_name };
+}
+
+export async function setAttendeeOptional(eventId: string, userId: string, isOptional: boolean): Promise<DbEventAttendee | null> {
+  const sql = getDb();
+  const rows = await sql<Omit<DbEventAttendee, 'display_name'>[]>`
+    UPDATE event_attendees
+    SET is_optional = ${isOptional}, updated_at = now()
+    WHERE event_id = ${eventId} AND user_id = ${userId}
+    RETURNING id, event_id, user_id, response_status, is_optional, created_at, updated_at
+  `;
+  const attendee = rows[0];
+  if (!attendee) return null;
+  const [person] = await sql<{ display_name: string }[]>`SELECT display_name FROM persons WHERE id = ${userId}`;
+  return { ...attendee, display_name: person.display_name };
+}
+
+export async function setEventOptionalAttendees(eventId: string, optionalUserIds: string[]): Promise<void> {
+  const sql = getDb();
+  await sql`
+    UPDATE event_attendees
+    SET is_optional = user_id = ANY(${optionalUserIds}::uuid[]), updated_at = now()
+    WHERE event_id = ${eventId}
+  `;
 }
 
 export async function removeAttendee(eventId: string, userId: string): Promise<void> {
@@ -390,10 +444,13 @@ export async function removeAttendee(eventId: string, userId: string): Promise<v
 
 export async function updateAttendeeResponse(eventId: string, userId: string, responseStatus: string): Promise<DbEventAttendee | null> {
   const sql = getDb();
-  const rows = await sql<DbEventAttendee[]>`
+  const rows = await sql<Omit<DbEventAttendee, 'display_name'>[]>`
     UPDATE event_attendees SET response_status = ${responseStatus}, updated_at = now()
     WHERE event_id = ${eventId} AND user_id = ${userId}
-    RETURNING *
+    RETURNING id, event_id, user_id, response_status, is_optional, created_at, updated_at
   `;
-  return rows[0] ?? null;
+  const attendee = rows[0];
+  if (!attendee) return null;
+  const [person] = await sql<{ display_name: string }[]>`SELECT display_name FROM persons WHERE id = ${userId}`;
+  return { ...attendee, display_name: person.display_name };
 }

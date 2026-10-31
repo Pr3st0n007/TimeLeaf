@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TaskDao {
-    @Query("SELECT * FROM tasks WHERE isDeleted = 0 ORDER BY dueDate ASC")
+    @Query("SELECT * FROM tasks WHERE isDeleted = 0 OR (isDirty = 1 AND recurrenceRule IS NOT NULL AND pendingScope != 'all') ORDER BY dueDate ASC")
     fun getAllTasks(): Flow<List<TaskEntity>>
 
     /**
@@ -46,6 +46,9 @@ interface TaskDao {
 
     @Query("SELECT * FROM tasks WHERE id = :id")
     suspend fun getTaskByIdIncludingDeleted(id: String): TaskEntity?
+
+    @Query("SELECT * FROM tasks WHERE isDeleted = 0 OR (isDirty = 1 AND recurrenceRule IS NOT NULL AND pendingScope != 'all')")
+    suspend fun getActiveTasks(): List<TaskEntity>
 
     @Query("SELECT * FROM tasks WHERE isDirty = 1")
     suspend fun getDirtyTasks(): List<TaskEntity>

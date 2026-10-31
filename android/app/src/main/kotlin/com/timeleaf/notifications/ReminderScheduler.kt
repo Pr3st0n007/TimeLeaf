@@ -9,10 +9,12 @@ import android.content.Intent
 import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
+import com.timeleaf.R
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.db.entity.TaskEntity
+import com.timeleaf.util.AppLanguage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Duration
 import java.time.Instant
@@ -56,12 +58,13 @@ class ReminderScheduler @Inject constructor(
      */
     fun ensureChannel() {
         if (channelCreated) return
+        val localized = AppLanguage.wrap(context)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            CHANNEL_NAME,
+            localized.getString(R.string.reminder_channel_name),
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = CHANNEL_DESCRIPTION
+            description = localized.getString(R.string.reminder_channel_description)
             enableVibration(true)
             setSound(
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
@@ -280,8 +283,6 @@ class ReminderScheduler @Inject constructor(
 
     companion object {
         const val CHANNEL_ID = "reminders"
-        const val CHANNEL_NAME = "Erinnerungen"
-        const val CHANNEL_DESCRIPTION = "Erinnerungen für anstehende Termine"
 
         const val EXTRA_EVENT_ID = "event_id"
         const val EXTRA_TASK_ID = "task_id"

@@ -21,6 +21,7 @@ function addEndAfterStartIssue(
 export const EventSchema = z.object({
   id: z.string().uuid(),
   calendar_id: z.string().uuid(),
+  attendee_group_id: z.string().uuid().nullable().optional(),
   created_by: z.string().uuid(),
   title: z.string().min(1).max(200),
   description: z.string().nullable(),
@@ -29,13 +30,12 @@ export const EventSchema = z.object({
   all_day: z.boolean().default(false),
   location: z.string().nullable(),
   label_color: HexColorSchema.nullable().default(null),
-  url: z.string().url().nullable().default(null),
+  url: z.string().nullable().default(null),
   recurrence_rule: z.string().nullable(),
   recurrence_until: z.string().datetime().nullable(),
   parent_event_id: z.string().uuid().nullable(),
   status: EventStatusSchema.default("confirmed"),
   pinned: z.boolean().default(false),
-  participants_visible: z.boolean().default(false),
   can_edit: z.boolean().optional(),
   can_manage_permissions: z.boolean().optional(),
   visibility: z.enum(['busy', 'title', 'full']).optional(),
@@ -50,7 +50,8 @@ export const EventSchema = z.object({
 
 export const CreateEventSchema = z.object({
   participant_ids: z.array(z.string().uuid()).max(100).optional(),
-  participants_visible: z.boolean().optional(),
+  optional_participant_ids: z.array(z.string().uuid()).max(100).optional(),
+  attendee_group_id: z.string().uuid().optional().nullable(),
   calendar_id: z.string().uuid().optional(),
   title: z.string().min(1).max(200),
   description: z.string().optional().nullable(),
@@ -59,20 +60,29 @@ export const CreateEventSchema = z.object({
   all_day: z.boolean().optional().default(false),
   location: z.string().optional().nullable(),
   label_color: HexColorSchema.optional().nullable(),
-  url: z.string().url().optional().nullable(),
+  url: z.string().optional().nullable(),
   recurrence_rule: z.string().optional().nullable(),
   recurrence_until: z.string().datetime().optional().nullable(),
   status: EventStatusSchema.optional().default("confirmed"),
   pinned: z.boolean().optional(),
   reminder_offsets: ReminderOffsetsSchema.optional().default([]),
-}).superRefine(addEndAfterStartIssue);
+}).superRefine((value, ctx) => {
+  addEndAfterStartIssue(value, ctx);
+  if (value.attendee_group_id && value.participant_ids?.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['participant_ids'], message: 'Choose a group or individual participants' });
+  }
+  if (value.optional_participant_ids?.some((id) => !value.participant_ids?.includes(id))) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['optional_participant_ids'], message: 'Optional participants must also be selected participants' });
+  }
+});
 
 export const UpdateEventSchema = z.object({
-  participants_visible: z.boolean().optional(),
   /** When provided and different from the current value, moves the event
    *  to a different calendar. The user must be an accepted member of both
    *  the source and the target calendar. */
   calendar_id: z.string().uuid().optional(),
+  attendee_group_id: z.string().uuid().nullable().optional(),
+  optional_attendee_ids: z.array(z.string().uuid()).max(100).optional(),
   title: z.string().min(1).max(200).optional(),
   description: z.string().nullable().optional(),
   start_at: z.string().datetime().optional(),
@@ -80,7 +90,7 @@ export const UpdateEventSchema = z.object({
   all_day: z.boolean().optional(),
   location: z.string().nullable().optional(),
   label_color: HexColorSchema.nullable().optional(),
-  url: z.string().url().nullable().optional(),
+  url: z.string().nullable().optional(),
   recurrence_rule: z.string().nullable().optional(),
   recurrence_until: z.string().datetime().nullable().optional(),
   status: EventStatusSchema.optional(),
@@ -95,7 +105,9 @@ export const EventAttendeeSchema = z.object({
   id: z.string().uuid(),
   event_id: z.string().uuid(),
   user_id: z.string().uuid(),
-  response_status: z.enum(["accepted", "declined", "tentative", "pending"]).default("pending"),
+  display_name: z.string(),
+  response_status: z.enum(["accepted", "declined", "tentative", "pending"]).nullable().optional(),
+  is_optional: z.boolean().default(false),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
@@ -104,7 +116,13 @@ export const EventAttendeeListSchema = z.array(EventAttendeeSchema);
 
 export const AddAttendeeSchema = z.object({
   user_id: z.string().uuid(),
+  is_optional: z.boolean().optional().default(false),
 });
+
+export const UpdateEventAttendeeSchema = z.object({
+  response_status: z.enum(["accepted", "declined", "tentative"]).optional(),
+  is_optional: z.boolean().optional(),
+}).refine((value) => value.response_status !== undefined || value.is_optional !== undefined);
 
 export const UpdateAttendeeResponseSchema = z.object({
   response_status: z.enum(["accepted", "declined", "tentative"]),

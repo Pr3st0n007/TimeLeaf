@@ -11,4 +11,5 @@ data class Memo(
     val body: String,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val commentsCount: Int = 0,
 )

@@ -6,23 +6,38 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
+import android.content.res.Resources
+import com.timeleaf.R
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.PersonDto
+import com.timeleaf.data.network.RestoreOccurrencesRequest
+import com.timeleaf.ui.settings.LocalUserPreferences
+import com.timeleaf.ui.shared.DateTimeFormats
 import com.timeleaf.data.repository.EventDraft
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventEditScope
@@ -44,12 +59,33 @@ import java.time.format.TextStyle
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private enum class RecurrenceMode(val label: String, val frequency: RecurrenceRule.Frequency?) {
-    NONE("Does not repeat", null),
-    DAILY("Daily", RecurrenceRule.Frequency.DAILY),
-    WEEKLY("Weekly", RecurrenceRule.Frequency.WEEKLY),
-    MONTHLY("Monthly", RecurrenceRule.Frequency.MONTHLY),
-    YEARLY("Yearly", RecurrenceRule.Frequency.YEARLY),
+private enum class RecurrenceMode(val labelRes: Int, val frequency: RecurrenceRule.Frequency?) {
+    NONE(R.string.event_editor_repeat_none, null),
+    DAILY(R.string.event_recurrence_daily, RecurrenceRule.Frequency.DAILY),
+    WEEKLY(R.string.event_recurrence_weekly, RecurrenceRule.Frequency.WEEKLY),
+    MONTHLY(R.string.event_recurrence_monthly, RecurrenceRule.Frequency.MONTHLY),
+    YEARLY(R.string.event_recurrence_yearly, RecurrenceRule.Frequency.YEARLY),
+}
+
+/** Reminder lead times offered in the editor, in minutes before the event (mirrors the web editor). */
+internal val EVENT_REMINDER_OPTIONS = listOf(5, 15, 30, 60, 1440, 10080)
+
+/** Label colours offered for custom event colours; the first one is the web default. */
+internal val EVENT_LABEL_COLORS = listOf(
+    "#2E6F40", "#1E88E5", "#8E24AA", "#D81B60", "#E53935", "#FB8C00",
+    "#FDD835", "#43A047", "#00897B", "#3949AB", "#6D4C41", "#546E7A",
+)
+
+internal fun reminderOffsetLabel(res: Resources, minutes: Int): String = when {
+    minutes <= 0 -> res.getString(R.string.event_reminder_at_start)
+    minutes % 10080 == 0 -> res.getQuantityString(R.plurals.event_reminder_weeks_before, minutes / 10080, minutes / 10080)
+    minutes % 1440 == 0 -> res.getQuantityString(R.plurals.event_reminder_days_before_plural, minutes / 1440, minutes / 1440)
+    minutes % 60 == 0 -> res.getQuantityString(R.plurals.event_reminder_hours_before_plural, minutes / 60, minutes / 60)
+    else -> res.getString(R.string.event_reminder_minutes_before, minutes)
+}
+
+internal fun parseHexColor(value: String?): Color? = value?.let {
+    runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull()
 }
 
 private enum class RecurrenceEndKind { NEVER, ON, AFTER }
@@ -88,7 +124,7 @@ private fun buildRecurrenceRule(
 
     val untilInstant = when (endKind) {
         RecurrenceEndKind.ON -> untilDate?.plusDays(1)
-            ?.atStartOfDay(ZoneId.systemDefault())
+            ?.atStartOfDay(java.time.ZoneOffset.UTC)
             ?.toInstant()
             ?.minusSeconds(1)
         else -> null
@@ -112,7 +148,18 @@ private fun buildRecurrenceRule(
     ).toRRuleString()
 }
 
+private fun ordinalLabel(res: Resources, dayOfMonth: Int): String = res.getString(
+    when ((dayOfMonth + 6) / 7) {
+        1 -> R.string.event_recurrence_first
+        2 -> R.string.event_recurrence_second
+        3 -> R.string.event_recurrence_third
+        4 -> R.string.event_recurrence_fourth
+        else -> R.string.event_recurrence_last
+    },
+)
+
 private fun recurrenceSummary(
+    res: Resources,
     mode: RecurrenceMode,
     interval: Int,
     weeklyDays: List<RecurrenceRule.Weekday>,
@@ -121,12 +168,14 @@ private fun recurrenceSummary(
     endKind: RecurrenceEndKind,
     untilDate: LocalDate?,
     count: Int,
+    dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d. MMM yyyy", locale),
 ): String {
-    if (mode == RecurrenceMode.NONE) return "Does not repeat"
+    if (mode == RecurrenceMode.NONE) return res.getString(R.string.event_editor_repeat_none)
     val everyN = interval.coerceAtLeast(1)
     val core = when (mode) {
         RecurrenceMode.DAILY -> {
-            if (everyN == 1) "Daily" else "Every $everyN days"
+            if (everyN == 1) res.getString(R.string.event_recurrence_daily)
+            else res.getString(R.string.event_recurrence_days, everyN)
         }
         RecurrenceMode.WEEKLY -> {
             val selected = if (weeklyDays.isEmpty()) {
@@ -137,57 +186,38 @@ private fun recurrenceSummary(
             val labels = selected.joinToString(", ") {
                 it.javaDay.getDisplayName(TextStyle.SHORT, locale)
             }
-            if (everyN == 1) "Weekly on $labels" else "Every $everyN weeks on $labels"
+            if (everyN == 1) res.getString(R.string.event_editor_weekly_on, labels)
+            else res.getString(R.string.event_editor_every_weeks_on, everyN, labels)
         }
         RecurrenceMode.MONTHLY -> {
             val weekday = startDate.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
-            val ordinal = when ((startDate.dayOfMonth + 6) / 7) {
-                1 -> "first"
-                2 -> "second"
-                3 -> "third"
-                4 -> "fourth"
-                else -> "last"
-            }
-            if (everyN == 1) {
-                "Monthly on the $ordinal $weekday"
-            } else {
-                "Every $everyN months on the $ordinal $weekday"
-            }
+            val ordinal = ordinalLabel(res, startDate.dayOfMonth)
+            if (everyN == 1) res.getString(R.string.event_editor_monthly_on, ordinal, weekday)
+            else res.getString(R.string.event_editor_every_months_on, everyN, ordinal, weekday)
         }
         RecurrenceMode.YEARLY -> {
             val weekday = startDate.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
-            val ordinal = when ((startDate.dayOfMonth + 6) / 7) {
-                1 -> "first"
-                2 -> "second"
-                3 -> "third"
-                4 -> "fourth"
-                else -> "last"
-            }
+            val ordinal = ordinalLabel(res, startDate.dayOfMonth)
             val month = startDate.month.getDisplayName(TextStyle.FULL, locale)
-            if (everyN == 1) {
-                "Yearly on the $ordinal $weekday of $month"
-            } else {
-                "Every $everyN years on the $ordinal $weekday of $month"
-            }
+            if (everyN == 1) res.getString(R.string.event_editor_yearly_on, ordinal, weekday, month)
+            else res.getString(R.string.event_editor_every_years_on, everyN, ordinal, weekday, month)
         }
-        RecurrenceMode.NONE -> "Does not repeat"
+        RecurrenceMode.NONE -> res.getString(R.string.event_editor_repeat_none)
     }
 
     val suffix = when (endKind) {
         RecurrenceEndKind.NEVER -> ""
-        RecurrenceEndKind.ON -> untilDate?.let {
-            ", until ${it.format(DateTimeFormatter.ofPattern("d. MMM yyyy", locale))}"
-        } ?: ""
+        RecurrenceEndKind.ON -> untilDate?.let { res.getString(R.string.event_editor_until_suffix, it.format(dateFormatter)) } ?: ""
         RecurrenceEndKind.AFTER -> {
             val n = count.coerceAtLeast(1)
-            ", $n time${if (n == 1) "" else "s"}"
+            res.getQuantityString(R.plurals.event_editor_times_suffix, n, n)
         }
     }
 
     return core + suffix
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EventEditorDialog(
     initialDate: LocalDate,
@@ -202,38 +232,53 @@ fun EventEditorDialog(
     val prefilledStart = initialStartTime
     val prefilledEnd = initialEndTime
     val context = LocalContext.current
+    val resources = context.resources
     val scope = rememberCoroutineScope()
     val isEdit = existingEvent != null
-    val zone = remember { ZoneId.systemDefault() }
+    val prefs = LocalUserPreferences.current
+    val zone = prefs.displayZone()
+    val locale = Locale.getDefault()
+    val dateFmt = remember(prefs.dateFormat, locale) { DateTimeFormats.dateWithWeekday(prefs, locale) }
+    val shortDateFmt = remember(prefs.dateFormat, locale) { DateTimeFormats.date(prefs, locale) }
+    val timeFmt = remember(prefs.timeFormat, locale) { DateTimeFormats.time(prefs, locale) }
+    val use24HourPicker = remember(prefs.timeFormat, locale) { DateTimeFormats.is24Hour(prefs, locale) }
 
     var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
     var selectedCalendar by remember { mutableStateOf<CalendarDto?>(null) }
     var calendarMenuOpen by remember { mutableStateOf(false) }
     var recurrenceMenuOpen by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
+    var invitees by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
+    var currentUserId by remember { mutableStateOf<String?>(null) }
+    var participantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var participantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var optionalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var assignmentNotice by remember { mutableStateOf<String?>(null) }
+    var participantSelectionTouched by remember { mutableStateOf(existingEvent != null) }
+    var participantSearch by remember { mutableStateOf("") }
     var originalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var originalOptionalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var participantsLoaded by remember { mutableStateOf(existingEvent == null) }
     var loadingParticipants by remember { mutableStateOf(existingEvent != null) }
-    var participantsVisible by remember { mutableStateOf(false) }
-    var groupParticipantIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loadingInvitees by remember { mutableStateOf(false) }
+    var inviteesLoaded by remember { mutableStateOf(false) }
     var participantError by remember { mutableStateOf<String?>(null) }
-    var loadingGroupMembers by remember { mutableStateOf(false) }
 
     suspend fun loadParticipants() {
         loadingParticipants = true
         participantError = null
         try {
-            val response = context.uiDeps().api().getPeople()
-            check(response.error == null) { response.error?.message.orEmpty() }
-            people = response.data.orEmpty()
             if (existingEvent != null) {
                 val attendeeResponse = context.uiDeps().api().getEventAttendees(existingEvent.id)
                 check(attendeeResponse.error == null) { attendeeResponse.error?.message.orEmpty() }
-                val selected = attendeeResponse.data.orEmpty().mapTo(mutableSetOf()) { it.user_id }
+                val attendees = attendeeResponse.data.orEmpty()
+                participantNames = attendees.mapNotNull { attendee -> attendee.display_name?.let { attendee.user_id to it } }.toMap()
+                val selected = attendees.mapTo(mutableSetOf()) { it.user_id }
                 participantIds = selected
                 originalParticipantIds = selected
+                val optional = attendees.filter { it.is_optional }.mapTo(mutableSetOf()) { it.user_id }
+                optionalParticipantIds = optional
+                originalOptionalParticipantIds = optional
             }
             participantsLoaded = true
         } catch (failure: Exception) {
@@ -243,16 +288,37 @@ fun EventEditorDialog(
         }
     }
     LaunchedEffect(existingEvent?.id) { loadParticipants() }
-    LaunchedEffect(selectedCalendar?.group_id) {
-        groupParticipantIds = emptyList()
-        val groupId = selectedCalendar?.group_id ?: return@LaunchedEffect
-        loadingGroupMembers = true
+    LaunchedEffect(selectedCalendar?.id, currentUserId) {
+        invitees = emptyList()
+        inviteesLoaded = false
+        val calendar = selectedCalendar ?: return@LaunchedEffect
+        var loadedInvitees = emptyList<PersonDto>()
+        loadingInvitees = true
         try {
-            val response = context.uiDeps().api().getGroupMembers(groupId)
+            val response = context.uiDeps().api().getEventInvitees(calendar.id)
             check(response.error == null) { response.error?.message.orEmpty() }
-            groupParticipantIds = response.data.orEmpty().filter { it.accepted_at != null }.map { it.person_id }
-        } catch (failure: Exception) { participantError = failure.message }
-        finally { loadingGroupMembers = false }
+            loadedInvitees = response.data.orEmpty()
+            invitees = loadedInvitees
+            if (existingEvent == null) {
+                val eligibleIds = loadedInvitees.mapTo(mutableSetOf()) { it.id }
+                if (participantSelectionTouched) {
+                    if (participantIds.any { it !in eligibleIds }) assignmentNotice = resources.getString(R.string.event_editor_participants_removed_notice)
+                    participantIds = participantIds.intersect(eligibleIds)
+                    optionalParticipantIds = optionalParticipantIds.intersect(eligibleIds)
+                } else {
+                    val selected = com.timeleaf.ui.shared.defaultCalendarParticipantIds(
+                        calendar.default_event_assignment, calendar.group_id != null, currentUserId, loadedInvitees,
+                    ).toSet()
+                    participantIds = selected
+                    optionalParticipantIds = emptySet()
+                }
+            }
+            inviteesLoaded = true
+        } catch (failure: Exception) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            participantError = failure.message
+        }
+        finally { loadingInvitees = false }
     }
 
     // Prefill from the existing event when editing; otherwise start blank.
@@ -261,8 +327,9 @@ fun EventEditorDialog(
     val initialEndDate: LocalDate
     val initialEndTime: LocalTime
     if (existingEvent != null) {
-        val startZdt = existingEvent.startAt.atZone(zone)
-        val endZdt = existingEvent.endAt.atZone(zone)
+        val eventZone = if (existingEvent.allDay) java.time.ZoneOffset.UTC else zone
+        val startZdt = existingEvent.startAt.atZone(eventZone)
+        val endZdt = existingEvent.endAt.atZone(eventZone)
         initialStartDate = startZdt.toLocalDate()
         initialStartTime = startZdt.toLocalTime().withSecond(0).withNano(0)
         // For all-day events the API stores end as exclusive midnight of the next day.
@@ -281,6 +348,9 @@ fun EventEditorDialog(
     var description by remember { mutableStateOf(existingEvent?.description ?: "") }
     var allDay by remember { mutableStateOf(existingEvent?.allDay ?: false) }
     var pinned by remember { mutableStateOf(existingEvent?.pinned ?: false) }
+    var reminderOffsets by remember { mutableStateOf(existingEvent?.reminderOffsets?.toSet() ?: emptySet()) }
+    var useCustomColor by remember { mutableStateOf(existingEvent?.labelColor != null) }
+    var labelColor by remember { mutableStateOf(existingEvent?.labelColor ?: EVENT_LABEL_COLORS.first()) }
     var startDate by remember { mutableStateOf(initialStartDate) }
     var startTime by remember { mutableStateOf(initialStartTime) }
     var endDate by remember { mutableStateOf(initialEndDate) }
@@ -288,8 +358,8 @@ fun EventEditorDialog(
     val parsedRecurrence = remember(existingEvent?.recurrenceRule) {
         RecurrenceRule.parseOrNull(existingEvent?.recurrenceRule)
     }
-    val isRecurringEdit = isEdit && (existingEvent?.recurrenceRule != null || existingEvent?.parentEventId != null)
-    val isOverride = isEdit && existingEvent?.parentEventId != null
+    val isRecurringEdit = isEdit && (existingEvent.recurrenceRule != null || existingEvent.parentEventId != null)
+    val isOverride = isEdit && existingEvent.parentEventId != null
     var recurrenceMode by remember {
         mutableStateOf(parsedRecurrence?.frequency?.toMode() ?: RecurrenceMode.NONE)
     }
@@ -306,7 +376,7 @@ fun EventEditorDialog(
         )
     }
     var recurrenceUntilDate by remember {
-        mutableStateOf(parsedRecurrence?.until?.atZone(zone)?.toLocalDate())
+        mutableStateOf(parsedRecurrence?.until?.atZone(java.time.ZoneOffset.UTC)?.toLocalDate())
     }
     var recurrenceCount by remember { mutableStateOf(parsedRecurrence?.count ?: 10) }
     val weeklyDays = remember {
@@ -335,14 +405,16 @@ fun EventEditorDialog(
     val recurrenceSummaryText by remember(recurrenceMode, recurrenceInterval, startDate, recurrenceEndKind, recurrenceUntilDate, recurrenceCount) {
         derivedStateOf {
             recurrenceSummary(
+                res = resources,
                 mode = recurrenceMode,
                 interval = recurrenceInterval,
                 weeklyDays = weeklyDays.toList(),
                 startDate = startDate,
-                locale = Locale.getDefault(),
+                locale = locale,
                 endKind = recurrenceEndKind,
                 untilDate = recurrenceUntilDate,
                 count = recurrenceCount,
+                dateFormatter = shortDateFmt,
             )
         }
     }
@@ -356,8 +428,21 @@ fun EventEditorDialog(
         queuedAttachmentUris.addAll(uris.filterNot { it in existing })
     }
 
+    var attendeesExpanded by remember { mutableStateOf(false) }
+    var locationVisible by remember { mutableStateOf(!existingEvent?.location.isNullOrBlank()) }
+    var urlVisible by remember { mutableStateOf(!existingEvent?.url.isNullOrBlank()) }
+    var descriptionVisible by remember { mutableStateOf(!existingEvent?.description.isNullOrBlank()) }
+    var recurrenceVisible by remember { mutableStateOf(isRecurringEdit) }
+    var filesVisible by remember { mutableStateOf(false) }
+    var remindersVisible by remember { mutableStateOf(!existingEvent?.reminderOffsets.isNullOrEmpty()) }
+    var colorVisible by remember { mutableStateOf(existingEvent?.labelColor != null) }
+
     var saving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var duplicating by remember { mutableStateOf(false) }
+    var restoring by remember { mutableStateOf(false) }
+    var showRestoreDialog by remember { mutableStateOf(false) }
+    var actionNotice by remember { mutableStateOf<String?>(null) }
     var uploadingAttachments by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -384,7 +469,7 @@ fun EventEditorDialog(
             val fileName = displayNameFor(uri)
             val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
                 input.readBytes()
-            } ?: throw IllegalStateException("Unable to read attachment: $fileName")
+            } ?: throw IllegalStateException(resources.getString(R.string.event_editor_attachment_read_failed, fileName))
             val part = MultipartBody.Part.createFormData(
                 "file",
                 fileName,
@@ -392,7 +477,7 @@ fun EventEditorDialog(
             )
             val res = context.uiDeps().api().uploadEventAttachment(eventId, part)
             if (res.error != null) {
-                throw IllegalStateException("Attachment upload failed for $fileName: ${res.error.message}")
+                throw IllegalStateException(resources.getString(R.string.event_editor_attachment_upload_failed, fileName, res.error.message))
             }
         }
     }
@@ -402,6 +487,7 @@ fun EventEditorDialog(
             val response = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars() }
             val list = response.data.orEmpty()
             val defaults = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().data }
+            currentUserId = defaults?.id
             calendars = list
             selectedCalendar = if (existingEvent != null) {
                 list.firstOrNull { it.id == existingEvent.calendarId }
@@ -416,15 +502,12 @@ fun EventEditorDialog(
                     ?: list.firstOrNull()
             }
             if (list.isEmpty()) {
-                loadError = "No calendars available. Create one in Settings first."
+                loadError = resources.getString(R.string.tasks_no_calendars_warning)
             }
         } catch (e: Exception) {
-            loadError = "Failed to load calendars: ${e.message ?: "unknown error"}"
+            loadError = resources.getString(R.string.event_editor_calendars_load_error, e.message ?: resources.getString(R.string.common_unknown_error))
         }
     }
-
-    val dateFmt = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
-    val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
 
     fun showDate(current: LocalDate, onPick: (LocalDate) -> Unit) {
         DatePickerDialog(
@@ -438,7 +521,7 @@ fun EventEditorDialog(
         TimePickerDialog(
             context,
             { _, h, min -> onPick(LocalTime.of(h, min)) },
-            current.hour, current.minute, true,
+            current.hour, current.minute, use24HourPicker,
         ).show()
     }
 
@@ -448,14 +531,15 @@ fun EventEditorDialog(
     }
 
     suspend fun runSave(scopeSelection: EventEditScope?) {
+        val normalizedUrl = normalizeEventUrl(url)
         val cal = selectedCalendar ?: return
-        val start = if (allDay) startDate.atStartOfDay(zone).toInstant()
+        val start = if (allDay) startDate.atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
         else startDate.atTime(startTime).atZone(zone).toInstant()
-        val end = if (allDay) endDate.plusDays(1).atStartOfDay(zone).toInstant()
+        val end = if (allDay) endDate.plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
         else endDate.atTime(endTime).atZone(zone).toInstant()
 
         if (!end.isAfter(start)) {
-            throw IllegalStateException("End must be after start")
+            throw IllegalStateException(resources.getString(R.string.event_editor_end_before_start))
         }
 
         val effectiveScope = scopeSelection ?: EventEditScope.THIS
@@ -463,8 +547,10 @@ fun EventEditorDialog(
             (existingEvent.recurrenceRule != null || existingEvent.parentEventId != null)
         val participantsChanged = participantsLoaded &&
             participantIds.toSet() != originalParticipantIds.toSet()
-        if (isRecurringRow && participantsChanged && effectiveScope != EventEditScope.ALL) {
-            throw IllegalStateException("Participant changes can only be applied to the complete series")
+        val optionalityChanged = participantsLoaded &&
+            optionalParticipantIds.toSet() != originalOptionalParticipantIds.toSet()
+        if (isRecurringRow && (participantsChanged || optionalityChanged) && effectiveScope != EventEditScope.ALL) {
+            throw IllegalStateException(resources.getString(R.string.event_editor_participants_series_only))
         }
         val effectiveCalendarId = if (
             existingEvent != null &&
@@ -487,11 +573,14 @@ fun EventEditorDialog(
                         endAt = end,
                         allDay = allDay,
                         location = location.ifBlank { null },
-                        url = url.ifBlank { null },
+                        url = normalizedUrl,
+                        labelColor = if (useCustomColor) labelColor else null,
                         recurrenceRule = recurrenceRule,
+                        reminderOffsets = reminderOffsets.sorted(),
                         pinned = pinned,
                         participantIds = participantIds.toList(),
-                        participantsVisible = participantsVisible,
+                        optionalParticipantIds = optionalParticipantIds.toList(),
+                        attendeeGroupId = null,
                     )
                 )
             }
@@ -504,11 +593,11 @@ fun EventEditorDialog(
                 endAt = end,
                 allDay = allDay,
                 location = location.ifBlank { null },
-                url = url.ifBlank { null },
-                labelColor = existingEvent.labelColor,
+                url = normalizedUrl,
+                labelColor = if (useCustomColor) labelColor else null,
                 recurrenceRule = recurrenceRule,
                 recurrenceUntil = RecurrenceRule.parseOrNull(recurrenceRule)?.until,
-                reminderOffsets = existingEvent.reminderOffsets,
+                reminderOffsets = reminderOffsets.sorted(),
                 status = existingEvent.status,
                 pinned = pinned,
             )
@@ -520,22 +609,31 @@ fun EventEditorDialog(
                     occurrenceStart = occurrenceAnchorFor(effectiveScope),
                 )
             }
-            if (participantsChanged && updatedEventId == null) {
-                throw IllegalStateException("Participant changes could not be saved while offline. Reconnect and save again.")
+            if ((participantsChanged || optionalityChanged) && updatedEventId == null) {
+                throw IllegalStateException(resources.getString(R.string.event_editor_participants_offline))
             }
-            if (updatedEventId != null && participantsChanged) {
+            if (updatedEventId != null && (participantsChanged || optionalityChanged)) {
                 val api = context.uiDeps().api()
                 for (personId in participantIds - originalParticipantIds) {
                     val response = withContext(Dispatchers.IO) {
                         api.inviteEventPerson(updatedEventId, mapOf("user_id" to personId))
                     }
-                    check(response.error == null) { response.error?.message ?: "Failed to add participant" }
+                    check(response.error == null) { response.error?.message ?: resources.getString(R.string.event_editor_participant_add_failed) }
                 }
                 for (personId in originalParticipantIds - participantIds) {
                     val response = withContext(Dispatchers.IO) {
                         api.removeEventPerson(updatedEventId, personId)
                     }
-                    check(response.error == null) { response.error?.message ?: "Failed to remove participant" }
+                    check(response.error == null) { response.error?.message ?: resources.getString(R.string.event_editor_participant_remove_failed) }
+                }
+                val attendeeConfigurationChanged = optionalityChanged || participantsChanged
+                if (attendeeConfigurationChanged) {
+                    for (personId in participantIds) {
+                        val response = withContext(Dispatchers.IO) {
+                            api.respondEvent(updatedEventId, personId, mapOf("is_optional" to (personId in optionalParticipantIds)))
+                        }
+                        check(response.error == null) { response.error?.message ?: resources.getString(R.string.event_editor_participant_optional_failed) }
+                    }
                 }
             }
             existingEvent.id
@@ -561,169 +659,313 @@ fun EventEditorDialog(
         }
     }
 
+    suspend fun refreshEventWindow(calendarId: String, from: Instant, to: Instant) {
+        withContext(Dispatchers.IO) {
+            context.uiDeps().eventRepository().refresh(
+                calendarIds = listOf(calendarId),
+                from = from.minusSeconds(86_400),
+                to = to.plusSeconds(86_400),
+            )
+        }
+    }
+
+    suspend fun runDuplicate() {
+        val existing = existingEvent ?: return
+        val response = withContext(Dispatchers.IO) { context.uiDeps().api().duplicateEvent(existing.id) }
+        val created = response.data ?: throw IllegalStateException(response.error?.message ?: resources.getString(R.string.common_unknown_error))
+        refreshEventWindow(created.calendar_id, Instant.parse(created.start_at), Instant.parse(created.end_at))
+    }
+
+    suspend fun runRestore(from: Instant?, to: Instant?) {
+        val existing = existingEvent ?: return
+        val seriesId = existing.parentEventId ?: existing.id
+        val response = withContext(Dispatchers.IO) {
+            context.uiDeps().api().restoreEventOccurrences(seriesId, RestoreOccurrencesRequest(from?.toString(), to?.toString()))
+        }
+        val restored = response.data ?: throw IllegalStateException(response.error?.message ?: resources.getString(R.string.common_unknown_error))
+        val windowStart = from ?: Instant.parse(restored.start_at)
+        val windowEnd = to ?: (from ?: Instant.parse(restored.start_at)).plusSeconds(365L * 86_400)
+        refreshEventWindow(restored.calendar_id, windowStart, windowEnd)
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(if (isEdit) "Edit event" else "New event",
-                        style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onDismiss, enabled = !saving && !deleting && !uploadingAttachments) {
-                        Icon(Icons.Default.Close, contentDescription = "Close event editor")
+        EventComposer(
+            isEdit = isEdit,
+            title = title,
+            onTitleChange = { title = it },
+            saveEnabled = !saving && !deleting && !duplicating && !restoring && !uploadingAttachments &&
+                (isEdit || (participantsLoaded && inviteesLoaded)) && title.isNotBlank() && selectedCalendar != null,
+            busy = saving || deleting || duplicating || restoring || uploadingAttachments,
+            saveLabel = when {
+                uploadingAttachments -> stringResource(R.string.event_editor_uploading_files)
+                saving -> stringResource(R.string.tasks_saving)
+                else -> stringResource(R.string.event_save)
+            },
+            error = saveError,
+            onDismiss = onDismiss,
+            onSave = save@{
+                if (isRecurringEdit) {
+                    scopeDialog = ScopeDialogMode.SAVE
+                    return@save
+                }
+                saving = true
+                saveError = null
+                scope.launch {
+                    try {
+                        runSave(null)
+                        onSaved()
+                    } catch (e: Exception) {
+                        saveError = resources.getString(
+                            if (isEdit) R.string.event_editor_update_failed else R.string.event_editor_create_failed,
+                            e.message ?: resources.getString(R.string.common_unknown_error),
+                        )
+                    } finally {
+                        saving = false
+                        uploadingAttachments = false
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Box(modifier = Modifier.weight(1f)) {
-            val scrollState = rememberScrollState()
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                if (loadError != null) {
-                    Text(loadError!!, color = MaterialTheme.colorScheme.error)
-                }
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Title") },
-                    textStyle = MaterialTheme.typography.titleLarge,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
+            },
+        ) {
+            loadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            EventComposerRow(Icons.Default.CalendarToday) {
                 ExposedDropdownMenuBox(
                     expanded = calendarMenuOpen,
                     onExpandedChange = { calendarMenuOpen = !calendarMenuOpen && calendars.isNotEmpty() },
                 ) {
-                    OutlinedTextField(
+                    TextField(
                         value = selectedCalendar?.name ?: "—",
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Calendar") },
+                        label = { Text(stringResource(R.string.event_calendar)) },
+                        colors = eventComposerFieldColors(),
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = calendarMenuOpen) },
-                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
-                    ExposedDropdownMenu(
-                        expanded = calendarMenuOpen,
-                        onDismissRequest = { calendarMenuOpen = false },
-                    ) {
+                    ExposedDropdownMenu(expanded = calendarMenuOpen, onDismissRequest = { calendarMenuOpen = false }) {
                         calendars.forEach { cal ->
-                            DropdownMenuItem(
-                                text = { Text(cal.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            DropdownMenuItem(text = { Text(cal.name) }, onClick = {
+                                selectedCalendar = cal
+                                calendarMenuOpen = false
+                            })
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+            EventComposerSchedule(
+                allDay = allDay, onAllDayChange = { allDay = it },
+                startDate = startDate.format(dateFmt), startTime = startTime.format(timeFmt),
+                endDate = endDate.format(dateFmt), endTime = endTime.format(timeFmt),
+                onStartDate = { showDate(startDate) { startDate = it } },
+                onStartTime = { showTime(startTime) { startTime = it } },
+                onEndDate = { showDate(endDate) { endDate = it } },
+                onEndTime = { showTime(endTime) { endTime = it } },
+            )
+            HorizontalDivider()
+            EventComposerDisclosure(
+                icon = Icons.Default.People,
+                label = stringResource(R.string.event_attendees),
+                summary = when {
+                    loadingParticipants || loadingInvitees -> stringResource(R.string.event_editor_loading_people)
+                    participantIds.isEmpty() -> stringResource(R.string.event_editor_no_attendees)
+                    else -> stringResource(R.string.event_editor_attendee_summary, participantIds.size - optionalParticipantIds.size, optionalParticipantIds.size)
+                },
+                expanded = attendeesExpanded,
+                onClick = { attendeesExpanded = !attendeesExpanded },
+            )
+            participantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (!participantsLoaded) {
+                if (loadingParticipants) {
+                    Text(stringResource(R.string.event_editor_loading_participants), style = MaterialTheme.typography.bodySmall)
+                } else {
+                    TextButton(onClick = { scope.launch { loadParticipants() } }) { Text(stringResource(R.string.event_editor_retry_participants)) }
+                }
+            }
+            if (!attendeesExpanded) assignmentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (attendeesExpanded) {
+                TextButton(enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onClick = {
+                    participantSelectionTouched = true
+                    val selected = invitees.mapTo(mutableSetOf()) { it.id }
+                    participantIds = selected
+                    optionalParticipantIds = emptySet()
+                }) {
+                    Text(stringResource(if (selectedCalendar?.group_id != null) R.string.event_editor_add_all_group_members else R.string.event_editor_add_all_calendar_members))
+                }
+                TextButton(enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onClick = {
+                    participantSelectionTouched = true
+                    participantIds = emptySet()
+                    optionalParticipantIds = emptySet()
+                }) {
+                    Text(stringResource(R.string.event_editor_no_attendees))
+                }
+                if (participantIds.isEmpty()) {
+                    Text(stringResource(R.string.event_editor_no_attendees_hint), style = MaterialTheme.typography.bodySmall)
+                }
+                assignmentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (participantIds.isNotEmpty()) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        participantIds.forEach { personId ->
+                            val name = participantNames[personId] ?: invitees.firstOrNull { it.id == personId }?.display_name ?: stringResource(R.string.event_participant)
+                            InputChip(
+                                selected = true,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                enabled = inviteesLoaded && !loadingInvitees,
                                 onClick = {
-                                    selectedCalendar = cal
-                                    calendarMenuOpen = false
+                                    participantSelectionTouched = true
+                                    participantIds = participantIds - personId
+                                    optionalParticipantIds = optionalParticipantIds - personId
+                                },
+                                label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                trailingIcon = { Icon(Icons.Default.Close, contentDescription = stringResource(R.string.event_invitee_remove, name)) },
+                            )
+                        }
+                    }
+                }
+                TextField(
+                    colors = eventComposerFieldColors(),
+                    value = participantSearch,
+                    onValueChange = { participantSearch = it },
+                    label = { Text(stringResource(R.string.event_editor_find_people)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (loadingInvitees) Text(stringResource(R.string.event_editor_loading_people), style = MaterialTheme.typography.bodySmall)
+                val matchingInvitees = invitees.filter { it.display_name.contains(participantSearch.trim(), ignoreCase = true) }
+                matchingInvitees.forEach { person ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        val includeLabel = stringResource(R.string.event_editor_include_person, person.display_name)
+                        val optionalLabel = stringResource(R.string.event_editor_person_optional, person.display_name)
+                        Checkbox(modifier = Modifier.semantics { contentDescription = includeLabel }, checked = person.id in participantIds, enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onCheckedChange = { checked ->
+                            participantSelectionTouched = true
+                            participantIds = if (checked) participantIds + person.id else participantIds - person.id
+                            optionalParticipantIds = if (checked) optionalParticipantIds else optionalParticipantIds - person.id
+                        })
+                        Text(person.display_name, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (person.id in participantIds) {
+                            Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.bodySmall)
+                            Checkbox(
+                                modifier = Modifier.semantics { contentDescription = optionalLabel },
+                                checked = person.id in optionalParticipantIds,
+                                enabled = participantsLoaded && inviteesLoaded && !loadingInvitees,
+                                onCheckedChange = { isOptional ->
+                                    optionalParticipantIds = if (isOptional) optionalParticipantIds + person.id else optionalParticipantIds - person.id
                                 },
                             )
                         }
                     }
                 }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Text("Participants", style = MaterialTheme.typography.titleSmall)
-                participantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (!participantsLoaded) {
-                    if (loadingParticipants) {
-                        Text("Loading participants…", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        TextButton(onClick = { scope.launch { loadParticipants() } }) {
-                            Text("Retry loading participants")
+                if (!loadingInvitees && participantSearch.isNotBlank() && matchingInvitees.isEmpty()) {
+                    Text(stringResource(R.string.event_invite_empty), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            HorizontalDivider()
+            EventComposerRow(Icons.Default.PushPin) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val pinLabel = stringResource(R.string.event_editor_pin)
+                    Text(pinLabel, modifier = Modifier.weight(1f))
+                    Switch(checked = pinned, onCheckedChange = { pinned = it },
+                        modifier = Modifier.semantics { contentDescription = pinLabel })
+                }
+            }
+            EventComposerDetails(
+                locationVisible, urlVisible, descriptionVisible, recurrenceVisible, filesVisible,
+                onLocation = { locationVisible = true }, onUrl = { urlVisible = true },
+                onDescription = { descriptionVisible = true }, onRecurrence = { recurrenceVisible = true },
+                onFiles = { filesVisible = true },
+                remindersVisible = remindersVisible, colorVisible = colorVisible,
+                onReminders = { remindersVisible = true }, onColor = { colorVisible = true; useCustomColor = true },
+            )
+            if (remindersVisible) EventComposerRow(Icons.Default.Notifications) {
+                Text(stringResource(R.string.event_reminders), style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 8.dp))
+                Text(stringResource(R.string.event_editor_reminders_hint), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        selected = reminderOffsets.isEmpty(),
+                        onClick = { reminderOffsets = emptySet() },
+                        label = { Text(stringResource(R.string.reminder_off)) },
+                    )
+                    EVENT_REMINDER_OPTIONS.forEach { minutes ->
+                        FilterChip(
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            selected = minutes in reminderOffsets,
+                            onClick = {
+                                reminderOffsets = if (minutes in reminderOffsets) reminderOffsets - minutes else reminderOffsets + minutes
+                            },
+                            label = { Text(reminderOffsetLabel(resources, minutes)) },
+                        )
+                    }
+                }
+            }
+            if (colorVisible) EventComposerRow(Icons.Default.Palette) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val colorLabel = stringResource(R.string.event_editor_custom_color)
+                    Column(Modifier.weight(1f)) {
+                        Text(colorLabel)
+                        Text(stringResource(R.string.event_editor_custom_color_hint), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = useCustomColor, onCheckedChange = { useCustomColor = it },
+                        modifier = Modifier.semantics { contentDescription = colorLabel })
+                }
+                if (useCustomColor) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EVENT_LABEL_COLORS.forEach { hex ->
+                            val swatch = parseHexColor(hex) ?: MaterialTheme.colorScheme.primary
+                            val isSelected = hex.equals(labelColor, ignoreCase = true)
+                            val swatchLabel = stringResource(R.string.event_editor_color_swatch, hex)
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(
+                                        width = if (isSelected) 3.dp else 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = CircleShape,
+                                    )
+                                    .clickable(role = Role.RadioButton) { labelColor = hex }
+                                    .semantics { contentDescription = swatchLabel; selected = isSelected },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (isSelected) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White)
+                            }
                         }
                     }
                 }
-                if (selectedCalendar?.group_id != null) TextButton(enabled = participantsLoaded && !loadingGroupMembers, onClick = {
-                    participantIds = participantIds + groupParticipantIds
-                }) { Text("Add current group members") }
-                people.forEach { person ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = person.id in participantIds, enabled = participantsLoaded, onCheckedChange = { checked ->
-                            participantIds = if (checked) participantIds + person.id else participantIds - person.id
-                        })
-                        Text(person.display_name, modifier = Modifier.weight(1f))
-                    }
-                }
-                if (!isEdit) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = participantsVisible, onCheckedChange = { participantsVisible = it })
-                        Text("Share participant list", modifier = Modifier.weight(1f))
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("All-day", modifier = Modifier.weight(1f))
-                    Switch(checked = allDay, onCheckedChange = { allDay = it })
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pin event", modifier = Modifier.weight(1f))
-                    Switch(checked = pinned, onCheckedChange = { pinned = it })
-                }
-
-                Text("Start", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showDate(startDate) { startDate = it } }) {
-                        Text(startDate.format(dateFmt))
-                    }
-                    if (!allDay) {
-                        OutlinedButton(onClick = { showTime(startTime) { startTime = it } }) {
-                            Text(startTime.format(timeFmt))
-                        }
-                    }
-                }
-
-                Text("End", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showDate(endDate) { endDate = it } }) {
-                        Text(endDate.format(dateFmt))
-                    }
-                    if (!allDay) {
-                        OutlinedButton(onClick = { showTime(endTime) { endTime = it } }) {
-                            Text(endTime.format(timeFmt))
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = location,
-                    onValueChange = { location = it },
-                    label = { Text("Location") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Description") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                )
-
+            }
+            if (locationVisible) EventComposerRow(Icons.Default.LocationOn) {
+                TextField(value = location, onValueChange = { location = it }, label = { Text(stringResource(R.string.event_location)) },
+                    colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
+            }
+            if (urlVisible) EventComposerRow(Icons.Default.Link) {
+                TextField(value = url, onValueChange = { url = it }, label = { Text(stringResource(R.string.event_url)) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
+                    colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
+            }
+            if (descriptionVisible) EventComposerRow(Icons.AutoMirrored.Filled.Notes) {
+                TextField(value = description, onValueChange = { description = it }, label = { Text(stringResource(R.string.event_description)) },
+                    minLines = 2, colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
+            }
+            if (recurrenceVisible) EventComposerRow(Icons.Default.Repeat) {
                 ExposedDropdownMenuBox(
                     expanded = recurrenceMenuOpen,
                     onExpandedChange = { recurrenceMenuOpen = !recurrenceMenuOpen },
                 ) {
-                    OutlinedTextField(
-                        value = recurrenceMode.label,
+                    TextField(
+                        colors = eventComposerFieldColors(),
+                        value = stringResource(recurrenceMode.labelRes),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Recurrence") },
+                        label = { Text(stringResource(R.string.event_recurrence)) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = recurrenceMenuOpen) },
-                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
                         expanded = recurrenceMenuOpen,
@@ -731,7 +973,7 @@ fun EventEditorDialog(
                     ) {
                         RecurrenceMode.entries.forEach { option ->
                             DropdownMenuItem(
-                                text = { Text(option.label) },
+                                text = { Text(stringResource(option.labelRes)) },
                                 onClick = {
                                     recurrenceMode = option
                                     recurrenceMenuOpen = false
@@ -743,27 +985,30 @@ fun EventEditorDialog(
 
                 if (isRecurringEdit) {
                     Text(
-                        text = if (isOverride) "Single occurrence override" else "Part of a recurring series",
+                        text = stringResource(if (isOverride) R.string.event_editor_single_override else R.string.event_editor_part_of_series),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary,
                     )
                 }
 
                 if (recurrenceMode != RecurrenceMode.NONE) {
-                    OutlinedTextField(
+                    TextField(
+                        colors = eventComposerFieldColors(),
                         value = recurrenceInterval.toString(),
                         onValueChange = { input ->
                             recurrenceInterval = input.toIntOrNull()?.coerceAtLeast(1) ?: 1
                         },
                         label = {
                             Text(
-                                when (recurrenceMode) {
-                                    RecurrenceMode.DAILY -> "Repeat every N day(s)"
-                                    RecurrenceMode.WEEKLY -> "Repeat every N week(s)"
-                                    RecurrenceMode.MONTHLY -> "Repeat every N month(s)"
-                                    RecurrenceMode.YEARLY -> "Repeat every N year(s)"
-                                    RecurrenceMode.NONE -> "Repeat interval"
-                                }
+                                stringResource(
+                                    when (recurrenceMode) {
+                                        RecurrenceMode.DAILY -> R.string.event_editor_interval_days
+                                        RecurrenceMode.WEEKLY -> R.string.event_editor_interval_weeks
+                                        RecurrenceMode.MONTHLY -> R.string.event_editor_interval_months
+                                        RecurrenceMode.YEARLY -> R.string.event_editor_interval_years
+                                        RecurrenceMode.NONE -> R.string.event_editor_interval_generic
+                                    }
+                                )
                             )
                         },
                         singleLine = true,
@@ -772,15 +1017,14 @@ fun EventEditorDialog(
                 }
 
                 if (recurrenceMode == RecurrenceMode.WEEKLY) {
-                    Text("Repeat on", style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                    Text(stringResource(R.string.event_editor_repeat_on), style = MaterialTheme.typography.labelMedium)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         RecurrenceRule.Weekday.entries.forEach { day ->
                             FilterChip(
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 selected = weeklyDays.contains(day),
                                 onClick = {
                                     if (weeklyDays.contains(day)) {
@@ -801,11 +1045,12 @@ fun EventEditorDialog(
                 if (recurrenceMode == RecurrenceMode.MONTHLY) {
                     Text(
                         text = recurrenceSummary(
+                            res = resources,
                             mode = RecurrenceMode.MONTHLY,
                             interval = recurrenceInterval,
                             weeklyDays = weeklyDays,
                             startDate = startDate,
-                            locale = Locale.getDefault(),
+                            locale = locale,
                             endKind = RecurrenceEndKind.NEVER,
                             untilDate = null,
                             count = 0,
@@ -818,11 +1063,12 @@ fun EventEditorDialog(
                 if (recurrenceMode == RecurrenceMode.YEARLY) {
                     Text(
                         text = recurrenceSummary(
+                            res = resources,
                             mode = RecurrenceMode.YEARLY,
                             interval = recurrenceInterval,
                             weeklyDays = weeklyDays,
                             startDate = startDate,
-                            locale = Locale.getDefault(),
+                            locale = locale,
                             endKind = RecurrenceEndKind.NEVER,
                             untilDate = null,
                             count = 0,
@@ -833,22 +1079,25 @@ fun EventEditorDialog(
                 }
 
                 if (recurrenceMode != RecurrenceMode.NONE) {
-                    Text("Ends", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.event_editor_ends), style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
+                            modifier = Modifier.heightIn(min = 48.dp),
                             selected = recurrenceEndKind == RecurrenceEndKind.NEVER,
                             onClick = { recurrenceEndKind = RecurrenceEndKind.NEVER },
-                            label = { Text("Never") },
+                            label = { Text(stringResource(R.string.event_editor_ends_never)) },
                         )
                         FilterChip(
+                            modifier = Modifier.heightIn(min = 48.dp),
                             selected = recurrenceEndKind == RecurrenceEndKind.ON,
                             onClick = { recurrenceEndKind = RecurrenceEndKind.ON },
-                            label = { Text("On") },
+                            label = { Text(stringResource(R.string.event_editor_ends_on)) },
                         )
                         FilterChip(
+                            modifier = Modifier.heightIn(min = 48.dp),
                             selected = recurrenceEndKind == RecurrenceEndKind.AFTER,
                             onClick = { recurrenceEndKind = RecurrenceEndKind.AFTER },
-                            label = { Text("After") },
+                            label = { Text(stringResource(R.string.event_editor_ends_after)) },
                         )
                     }
 
@@ -861,19 +1110,20 @@ fun EventEditorDialog(
                             },
                         ) {
                             Text(
-                                recurrenceUntilDate?.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy"))
-                                    ?: "Select end date"
+                                recurrenceUntilDate?.format(dateFmt)
+                                    ?: stringResource(R.string.event_editor_select_end_date)
                             )
                         }
                     }
 
                     if (recurrenceEndKind == RecurrenceEndKind.AFTER) {
-                        OutlinedTextField(
+                        TextField(
+                            colors = eventComposerFieldColors(),
                             value = recurrenceCount.toString(),
                             onValueChange = { input ->
                                 recurrenceCount = input.toIntOrNull()?.coerceAtLeast(1) ?: 1
                             },
-                            label = { Text("Occurrences") },
+                            label = { Text(stringResource(R.string.event_editor_occurrences)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -888,21 +1138,24 @@ fun EventEditorDialog(
                     )
                 }
 
+            }
+            if (filesVisible || queuedAttachmentUris.isNotEmpty()) EventComposerRow(Icons.Default.AttachFile) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Attachments", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.event_editor_attachments), style = MaterialTheme.typography.labelMedium)
                     Text(
                         text = if (queuedAttachmentUris.isEmpty()) {
-                            "No files selected"
+                            stringResource(R.string.event_editor_no_files_selected)
                         } else {
-                            "${queuedAttachmentUris.size} file(s) selected"
+                            pluralStringResource(R.plurals.event_editor_files_selected, queuedAttachmentUris.size, queuedAttachmentUris.size)
                         },
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedButton(
                         onClick = { pickAttachmentsLauncher.launch(arrayOf("*/*")) },
                         enabled = !saving && !deleting && !uploadingAttachments,
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
-                        Text("Add file")
+                        Text(stringResource(R.string.event_editor_add_file))
                     }
                     if (queuedAttachmentUris.isNotEmpty()) {
                         queuedAttachmentUris.forEach { uri ->
@@ -917,17 +1170,65 @@ fun EventEditorDialog(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                TextButton(onClick = { queuedAttachmentUris.remove(uri) }) {
-                                    Text("Remove")
+                                val removeLabel = stringResource(R.string.event_editor_remove_attachment, displayNameFor(uri))
+                                TextButton(onClick = { queuedAttachmentUris.remove(uri) },
+                                    modifier = Modifier.semantics { contentDescription = removeLabel }) {
+                                    Text(stringResource(R.string.member_action_remove))
                                 }
                             }
                         }
                     }
                 }
 
-                if (isEdit) {
+            }
+            if (isEdit && existingEvent != null) {
+                HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
+                Text(stringResource(R.string.event_editor_more_actions), style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                actionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                if (isRecurringEdit) {
+                    Text(stringResource(R.string.event_editor_series_restore_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(
+                        enabled = !saving && !deleting && !duplicating && !restoring,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        onClick = {
+                            duplicating = true
+                            saveError = null
+                            actionNotice = null
+                            scope.launch {
+                                try {
+                                    runDuplicate()
+                                    actionNotice = resources.getString(R.string.event_editor_duplicated)
+                                    onSaved()
+                                } catch (e: Exception) {
+                                    saveError = resources.getString(R.string.event_editor_duplicate_failed, e.message ?: resources.getString(R.string.common_unknown_error))
+                                } finally {
+                                    duplicating = false
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(if (duplicating) R.string.event_editor_duplicating else R.string.event_editor_duplicate))
+                    }
+                    if (isRecurringEdit) {
+                        OutlinedButton(
+                            enabled = !saving && !deleting && !duplicating && !restoring,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = { showRestoreDialog = true },
+                        ) {
+                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(if (restoring) R.string.event_editor_restoring else R.string.event_editor_restore_occurrences))
+                        }
+                    }
                     TextButton(
-                        enabled = !saving && !deleting,
+                        enabled = !saving && !deleting && !duplicating && !restoring,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             if (isRecurringEdit) {
                                 scopeDialog = ScopeDialogMode.DELETE
@@ -938,64 +1239,22 @@ fun EventEditorDialog(
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
-                    ) { Text(if (deleting) "Deleting…" else "Delete event") }
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(if (deleting) R.string.tasks_deleting else R.string.event_delete))
+                    }
                 }
+            }
 
-                if (saveError != null) {
-                    Text(saveError!!, color = MaterialTheme.colorScheme.error)
-                }
-            }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = onDismiss, enabled = !saving && !deleting && !uploadingAttachments) { Text("Cancel") }
-                    Spacer(Modifier.weight(1f))
-            Button(
-                enabled = !saving && !deleting && !uploadingAttachments && (isEdit || participantsLoaded) && title.isNotBlank() && selectedCalendar != null,
-                onClick = {
-                    if (isRecurringEdit) {
-                        scopeDialog = ScopeDialogMode.SAVE
-                        return@Button
-                    }
-                    saving = true
-                    saveError = null
-                    scope.launch {
-                        try {
-                            runSave(null)
-                            onSaved()
-                        } catch (e: Exception) {
-                            saveError = (if (isEdit) "Failed to update event: " else "Failed to create event: ") +
-                                (e.message ?: "unknown error")
-                        } finally {
-                            saving = false
-                            uploadingAttachments = false
-                        }
-                    }
-                },
-            ) {
-                Text(
-                    when {
-                        uploadingAttachments -> "Uploading files…"
-                        saving -> "Saving…"
-                        isEdit -> "Save"
-                        else -> "Create"
-                    }
-                )
-            }
-                }
-            }
         }
     }
 
     if (confirmDelete && existingEvent != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete event?") },
-            text = { Text("This will remove \"${existingEvent.title}\" for everyone with access.") },
+            title = { Text(stringResource(R.string.event_editor_delete_title)) },
+            text = { Text(stringResource(R.string.event_editor_delete_body, existingEvent.title)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1009,7 +1268,7 @@ fun EventEditorDialog(
                                 }
                                 onSaved()
                             } catch (e: Exception) {
-                                saveError = "Failed to delete: ${e.message ?: "unknown error"}"
+                                saveError = resources.getString(R.string.event_editor_delete_failed, e.message ?: resources.getString(R.string.common_unknown_error))
                             } finally {
                                 deleting = false
                             }
@@ -1018,18 +1277,47 @@ fun EventEditorDialog(
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
-                ) { Text("Delete") }
+                ) { Text(stringResource(R.string.tasks_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.event_cancel)) }
             },
+        )
+    }
+
+    if (showRestoreDialog && existingEvent != null) {
+        RestoreOccurrencesDialog(
+            dateFormatter = shortDateFmt,
+            initialDate = startDate,
+            onCancel = { showRestoreDialog = false },
+            onConfirm = { from, to ->
+                showRestoreDialog = false
+                restoring = true
+                saveError = null
+                actionNotice = null
+                scope.launch {
+                    try {
+                        runRestore(
+                            from = from?.atStartOfDay(zone)?.toInstant(),
+                            to = to?.atTime(23, 59, 59)?.atZone(zone)?.toInstant(),
+                        )
+                        actionNotice = resources.getString(R.string.event_editor_restored)
+                        onSaved()
+                    } catch (e: Exception) {
+                        saveError = resources.getString(R.string.event_editor_restore_failed, e.message ?: resources.getString(R.string.common_unknown_error))
+                    } finally {
+                        restoring = false
+                    }
+                }
+            },
+            pickDate = { current, onPick -> showDate(current, onPick) },
         )
     }
 
     if (scopeDialog != null && existingEvent != null) {
         ScopeSelectionDialog(
             mode = scopeDialog!!,
-            occurrenceLabel = startDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.getDefault())),
+            occurrenceLabel = startDate.format(shortDateFmt),
             onCancel = { scopeDialog = null },
             onConfirm = { selectedScope ->
                 val mode = scopeDialog
@@ -1043,7 +1331,7 @@ fun EventEditorDialog(
                                 runSave(selectedScope)
                                 onSaved()
                             } catch (e: Exception) {
-                                saveError = "Failed to update event: ${e.message ?: "unknown error"}"
+                                saveError = resources.getString(R.string.event_editor_update_failed, e.message ?: resources.getString(R.string.common_unknown_error))
                             } finally {
                                 saving = false
                                 uploadingAttachments = false
@@ -1058,7 +1346,7 @@ fun EventEditorDialog(
                                 runDelete(selectedScope)
                                 onSaved()
                             } catch (e: Exception) {
-                                saveError = "Failed to delete: ${e.message ?: "unknown error"}"
+                                saveError = resources.getString(R.string.event_editor_delete_failed, e.message ?: resources.getString(R.string.common_unknown_error))
                             } finally {
                                 deleting = false
                             }
@@ -1079,38 +1367,112 @@ private fun ScopeSelectionDialog(
     onConfirm: (EventEditScope) -> Unit,
 ) {
     var selected by remember { mutableStateOf(EventEditScope.THIS) }
-    val title = if (mode == ScopeDialogMode.DELETE) "Delete recurring event" else "Apply changes to"
+    val title = stringResource(if (mode == ScopeDialogMode.DELETE) R.string.event_editor_scope_delete_title else R.string.event_editor_scope_save_title)
 
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Occurrence: $occurrenceLabel", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.event_editor_scope_occurrence, occurrenceLabel), style = MaterialTheme.typography.bodySmall)
                 ScopeOptionRow(
                     selected = selected == EventEditScope.THIS,
-                    label = "Only this occurrence",
+                    label = stringResource(R.string.event_editor_scope_only_this),
                     onClick = { selected = EventEditScope.THIS },
                 )
                 ScopeOptionRow(
                     selected = selected == EventEditScope.THIS_AND_FUTURE,
-                    label = "This and future occurrences",
+                    label = stringResource(R.string.event_editor_scope_this_and_future),
                     onClick = { selected = EventEditScope.THIS_AND_FUTURE },
                 )
                 ScopeOptionRow(
                     selected = selected == EventEditScope.ALL,
-                    label = "Complete series",
+                    label = stringResource(R.string.event_editor_scope_complete_series),
                     onClick = { selected = EventEditScope.ALL },
                 )
             }
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(selected) }) {
-                Text(if (mode == ScopeDialogMode.DELETE) "Delete" else "Save")
+                Text(stringResource(if (mode == ScopeDialogMode.DELETE) R.string.tasks_delete else R.string.event_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.event_cancel)) }
+        },
+    )
+}
+
+private enum class RestoreMode { ALL, SINGLE_DAY, RANGE }
+
+/** Mirrors the web "Edit series" panel: bring back occurrences deleted earlier. */
+@Composable
+private fun RestoreOccurrencesDialog(
+    dateFormatter: DateTimeFormatter,
+    initialDate: LocalDate,
+    onCancel: () -> Unit,
+    onConfirm: (from: LocalDate?, to: LocalDate?) -> Unit,
+    pickDate: (LocalDate, (LocalDate) -> Unit) -> Unit,
+) {
+    var mode by remember { mutableStateOf(RestoreMode.SINGLE_DAY) }
+    var day by remember { mutableStateOf(initialDate) }
+    var from by remember { mutableStateOf(initialDate) }
+    var to by remember { mutableStateOf(initialDate.plusDays(7)) }
+    val rangeInvalid = mode == RestoreMode.RANGE && from.isAfter(to)
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.event_editor_restore_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.event_editor_restore_body), style = MaterialTheme.typography.bodySmall)
+                ScopeOptionRow(
+                    selected = mode == RestoreMode.SINGLE_DAY,
+                    label = stringResource(R.string.event_editor_restore_single_day),
+                    onClick = { mode = RestoreMode.SINGLE_DAY },
+                )
+                if (mode == RestoreMode.SINGLE_DAY) {
+                    OutlinedButton(onClick = { pickDate(day) { day = it } }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(day.format(dateFormatter))
+                    }
+                }
+                ScopeOptionRow(
+                    selected = mode == RestoreMode.RANGE,
+                    label = stringResource(R.string.event_editor_restore_range),
+                    onClick = { mode = RestoreMode.RANGE },
+                )
+                if (mode == RestoreMode.RANGE) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { pickDate(from) { from = it } }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.tasks_due_custom_from, from.format(dateFormatter)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(onClick = { pickDate(to) { to = it } }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.tasks_due_custom_to, to.format(dateFormatter)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (rangeInvalid) Text(stringResource(R.string.tasks_due_custom_invalid), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                ScopeOptionRow(
+                    selected = mode == RestoreMode.ALL,
+                    label = stringResource(R.string.event_editor_restore_all),
+                    onClick = { mode = RestoreMode.ALL },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !rangeInvalid,
+                onClick = {
+                    when (mode) {
+                        RestoreMode.ALL -> onConfirm(null, null)
+                        RestoreMode.SINGLE_DAY -> onConfirm(day, day)
+                        RestoreMode.RANGE -> onConfirm(from, to)
+                    }
+                },
+            ) { Text(stringResource(R.string.event_editor_restore_action)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.event_cancel)) }
         },
     )
 }
@@ -1121,8 +1483,12 @@ private fun ScopeOptionRow(
     label: String,
     onClick: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = selected, onClick = onClick)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.RadioButton, onClick = onClick),
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(8.dp))
         Text(text = label)
     }
 }

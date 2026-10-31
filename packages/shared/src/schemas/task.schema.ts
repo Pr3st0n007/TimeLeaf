@@ -2,12 +2,21 @@ import { z } from 'zod';
 
 export const TaskPrioritySchema = z.enum(['low', 'medium', 'high', 'urgent']);
 export const TaskStatusSchema = z.enum(['open', 'in_progress', 'done', 'cancelled']);
+export const TaskScopeSchema = z.enum(['this', 'this_and_future', 'all']);
+export type TaskScope = z.infer<typeof TaskScopeSchema>;
+export const DeleteTaskQuerySchema = z.object({
+  scope: TaskScopeSchema.default('all'),
+  occurrence_due_date: z.string().date().optional(),
+  version: z.coerce.number().int().positive().optional(),
+});
 
 export const TaskSchema = z.object({
   id: z.string().uuid(),
   calendar_id: z.string().uuid(),
+  assignee_group_id: z.string().uuid().nullable().default(null),
   created_by: z.string().uuid(),
   assigned_to: z.string().uuid().nullable(),
+  assignee_ids: z.array(z.string().uuid()).default([]),
   title: z.string().min(1).max(200),
   description: z.string().nullable(),
   priority: TaskPrioritySchema.default('medium'),
@@ -19,6 +28,10 @@ export const TaskSchema = z.object({
   recurrence_until: z.string().datetime().nullable(),
   recurrence_exceptions: z.array(z.string().datetime()).optional(),
   parent_task_id: z.string().uuid().nullable(),
+  recurrence_series_id: z.string().uuid().nullable().optional(),
+  occurrence_due_date: z.string().nullable().optional(),
+  can_complete: z.boolean().optional(),
+  series_order_date: z.string().nullable().optional(),
   reminder_offsets: z.array(z.number().int().min(0)).optional(),
   version: z.number().int().positive(),
   created_at: z.string().datetime(),
@@ -26,9 +39,16 @@ export const TaskSchema = z.object({
   deleted_at: z.string().datetime().nullable(),
 });
 
+/** A virtual occurrence shares its mutation row ID, but never its UI identity. */
+export function taskOccurrenceKey(task: Pick<z.infer<typeof TaskSchema>, 'id' | 'due_date' | 'occurrence_due_date'>): string {
+  return `${task.id}:${task.occurrence_due_date ?? task.due_date ?? ''}`;
+}
+
 export const CreateTaskSchema = z.object({
   calendar_id: z.string().uuid().optional().nullable(),
+  assignee_group_id: z.string().uuid().optional().nullable(),
   assigned_to: z.string().uuid().optional().nullable(),
+  assignee_ids: z.array(z.string().uuid()).optional(),
   title: z.string().min(1).max(200),
   description: z.string().optional().nullable(),
   priority: TaskPrioritySchema.optional().default('medium'),
@@ -40,10 +60,13 @@ export const CreateTaskSchema = z.object({
   recurrence_exceptions: z.array(z.string().datetime()).optional(),
   parent_task_id: z.string().uuid().optional().nullable(),
   reminder_offsets: z.array(z.number().int().min(0)).optional(),
-});
+}).refine((value) => !(value.assignee_group_id && value.assignee_ids?.length), 'Choose a group or individual assignees');
 
 export const UpdateTaskSchema = z.object({
+  calendar_id: z.string().uuid().optional(),
+  assignee_group_id: z.string().uuid().nullable().optional(),
   assigned_to: z.string().uuid().nullable().optional(),
+  assignee_ids: z.array(z.string().uuid()).optional(),
   title: z.string().min(1).max(200).optional(),
   description: z.string().nullable().optional(),
   priority: TaskPrioritySchema.optional(),
@@ -56,10 +79,10 @@ export const UpdateTaskSchema = z.object({
   recurrence_exceptions: z.array(z.string().datetime()).optional(),
   parent_task_id: z.string().uuid().nullable().optional(),
   reminder_offsets: z.array(z.number().int().min(0)).optional(),
-  scope: z.enum(['this', 'this_and_future', 'all']).optional(),
-  occurrence_due_date: z.string().optional(),
+  scope: TaskScopeSchema.optional(),
+  occurrence_due_date: z.string().date().optional(),
   version: z.number().int().positive(),
-});
+}).refine((value) => !(value.assignee_group_id && value.assignee_ids?.length), 'Choose a group or individual assignees');
 
 export const SubtaskSchema = z.object({
   id: z.string().uuid(),

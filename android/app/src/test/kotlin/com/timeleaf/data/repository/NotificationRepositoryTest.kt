@@ -120,7 +120,7 @@ class NotificationRepositoryTest {
             error = null,
         )
         repo.sync()
-        assertEquals("Kalender aktualisiert", dao.storage["n1"]?.title)
+        assertEquals("Calendar updated", dao.storage["n1"]?.title)
         assertNull(dao.storage["n1"]?.readAt)
     }
 
@@ -245,6 +245,8 @@ private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
     override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?) = error("not used")
     override suspend fun uploadEventAttachment(id: String, file: okhttp3.MultipartBody.Part) = error("not used")
     override suspend fun getEventAttachments(eventId: String) = error("not used")
+    override suspend fun downloadEventAttachment(eventId: String, attachmentId: String) = error("not used")
+    override suspend fun deleteEventAttachment(eventId: String, attachmentId: String) = error("not used")
     override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = error("not used")
     override suspend fun createTask(task: Map<String, Any?>) = error("not used")
     override suspend fun updateTask(
@@ -253,7 +255,7 @@ private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
         occurrenceDueDate: String?,
         changes: Map<String, @JvmSuppressWildcards Any?>,
     ) = error("not used")
-    override suspend fun deleteTask(id: String) = error("not used")
+    override suspend fun deleteTask(id: String, scope: String, occurrenceDueDate: String?, version: Int?) = error("not used")
     override suspend fun getSubtasks(taskId: String) = error("not used")
     override suspend fun createSubtask(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")
     override suspend fun updateSubtask(taskId: String, subId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("not used")

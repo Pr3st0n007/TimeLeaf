@@ -40,7 +40,7 @@ export async function stoppedOccurrences(calendarId: string, userId?: string) {
       AND CASE WHEN p.mode = 'custom' THEN p.days_before ELSE d.days_before END IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM calendar_access_revocations r WHERE r.calendar_id = e.calendar_id AND r.user_id = n.user_id)
       AND CASE WHEN e.all_day
-        THEN (n.occurrence_start AT TIME ZONE s.timezone)::date >= (now() AT TIME ZONE s.timezone)::date
+        THEN (n.occurrence_start AT TIME ZONE 'UTC')::date >= (now() AT TIME ZONE s.timezone)::date
         ELSE n.occurrence_start > now()
       END`;
 }
@@ -93,7 +93,7 @@ export async function subscriptions() {
 export async function events(calendarId: string, from: Date, to: Date): Promise<DbEvent[]> {
   return getDb()<DbEvent[]>`SELECT id, calendar_id, created_by, title, description, start_at, end_at, all_day,
       location, label_color, url, recurrence_rule, recurrence_until, parent_event_id, status, pinned,
-      participants_visible, version, created_at, updated_at, deleted_at, recurrence_exceptions
+      version, created_at, updated_at, deleted_at, recurrence_exceptions
     FROM events WHERE calendar_id = ${calendarId} AND deleted_at IS NULL AND status <> 'cancelled'
       AND (recurrence_rule IS NOT NULL OR (start_at >= ${from} AND start_at <= ${to}))`;
 }

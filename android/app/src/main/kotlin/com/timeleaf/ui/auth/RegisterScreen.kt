@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import com.timeleaf.data.sync.SseService
 import com.timeleaf.ui.uiDeps
 
 @Composable
@@ -77,8 +76,7 @@ fun RegisterScreen(
         if (state is RegisterUiState.Success) {
             val syncRepository = context.uiDeps().syncRepository()
             syncRepository.schedulePeriodicSync()
-            SseService.start(context)
-            runCatching { syncRepository.pullAll(force = false) }
+            context.uiDeps().foregroundSync().sessionChanged()
 
             navController.navigate("calendar") {
                 popUpTo("login") { inclusive = true }
@@ -281,5 +279,6 @@ private fun errorText(code: String): String = when (code) {
     RegisterViewModel.ERROR_VALIDATION_GENERIC -> stringResource(R.string.register_error_validation_generic)
     RegisterViewModel.ERROR_NETWORK -> stringResource(R.string.register_error_network)
     RegisterViewModel.ERROR_SERVER -> stringResource(R.string.register_error_server)
+    RegisterViewModel.ERROR_REGISTRATION_DISABLED -> stringResource(R.string.register_error_disabled)
     else -> stringResource(R.string.register_error_generic)
 }

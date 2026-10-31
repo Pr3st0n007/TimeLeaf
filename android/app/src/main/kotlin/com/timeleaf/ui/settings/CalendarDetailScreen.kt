@@ -28,6 +28,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.timeleaf.R
+import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.CalendarMemberDto
 import com.timeleaf.data.network.TimeLeafApi
@@ -37,12 +38,16 @@ import com.timeleaf.data.repository.InviteSendResult
 import com.timeleaf.data.repository.InvitesRepository
 import com.timeleaf.data.repository.MemberMutationResult
 import com.timeleaf.data.repository.MembersResult
+import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
+import com.timeleaf.ui.shared.CalendarColorPicker
+import com.timeleaf.ui.shared.isValidCalendarColor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 import javax.inject.Inject
 
 /**
@@ -69,6 +74,7 @@ class CalendarDetailViewModel @Inject constructor(
     private val api: TimeLeafApi,
     private val membersRepository: CalendarMembersRepository,
     private val invitesRepository: InvitesRepository,
+    private val calendarDao: CalendarDao,
 ) : ViewModel() {
 
     val calendarId: String = checkNotNull(savedStateHandle["calendarId"]) {
@@ -150,15 +156,29 @@ class CalendarDetailViewModel @Inject constructor(
     }
 
     fun saveCalendar(
-        description: String?,
-        durationMinutes: Int?,
-        startHour: Int?,
-        defaultVisibility: String,
+        draft: CalendarEditDraft,
         onResult: (CalendarUpdateResult) -> Unit,
     ) {
         viewModelScope.launch {
-            val result = membersRepository.updateCalendar(calendarId, description, durationMinutes, startHour, defaultVisibility)
-            if (result is CalendarUpdateResult.Success) refresh()
+            val result = membersRepository.updateCalendar(
+                calendarId, draft.description, draft.durationMinutes, draft.startHour, draft.defaultVisibility,
+                draft.defaultEventAssignment, draft.defaultTaskAssignment,
+                name = draft.name, color = draft.color,
+            )
+            if (result is CalendarUpdateResult.Success) {
+                // Keep the offline cache (calendar views, widgets) in step with the server.
+                runCatching { calendarDao.getCalendarById(calendarId) }.getOrNull()?.let { local ->
+                    calendarDao.upsert(
+                        local.copy(
+                            name = result.calendar.name,
+                            color = result.calendar.color,
+                            description = result.calendar.description,
+                            updatedAt = runCatching { Instant.parse(result.calendar.updated_at) }.getOrDefault(local.updatedAt),
+                        ),
+                    )
+                }
+                refresh()
+            }
             onResult(result)
         }
     }
@@ -185,6 +205,18 @@ class CalendarDetailViewModel @Inject constructor(
 
     fun isUsernameValid(username: String) = invitesRepository.isValidUsername(username)
 }
+
+/** Values collected by [EditCalendarDialog]. */
+data class CalendarEditDraft(
+    val name: String,
+    val color: String,
+    val description: String?,
+    val durationMinutes: Int,
+    val startHour: Int,
+    val defaultVisibility: String,
+    val defaultEventAssignment: String,
+    val defaultTaskAssignment: String,
+)
 
 /**
  * Top-level pure helper for inferring the current user's role on a calendar.
@@ -405,8 +437,8 @@ fun CalendarDetailScreen(navController: NavController) {
         EditCalendarDialog(
             calendar = cal,
             onDismiss = { vm.closeEditDialog() },
-            onSubmit = { desc, dur, hour, visibility, onResult ->
-                vm.saveCalendar(desc, dur, hour, visibility) { r ->
+            onSubmit = { draft, onResult ->
+                vm.saveCalendar(draft) { r ->
                     onResult(r)
                     if (r is CalendarUpdateResult.Success) vm.closeEditDialog()
                 }
@@ -582,12 +614,16 @@ private fun InviteDialog(
 private fun EditCalendarDialog(
     calendar: CalendarDto,
     onDismiss: () -> Unit,
-    onSubmit: (String?, Int?, Int?, String, (CalendarUpdateResult) -> Unit) -> Unit,
+    onSubmit: (CalendarEditDraft, (CalendarUpdateResult) -> Unit) -> Unit,
 ) {
+    var name by remember { mutableStateOf(calendar.name) }
+    var color by remember { mutableStateOf(calendar.color.ifBlank { CALENDAR_COLOR_PRESETS.first() }) }
     var description by remember { mutableStateOf(calendar.description ?: "") }
     var duration by remember { mutableStateOf((calendar.default_event_duration_minutes ?: 60).toString()) }
     var startHour by remember { mutableStateOf((calendar.default_event_start_hour ?: 12).toString()) }
     var visibility by remember { mutableStateOf(calendar.default_visibility ?: "full") }
+    var eventAssignment by remember { mutableStateOf(calendar.default_event_assignment ?: if (calendar.personal_user_id != null) "creator" else "all") }
+    var taskAssignment by remember { mutableStateOf(calendar.default_task_assignment ?: if (calendar.personal_user_id != null) "creator" else "all") }
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -598,6 +634,23 @@ private fun EditCalendarDialog(
         title = { Text(stringResource(R.string.edit_dialog_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(120); error = null },
+                    label = { Text(stringResource(R.string.calendars_create_name_label)) },
+                    isError = name.isBlank(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.calendar_color),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                CalendarColorPicker(value = color, onValueChange = { color = it; error = null })
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
@@ -624,21 +677,51 @@ private fun EditCalendarDialog(
                     Spacer(Modifier.height(6.dp))
                     Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
-                SettingChoice("Default visibility", visibility, visibilityChoices) { visibility = it }
+                SettingChoice(stringResource(R.string.edit_dialog_default_visibility), visibility, localizedVisibilityChoices()) { visibility = it }
+                val creatorLabel = stringResource(R.string.edit_dialog_assign_creator)
+                val allLabel = stringResource(R.string.edit_dialog_assign_all)
+                val nobodyLabel = stringResource(R.string.edit_dialog_assign_none)
+                val assignmentChoices = buildList {
+                    add("creator" to creatorLabel)
+                    if (calendar.personal_user_id == null) add("all" to allLabel)
+                    add("none" to nobodyLabel)
+                }
+                SettingChoice(stringResource(R.string.edit_dialog_default_attendees), eventAssignment, assignmentChoices) { eventAssignment = it }
+                SettingChoice(stringResource(R.string.edit_dialog_default_assignees), taskAssignment, assignmentChoices) { taskAssignment = it }
             }
         },
         confirmButton = {
+            val nameRequired = stringResource(R.string.edit_dialog_name_required)
+            val colorInvalid = stringResource(R.string.calendar_color_invalid)
+            val durationInvalid = stringResource(R.string.edit_dialog_duration_invalid)
+            val hourInvalid = stringResource(R.string.edit_dialog_start_hour_invalid)
             Button(
                 onClick = {
                     val dur = duration.toIntOrNull()
                     val hour = startHour.toIntOrNull()
+                    if (name.isBlank()) {
+                        error = nameRequired; return@Button
+                    }
+                    if (!isValidCalendarColor(color)) {
+                        error = colorInvalid; return@Button
+                    }
                     if (dur == null || dur !in 1..1440) {
-                        error = "Dauer muss 1–1440 sein"; return@Button
+                        error = durationInvalid; return@Button
                     }
                     if (hour == null || hour !in 0..23) {
-                        error = "Stunde muss 0–23 sein"; return@Button
+                        error = hourInvalid; return@Button
                     }
-                    onSubmit(description, dur, hour, visibility) { result ->
+                    val draft = CalendarEditDraft(
+                        name = name.trim(),
+                        color = color.trim().uppercase(),
+                        description = description,
+                        durationMinutes = dur,
+                        startHour = hour,
+                        defaultVisibility = visibility,
+                        defaultEventAssignment = eventAssignment,
+                        defaultTaskAssignment = taskAssignment,
+                    )
+                    onSubmit(draft) { result ->
                         if (result is CalendarUpdateResult.Failure) error = result.message
                     }
                 },

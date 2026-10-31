@@ -2,9 +2,36 @@ import type { FastifyPluginAsync } from 'fastify';
 import { ReactionAddSchema, ErrorCodes, AppError } from '@timeleaf/shared';
 import { authenticate } from '../middleware/authenticate.js';
 import * as service from './event-reactions.service.js';
+import { z } from 'zod';
 
 export const eventReactionsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', authenticate);
+
+  const paramsSchema = z.object({ id: z.string().uuid(), commentId: z.string().uuid().optional(), emoji: z.string().min(1).max(16).optional() });
+  for (const path of ['/api/v1/events/:id/reactions/:emoji/people', '/api/v1/events/:id/comments/:commentId/reactions/:emoji/people']) {
+    fastify.get(path, async (request, reply) => {
+      const params = paramsSchema.extend({ emoji: z.string().min(1).max(16) }).parse(request.params);
+      const query = z.object({ cursor: z.string().uuid().optional() }).parse(request.query);
+      const data = await service.listReactionPeople(params.id, params.commentId ?? null, request.user.sub, params.emoji, query.cursor ?? null);
+      return reply.send({ data, error: null });
+    });
+  }
+  fastify.get('/api/v1/events/:id/comments/:commentId/reactions', async (request, reply) => {
+    const params = paramsSchema.required({ commentId: true }).parse(request.params);
+    const data = await service.listCommentReactions(params.id, params.commentId, request.user.sub);
+    return reply.send({ data, error: null });
+  });
+  fastify.post('/api/v1/events/:id/comments/:commentId/reactions', async (request, reply) => {
+    const params = paramsSchema.required({ commentId: true }).parse(request.params);
+    const body = ReactionAddSchema.parse(request.body);
+    const data = await service.changeCommentReaction(params.id, params.commentId, request.user.sub, body.emoji, true);
+    return reply.status(201).send({ data, error: null });
+  });
+  fastify.delete('/api/v1/events/:id/comments/:commentId/reactions/:emoji', async (request, reply) => {
+    const params = paramsSchema.required({ commentId: true, emoji: true }).parse(request.params);
+    const data = await service.changeCommentReaction(params.id, params.commentId, request.user.sub, params.emoji, false);
+    return reply.send({ data, error: null });
+  });
 
   fastify.get<{ Params: { id: string } }>('/api/v1/events/:id/reactions', async (request, reply) => {
     try {

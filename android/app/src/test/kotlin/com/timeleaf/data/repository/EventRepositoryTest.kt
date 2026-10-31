@@ -110,6 +110,31 @@ class EventRepositoryTest {
     }
 
     @Test
+    fun `local recurrence uses server UTC instants across a device clock change`() = runTest {
+        val previousZone = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Berlin"))
+            val from = Instant.parse("2026-10-24T00:00:00Z")
+            val to = Instant.parse("2026-10-27T00:00:00Z")
+            val eventDao = Mockito.mock(EventDao::class.java)
+            Mockito.`when`(eventDao.getEventsInRange(from, to)).thenReturn(flowOf(listOf(
+                entity("daily", recurrenceRule = "FREQ=DAILY;COUNT=3").copy(
+                    startAt = Instant.parse("2026-10-24T10:00:00Z"),
+                    endAt = Instant.parse("2026-10-24T11:00:00Z"),
+                ),
+            )))
+            val repository = EventRepository(eventDao, api, scheduler)
+            assertEquals(listOf(
+                Instant.parse("2026-10-24T10:00:00Z"),
+                Instant.parse("2026-10-25T10:00:00Z"),
+                Instant.parse("2026-10-26T10:00:00Z"),
+            ), repository.getEventsInRange(from, to).first().map { it.startAt })
+        } finally {
+            java.util.TimeZone.setDefault(previousZone)
+        }
+    }
+
+    @Test
     fun `createEvent keeps local row dirty when api fails`() = runTest {
         api.failCreate = true
         val id = repo.createEvent(draft(title = "Offline"))
@@ -420,6 +445,8 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
         return ApiResponse(emptyMap(), null)
     }
 
+    override suspend fun downloadEventAttachment(eventId: String, attachmentId: String) = error("not used")
+    override suspend fun deleteEventAttachment(eventId: String, attachmentId: String) = error("not used")
     override suspend fun uploadEventAttachment(id: String, file: okhttp3.MultipartBody.Part): ApiResponse<com.timeleaf.data.network.EventAttachmentDto> =
         unsupported()
 
@@ -434,7 +461,7 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
         occurrenceDueDate: String?,
         changes: Map<String, @JvmSuppressWildcards Any?>,
     ): ApiResponse<TaskDto> = unsupported()
-    override suspend fun deleteTask(id: String): ApiResponse<Map<String, String>> = unsupported()
+    override suspend fun deleteTask(id: String, scope: String, occurrenceDueDate: String?, version: Int?): ApiResponse<Map<String, String>> = unsupported()
     override suspend fun getSubtasks(taskId: String): ApiResponse<com.timeleaf.data.network.SubtasksResponse> = unsupported()
     override suspend fun createSubtask(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<com.timeleaf.data.network.SubtaskDto> = unsupported()
     override suspend fun updateSubtask(taskId: String, subId: String, body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<com.timeleaf.data.network.SubtaskDto> = unsupported()

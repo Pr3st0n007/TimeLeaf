@@ -22,7 +22,7 @@ import com.timeleaf.data.db.entity.TaskEntity
         NotificationEntity::class,
         SubtaskEntity::class,
     ],
-    version = 8,
+    version = 14,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

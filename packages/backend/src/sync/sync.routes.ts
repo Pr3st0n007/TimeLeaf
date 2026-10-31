@@ -92,7 +92,13 @@ export const syncRoutes: FastifyPluginAsync = async (fastify) => {
         )
       `,
       sql`
-        SELECT t.* FROM tasks t
+        SELECT
+          t.*,
+          COALESCE((
+            SELECT array_agg(ta.person_id ORDER BY ta.created_at, ta.person_id)
+            FROM task_assignees ta WHERE ta.task_id = t.id
+          ), ARRAY[]::uuid[]) AS assignee_ids
+        FROM tasks t
         JOIN calendars c ON c.id = t.calendar_id AND c.deleted_at IS NULL
         LEFT JOIN calendar_members cm ON cm.calendar_id = t.calendar_id AND cm.user_id = ${userId}
         LEFT JOIN group_members gm ON gm.group_id = c.group_id AND gm.person_id = ${userId} AND gm.accepted_at IS NOT NULL

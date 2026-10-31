@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import type { Task, Subtask, TaskComment } from '@timeleaf/shared';
+import type { Person, Task, TaskScope, Subtask, TaskComment } from '@timeleaf/shared';
 import { useAuthStore } from '@/store/auth.store';
 import { ConflictDialog } from '../ConflictDialog';
 import { RecurrenceEditor } from '../calendar/RecurrenceEditor';
@@ -12,19 +12,9 @@ interface Calendar {
   id: string;
   name: string;
   color: string;
-}
-
-interface CalendarMember {
-  user_id: string;
-  display_name: string;
-  username: string;
-  email: string | null;
-  role: string;
-}
-
-interface CalendarMembersResponse {
-  calendar: Calendar;
-  members: CalendarMember[];
+  group_id?: string | null;
+  personal_user_id?: string | null;
+  default_task_assignment?: 'creator' | 'all' | 'none';
 }
 
 interface TaskCommentsResponse {
@@ -37,14 +27,16 @@ interface Props {
   onClose: () => void;
 }
 
-type RecurringScope = 'this' | 'this_and_future' | 'all';
+type RecurringScope = TaskScope;
 
 // ── Recurring scope mini-dialog ──────────────────────────────────────────────
 
 function RecurringScopePrompt({
   onSelect,
   onCancel,
+  mode,
 }: {
+  mode: 'save' | 'delete';
   onSelect: (scope: RecurringScope) => void;
   onCancel: () => void;
 }) {
@@ -55,7 +47,7 @@ function RecurringScopePrompt({
           className="bg-white rounded-xl shadow-xl w-full max-w-sm p-6"
           onClick={(e) => e.stopPropagation()}
         >
-          <h2 className="font-semibold text-gray-800 text-lg mb-4">Edit recurring task</h2>
+          <h2 className="font-semibold text-gray-800 text-lg mb-4">{mode === 'delete' ? 'Delete recurring task' : 'Edit recurring task'}</h2>
           <p className="text-sm text-gray-600 mb-4">How far should the changes apply?</p>
           <div className="space-y-2">
             {(
@@ -352,7 +344,12 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   const [dueDate, setDueDate] = useState(task?.due_date?.slice(0, 10) ?? '');
   const [dueTime, setDueTime] = useState(task?.due_time ?? '');
   const [calendarId, setCalendarId] = useState(task?.calendar_id ?? user?.default_task_calendar_id ?? '');
-  const [assignedTo, setAssignedTo] = useState(task?.assigned_to ?? '');
+  const [assigneeIds, setAssigneeIds] = useState(
+    task?.assignee_ids ?? (task?.assigned_to ? [task.assigned_to] : []),
+  );
+  const [assignmentNotice, setAssignmentNotice] = useState<string | null>(null);
+  const assignmentInitialized = useRef(false);
+  const assignmentTouched = useRef(false);
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(task?.recurrence_rule ?? null);
   const [showRecurrence, setShowRecurrence] = useState(!!task?.recurrence_rule);
   const [error, setError] = useState<string | null>(null);
@@ -361,6 +358,8 @@ export function TaskEditorDialog({ task, onClose }: Props) {
     current_server_state: Record<string, unknown>;
   } | null>(null);
   const [showScopePrompt, setShowScopePrompt] = useState(false);
+  const [scopeMode, setScopeMode] = useState<'save' | 'delete'>('save');
+  const recurring = !!(task?.recurrence_rule || task?.parent_task_id);
   const pendingScopePayload = useRef<Record<string, unknown>>({});
 
   // Fetch calendars (always needed)
@@ -370,20 +369,50 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   });
   const calendars = calRes?.data ?? [];
 
-  useEffect(() => {
-    if (!isEdit && !calendarId && calendars.length > 0) {
-      setCalendarId(user?.default_task_calendar_id ?? calendars[0].id);
-    }
-  }, [calendarId, calendars, isEdit, user?.default_task_calendar_id]);
-
-  // Fetch calendar members when a calendar is selected (Step 12)
-  const { data: membersRes } = useQuery({
-    queryKey: ['calendar-members', calendarId],
-    queryFn: () =>
-      getApiClient().get<CalendarMembersResponse>(`/api/v1/calendars/${calendarId}/members`),
+  const { data: inviteesRes, isFetching: loadingInvitees, error: inviteesError } = useQuery({
+    queryKey: ['event-invitees', calendarId],
+    queryFn: async () => {
+      const response = await getApiClient().get<Person[]>(`/api/v1/events/invitees?calendar_id=${calendarId}`);
+      if (response.error) throw new Error(response.error.message);
+      return response;
+    },
     enabled: !!calendarId,
   });
-  const members = membersRes?.data?.members ?? [];
+  const invitees = inviteesRes?.data ?? [];
+
+  useEffect(() => {
+    if (!isEdit && !calendarId && calendars.length > 0) setCalendarId(user?.default_task_calendar_id ?? calendars[0].id);
+  }, [calendarId, calendars, isEdit, user?.default_task_calendar_id]);
+
+  useEffect(() => {
+    if (!calendarId || !inviteesRes?.data) return;
+    const selectedCalendar = calendars.find((calendar) => calendar.id === calendarId);
+    if (!selectedCalendar) return;
+    const eligibleIds = new Set(invitees.map((person) => person.id));
+    if (isEdit || assignmentTouched.current) {
+      const expandGroup = !assignmentInitialized.current && task?.assignee_group_id && task.assignee_group_id === selectedCalendar.group_id;
+      setAssigneeIds((current) => {
+        const selected = expandGroup ? [...eligibleIds] : current;
+        if (selected.some((id) => !eligibleIds.has(id))) setAssignmentNotice('People outside the selected calendar were removed.');
+        return selected.filter((id) => eligibleIds.has(id));
+      });
+      assignmentInitialized.current = true;
+      return;
+    }
+    switch (selectedCalendar?.default_task_assignment ?? (selectedCalendar?.group_id ? 'all' : 'creator')) {
+      case 'creator':
+        setAssigneeIds(invitees.find((person) => person.user_id === user?.id)?.id
+          ? [invitees.find((person) => person.user_id === user?.id)!.id]
+          : []);
+        break;
+      case 'all':
+        setAssigneeIds([...eligibleIds]);
+        break;
+      case 'none':
+        setAssigneeIds([]);
+        break;
+    }
+  }, [calendarId, calendars, inviteesRes, isEdit, user?.id, task?.assignee_group_id]);
 
   // RecurrenceEditor needs a wall-clock start datetime
   const recurrenceStartAt = dueDate
@@ -406,7 +435,9 @@ export function TaskEditorDialog({ task, onClose }: Props) {
         priority,
         due_date: dueDate || null,
         due_time: dueTime || null,
-        assigned_to: assignedTo || null,
+        calendar_id: calendarId,
+        assignee_ids: assigneeIds,
+        assignee_group_id: null,
         recurrence_rule: showRecurrence ? recurrenceRule : null,
       };
 
@@ -444,17 +475,23 @@ export function TaskEditorDialog({ task, onClose }: Props) {
       setError('A recurring task needs a due date.');
       return;
     }
-    if (isEdit && task?.recurrence_rule && status !== 'done') {
+    if (status === 'done' && task?.can_complete === false && task.status !== 'done') {
+      setError('Only the earliest unfinished occurrence can be completed.');
+      return;
+    }
+    if (isEdit && recurring && status !== 'done') {
+      setScopeMode('save');
       pendingScopePayload.current = {};
       setShowScopePrompt(true);
     } else {
-      saveMut.mutate(task?.recurrence_rule ? { scope: 'this', occurrence_due_date: task.due_date } : {});
+      saveMut.mutate(recurring ? { scope: 'this', occurrence_due_date: task?.occurrence_due_date ?? task?.due_date } : {});
     }
   }
 
   function handleScopeSelect(scope: RecurringScope) {
     setShowScopePrompt(false);
-    pendingScopePayload.current = { scope, occurrence_due_date: task?.due_date ?? undefined };
+    if (scopeMode === 'delete') { deleteMut.mutate(scope); return; }
+    pendingScopePayload.current = { scope, occurrence_due_date: task?.occurrence_due_date ?? task?.due_date ?? undefined };
     saveMut.mutate(pendingScopePayload.current);
   }
 
@@ -472,7 +509,14 @@ export function TaskEditorDialog({ task, onClose }: Props) {
   }
 
   const deleteMut = useMutation({
-    mutationFn: () => getApiClient().delete(`/api/v1/tasks/${task?.id}`),
+    mutationFn: async (scope: RecurringScope = 'all') => {
+      const query = new URLSearchParams({ scope, version: String(task?.version) });
+      const occurrence = task?.occurrence_due_date ?? task?.due_date;
+      if (occurrence) query.set('occurrence_due_date', occurrence);
+      const res = await getApiClient().delete(`/api/v1/tasks/${task?.id}?${query}`);
+      if (res.error) throw new Error(res.error.message);
+      return res;
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       onClose();
@@ -493,6 +537,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
       )}
       {showScopePrompt && (
         <RecurringScopePrompt
+          mode={scopeMode}
           onSelect={handleScopeSelect}
           onCancel={() => setShowScopePrompt(false)}
         />
@@ -501,10 +546,13 @@ export function TaskEditorDialog({ task, onClose }: Props) {
       <div className="fixed inset-0 z-50 overflow-y-auto bg-black/40" onClick={onClose}>
         <div className="flex min-h-full items-start justify-center p-4">
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="task-editor-title"
             className="bg-white rounded-xl shadow-2xl w-full max-w-xl p-6 my-8"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="text-lg font-semibold text-gray-800 mb-4">{isEdit ? 'Edit task' : 'New task'}</h2>
+            <h2 id="task-editor-title" className="text-lg font-semibold text-gray-800 mb-4">{isEdit ? 'Edit task' : 'New task'}</h2>
 
             {error && <p className="text-red-500 text-sm bg-red-50 p-2 rounded mb-3">{error}</p>}
 
@@ -527,10 +575,8 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                   value={calendarId}
                   onChange={(e) => {
                     setCalendarId(e.target.value);
-                    setAssignedTo(''); // reset assignee when calendar changes
                   }}
                   required
-                  disabled={isEdit}
                   className="w-full border border-gray-300 rounded px-3 py-2 text-sm disabled:bg-gray-50"
                 >
                   {calendars.map((c) => (
@@ -539,22 +585,39 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                 </select>
               </div>
 
-              {/* Assignee — Step 12 */}
+              {/* Assignees are person profiles, whether or not they have a login. */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Assign to</label>
-                <select
-                  value={assignedTo}
-                  onChange={(e) => setAssignedTo(e.target.value)}
-                  disabled={!calendarId}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm disabled:bg-gray-50"
-                >
-                  <option value="">{calendarId ? 'Unassigned' : '— select a calendar first —'}</option>
-                  {members.map((m) => (
-                    <option key={m.user_id} value={m.user_id}>
-                      {m.display_name} (@{m.username})
-                    </option>
-                  ))}
-                </select>
+                <p className="block text-sm font-medium text-gray-700 mb-1">Assign people</p>
+                <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-gray-300 p-2">
+                  <button type="button" disabled={loadingInvitees || !!inviteesError || !inviteesRes?.data} className="text-sm text-green-700 disabled:opacity-50" onClick={() => {
+                    assignmentTouched.current = true;
+                    setAssigneeIds(invitees.map((person) => person.id));
+                  }}>
+                    {calendars.find((calendar) => calendar.id === calendarId)?.group_id ? 'Add all current group members' : 'Add all calendar members'}
+                  </button>
+                  {assignmentNotice && <p role="status" className="text-sm text-amber-700">{assignmentNotice}</p>}
+                  {inviteesError && <p role="alert" className="text-sm text-red-700">{inviteesError.message}</p>}
+                  {loadingInvitees && <p role="status" className="text-sm text-gray-500">Loading people...</p>}
+                      {invitees.length === 0 && <p className="text-sm text-gray-500">No people available for this calendar</p>}
+                      {invitees.map((person) => (
+                        <label key={person.id} className="flex items-center gap-2 py-1 text-sm text-gray-700">
+                          <input
+                            type="checkbox"
+                            disabled={loadingInvitees || !!inviteesError}
+                            checked={assigneeIds.includes(person.id)}
+                            onChange={(event) => {
+                              assignmentTouched.current = true;
+                              const checked = event.target.checked;
+                              setAssigneeIds((current) => checked
+                                ? [...current, person.id]
+                                : current.filter((id) => id !== person.id));
+                            }}
+                            className="rounded accent-green-600"
+                          />
+                          <span>{person.display_name}</span>
+                        </label>
+                      ))}
+                </div>
               </div>
 
               {/* Priority + Status */}
@@ -582,7 +645,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                     >
                       <option value="open">Open</option>
                       <option value="in_progress">In Progress</option>
-                      <option value="done">Done</option>
+                      <option value="done" disabled={task?.can_complete === false && task.status !== 'done'}>Done</option>
                       <option value="cancelled">Cancelled</option>
                     </select>
                   </div>
@@ -623,7 +686,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                 />
               </div>
 
-              {/* Recurrence — Step 15 */}
+              {/* Recurrence */}
               <div className="border border-gray-200 rounded-lg p-3">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
@@ -660,7 +723,10 @@ export function TaskEditorDialog({ task, onClose }: Props) {
             <div className="flex justify-between mt-6">
               {isEdit ? (
                 <button
-                  onClick={() => deleteMut.mutate()}
+                  onClick={() => {
+                    if (recurring) { setScopeMode('delete'); setShowScopePrompt(true); }
+                    else deleteMut.mutate('all');
+                  }}
                   disabled={deleteMut.isPending}
                   className="text-red-500 hover:text-red-700 text-sm disabled:opacity-50"
                 >
@@ -673,7 +739,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
                 </button>
                 <button
                   onClick={handleSave}
-                  disabled={!title || !calendarId || saveMut.isPending}
+                  disabled={!title || !calendarId || saveMut.isPending || loadingInvitees || !!inviteesError || !inviteesRes?.data}
                   className="px-4 py-2 bg-green-600 text-white rounded text-sm hover:bg-green-700 disabled:opacity-50"
                 >
                   {saveMut.isPending ? 'Saving…' : isEdit ? 'Save' : 'Create'}

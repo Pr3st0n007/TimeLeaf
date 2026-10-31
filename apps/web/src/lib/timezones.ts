@@ -128,6 +128,13 @@ export function shiftWallDate(date: string, days: number): string {
   return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
 }
 
+export function calendarDateSpan(start: string, end: string, tz: string) {
+  const startDate = utcToWallDate(start, tz);
+  const lastInstant = new Date(Math.max(new Date(start).getTime(), new Date(end).getTime() - 1)).toISOString();
+  const lastDate = utcToWallDate(lastInstant, tz);
+  return { startDate, endDateExclusive: shiftWallDate(lastDate, 1), multiDay: lastDate > startDate };
+}
+
 // --- Display-timezone resolution & view override (LocalStorage) ---
 
 const VIEW_TZ_STORAGE_KEY = 'tl.viewTz';

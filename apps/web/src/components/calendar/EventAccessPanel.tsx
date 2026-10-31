@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { X } from 'lucide-react';
 import type { Event, EventAttendee, Person, Visibility } from '@timeleaf/shared';
 import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
@@ -12,9 +13,16 @@ interface Permission { person_id: string; visibility: Visibility | null; can_edi
 export function EventAccessPanel({ event }: { event: Event }) {
   const user = useAuthStore((state) => state.user);
   const client = useQueryClient();
-  const [invitee, setInvitee] = useState('');
+  const [inviteeSearch, setInviteeSearch] = useState('');
+  const [selectedInvitees, setSelectedInvitees] = useState<string[]>([]);
+  const [optionalInvitees, setOptionalInvitees] = useState<string[]>([]);
   const [note, setNote] = useState(event.private_note ?? '');
   const [error, setError] = useState<string | null>(null);
+  const calendars = useQuery({ queryKey: ['calendars'], queryFn: async () => {
+    const response = await getApiClient().get<{ id: string; group_id?: string | null }[]>('/api/v1/calendars');
+    if (response.error) throw new Error(response.error.message);
+    return response.data ?? [];
+  } });
   const people = useQuery({ queryKey: ['people'], queryFn: async () => {
     const response = await getApiClient().get<Person[]>('/api/v1/people');
     if (response.error) throw new Error(response.error.message);
@@ -23,6 +31,11 @@ export function EventAccessPanel({ event }: { event: Event }) {
   const canSetPolicy = people.data?.some((person) => person.id === event.created_by && person.can_manage) ?? false;
   const attendees = useQuery({ queryKey: ['event-attendees', event.id], queryFn: async () => {
     const response = await getApiClient().get<EventAttendee[]>(`/api/v1/events/${event.id}/attendees`);
+    if (response.error) throw new Error(response.error.message);
+    return response.data ?? [];
+  } });
+  const invitees = useQuery({ queryKey: ['event-invitees', event.calendar_id], enabled: event.can_edit, queryFn: async () => {
+    const response = await getApiClient().get<Person[]>(`/api/v1/events/invitees?calendar_id=${encodeURIComponent(event.calendar_id)}`);
     if (response.error) throw new Error(response.error.message);
     return response.data ?? [];
   } });
@@ -46,22 +59,79 @@ export function EventAccessPanel({ event }: { event: Event }) {
       {attendees.error && <p role="alert" className="text-sm text-red-700">{attendees.error.message}</p>}
       {(attendees.data ?? []).map((attendee) => {
         const person = people.data?.find((item) => item.id === attendee.user_id);
+        const name = attendee.display_name || person?.display_name || 'Participant';
         return <div key={attendee.user_id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span className="min-w-0 break-words">{person?.display_name ?? 'Participant'}</span>
-          {attendee.user_id === user?.id || person?.can_manage ? <select aria-label={`Attendance for ${person?.display_name ?? 'me'}`} value={attendee.response_status} disabled={mutation.isPending} onChange={(change) => {
+          <span className="min-w-0 break-words">{name}</span>
+          {event.can_edit ? <label className="flex items-center gap-1 text-xs text-gray-600">
+            <input type="checkbox" aria-label={`${name} optional`} checked={attendee.is_optional} disabled={mutation.isPending} onChange={(change) => {
+              mutation.mutate(() => getApiClient().patch(`/api/v1/events/${event.id}/attendees/${attendee.user_id}`, { is_optional: change.target.checked }));
+            }} />
+            Optional
+          </label> : attendee.is_optional && <span className="text-xs text-gray-500">Optional</span>}
+          {(attendee.user_id === user?.id || person?.can_manage) && attendee.response_status ? <select aria-label={`Attendance for ${name}`} value={attendee.response_status} disabled={mutation.isPending} onChange={(change) => {
             const responseStatus = change.target.value;
             mutation.mutate(() => getApiClient().patch(`/api/v1/events/${event.id}/attendees/${attendee.user_id}`, { response_status: responseStatus }));
           }} className="rounded border border-gray-300 px-2 py-1 text-sm">
             <option value="pending" disabled>Pending</option><option value="accepted">Accepted</option><option value="tentative">Tentative</option><option value="declined">Declined</option>
-          </select> : <span className="text-xs text-gray-500">{attendee.response_status}</span>}
+          </select> : attendee.response_status && <span className="text-xs text-gray-500">{attendee.response_status}</span>}
         </div>;
       })}
-      {event.can_edit && <form className="flex flex-wrap gap-2" onSubmit={(submit) => { submit.preventDefault(); mutation.mutate(() => getApiClient().post(`/api/v1/events/${event.id}/attendees`, { user_id: invitee })); setInvitee(''); }}>
-        <select aria-label="Invite participant" required value={invitee} onChange={(change) => setInvitee(change.target.value)} className="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-sm">
-          <option value="">Select person</option>{people.data?.filter((person) => !attendees.data?.some((attendee) => attendee.user_id === person.id)).map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}
-        </select>
-        <button disabled={mutation.isPending || !invitee} className="rounded bg-green-700 px-3 py-1 text-sm text-white disabled:opacity-50">Invite</button>
-      </form>}
+      {event.can_edit && <div className="space-y-2">
+        <button type="button" disabled={mutation.isPending || invitees.isFetching || attendees.isPending || !!invitees.error || !invitees.data} onClick={() => {
+          const selected = (invitees.data ?? []).filter((person) => !attendees.data?.some((attendee) => attendee.user_id === person.id)).map((person) => person.id);
+          setSelectedInvitees(selected);
+          setOptionalInvitees([]);
+        }} className="text-sm text-green-700 disabled:opacity-50">
+          {calendars.data?.find((calendar) => calendar.id === event.calendar_id)?.group_id ? 'Add all current group members' : 'Add all calendar members'}
+        </button>
+        <label htmlFor={`invitee-search-${event.id}`} className="block text-xs font-medium text-gray-600">Find people to invite</label>
+        <input id={`invitee-search-${event.id}`} type="search" value={inviteeSearch} onChange={(change) => setInviteeSearch(change.target.value)} placeholder="Search calendar members" className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm" />
+        {selectedInvitees.length > 0 && <ul className="flex flex-wrap gap-1.5" aria-label="Selected invitees">
+          {selectedInvitees.map((id) => {
+            const person = invitees.data?.find((item) => item.id === id);
+            return person ? <li key={id} className="inline-flex items-center gap-1 rounded-full bg-green-50 py-0.5 pl-2.5 pr-1 text-xs text-green-900">
+              <span>{person.display_name}</span>
+              <label className="flex items-center gap-1 px-1">
+                <input type="checkbox" aria-label={`${person.display_name} optional`} checked={optionalInvitees.includes(id)} onChange={(change) => {
+                  setOptionalInvitees((current) => change.target.checked ? [...new Set([...current, id])] : current.filter((item) => item !== id));
+                }} />
+                Optional
+              </label>
+              <button type="button" aria-label={`Remove ${person.display_name}`} onClick={() => {
+                setSelectedInvitees((current) => current.filter((item) => item !== id));
+                setOptionalInvitees((current) => current.filter((item) => item !== id));
+              }} className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-green-100">
+                <X size={13} aria-hidden="true" />
+              </button>
+            </li> : null;
+          })}
+        </ul>}
+        <div className="max-h-32 overflow-y-auto rounded border border-gray-200 p-1">
+          {(invitees.data ?? []).filter((person) => !attendees.data?.some((attendee) => attendee.user_id === person.id)
+            && person.display_name.toLocaleLowerCase().includes(inviteeSearch.trim().toLocaleLowerCase()))
+            .map((person) => <label key={person.id} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-gray-50">
+              <input type="checkbox" checked={selectedInvitees.includes(person.id)} disabled={mutation.isPending || invitees.isFetching || !!invitees.error} onChange={(change) => {
+                const checked = change.target.checked;
+                setSelectedInvitees((current) => checked ? [...new Set([...current, person.id])] : current.filter((id) => id !== person.id));
+                setOptionalInvitees((current) => checked ? current : current.filter((id) => id !== person.id));
+              }} />
+              <span>{person.display_name}</span>
+            </label>)}
+          {invitees.isPending && <p className="px-2 py-1 text-sm text-gray-500">Loading people…</p>}
+          {invitees.error && <p role="alert" className="px-2 py-1 text-sm text-red-700">{invitees.error.message}</p>}
+        </div>
+        <button type="button" disabled={mutation.isPending || selectedInvitees.length === 0} onClick={() => {
+          mutation.mutate(async () => {
+            for (const userId of selectedInvitees) {
+              const response = await getApiClient().post(`/api/v1/events/${event.id}/attendees`, { user_id: userId, is_optional: optionalInvitees.includes(userId) });
+              if (response.error) throw new Error(response.error.message);
+            }
+            setSelectedInvitees([]);
+            setOptionalInvitees([]);
+            return { error: null };
+          });
+        }} className="rounded bg-green-700 px-3 py-1.5 text-sm text-white disabled:opacity-50">Invite selected</button>
+      </div>}
     </div>
     {canSetPolicy && <fieldset className="space-y-2">
       <legend className="mb-2 text-sm font-medium">Event permissions</legend>

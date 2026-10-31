@@ -16,6 +16,25 @@ A self-hosted shared calendar and task management app for families and small tea
 | Realtime           | SSE + polling fallback                           |
 | Push Notifications | ntfy.sh (self-hosted) + UnifiedPush              |
 
+## Event Times
+
+Timed appointments are stored and exchanged as UTC instants (`Z`), without a
+per-event timezone. Editors interpret input in the selected display timezone;
+calendar views and event details convert the stored instant to that timezone.
+Android uses the profile timezone unless "Use device timezone" is enabled.
+
+All-day appointments are calendar-date ranges, not zoned times. The API encodes
+them as UTC midnight date markers with an exclusive end date: October 18 alone
+is `2026-10-18T00:00:00Z` through `2026-10-19T00:00:00Z`. Clients display those
+dates unchanged in every timezone. Personal reminders use the fixed event date
+and the recipient's local reminder time. Recurrence expansion uses the same UTC
+basis on the server and Android.
+
+Existing all-day records saved using local midnight are not automatically
+rewritten: their originally intended dates cannot always be recovered without
+knowing the original input timezone. Correct those dates explicitly when editing.
+Deploy the updated backend and clients together for the all-day convention.
+
 ## Calendar Reminders
 
 Web calendar settings and Android calendar details offer default event reminders:
@@ -49,6 +68,34 @@ in-app inbox available even without push registration.
 The additive schema is applied by backend startup from
 `infrastructure/postgres/init.sql`; restart or redeploy the backend before using
 updated clients. No database reset is required.
+
+## Participants and Task Assignees
+
+Web and Android use individual people selections for event participants and task
+assignees. Only the selected calendar's owner and accepted members are eligible;
+group calendars use accepted group members, including managed profiles without
+logins. Pending invitations are excluded. **Add all current group members** (or
+**Add all calendar members** for a personal calendar) selects a snapshot that can
+be adjusted individually. Later joiners are not automatically assigned.
+
+Calendar settings independently default new event attendees and task assignees to
+the creator, all eligible people, or nobody. These defaults preselect individual
+people and do not overwrite manual selections or existing items. A creator who
+is not an eligible member is not selected. Explicit empty selections stay empty.
+
+Changing a task's calendar keeps eligible selections and removes others with a
+notice. Departed members remain on existing tasks until the next editor load;
+the server validates current membership on save. Android preserves selections
+when the roster is unavailable and disables selection controls. Rejected offline
+task changes remain queued and show a correction message rather than being
+silently marked synced.
+
+## Android Month Widget
+
+The Android month home-screen widget shows only the four, five, or six weeks
+needed for the month. Compact week rows leave more room for the selected day's
+agenda. Selected people and calendars appear at the top left; tap their names to
+configure the widget. Entry counts remain in the selected-day agenda header.
 
 ## Project Structure
 
@@ -102,16 +149,15 @@ docker compose down --volumes --remove-orphans
 # (create first admin + initial calendar)
 ```
 
-When running inside the VS Code dev container, connect it to the Compose
-network after starting the dependencies:
+The VS Code dev container automatically starts PostgreSQL and ntfy, connects to
+their Compose network, and normalizes local database URLs to `postgres:5432` on
+each start. Credentials and remote database URLs are preserved. If you create
+`infrastructure/.env` after opening the dev container, rerun its setup:
 
 ```bash
-docker network connect infrastructure_default "$(hostname)"
+node .devcontainer/start-services.cjs
 ```
 
-Skip this command if Docker reports that the container is already connected.
-In `infrastructure/.env`, change only the database URL's host and port from
-`localhost:5435` to `postgres:5432`, preserving the credentials and database name.
 Restart the local backend after changing the environment file. The web app can
 keep using `http://localhost:3000` when the backend runs in the same dev container.
 For development directly on the Docker host, keep `localhost:5435` instead.
@@ -266,7 +312,7 @@ than unfiltered event/discussion content.
 | `PUT /events/:id/private-note`                                       | Update the caller's private note                     |
 
 Paths above are relative to `/api/v1`. Create-event requests accept
-`participant_ids` and `participants_visible`; responses expose `visibility` and
+`participant_ids`; responses expose `visibility` and
 `can_edit` and `can_manage_permissions`. General instance-wide user search is not a member directory: partial
 matches are limited to known people; exact usernames can be used for invitations.
 
@@ -284,7 +330,8 @@ CREATE SCHEMA public;
 The canonical baseline is `infrastructure/postgres/init.sql`, executed by backend
 startup and integration tests. Historical files under `src/db/migrations` are not
 the bootstrap source. Android Room version 7 rebuilt earlier local caches;
-version 8 adds offline participation fields while preserving version 7 records.
+version 8 added offline participant IDs, and version 9 removes the obsolete
+roster-visibility flag while preserving local events and participant IDs.
 Sync requests with `event_snapshot=true` return an authoritative
 visible event set, so Android can remove revoked records and replace redacted
 details, including previously dirty server-synced records. Unsynced local creates
@@ -299,6 +346,7 @@ pnpm --filter @timeleaf/backend lint
 pnpm --filter @timeleaf/web exec eslint src
 pnpm --filter @timeleaf/web build
 pnpm exec playwright test tests/e2e/people-calendar.spec.ts
+pnpm exec playwright test tests/e2e/calendar-assignments.spec.ts
 android/gradlew -p android :app:testDebugUnitTest
 ```
 

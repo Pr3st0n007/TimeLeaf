@@ -76,8 +76,11 @@ export async function createUser(params: {
       RETURNING *
     `;
     const [calendar] = await tx<{ id: string }[]>`
-      INSERT INTO calendars (owner_id, personal_user_id, name, color, is_default)
-      VALUES (${user.id}, ${user.id}, ${params.personal_calendar_name}, '#2E6F40', TRUE)
+      INSERT INTO calendars (
+        owner_id, personal_user_id, name, color, is_default,
+        default_event_assignment, default_task_assignment
+      )
+      VALUES (${user.id}, ${user.id}, ${params.personal_calendar_name}, '#2E6F40', TRUE, 'creator', 'creator')
       RETURNING id
     `;
     await tx`

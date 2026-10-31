@@ -8,6 +8,8 @@ import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
+import com.timeleaf.util.withTaskCompletion
+import com.timeleaf.util.expandTaskOccurrences
 import com.timeleaf.util.normalizeApiLocalDate
 import com.timeleaf.util.parseApiLocalDate
 import kotlinx.coroutines.flow.Flow
@@ -25,7 +27,7 @@ class TaskRepository @Inject constructor(
     private val mutationQueue: MutationQueue,
 ) {
     fun getAllTasks(): Flow<List<Task>> {
-        return taskDao.getAllTasks().map { entities -> entities.map { it.toDomain() } }
+        return taskDao.getAllTasks().map { entities -> withTaskCompletion(entities.map { it.toDomain() }) }
     }
 
     /**
@@ -35,14 +37,14 @@ class TaskRepository @Inject constructor(
      * description.
      */
     fun observeTasks(statuses: Set<TaskStatus>, query: String): Flow<List<Task>> {
-        val statusValues = statuses.map { it.toApi() }
         val normalizedQuery = query.trim().lowercase()
-        return taskDao.observeAll(
-            statuses = statusValues,
-            statusesEmpty = if (statusValues.isEmpty()) 1 else 0,
-            query = normalizedQuery,
-            queryEmpty = if (normalizedQuery.isEmpty()) 1 else 0,
-        ).map { entities -> entities.map { it.toDomain() } }
+        return taskDao.getAllTasks().map { entities ->
+            withTaskCompletion(entities.map { it.toDomain() }).filter { task ->
+                (statuses.isEmpty() || task.status in statuses) &&
+                    (normalizedQuery.isEmpty() || task.title.lowercase().contains(normalizedQuery) ||
+                        task.description?.lowercase()?.contains(normalizedQuery) == true)
+            }
+        }
     }
 
     /**
@@ -51,13 +53,14 @@ class TaskRepository @Inject constructor(
      * retried on the next sync flush via [MutationQueue].
      */
     suspend fun createTask(
-        calendarId: String?,
+        calendarId: String,
         title: String,
         description: String?,
         priority: TaskPriority,
         status: TaskStatus,
         dueDate: LocalDate?,
-        assignedTo: String?,
+        assigneeIds: List<String>,
+        assigneeGroupId: String? = null,
         createdBy: String,
         recurrenceRule: String? = null,
     ): Task {
@@ -67,7 +70,9 @@ class TaskRepository @Inject constructor(
             id = localId,
             calendarId = calendarId,
             createdBy = createdBy,
-            assignedTo = assignedTo,
+            assignedTo = assigneeIds.firstOrNull(),
+            assigneeIds = assigneeIds,
+            assigneeGroupId = assigneeGroupId,
             title = title,
             description = description,
             priority = priority.toApi(),
@@ -92,7 +97,9 @@ class TaskRepository @Inject constructor(
                     "priority" to priority.toApi(),
                     "status" to status.toApi(),
                     "due_date" to dueDate?.toString(),
-                    "assigned_to" to assignedTo,
+                    "assigned_to" to assigneeIds.firstOrNull(),
+                    "assignee_ids" to assigneeIds,
+                    "assignee_group_id" to assigneeGroupId,
                     "recurrence_rule" to recurrenceRule,
                 )
             )
@@ -118,38 +125,65 @@ class TaskRepository @Inject constructor(
         priority: TaskPriority,
         status: TaskStatus,
         dueDate: LocalDate?,
-        assignedTo: String?,
-        calendarId: String?,
+        assigneeIds: List<String>,
+        assigneeGroupId: String? = null,
+        calendarId: String,
         recurrenceRule: String? = null,
         editScope: String = "this",
         occurrenceDueDate: String? = null,
     ) {
         val existing = taskDao.getTaskById(id) ?: return
+        if (existing.recurrenceRule != null && editScope != "all" && existing.isDirty &&
+            existing.pendingTaskChanges != null) {
+            error("A scoped task change is already waiting to sync")
+        }
+        if (status == TaskStatus.DONE && existing.status != "done") {
+            requireCompletable(existing, occurrenceDueDate)
+        }
         val updated = existing.copy(
             title = title,
             description = description,
             priority = priority.toApi(),
             status = status.toApi(),
             dueDate = dueDate?.toString(),
-            assignedTo = assignedTo,
+            assignedTo = assigneeIds.firstOrNull(),
+            assigneeIds = assigneeIds,
+            assigneeGroupId = assigneeGroupId,
             calendarId = calendarId,
             recurrenceRule = recurrenceRule,
+            pendingTaskChanges = null,
             pendingScope = editScope,
-            pendingOccurrenceDueDate = occurrenceDueDate,
+            pendingOccurrenceDueDate = occurrenceDueDate ?: existing.occurrenceDueDate ?: existing.dueDate,
             isDirty = true,
             updatedAt = Instant.now(),
         )
-        taskDao.upsert(updated)
-        mutationQueue.enqueueTaskUpdate(updated)
+        val queued = if (existing.recurrenceRule != null && editScope != "all" && status != TaskStatus.DONE) {
+            // Keep the master/earliest cursor intact while a preview edit waits
+            // offline. The queue sends these changes, not the displayed master.
+            val changes = mapOf("calendar_id" to calendarId, "title" to title,
+                "description" to description, "priority" to priority.toApi(), "status" to status.toApi(),
+                "due_date" to dueDate?.toString(), "assignee_ids" to assigneeIds,
+                "assigned_to" to assigneeIds.firstOrNull(), "assignee_group_id" to assigneeGroupId,
+                "recurrence_rule" to recurrenceRule)
+            existing.copy(isDirty = true, updatedAt = Instant.now(), pendingScope = editScope,
+                pendingOccurrenceDueDate = occurrenceDueDate ?: existing.occurrenceDueDate ?: existing.dueDate,
+                pendingTaskChanges = com.google.gson.GsonBuilder().serializeNulls().create().toJson(changes))
+        } else updated
+        taskDao.upsert(queued)
+        mutationQueue.enqueueTaskUpdate(queued)
     }
 
     /** Status-only update, used by the inline checkbox / chip toggles. */
     suspend fun updateStatus(id: String, status: TaskStatus) {
         val existing = taskDao.getTaskById(id) ?: return
+        val selected = if (status == TaskStatus.DONE && existing.status != "done") requireCompletable(existing, null) else null
         val updated = existing.copy(
             status = status.toApi(),
+            dueDate = if (selected != null && existing.recurrenceRule != null) selected.dueDate?.toString() else existing.dueDate,
+            recurrenceRule = selected?.recurrenceRule ?: existing.recurrenceRule,
             pendingScope = "this",
-            pendingOccurrenceDueDate = existing.dueDate,
+            pendingTaskChanges = null,
+            pendingOccurrenceDueDate = selected?.occurrenceDueDate ?: existing.occurrenceDueDate ?: existing.dueDate,
             isDirty = true,
             updatedAt = Instant.now(),
         )
@@ -157,15 +191,29 @@ class TaskRepository @Inject constructor(
         mutationQueue.enqueueTaskUpdate(updated)
     }
 
-    suspend fun deleteTask(id: String) {
+    suspend fun deleteTask(id: String, scope: String = "all", occurrenceDueDate: String? = null) {
         val existing = taskDao.getTaskByIdIncludingDeleted(id) ?: return
-        if (existing.syncedAt == null) {
+        if (existing.syncedAt == null && (scope == "all" || existing.recurrenceRule == null)) {
             // Never synced — drop locally.
             taskDao.delete(id)
             return
         }
+        taskDao.upsert(existing.copy(pendingScope = scope, pendingTaskChanges = null,
+            pendingOccurrenceDueDate = occurrenceDueDate ?: existing.occurrenceDueDate ?: existing.dueDate))
         taskDao.softDelete(id)
         mutationQueue.enqueueTaskDelete(id)
+    }
+
+    private suspend fun requireCompletable(existing: TaskEntity, occurrence: String?): Task {
+        val all = taskDao.getActiveTasks().orEmpty().ifEmpty { listOf(existing) }.map { it.toDomain() }
+        val candidate = withTaskCompletion(all).firstOrNull { it.id == existing.id }
+        require(candidate?.canComplete == true) { "Only the earliest unfinished occurrence can be completed" }
+        if (occurrence != null && existing.recurrenceRule != null) {
+            val date = parseApiLocalDate(occurrence) ?: error("Invalid occurrence date")
+            val preview = expandTaskOccurrences(all, date, date).firstOrNull { it.id == existing.id }
+            require(preview?.canComplete == true) { "Only the earliest unfinished occurrence can be completed" }
+        }
+        return checkNotNull(candidate)
     }
 
     /** Get a task from the local database by ID. */
@@ -184,30 +232,40 @@ class TaskRepository @Inject constructor(
         TaskStatus.DONE -> "done"
         TaskStatus.CANCELLED -> "cancelled"
     }
-
-    private fun TaskEntity.toDomain() = Task(
-        id = id,
-        calendarId = calendarId,
-        createdBy = createdBy,
-        assignedTo = assignedTo,
-        title = title,
-        description = description,
-        priority = when (priority) {
-            "low" -> TaskPriority.LOW
-            "high" -> TaskPriority.HIGH
-            "urgent" -> TaskPriority.URGENT
-            else -> TaskPriority.MEDIUM
-        },
-        dueDate = parseApiLocalDate(dueDate),
-        status = when (status) {
-            "in_progress" -> TaskStatus.IN_PROGRESS
-            "done" -> TaskStatus.DONE
-            "cancelled" -> TaskStatus.CANCELLED
-            else -> TaskStatus.OPEN
-        },
-        version = version,
-        recurrenceRule = recurrenceRule,
-        parentTaskId = parentTaskId,
-    )
 }
 
+internal fun TaskEntity.toDomain() = Task(
+    id = id,
+    calendarId = calendarId,
+    createdBy = createdBy,
+    assignedTo = assignedTo,
+    assigneeIds = assigneeIds,
+    title = title,
+    description = description,
+    priority = when (priority) {
+        "low" -> TaskPriority.LOW
+        "high" -> TaskPriority.HIGH
+        "urgent" -> TaskPriority.URGENT
+        else -> TaskPriority.MEDIUM
+    },
+    dueDate = parseApiLocalDate(dueDate),
+    status = when (status) {
+        "in_progress" -> TaskStatus.IN_PROGRESS
+        "done" -> TaskStatus.DONE
+        "cancelled" -> TaskStatus.CANCELLED
+        else -> TaskStatus.OPEN
+    },
+    version = version,
+    recurrenceRule = recurrenceRule,
+    parentTaskId = parentTaskId,
+    recurrenceSeriesId = recurrenceSeriesId,
+    occurrenceDueDate = occurrenceDueDate,
+    seriesOrderDate = seriesOrderDate,
+    recurrenceExceptions = if (isDeleted && pendingScope == "this" && pendingOccurrenceDueDate != null)
+        recurrenceExceptions + pendingOccurrenceDueDate else recurrenceExceptions,
+    recurrenceUntil = if (isDeleted && pendingScope == "this_and_future")
+        parseApiLocalDate(pendingOccurrenceDueDate)?.minusDays(1)?.atStartOfDay()?.toInstant(java.time.ZoneOffset.UTC)
+        else recurrenceUntil,
+    hasPendingScopedMutation = isDirty && (pendingTaskChanges != null || (isDeleted && pendingScope != "all")),
+    assigneeGroupId = assigneeGroupId,
+)

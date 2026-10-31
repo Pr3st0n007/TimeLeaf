@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import {
   CreateTaskSchema,
   UpdateTaskSchema,
+  DeleteTaskQuerySchema,
   CreateSubtaskSchema,
   UpdateSubtaskSchema,
   CreateTaskCommentSchema,
@@ -81,6 +82,8 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
     if (!parsed.success) {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
     }
+    const query = DeleteTaskQuerySchema.pick({ occurrence_due_date: true }).safeParse(request.query);
+    if (!query.success) return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Invalid occurrence date' } });
     const { version, scope, occurrence_due_date, ...rest } = parsed.data;
     try {
       const updated = await service.updateTask(
@@ -89,10 +92,10 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
         version,
         rest,
         scope ?? 'all',
-        occurrence_due_date ?? request.query.occurrence_due_date,
+        occurrence_due_date ?? query.data.occurrence_due_date,
       );
-      void broadcastTaskUpdate(updated.calendar_id, updated.created_by, updated.assigned_to, { action: 'updated', task: updated });
-      if (updated.next_task) {
+      void broadcastTaskUpdate(updated.calendar_id, updated.created_by, updated.assigned_to, { action: updated.recurrence_series_id ? 'invalidate' : 'updated', task: updated });
+      if (updated.next_task && !updated.recurrence_series_id) {
         const next = updated.next_task;
         void broadcastTaskUpdate(next.calendar_id, next.created_by, next.assigned_to, { action: 'created', task: next });
       }
@@ -107,9 +110,11 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   fastify.delete<{ Params: { id: string } }>('/api/v1/tasks/:id', async (request, reply) => {
+    const parsed = DeleteTaskQuerySchema.safeParse(request.query);
+    if (!parsed.success) return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Invalid delete scope or occurrence' } });
     try {
-      const deleted = await service.deleteTask(request.params.id, request.user.sub);
-      if (deleted) void broadcastTaskUpdate(deleted.calendar_id, deleted.created_by, deleted.assigned_to, { action: 'deleted', task_id: request.params.id });
+      const deleted = await service.deleteTask(request.params.id, request.user.sub, parsed.data.scope, parsed.data.occurrence_due_date, parsed.data.version);
+      if (deleted) void broadcastTaskUpdate(deleted.calendar_id, deleted.created_by, deleted.assigned_to, { action: deleted.recurrence_series_id || deleted.recurrence_rule || deleted.parent_task_id ? 'invalidate' : 'deleted', task_id: request.params.id });
       return reply.send({ data: { message: 'Task deleted' }, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });

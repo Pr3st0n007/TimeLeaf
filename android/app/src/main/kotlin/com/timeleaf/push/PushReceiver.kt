@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.timeleaf.R
+import com.timeleaf.util.AppLanguage
 import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.network.PushDeviceUpsertRequest
 import com.timeleaf.data.network.TimeLeafApi
@@ -57,7 +58,7 @@ class PushReceiver : MessagingReceiver() {
             } catch (err: Throwable) {
                 logError("onMessage persistence failed", err)
             } finally {
-                pending.finish()
+                pending?.finish()
             }
         }
     }
@@ -77,7 +78,7 @@ class PushReceiver : MessagingReceiver() {
             } catch (err: Throwable) {
                 logError("device upsert failed", err)
             } finally {
-                pending.finish()
+                pending?.finish()
             }
         }
     }
@@ -100,12 +101,13 @@ class PushReceiver : MessagingReceiver() {
             } catch (err: Throwable) {
                 logError("device delete failed", err)
             } finally {
-                pending.finish()
+                pending?.finish()
             }
         }
     }
 
-    private fun showSystemNotification(context: Context, parsed: PushPayload.Parsed) {
+    private fun showSystemNotification(rawContext: Context, parsed: PushPayload.Parsed) {
+        val context = AppLanguage.wrap(rawContext)
         ensureChannel(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(

@@ -19,6 +19,71 @@ class WeekViewLayoutTest {
     private val zone: ZoneId = ZoneOffset.UTC
     private val day: LocalDate = LocalDate.of(2026, 5, 28) // Thursday
 
+    @Test
+    fun `all-day dates and span remain fixed in every display timezone`() {
+        val allDay = event("all-day", LocalTime.MIDNIGHT, LocalTime.MIDNIGHT, allDay = true).copy(
+            endAt = day.plusDays(1).atStartOfDay(zone).toInstant(),
+        )
+        for (displayZone in listOf("Europe/Berlin", "America/Los_Angeles", "Pacific/Kiritimati")) {
+            val selectedZone = ZoneId.of(displayZone)
+            assertTrue(isAllDayOnDay(allDay, day, selectedZone))
+            assertTrue(!isAllDayOnDay(allDay, day.minusDays(1), selectedZone))
+            assertTrue(!isAllDayOnDay(allDay, day.plusDays(1), selectedZone))
+            val span = layoutCalendarSpans(listOf(allDay), day.minusDays(1), 7, selectedZone,
+                Event::startAt, Event::endAt, allDay = Event::allDay).single()
+            assertEquals(1, span.startDay)
+            assertEquals(2, span.endDayExclusive)
+        }
+    }
+
+    @Test
+    fun `multi-day spans use exclusive ends and separate overlapping lanes`() {
+        val start = day.atStartOfDay(zone).toInstant()
+        val long = event("long", LocalTime.NOON, LocalTime.of(13, 0)).copy(
+            startAt = start.minusSeconds(86400), endAt = start.plusSeconds(3 * 86400),
+        )
+        val overnight = long.copy(id = "overnight", startAt = start.plusSeconds(18 * 3600), endAt = start.plusSeconds(34 * 3600))
+        val midnight = long.copy(id = "midnight", startAt = start, endAt = start.plusSeconds(86400))
+        assertTrue(eventSpansDays(overnight.startAt, overnight.endAt, zone))
+        assertTrue(!eventSpansDays(midnight.startAt, midnight.endAt, zone))
+        val spans = layoutCalendarSpans(listOf(long, overnight), day, 2, zone, Event::startAt, Event::endAt)
+        assertEquals(listOf(0, 1), spans.map { it.lane })
+        assertEquals(0, spans.first().startDay)
+        assertEquals(2, spans.first().endDayExclusive)
+        assertTrue(spans.first().continuesBefore && spans.first().continuesAfter)
+    }
+
+    @Test
+    fun `priority-sorted non-overlapping spans reuse the same lane`() {
+        val monday = day.with(java.time.DayOfWeek.MONDAY)
+        fun spanEvent(id: String, startDay: Int, endDay: Int, pinned: Boolean = false) = event(
+            id,
+            LocalTime.of(9, 0),
+            LocalTime.of(10, 0),
+        ).copy(
+            startAt = monday.plusDays(startDay.toLong()).atTime(9, 0).atZone(zone).toInstant(),
+            endAt = monday.plusDays(endDay.toLong()).atStartOfDay(zone).toInstant(),
+            pinned = pinned,
+        )
+        val spans = layoutCalendarSpans(
+            listOf(
+                spanEvent("pinned-weekend", 4, 7, pinned = true),
+                spanEvent("midweek", 2, 4),
+                spanEvent("tuesday", 1, 2, pinned = true),
+                spanEvent("monday", 0, 1),
+            ),
+            monday,
+            7,
+            zone,
+            Event::startAt,
+            Event::endAt,
+            Event::pinned,
+        )
+
+        assertEquals(4, spans.size)
+        assertTrue(spans.all { it.lane == 0 })
+    }
+
     private fun event(
         id: String,
         start: LocalTime,
@@ -49,7 +114,7 @@ class WeekViewLayoutTest {
         id: String,
         dueDate: LocalDate?,
         status: TaskStatus = TaskStatus.OPEN,
-        calendarId: String? = "cal-1",
+        calendarId: String = "cal-1",
     ) = Task(
         id = id,
         calendarId = calendarId,
@@ -62,6 +127,22 @@ class WeekViewLayoutTest {
         status = status,
         version = 1,
     )
+
+    @Test
+    fun `date spans follow local dates across daylight saving changes`() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        val date = LocalDate.of(2026, 10, 25)
+        val start = date.atStartOfDay(berlin).toInstant()
+        val end = date.plusDays(1).atStartOfDay(berlin).toInstant()
+        assertEquals(25 * 3600, java.time.Duration.between(start, end).seconds.toInt())
+        assertTrue(!eventSpansDays(start, end, berlin))
+        val overnight = event("dst", LocalTime.NOON, LocalTime.of(13, 0)).copy(
+            startAt = start.minusSeconds(3600), endAt = end,
+        )
+        val span = layoutCalendarSpans(listOf(overnight), date.minusDays(1), 7, berlin, Event::startAt, Event::endAt).single()
+        assertEquals(0, span.startDay)
+        assertEquals(2, span.endDayExclusive)
+    }
 
     @Test
     fun `two overlapping events get two adjacent columns`() {
@@ -112,7 +193,7 @@ class WeekViewLayoutTest {
     }
 
     @Test
-    fun `event crossing midnight is clipped to the day boundary`() {
+    fun `event crossing midnight appears once above the hourly grid`() {
         // 23:00 today to 02:00 next day.
         val startInstant = day.atTime(LocalTime.of(23, 0)).atZone(zone).toInstant()
         val endInstant = day.plusDays(1).atTime(LocalTime.of(2, 0)).atZone(zone).toInstant()
@@ -124,9 +205,11 @@ class WeekViewLayoutTest {
             isDirty = false,
         )
         val laid = layoutDayEvents(listOf(ev), day, zone)
-        assertEquals(1, laid.size)
-        assertEquals(23 * 60, laid.single().startMinutes)
-        assertEquals(24 * 60, laid.single().endMinutes)
+        assertTrue(laid.isEmpty())
+        assertTrue(layoutDayEvents(listOf(ev), day.plusDays(1), zone).isEmpty())
+        val span = layoutCalendarSpans(listOf(ev), day, 7, zone, Event::startAt, Event::endAt).single()
+        assertEquals(0, span.startDay)
+        assertEquals(2, span.endDayExclusive)
     }
 
     @Test
@@ -160,17 +243,25 @@ class WeekViewLayoutTest {
     }
 
     @Test
-    fun `calendar task filtering respects hidden calendars but keeps unassigned tasks`() {
+    fun `calendar task filtering respects hidden calendars`() {
         val start = day.atStartOfDay(zone).toInstant()
         val end = day.plusDays(1).atStartOfDay(zone).toInstant()
         val tasks = listOf(
             task("hidden", day, calendarId = "cal-hidden"),
             task("visible", day, calendarId = "cal-visible"),
-            task("unassigned", day, calendarId = null),
         )
 
         val result = calendarTasks(tasks, setOf("cal-hidden"), start, end, zone)
 
-        assertEquals(listOf("visible", "unassigned"), result.map { it.id })
+        assertEquals(listOf("visible"), result.map { it.id })
+    }
+
+    @Test
+    fun `hiding tasks removes all calendar tasks without changing the source`() {
+        val tasks = listOf(task("visible", day))
+        val start = day.atStartOfDay(zone).toInstant()
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant()
+        assertEquals(emptyList<Task>(), calendarTasks(tasks, emptySet(), start, end, zone, showTasks = false))
+        assertEquals(tasks, calendarTasks(tasks, emptySet(), start, end, zone, showTasks = true))
     }
 }

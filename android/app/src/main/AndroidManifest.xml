@@ -3,18 +3,13 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Needed for user-visible calendar reminders that must fire at precise wall-clock times. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- SseService is a user-visible real-time sync foreground service.
-         Android Studio may still flag this permission with a Play policy reminder;
-         actual FGS type declaration is on the service plus type-specific permission below. -->
-    <uses-permission
-        android:name="android.permission.FOREGROUND_SERVICE"
-        tools:ignore="ForegroundServiceType" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
     <!-- Device-calendar overlay (T-C5). Read-only; events are NEVER synced to backend. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Biometric / device-credential unlock (T-C6). -->
@@ -25,6 +20,7 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.TimeLeaf"
@@ -35,6 +31,7 @@
             android:name=".ui.MainActivity"
             android:exported="true"
             android:theme="@style/Theme.TimeLeaf"
+            android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -59,6 +56,12 @@
                 <data
                     android:scheme="timeleaf"
                     android:host="event" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="timeleaf" android:host="task" />
             </intent-filter>
         </activity>
         <!-- Month Calendar Widget -->
@@ -145,6 +148,16 @@
         </receiver>
 
         <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.event-files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/event_file_paths" />
+        </provider>
+
+        <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
             android:exported="false"
@@ -155,11 +168,7 @@
                 tools:node="remove" />
         </provider>
 
-        <!-- SSE Foreground Service for real-time sync -->
-        <service
-            android:name=".data.sync.SseService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
+
     </application>
 
 </manifest>

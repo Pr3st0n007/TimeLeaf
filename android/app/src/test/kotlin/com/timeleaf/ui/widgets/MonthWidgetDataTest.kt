@@ -4,15 +4,160 @@ import com.google.gson.Gson
 import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.PersonDto
+import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.ui.calendar.chipMetrics
+import com.timeleaf.ui.calendar.monthVisibleCount
+import com.timeleaf.ui.calendar.widgetSpanMetrics
+import com.timeleaf.data.network.TaskDto
+import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Assert.*
 import org.junit.Test
 
 class MonthWidgetDataTest {
+    @Test
+    fun `compact fits more chips while overflow and large fonts consume real space`() {
+        fun visible(density: MonthDensity, scale: Float, hiddenSpans: Int = 0, total: Int = 12): Int {
+            val metrics = density.chipMetrics()
+            return monthVisibleCount(total, 100f, metrics.height(scale), metrics.gap, 14f * scale, hiddenSpans)
+        }
+        assertEquals(6, visible(MonthDensity.STANDARD, 1f))
+        assertEquals(7, visible(MonthDensity.COMPACT, 1f))
+        assertEquals(4, visible(MonthDensity.STANDARD, 1.3f))
+        assertEquals(5, visible(MonthDensity.COMPACT, 1.3f))
+        assertEquals(5, visible(MonthDensity.STANDARD, 1f, total = 5))
+        assertEquals(5, visible(MonthDensity.STANDARD, 1f, hiddenSpans = 2, total = 5))
+        assertEquals(2, 5 - visible(MonthDensity.STANDARD, 1f, hiddenSpans = 2, total = 5) + 2)
+        assertEquals(0, monthVisibleCount(12, 0f, 18f, 1.5f, 14f))
+        assertEquals(0, monthVisibleCount(0, 100f, 18f, 1.5f, 14f, hiddenSpans = 4))
+    }
+
+    @Test
+    fun `widget span pitch includes font scale padding and gaps`() {
+        val standard = MonthDensity.STANDARD.widgetSpanMetrics()
+        val compact = MonthDensity.COMPACT.widgetSpanMetrics()
+        assertEquals(12f, standard.pitch(1f), 0.01f)
+        assertEquals(10f, compact.pitch(1f), 0.01f)
+        assertTrue(standard.pitch(1.3f) > standard.pitch(1f))
+        assertEquals(1, (25.8f / standard.pitch(1.3f)).toInt())
+        assertEquals(2, (25.8f / compact.pitch(1.3f)).toInt())
+    }
+
     private val people = listOf(PersonDto("self", "account", "Alex", true), PersonDto("child", null, "Emma", true))
     private fun event(visibility: String = "full", start: String = "2026-10-17T10:00:00Z"): EventDto =
-        Gson().fromJson("""{"id":"event","calendar_id":"calendar","title":"Private title",
+        Gson().fromJson("""{"id":"event","calendar_id":"calendar","created_by":"self","title":"Private title",
             "start_at":"$start","end_at":"2026-10-17T11:00:00Z","visibility":"$visibility",
+            "created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z",
             "status":"confirmed","label_color":"#ff0000","response_status":"pending"}""", EventDto::class.java)
+
+    @Test
+    fun `task projection follows widget assignments or calendars and calendar status semantics`() {
+        val task = Gson().fromJson("""{"id":"task","calendar_id":"other","created_by":"self",
+            "assigned_to":"child","title":"Homework","due_date":"2026-10-17T00:00:00Z",
+            "status":"open","priority":"medium","version":1,
+            "created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}""", TaskDto::class.java)
+        val gridStart = LocalDate.parse("2026-09-28")
+        val zone = ZoneId.of("Europe/Berlin")
+        val tasks = listOf(task, task, task.copy(id = "in-progress", status = "in_progress"),
+            task.copy(id = "calendar-task", assigned_to = null, calendar_id = "chosen"),
+            task.copy(id = "unassigned-authored", assigned_to = null),
+            task.copy(id = "other-person", assigned_to = "stranger"),
+            task.copy(id = "done", status = "done"), task.copy(id = "cancelled", status = "cancelled"),
+            task.copy(id = "deleted", deleted_at = "2026-10-17T00:00:00Z"),
+            task.copy(id = "undated", due_date = null), task.copy(id = "invalid", due_date = "bad"),
+            task.copy(id = "before", due_date = gridStart.minusDays(1).toString()),
+            task.copy(id = "after", due_date = gridStart.plusDays(42).toString()))
+        val entries = projectMonthWidgetTasks(tasks, setOf("child"), setOf("chosen"), gridStart, zone)
+        assertEquals(listOf("task", "in-progress", "calendar-task"), entries.map { it.id })
+        assertTrue(entries.all { it.task && it.allDay && !it.busy && !it.pending })
+        assertEquals("2026-10-16T22:00:00Z", entries.first().start)
+        assertEquals("2026-10-17T22:00:00Z", entries.first().end)
+        assertTrue(projectMonthWidgetTasks(tasks, emptySet(), emptySet(), gridStart, zone).isEmpty())
+        val boundaries = projectMonthWidgetTasks(listOf(task.copy(due_date = gridStart.toString()),
+            task.copy(due_date = gridStart.plusDays(41).toString())), setOf("child"), emptySet(), gridStart, zone)
+        assertEquals(2, boundaries.size)
+    }
+
+    @Test
+    fun `old snapshot entries remain events when task discriminator is absent`() {
+        val old = Gson().fromJson("""{"id":"event","title":"Event","start":"2026-10-17T10:00:00Z",
+            "end":"2026-10-17T11:00:00Z","allDay":false,"busy":false,"people":"","pending":false}""",
+            MonthWidgetEntry::class.java)
+        assertFalse(old.task)
+    }
+
+    private fun recurringTask(rule: String = "FREQ=DAILY"): TaskDto = Gson().fromJson(
+        """{"id":"master","calendar_id":"other","created_by":"self","assigned_to":"child",
+            "title":"Routine","due_date":"2026-09-21","status":"open","priority":"medium","version":1,
+            "created_at":"2026-09-01T00:00:00Z","updated_at":"2026-09-01T00:00:00Z"}""", TaskDto::class.java)
+        .copy(recurrence_rule = rule, recurrence_series_id = "series")
+
+    @Test
+    fun `masters before grid expand all 42 days and preserve weekly monthly and distinct occurrences`() {
+        val start = LocalDate.parse("2026-09-28")
+        val zone = ZoneId.of("Europe/Berlin")
+        val daily = recurringTask()
+        val weekly = daily.copy(id = "weekly", recurrence_rule = "FREQ=WEEKLY")
+        val monthly = daily.copy(id = "monthly", due_date = "2026-08-05", recurrence_rule = "FREQ=MONTHLY")
+        val entries = projectMonthWidgetTasks(listOf(daily, daily, weekly, monthly), setOf("child"), emptySet(), start, zone)
+        fun dates(id: String) = entries.filter { it.id == id }.map { java.time.Instant.parse(it.start).atZone(zone).toLocalDate() }
+        assertEquals((0L..41L).map(start::plusDays), dates("master"))
+        assertEquals((0L..5L).map { start.plusWeeks(it) }, dates("weekly"))
+        assertEquals(listOf(LocalDate.parse("2026-10-05"), LocalDate.parse("2026-11-05")), dates("monthly"))
+        assertTrue(entries.all { it.task && it.allDay && !it.busy && !it.pending })
+        assertEquals(entries.size, entries.distinctBy { it.id to it.start }.size)
+        val dstDay = entries.single { it.id == "master" && it.start == "2026-10-24T22:00:00Z" }
+        assertEquals("2026-10-25T23:00:00Z", dstDay.end)
+        val west = projectMonthWidgetTasks(listOf(daily.copy(due_date = "2026-09-21T00:00:00Z")),
+            setOf("child"), emptySet(), start, ZoneId.of("America/Los_Angeles"))
+        assertEquals("2026-09-28T07:00:00Z", west.first().start)
+        assertEquals("2026-11-09T08:00:00Z", west.last().end)
+    }
+
+    @Test
+    fun `recurring tasks retain people OR calendars and explicit empty assignee roster semantics`() {
+        val start = LocalDate.parse("2026-09-28")
+        val task = recurringTask("FREQ=WEEKLY")
+        val tasks = listOf(task.copy(assigned_to = "stranger", assignee_ids = listOf("stranger", "child")),
+            task.copy(id = "calendar", calendar_id = "chosen", assignee_ids = emptyList()),
+            task.copy(id = "cleared", assignee_ids = emptyList()),
+            task.copy(id = "creator-only", assigned_to = null),
+            task.copy(id = "account-not-person", assigned_to = "account"))
+        val entries = projectMonthWidgetTasks(tasks, setOf("child"), setOf("chosen"), start, ZoneId.of("UTC"))
+        assertEquals(mapOf("master" to 6, "calendar" to 6), entries.groupingBy { it.id }.eachCount())
+        assertTrue(projectMonthWidgetTasks(tasks, emptySet(), emptySet(), start, ZoneId.of("UTC")).isEmpty())
+    }
+
+    @Test
+    fun `exceptions moved overrides COUNT DTSTART and until survive API mapping`() {
+        val start = LocalDate.parse("2026-09-28")
+        val task = recurringTask("DTSTART:20260921T000000Z\nRRULE:FREQ=DAILY;COUNT=12").copy(
+            due_date = "2026-09-27T00:00:00Z",
+            recurrence_exceptions = listOf("2026-09-29T00:00:00.000Z", "2026-09-30"))
+        val moved = task.copy(id = "moved", recurrence_rule = null, parent_task_id = "master",
+            due_date = "2026-10-05", occurrence_due_date = "2026-09-29")
+        val limited = task.copy(id = "until", recurrence_exceptions = emptyList(),
+            recurrence_until = "2026-09-30T00:00:00Z")
+        val ruleUntil = task.copy(id = "rule-until", recurrence_rule = "FREQ=DAILY;UNTIL=20260929T000000Z",
+            recurrence_exceptions = emptyList())
+        val entries = projectMonthWidgetTasks(listOf(task, moved, moved, limited, ruleUntil), setOf("child"), emptySet(), start, ZoneId.of("UTC"))
+        fun dates(id: String) = entries.filter { it.id == id }.map { it.start.substringBefore('T') }
+        assertEquals(listOf("2026-09-28", "2026-10-01", "2026-10-02"), dates("master"))
+        assertEquals(listOf("2026-10-05"), dates("moved"))
+        assertEquals(listOf("2026-09-28", "2026-09-29", "2026-09-30"), dates("until"))
+        assertEquals(listOf("2026-09-28", "2026-09-29"), dates("rule-until"))
+    }
+
+    @Test
+    fun `deleted cancelled completed undated and exhausted masters never generate previews`() {
+        val task = recurringTask()
+        val tasks = listOf(task.copy(deleted_at = "2026-09-22T00:00:00Z"),
+            task.copy(id = "cancelled", status = "cancelled"), task.copy(id = "done", status = "done"),
+            task.copy(id = "count", recurrence_rule = "FREQ=DAILY;COUNT=2"),
+            task.copy(id = "until", recurrence_until = "2026-09-22T00:00:00Z"),
+            task.copy(id = "undated", due_date = null), task.copy(id = "invalid", due_date = "bad"))
+        assertTrue(projectMonthWidgetTasks(tasks, setOf("child"), emptySet(), LocalDate.parse("2026-09-28"), ZoneId.of("UTC")).isEmpty())
+    }
 
     @Test
     fun `busy projection cannot expose title color names or invitation status`() {
@@ -28,7 +173,8 @@ class MonthWidgetDataTest {
 
     @Test
     fun `unknown and hidden visibility produce no entries`() {
-        assertTrue(projectMonthWidgetEntries(listOf(event("none"), event("unknown")), people, emptyMap(), emptyMap()).isEmpty())
+        assertTrue(projectMonthWidgetEntries(listOf(event("none"), event("unknown"), event().copy(visibility = null)),
+            people, emptyMap(), emptyMap()).isEmpty())
     }
 
     @Test
@@ -52,8 +198,58 @@ class MonthWidgetDataTest {
     }
 
     @Test
+    fun `union prefers the most detailed authorized projection in either order`() {
+        for (events in listOf(listOf(event("busy"), event("full")), listOf(event("full"), event("busy")))) {
+            val entry = projectMonthWidgetEntries(events, people, emptyMap(), mapOf("calendar" to "#00ff00")).single()
+            assertEquals("Private title", entry.title)
+            assertFalse(entry.busy)
+            assertEquals("#00ff00", entry.color)
+        }
+        val title = projectMonthWidgetEntries(listOf(event("busy"), event("title")), people, emptyMap(), emptyMap()).single()
+        assertEquals("Private title", title.title)
+        assertNull(title.color)
+    }
+
+    @Test
+    fun `recurring override uses parent attendance and normalized occurrence keys`() {
+        val occurrence = event().copy(parent_event_id = "parent")
+        val entry = projectMonthWidgetEntries(listOf(occurrence,
+            occurrence.copy(start_at = "2026-10-17T12:00:00+02:00")), people,
+            mapOf("event" to listOf(EventAttendeeDto("1", "parent", "child", "pending"))), emptyMap()).single()
+        assertEquals("Emma (Offen)", entry.people)
+        assertTrue(entry.pending)
+    }
+
+    @Test
+    fun `assignment uses Person id never the linked account id`() {
+        val task = Gson().fromJson("""{"id":"task","calendar_id":"other","created_by":"self",
+            "assigned_to":"account","title":"Not assigned to this person","due_date":"2026-10-17","status":"open",
+            "priority":"medium","created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}""",
+            TaskDto::class.java)
+        assertTrue(projectMonthWidgetTasks(listOf(task), setOf("self"), emptySet(),
+            LocalDate.parse("2026-09-28"), ZoneId.of("UTC")).isEmpty())
+        assertEquals(1, projectMonthWidgetTasks(listOf(task.copy(assigned_to = "self")), setOf("self"), emptySet(),
+            LocalDate.parse("2026-09-28"), ZoneId.of("UTC")).size)
+    }
+
+    @Test
     fun `pending status comes from authorized attendees not viewer status`() {
         val result = projectMonthWidgetEntries(listOf(event()), people, emptyMap(), emptyMap()).single()
         assertFalse(result.pending)
+    }
+
+    @Test
+    fun `task projection matches any assignee and treats an explicit empty roster as unassigned`() {
+        val day = LocalDate.of(2026, 10, 17)
+        val zone = ZoneId.of("Europe/Berlin")
+        val task = Gson().fromJson("""{"id":"multi","calendar_id":"other","created_by":"account",
+            "assigned_to":"stranger","assignee_ids":["stranger","child"],
+            "title":"Shared task","due_date":"$day","status":"open","priority":"medium",
+            "created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}""", TaskDto::class.java)
+        val result = projectMonthWidgetTasks(listOf(task,
+            task.copy(id = "cleared", assigned_to = "child", assignee_ids = emptyList())),
+            setOf("child"), emptySet(), day, zone)
+        assertEquals(listOf("multi"), result.map { it.id })
+        assertEquals(day.atStartOfDay(zone).toInstant().toString(), result.single().start)
     }
 }

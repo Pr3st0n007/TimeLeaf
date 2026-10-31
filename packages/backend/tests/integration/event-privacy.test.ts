@@ -42,7 +42,9 @@ describe('Event privacy and personal views', () => {
     const created = await event(organizer.token, calendar.id, [participant.id]);
     expect((await call(guardian.token, 'GET', `/events/${created.id}`)).json().data).toMatchObject({ visibility: 'full', can_edit: false, can_manage_permissions: false });
     expect((await call(guardian.token, 'PATCH', `/events/${created.id}`, { version: 1, title: 'Hijack' })).statusCode).toBe(403);
-    expect((await call(guardian.token, 'PATCH', `/events/${created.id}/attendees/${participant.id}`, { response_status: 'accepted' })).statusCode).toBe(200);
+    const attendance = await call(guardian.token, 'PATCH', `/events/${created.id}/attendees/${participant.id}`, { response_status: 'accepted' });
+    expect(attendance.statusCode).toBe(200);
+    expect(attendance.json().data).toMatchObject({ user_id: participant.id, display_name: 'Test User', response_status: 'accepted' });
     expect((await call(guardian.token, 'GET', `/events/${created.id}/attendees`)).json().data).toEqual([
       expect.objectContaining({ user_id: participant.id, response_status: 'accepted' }),
     ]);
@@ -65,8 +67,7 @@ describe('Event privacy and personal views', () => {
     expect(busy.json().data).toMatchObject({ title: 'Busy', description: null, location: null, can_edit: false });
     expect(JSON.stringify(busy.json().data)).not.toContain('Confidential');
     const listed = await call(viewer.token, 'GET', `/events/people?person_ids=${owner.id}&${range}`);
-    expect(listed.json().data).toHaveLength(1);
-    expect(listed.json().data[0].title).toBe('Busy');
+    expect(listed.json().data).toEqual([]);
     expect((await call(viewer.token, 'PATCH', `/events/${created.id}`, { version: 1, title: 'Hijack' })).statusCode).toBe(403);
     expect((await call(viewer.token, 'GET', '/events/search?query=diagnosis')).json().data).toEqual([]);
     expect((await call(viewer.token, 'GET', `/events/${created.id}/comments`)).statusCode).toBe(403);
@@ -91,10 +92,13 @@ describe('Event privacy and personal views', () => {
     expect(listed.json().data).toHaveLength(1);
     expect(listed.json().data[0].response_status).toBe('pending');
     const roster = await call(member.token, 'GET', `/events/${created.id}/attendees`);
-    expect(roster.json().data).toHaveLength(1);
-    expect(roster.json().data[0].user_id).toBe(member.id);
+    expect(roster.json().data).toHaveLength(2);
+    expect(roster.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: owner.id, response_status: 'accepted' }),
+      expect.objectContaining({ user_id: member.id, response_status: 'pending' }),
+    ]));
     const hiddenRoster = await call(member.token, 'GET', `/events/people?person_ids=${owner.id},${member.id}&match=all&${range}`);
-    expect(hiddenRoster.json().data).toEqual([]);
+    expect(hiddenRoster.json().data).toHaveLength(1);
     await call(owner.token, 'PUT', `/people/${owner.id}/shares`, { recipient_id: member.id, visibility: 'title' });
     const personalShare = await call(member.token, 'GET', `/events/people?person_ids=${owner.id},${member.id}&match=all&${range}`);
     expect(personalShare.json().data).toHaveLength(1);
@@ -102,6 +106,67 @@ describe('Event privacy and personal views', () => {
     const personal = await call(member.token, 'GET', `/events/people?person_ids=${member.id}&${range}`);
     expect(personal.json().data).toEqual([]);
     expect((await call(member.token, 'GET', `/events/${created.id}`)).statusCode).toBe(200);
+  });
+
+  it('shows person-filtered events by calendar access and hides RSVP statuses from non-participants', async () => {
+    const owner = await actor(); const participant = await actor(); const viewer = await actor();
+    const group = await connect(owner, participant);
+    await call(owner.token, 'POST', `/groups/${group.id}/members`, { username: viewer.username });
+    await call(viewer.token, 'PATCH', `/groups/${group.id}/invitation`, { accept: true });
+    const calendar = (await call(owner.token, 'POST', '/calendars', { name: 'Shared', group_id: group.id })).json().data;
+    const created = await event(owner.token, calendar.id, [participant.id]);
+    const permission = await call(owner.token, 'PUT', `/events/${created.id}/permissions`, { person_id: viewer.id, visibility: 'full' });
+    expect(permission.statusCode).toBe(200);
+    expect((await call(viewer.token, 'GET', `/events/${created.id}`)).json().data.visibility).toBe('full');
+
+    const matchingEvents = await call(viewer.token, 'GET', `/events/people?person_ids=${participant.id}&${range}`);
+    expect(matchingEvents.statusCode).toBe(200);
+    expect(matchingEvents.json().data.map((item: { id: string }) => item.id)).toContain(created.id);
+
+    const roster = await call(viewer.token, 'GET', `/events/${created.id}/attendees`);
+    expect(roster.json().data).toEqual([
+      expect.objectContaining({ user_id: participant.id, response_status: null }),
+    ]);
+    const participantRoster = await call(participant.token, 'GET', `/events/${created.id}/attendees`);
+    expect(participantRoster.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: participant.id, response_status: 'pending' }),
+    ]));
+  });
+
+  it('does not match person filters against attendee associations hidden from the viewer', async () => {
+    const owner = await actor(); const participant = await actor(); const viewer = await actor();
+    const group = await connect(owner, participant);
+    await call(owner.token, 'POST', `/groups/${group.id}/members`, { username: viewer.username });
+    await call(viewer.token, 'PATCH', `/groups/${group.id}/invitation`, { accept: true });
+    const calendar = (await call(owner.token, 'POST', '/calendars', { name: 'Shared', group_id: group.id })).json().data;
+    const created = await event(owner.token, calendar.id, [participant.id]);
+    await call(owner.token, 'PUT', `/events/${created.id}/permissions`, { person_id: viewer.id, visibility: 'busy' });
+
+    expect((await call(viewer.token, 'GET', `/events/${created.id}`)).json().data.visibility).toBe('busy');
+    const matchingEvents = await call(viewer.token, 'GET', `/events/people?person_ids=${participant.id}&${range}`);
+    expect(matchingEvents.statusCode).toBe(200);
+    expect(matchingEvents.json().data).toEqual([]);
+  });
+
+  it('limits event invitees to people on the selected calendar', async () => {
+    const owner = await actor(); const member = await actor(); const outsider = await actor();
+    const group = await connect(owner, member);
+    await connect(owner, outsider);
+    const calendar = (await call(owner.token, 'POST', '/calendars', { name: 'Shared', group_id: group.id })).json().data;
+
+    const invitees = await call(owner.token, 'GET', `/events/invitees?calendar_id=${calendar.id}`);
+    expect(invitees.statusCode).toBe(200);
+    expect(invitees.json().data.map((person: { id: string }) => person.id)).toEqual(expect.arrayContaining([owner.id, member.id]));
+    expect(invitees.json().data.map((person: { id: string }) => person.id)).not.toContain(outsider.id);
+
+    const rejectedInvite = await call(owner.token, 'POST', '/events', {
+      calendar_id: calendar.id,
+      title: 'Shared event',
+      start_at: '2026-10-18T10:00:00Z',
+      end_at: '2026-10-18T11:00:00Z',
+      participant_ids: [outsider.id],
+    });
+    expect(rejectedInvite.statusCode).toBe(404);
   });
 
   it('allows managed participation, keeps private notes private, and does not grant instance admins access', async () => {

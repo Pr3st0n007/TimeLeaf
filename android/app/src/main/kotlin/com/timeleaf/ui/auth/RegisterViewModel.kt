@@ -108,6 +108,7 @@ class RegisterViewModel @Inject constructor(
             RegisterFieldErrors(username = ERROR_USERNAME_TAKEN),
         )
         400, 422 -> RegisterUiState.FieldErrors(parseFieldErrors(e))
+        403 -> RegisterUiState.Error(ERROR_REGISTRATION_DISABLED)
         in 500..599 -> RegisterUiState.Error(ERROR_SERVER)
         else -> RegisterUiState.Error(ERROR_GENERIC)
     }
@@ -178,6 +179,7 @@ class RegisterViewModel @Inject constructor(
         internal const val ERROR_VALIDATION_GENERIC = "validation_generic"
         internal const val ERROR_NETWORK = "network_error"
         internal const val ERROR_SERVER = "server_error"
+        internal const val ERROR_REGISTRATION_DISABLED = "registration_disabled"
         internal const val ERROR_GENERIC = "generic_error"
     }
 }

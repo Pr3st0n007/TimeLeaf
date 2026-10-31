@@ -102,6 +102,34 @@ describe('Events', () => {
     expect(updatedEvent.url).toBe('https://example.com/updated');
   });
 
+  it.each(['example.com/meeting', '  example.com/family gathering  ', 'htps://example.com', 'https://'])
+  ('stores event URL text without format validation: %s', async (url) => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const calendarId = await createCalendar(token, 'URL storage');
+    const create = await app.inject({
+      method: 'POST', url: '/api/v1/events', headers,
+      payload: {
+        calendar_id: calendarId, title: 'Plain URL text',
+        start_at: '2026-10-21T10:00:00Z', end_at: '2026-10-21T11:00:00Z', url,
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    expect(create.json().data.url).toBe(url);
+    const event = create.json().data;
+    const updatedUrl = `${url}/updated`;
+    const update = await app.inject({
+      method: 'PATCH', url: `/api/v1/events/${event.id}`, headers,
+      payload: { version: event.version, url: updatedUrl },
+    });
+    expect(update.statusCode).toBe(200);
+    expect(update.json().data.url).toBe(updatedUrl);
+    const reload = await app.inject({ method: 'GET', url: `/api/v1/events/${event.id}`, headers });
+    expect(reload.statusCode).toBe(200);
+    expect(reload.json().data.url).toBe(updatedUrl);
+  });
+
   it('rejects invalid label color', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);
@@ -184,6 +212,107 @@ describe('Events', () => {
     });
     expect(get.statusCode).toBe(200);
     expect(JSON.parse(get.body).data.title).toBe('Team Meeting');
+  });
+
+  it('creates attendee-free events on their calendar but excludes them from attendee filters', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const calendarId = await createCalendar(token, 'Work');
+    const start = '2025-06-01T10:00:00Z';
+    const end = '2025-06-01T11:00:00Z';
+
+    const create = await app.inject({
+      method: 'POST',
+      url: '/api/v1/events',
+      headers,
+      payload: {
+        calendar_id: calendarId,
+        title: 'Focus time',
+        start_at: start,
+        end_at: end,
+        participant_ids: [],
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    const eventId = create.json().data.id;
+
+    const attendees = await app.inject({
+      method: 'GET',
+      url: `/api/v1/events/${eventId}/attendees`,
+      headers,
+    });
+    expect(attendees.statusCode).toBe(200);
+    expect(attendees.json().data).toEqual([]);
+
+    const calendarEvents = await app.inject({
+      method: 'GET',
+      url: `/api/v1/events?calendar_id=${calendarId}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+      headers,
+    });
+    expect(calendarEvents.statusCode).toBe(200);
+    expect(calendarEvents.json().data.map((event: { id: string }) => event.id)).toContain(eventId);
+
+    const people = await app.inject({ method: 'GET', url: '/api/v1/people', headers });
+    const creatorPerson = people.json().data.find((person: { user_id: string }) => person.user_id === user.id);
+    expect(creatorPerson).toBeDefined();
+    const filteredEvents = await app.inject({
+      method: 'GET',
+      url: `/api/v1/events/people?person_ids=${creatorPerson.id}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&match=any`,
+      headers,
+    });
+    expect(filteredEvents.statusCode).toBe(200);
+    expect(filteredEvents.json().data.map((event: { id: string }) => event.id)).not.toContain(eventId);
+  });
+
+  it('removes an attendee after a scoped event update', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const calendarId = await createCalendar(token, 'Work');
+    const start = '2026-10-21T00:00:00Z';
+    const create = await app.inject({
+      method: 'POST',
+      url: '/api/v1/events',
+      headers,
+      payload: {
+        calendar_id: calendarId,
+        title: 'Attendee removal',
+        start_at: start,
+        end_at: '2026-10-22T00:00:00Z',
+        all_day: true,
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    const event = create.json().data;
+    const attendeesBefore = await app.inject({
+      method: 'GET', url: `/api/v1/events/${event.id}/attendees`, headers,
+    });
+    expect(attendeesBefore.statusCode).toBe(200);
+    expect(attendeesBefore.json().data).toHaveLength(1);
+
+    const update = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/events/${event.id}?scope=this&occurrence_start=${encodeURIComponent(start)}`,
+      headers,
+      payload: { attendee_group_id: null, version: event.version },
+    });
+    expect(update.statusCode).toBe(200);
+    expect(update.json().data.version).toBe(event.version + 1);
+    expect(update.json().data.attendee_group_id).toBeNull();
+
+    const remove = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/events/${event.id}/attendees/${attendeesBefore.json().data[0].user_id}`,
+      headers,
+    });
+    expect(remove.statusCode).toBe(200);
+
+    const attendeesAfter = await app.inject({
+      method: 'GET', url: `/api/v1/events/${event.id}/attendees`, headers,
+    });
+    expect(attendeesAfter.statusCode).toBe(200);
+    expect(attendeesAfter.json().data).toEqual([]);
   });
 
   it('returns 409 on version conflict', async () => {
@@ -311,6 +440,7 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
       payload: { user_id: member.id },
     });
     expect(added.statusCode).toBe(201);
+    expect(added.json().data.is_optional).toBe(false);
 
     const list = await app.inject({
       method: "GET",
@@ -319,7 +449,7 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
     });
     expect(list.statusCode).toBe(200);
     expect(JSON.parse(list.body).data).toEqual(expect.arrayContaining([
-      expect.objectContaining({ user_id: member.id, response_status: "pending" }),
+      expect.objectContaining({ user_id: member.id, response_status: "pending", is_optional: false }),
       expect.objectContaining({ user_id: owner.id, response_status: "accepted" }),
     ]));
 
@@ -359,6 +489,67 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
       headers: { authorization: ["Bearer", outsiderToken].join(" ") },
     });
     expect(forbidden.statusCode).toBe(404);
+  });
+
+  it("defaults invitees to required and lets event editors mark them optional", async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: ["Bearer", token].join(" ") };
+    const calId = await createCalendar(token, "Optional attendees");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers,
+      payload: {
+        calendar_id: calId,
+        title: "Optional attendee event",
+        start_at: "2026-07-04T10:00:00Z",
+        end_at: "2026-07-04T11:00:00Z",
+        participant_ids: [user.id],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const event = created.json().data;
+    const initialAttendees = await app.inject({
+      method: "GET",
+      url: `/api/v1/events/${event.id}/attendees`,
+      headers,
+    });
+    expect(initialAttendees.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: user.id, is_optional: false, response_status: "accepted" }),
+    ]));
+
+    const requiredUpdate = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${event.id}`,
+      headers,
+      payload: { optional_attendee_ids: [user.id], version: event.version },
+    });
+    expect(requiredUpdate.statusCode).toBe(200);
+    const markedRequired = await app.inject({
+      method: "GET",
+      url: `/api/v1/events/${event.id}/attendees`,
+      headers,
+    });
+    expect(markedRequired.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: user.id, is_optional: true }),
+    ]));
+
+    const optionalUpdate = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${event.id}/attendees/${user.id}`,
+      headers,
+      payload: { is_optional: false },
+    });
+    expect(optionalUpdate.statusCode).toBe(200);
+    const rsvp = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${event.id}/attendees/me`,
+      headers,
+      payload: { response_status: "tentative" },
+    });
+    expect(rsvp.statusCode).toBe(200);
+    expect(rsvp.json().data).toMatchObject({ is_optional: false, response_status: "tentative" });
   });
 
   it("returns a conflict for a stale scoped recurring event edit", async () => {

@@ -3,6 +3,7 @@ import { VisibilitySchema } from './people.schema.js';
 
 const DurationMinutesSchema = z.number().int().min(1).max(1440);
 const StartHourSchema = z.number().int().min(0).max(23);
+export const CalendarAssignmentModeSchema = z.enum(['creator', 'all', 'none']);
 
 export const CalendarSchema = z.object({
   id: z.string().uuid(),
@@ -16,6 +17,8 @@ export const CalendarSchema = z.object({
   is_default: z.boolean().default(false),
   default_event_duration_minutes: DurationMinutesSchema.default(60),
   default_event_start_hour: StartHourSchema.default(12),
+  default_event_assignment: CalendarAssignmentModeSchema.default('all'),
+  default_task_assignment: CalendarAssignmentModeSchema.default('all'),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
   deleted_at: z.string().datetime().nullable(),
@@ -31,6 +34,8 @@ export const CreateCalendarSchema = z.object({
   is_default: z.boolean().optional().default(false),
   default_event_duration_minutes: DurationMinutesSchema.optional(),
   default_event_start_hour: StartHourSchema.optional(),
+  default_event_assignment: CalendarAssignmentModeSchema.optional(),
+  default_task_assignment: CalendarAssignmentModeSchema.optional(),
 }).refine((value) => !(value.owner_id && value.group_id), 'A calendar belongs to a person or group, not both');
 
 export const UpdateCalendarSchema = z.object({
@@ -40,6 +45,8 @@ export const UpdateCalendarSchema = z.object({
   description: z.string().nullable().optional(),
   default_event_duration_minutes: DurationMinutesSchema.optional(),
   default_event_start_hour: StartHourSchema.optional(),
+  default_event_assignment: CalendarAssignmentModeSchema.optional(),
+  default_task_assignment: CalendarAssignmentModeSchema.optional(),
 });
 
 export const CalendarMemberSchema = z.object({

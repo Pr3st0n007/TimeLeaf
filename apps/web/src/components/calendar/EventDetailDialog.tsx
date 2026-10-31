@@ -227,7 +227,7 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
 
   const eventColor = event.label_color ?? calendar?.color ?? '#2E6F40';
   const whenLabel = event.all_day
-    ? `${formatDate(event.start_at, fmtOpts)} – ${formatDate(new Date(new Date(event.end_at).getTime() - 1), fmtOpts)} (all day)`
+    ? `${formatDate(event.start_at, { ...fmtOpts, tz: 'UTC' })} – ${formatDate(new Date(new Date(event.end_at).getTime() - 1), { ...fmtOpts, tz: 'UTC' })} (all day)`
     : `${formatDateTime(event.start_at, fmtOpts)} – ${formatDateTime(event.end_at, fmtOpts)}`;
 
   if (eventQuery.isPending || eventQuery.isError) return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"><div role="dialog" aria-label="Event details" className="w-full max-w-lg rounded-lg bg-white p-6"><p role={eventQuery.isError ? 'alert' : 'status'}>{eventQuery.error?.message ?? 'Loading event...'}</p><button type="button" onClick={onClose} className="mt-3 text-green-700">Close</button></div></div>;
@@ -345,15 +345,16 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
                   <dt className="w-20 shrink-0 text-xs font-medium uppercase tracking-wide text-gray-400 pt-0.5">Attendees</dt>
                   <dd className="flex flex-wrap gap-1">
                      {attendees.map((attendee) => {
-                       const name = memberNameById[attendee.user_id] ?? "Calendar member";
+                       const name = attendee.display_name || memberNameById[attendee.user_id] || "Calendar member";
                        return (
                          <span
                            key={attendee.user_id}
                            className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700"
-                           aria-label={`${name}: ${attendee.response_status}`}
+                           aria-label={attendee.response_status ? `${name}: ${attendee.response_status}` : name}
                          >
                            <span>{name}</span>
-                           <span className="ml-1 text-gray-500">({attendee.response_status})</span>
+                           {attendee.is_optional && <span className="ml-1 text-gray-500">(Optional)</span>}
+                           {attendee.response_status && <span className="ml-1 text-gray-500">({attendee.response_status})</span>}
                          </span>
                        );
                      })}

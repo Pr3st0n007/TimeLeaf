@@ -192,6 +192,8 @@ class ProfileViewModelTest {
         assertEquals("h24", repo.snapshot.timeFormat)
         assertEquals(6, repo.snapshot.weekStart)
         assertEquals("X", repo.snapshot.displayName)
+        assertEquals("Europe/Berlin", repo.snapshot.timezone)
+        assertTrue(repo.snapshot.useDeviceTimezone)
     }
 
     // --- fakes ----------------------------------------------------------
@@ -228,6 +230,9 @@ class ProfileViewModelTest {
         override suspend fun setWeekStart(value: Int) {
             state.value = state.value.copy(weekStart = value)
         }
+        override suspend fun setTimezone(timezone: String, useDeviceTimezone: Boolean) {
+            state.value = state.value.copy(timezone = timezone, useDeviceTimezone = useDeviceTimezone)
+        }
         override suspend fun setAvatarUrl(value: String?) {
             state.value = state.value.copy(avatarUrl = value)
         }
@@ -244,7 +249,8 @@ class ProfileViewModelTest {
             avatarUrl: String?,
             displayName: String?,
         ) {
-            state.value = UserFormatPrefs(dateFormat, timeFormat, weekStart, avatarUrl, displayName)
+            state.value = state.value.copy(dateFormat = dateFormat, timeFormat = timeFormat,
+                weekStart = weekStart, avatarUrl = avatarUrl, displayName = displayName)
         }
     }
 
@@ -301,6 +307,8 @@ class ProfileViewModelTest {
         override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?) = unsupported()
         override suspend fun uploadEventAttachment(id: String, file: okhttp3.MultipartBody.Part) = unsupported()
         override suspend fun getEventAttachments(eventId: String) = unsupported()
+        override suspend fun downloadEventAttachment(eventId: String, attachmentId: String) = unsupported()
+        override suspend fun deleteEventAttachment(eventId: String, attachmentId: String) = unsupported()
         override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = unsupported()
         override suspend fun createTask(task: Map<String, Any?>) = unsupported()
         override suspend fun updateTask(
@@ -309,7 +317,7 @@ class ProfileViewModelTest {
             occurrenceDueDate: String?,
             changes: Map<String, @JvmSuppressWildcards Any?>,
         ) = unsupported()
-        override suspend fun deleteTask(id: String) = unsupported()
+        override suspend fun deleteTask(id: String, scope: String, occurrenceDueDate: String?, version: Int?) = unsupported()
         override suspend fun getSubtasks(taskId: String) = unsupported()
         override suspend fun createSubtask(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>) = unsupported()
         override suspend fun updateSubtask(taskId: String, subId: String, body: Map<String, @JvmSuppressWildcards Any?>) = unsupported()

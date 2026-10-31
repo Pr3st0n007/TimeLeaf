@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +29,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,37 +65,48 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import com.timeleaf.R
 import com.timeleaf.data.network.EventAttachmentDto
+import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.domain.model.EventComment
+import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.settings.CalendarRemindersDialog
+import com.timeleaf.ui.calendar.EventEditorDialog
+import com.timeleaf.ui.uiDeps
+import com.timeleaf.util.RecurrenceRule
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -98,15 +121,6 @@ private val TextHigh: Color
 private val TextMid: Color
     @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
-/**
- * TimeTree-styled event detail screen (T-D1). Renders the event title at
- * the top, the chat-style comments list below, and a sticky input bar at
- * the bottom. Own comments are right-aligned green bubbles; comments from
- * other members are left-aligned with the author avatar.
- *
- * The reactions/activity sections referenced in the design are not part of
- * T-D1 and intentionally omitted — they will land with T-D2 and T-D3.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EventDetailScreen(
@@ -114,18 +128,104 @@ fun EventDetailScreen(
     eventId: String,
     viewModel: EventDetailViewModel = hiltViewModel(),
 ) {
-    val event by viewModel.event.collectAsState()
-    val comments by viewModel.comments.collectAsState()
-    val state by viewModel.state.collectAsState()
-    val reactionsState by viewModel.reactionsState.collectAsState()
-    val currentUserId by viewModel.currentUserId.collectAsState()
-    val attachments by viewModel.attachments.collectAsState()
-    val attachmentsLoading by viewModel.attachmentsLoading.collectAsState()
+    val event by viewModel.event.collectAsStateWithLifecycle()
+    val comments by viewModel.comments.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val reactionsState by viewModel.reactionsState.collectAsStateWithLifecycle()
+    val commentReactions by viewModel.commentReactions.collectAsStateWithLifecycle()
+    val reactionPeople by viewModel.reactionPeople.collectAsStateWithLifecycle()
+    val currentUserId by viewModel.currentUserId.collectAsStateWithLifecycle()
+    val attendees by viewModel.attendees.collectAsStateWithLifecycle()
+    val manageablePeople by viewModel.manageablePeople.collectAsStateWithLifecycle()
+    val attendeesLoading by viewModel.attendeesLoading.collectAsStateWithLifecycle()
+    val attendeesError by viewModel.attendeesError.collectAsStateWithLifecycle()
+    val attachments by viewModel.attachments.collectAsStateWithLifecycle()
+    val attachmentsLoading by viewModel.attachmentsLoading.collectAsStateWithLifecycle()
+    val attachmentsError by viewModel.attachmentsError.collectAsStateWithLifecycle()
+    val attachmentOwners by viewModel.attachmentOwners.collectAsStateWithLifecycle()
+    val deletingAttachment by viewModel.deletingAttachment.collectAsStateWithLifecycle()
+    val eventLoading by viewModel.eventLoading.collectAsStateWithLifecycle()
+    val offline by viewModel.offline.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val actionError = stringResource(R.string.event_action_error)
+    val fileDownloadError = stringResource(R.string.event_file_download_error)
+    val filesError = stringResource(R.string.event_files_error)
+    val calendars by remember(context) { context.uiDeps().calendarDao().getAllCalendars() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var showCollaboration by remember { mutableStateOf(false) }
-    var showReminderSettings by remember { mutableStateOf(false) }
-    if (showReminderSettings) CalendarRemindersDialog(eventId = eventId, onDismiss = { showReminderSettings = false })
-    if (showCollaboration) EventCollaborationDialog(eventId = eventId, onDismiss = { showCollaboration = false })
+    var showCollaboration by rememberSaveable { mutableStateOf(false) }
+    var showReminderSettings by rememberSaveable { mutableStateOf(false) }
+    var showEditor by rememberSaveable { mutableStateOf(false) }
+    var downloadingAttachment by remember { mutableStateOf<String?>(null) }
+    var deleteAttachment by remember { mutableStateOf<EventAttachmentDto?>(null) }
+    fun externalAction(action: () -> Unit) {
+        try { action() } catch (_: Exception) {
+            scope.launch { snackbar.showSnackbar(actionError) }
+        }
+    }
+    fun openAttachment(attachment: EventAttachmentDto, share: Boolean) {
+        if (downloadingAttachment != null || deletingAttachment != null) return
+        downloadingAttachment = attachment.id
+        scope.launch {
+            try {
+                val file = downloadEventFile(context, context.uiDeps().api(), attachment)
+                externalAction { launchEventFile(context, file, share) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                snackbar.showSnackbar(fileDownloadError)
+            } finally {
+                downloadingAttachment = null
+            }
+        }
+    }
+    if (showEditor && event?.canEdit == true) EventEditorDialog(
+        initialDate = event!!.startAt.atZone(if (event!!.allDay) java.time.ZoneOffset.UTC else com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()).toLocalDate(),
+        existingEvent = event,
+        onDismiss = { showEditor = false },
+        onSaved = { showEditor = false; viewModel.reload() },
+    )
+    deleteAttachment?.let { attachment ->
+        AlertDialog(
+            onDismissRequest = { deleteAttachment = null },
+            title = { Text(stringResource(R.string.event_file_delete)) },
+            text = { Text(stringResource(R.string.event_file_delete_confirm, attachment.original_name)) },
+            confirmButton = { TextButton(onClick = {
+                deleteAttachment = null
+                scope.launch {
+                    try { viewModel.removeAttachment(attachment) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { snackbar.showSnackbar(filesError) }
+                }
+            }) { Text(stringResource(R.string.event_file_delete), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleteAttachment = null }) { Text(stringResource(R.string.event_cancel)) } },
+        )
+    }
+    if (showReminderSettings && event?.visibility == "full") CalendarRemindersDialog(eventId = eventId, onDismiss = { showReminderSettings = false })
+    if (event?.visibility == "full") reactionPeople?.let { people ->
+        AlertDialog(onDismissRequest = viewModel::dismissReactionPeople,
+            title = { Text(people.emoji + " " + stringResource(R.string.event_detail_section_reactions)) },
+            text = {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(people.people, key = { it.id }) { Text(it.display_name, style = MaterialTheme.typography.bodyLarge) }
+                    if (people.loading) item { CircularProgressIndicator(Modifier.size(24.dp)) }
+                    if (people.error) item {
+                        Text(stringResource(R.string.reaction_error), color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = viewModel::loadReactionPeople) { Text(stringResource(R.string.event_file_retry)) }
+                    }
+                    if (!people.loading && !people.error && people.people.isEmpty()) item { Text(stringResource(R.string.reaction_people_empty)) }
+                    if (!people.loading && !people.error && people.cursor != null) item {
+                        TextButton(onClick = viewModel::loadReactionPeople) { Text(stringResource(R.string.reaction_people_more)) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = viewModel::dismissReactionPeople) { Text(stringResource(R.string.event_close)) } })
+    }
+    if (showCollaboration && event?.visibility == "full") EventCollaborationDialog(eventId = eventId, onDismiss = {
+        showCollaboration = false
+        viewModel.refreshAttendees()
+    })
 
     LaunchedEffect(state.error) {
         val error = state.error
@@ -141,7 +241,7 @@ fun EventDetailScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = event?.title ?: stringResource(R.string.event_detail_title),
+                        text = stringResource(R.string.event_detail_title),
                         maxLines = 1,
                     )
                 },
@@ -153,6 +253,11 @@ fun EventDetailScreen(
                         )
                     }
                 },
+                actions = {
+                    if (event?.canEdit == true) IconButton(onClick = { showEditor = true }) {
+                        Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.event_edit))
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     titleContentColor = TextHigh,
@@ -162,197 +267,469 @@ fun EventDetailScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            CommentInputBar(
+            if (event?.visibility == "full") CommentInputBar(
                 enabled = currentUserId != null && event?.visibility == "full",
                 onSend = { viewModel.send(it) },
             )
         },
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .background(SurfaceBg),
-        ) {
-            EventDetailsSection(
-                event = event,
-                attachments = attachments,
-                attachmentsLoading = attachmentsLoading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.5f, false),
-            )
-            HorizontalDivider(color = Divider)
-            if (event != null) TextButton(onClick = { showCollaboration = true }) { Text("Participation and privacy") }
-            if (event != null) TextButton(onClick = { showReminderSettings = true }) { Text(stringResource(R.string.reminder_event_mode)) }
-            if (event?.visibility == "full") {
-            ReactionsBar(
-                aggregates = reactionsState.aggregates,
-                enabled = currentUserId != null,
-                onToggle = { emoji -> viewModel.toggleReaction(emoji) },
-            )
-            HorizontalDivider(color = Divider)
-            CommentsSection(
-                comments = comments,
-                currentUserId = currentUserId,
-                hasMore = state.hasMore,
-                loading = state.loading,
-                onLoadMore = { viewModel.loadOlder() },
-                onEdit = { id, body -> viewModel.edit(id, body) },
-                onDelete = { id -> viewModel.delete(id) },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            )
+        EventDetailContent(
+            event = event,
+            attachments = attachments,
+            attachmentsLoading = attachmentsLoading,
+            comments = comments,
+            commentReactions = commentReactions,
+            onLoadCommentReactions = { viewModel.loadCommentReactions(it) },
+            onRetryCommentReactions = { viewModel.loadCommentReactions(it, retry = true) },
+            onToggleCommentReaction = viewModel::toggleCommentReaction,
+            onShowReactionPeople = viewModel::showReactionPeople,
+            currentUserId = currentUserId,
+            hasMore = state.hasMore,
+            loading = state.loading,
+            onLoadMore = viewModel::loadOlder,
+            onEditComment = viewModel::edit,
+            onDeleteComment = viewModel::delete,
+            eventLoading = eventLoading,
+            offline = offline,
+            onRetryEvent = viewModel::reload,
+            attachmentsError = attachmentsError,
+            onRetryAttachments = viewModel::refreshAttachments,
+            busyAttachmentId = downloadingAttachment ?: deletingAttachment,
+            canDeleteAttachment = { it.uploaded_by == currentUserId || currentUserId in attachmentOwners },
+            onOpenAttachment = { openAttachment(it, false) },
+            onShareAttachment = { openAttachment(it, true) },
+            onDeleteAttachment = { deleteAttachment = it },
+            onOpenLocation = { externalAction { openEventLocation(context, it) } },
+            onOpenLink = { externalAction { openEventLink(context, it) } },
+            calendarName = calendars.firstOrNull { it.id == event?.calendarId && !it.isDeleted }?.name,
+            attendees = attendees,
+            manageablePeople = manageablePeople,
+            attendeesLoading = attendeesLoading,
+            attendeesError = attendeesError,
+            onRetryAttendees = viewModel::refreshAttendees,
+            onRespond = viewModel::respond,
+            onOpenCollaboration = { showCollaboration = true },
+            onOpenReminders = { showReminderSettings = true },
+            modifier = Modifier.padding(padding),
+            eventActions = {
+                if (event?.visibility == "full") {
+                    ReactionsBar(
+                        aggregates = reactionsState.aggregates,
+                        enabled = currentUserId != null,
+                        onToggle = viewModel::toggleReaction,
+                        onShowPeople = { viewModel.showReactionPeople(null, it) },
+                    )
+                    ReactionFeedback(reactionsState, viewModel::retryReactions)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun EventDetailContent(
+    event: Event?,
+    attachments: List<EventAttachmentDto>,
+    attachmentsLoading: Boolean,
+    comments: List<EventComment> = emptyList(),
+    commentReactions: Map<String, ReactionsRepository.State> = emptyMap(),
+    onLoadCommentReactions: (String) -> Unit = {},
+    onRetryCommentReactions: (String) -> Unit = {},
+    onToggleCommentReaction: (String, String) -> Unit = { _, _ -> },
+    onShowReactionPeople: (String?, String) -> Unit = { _, _ -> },
+    currentUserId: String? = null,
+    hasMore: Boolean = false,
+    loading: Boolean = false,
+    onLoadMore: () -> Unit = {},
+    onEditComment: (String, String) -> Unit = { _, _ -> },
+    onDeleteComment: (String) -> Unit = {},
+    eventLoading: Boolean = false,
+    offline: Boolean = false,
+    onRetryEvent: () -> Unit = {},
+    attachmentsError: Boolean = false,
+    onRetryAttachments: () -> Unit = {},
+    busyAttachmentId: String? = null,
+    canDeleteAttachment: (EventAttachmentDto) -> Boolean = { false },
+    onOpenAttachment: (EventAttachmentDto) -> Unit = {},
+    onShareAttachment: (EventAttachmentDto) -> Unit = {},
+    onDeleteAttachment: (EventAttachmentDto) -> Unit = {},
+    onOpenLocation: (String) -> Unit = {},
+    onOpenLink: (String) -> Unit = {},
+    calendarName: String? = null,
+    attendees: List<EventAttendeeDto> = emptyList(),
+    manageablePeople: Set<String> = emptySet(),
+    attendeesLoading: Boolean = false,
+    attendeesError: Boolean = false,
+    onRetryAttendees: () -> Unit = {},
+    onRespond: (String, String) -> Unit = { _, _ -> },
+    onOpenCollaboration: () -> Unit = {},
+    onOpenReminders: () -> Unit = {},
+    modifier: Modifier = Modifier,
+    eventActions: @Composable () -> Unit = {},
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().testTag("event_detail_list"),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        eventDetails(event, eventLoading, onRetryEvent, onOpenLocation, onOpenLink,
+            calendarName, onOpenCollaboration, onOpenReminders, offline,
+            attendees, manageablePeople, attendeesLoading, attendeesError, onRetryAttendees, onRespond)
+        if (event?.visibility == "full" && (attachments.isNotEmpty() || attachmentsLoading || attachmentsError)) {
+            item("files_heading") {
+                HorizontalDivider()
+                Text(stringResource(R.string.event_files), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+            }
+            if (attachmentsError) item("files_error") {
+                Text(stringResource(R.string.event_files_error), color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = onRetryAttachments) { Text(stringResource(R.string.event_file_retry)) }
+            }
+            if (attachmentsLoading) item("files_loading") { CircularProgressIndicator(Modifier.size(24.dp)) }
+            items(attachments, key = { "file-${it.id}" }) { attachment ->
+                AttachmentRow(attachment, busyAttachmentId != null, busyAttachmentId == attachment.id,
+                    canDeleteAttachment(attachment), { onOpenAttachment(attachment) },
+                    { onShareAttachment(attachment) }, { onDeleteAttachment(attachment) })
+            }
+        }
+        if (event?.visibility == "full") {
+            item("actions") { Column { eventActions() } }
+            item("discussion") {
+                HorizontalDivider()
+                Text(stringResource(R.string.event_detail_section_comments), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+            }
+            if (hasMore) item("load_more") {
+                TextButton(onClick = onLoadMore, enabled = !loading) { Text(stringResource(R.string.comment_load_more)) }
+            }
+            if (loading) item("comments_loading") { CircularProgressIndicator(Modifier.size(24.dp)) }
+            if (comments.isEmpty() && !loading) item("comments_empty") {
+                Text(stringResource(R.string.comment_empty), color = TextMid)
+            }
+            items(comments.sortedBy { it.createdAt }, key = { "comment-${it.id}" }) { comment ->
+                LaunchedEffect(comment.id) { onLoadCommentReactions(comment.id) }
+                CommentRow(comment, comment.authorId == currentUserId,
+                    onEdit = { onEditComment(comment.id, it) }, onDelete = { onDeleteComment(comment.id) },
+                    reactionContent = {
+                        val reactions = commentReactions[comment.id] ?: ReactionsRepository.State(loading = true)
+                        ReactionsBar(reactions.aggregates, currentUserId != null && !reactions.loading && reactions.error == null,
+                            onToggle = { onToggleCommentReaction(comment.id, it) },
+                            onShowPeople = { onShowReactionPeople(comment.id, it) }, tagPrefix = "comment_${comment.id}_")
+                        ReactionFeedback(reactions, { onRetryCommentReactions(comment.id) })
+                    })
             }
         }
     }
 }
 
-@Composable
-private fun EventDetailsSection(
-    event: com.timeleaf.domain.model.Event?,
-    attachments: List<EventAttachmentDto>,
-    attachmentsLoading: Boolean,
-    modifier: Modifier = Modifier,
+private fun LazyListScope.eventDetails(
+    event: Event?,
+    loading: Boolean,
+    onRetry: () -> Unit,
+    onOpenLocation: (String) -> Unit,
+    onOpenLink: (String) -> Unit,
+    calendarName: String?,
+    onOpenCollaboration: () -> Unit,
+    onOpenReminders: () -> Unit,
+    offline: Boolean,
+    attendees: List<EventAttendeeDto>,
+    manageablePeople: Set<String>,
+    attendeesLoading: Boolean,
+    attendeesError: Boolean,
+    onRetryAttendees: () -> Unit,
+    onRespond: (String, String) -> Unit,
 ) {
-    val uriHandler = LocalUriHandler.current
-    
-    Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(0.dp),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Text(
-                    text = stringResource(R.string.event_detail_section_details),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextMid,
-                )
+    if (event == null) {
+        item {
+            Text(stringResource(if (loading) R.string.event_detail_loading else if (offline) R.string.event_offline else R.string.event_detail_not_found), color = TextMid)
+            if (loading) CircularProgressIndicator(Modifier.padding(top = 12.dp).size(24.dp))
+            else TextButton(onClick = onRetry, enabled = !loading) { Text(stringResource(R.string.event_file_retry)) }
+        }
+        return
+    }
+    item("title") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+            if (event.visibility == "busy" || event.visibility == "none") stringResource(R.string.event_visibility_busy) else event.title,
+            style = MaterialTheme.typography.headlineLarge, color = TextHigh,
+            modifier = Modifier.fillMaxWidth().testTag("event_detail_heading"),
+            )
+            if (event.visibility == "full") Text(stringResource(R.string.event_detail_status,
+                stringResource(when (event.status) {
+                    EventStatus.CONFIRMED -> R.string.event_detail_confirmed
+                    EventStatus.TENTATIVE -> R.string.event_status_tentative
+                    EventStatus.CANCELLED -> R.string.event_status_cancelled
+                })), style = MaterialTheme.typography.labelLarge,
+                color = if (event.status == EventStatus.CANCELLED) MaterialTheme.colorScheme.error else TextMid)
+        }
+    }
+    item("schedule") { EventSchedule(event) }
+    item("status") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (offline) {
+                Text(stringResource(R.string.event_offline), style = MaterialTheme.typography.bodyMedium, color = TextMid)
+                TextButton(onClick = onRetry, enabled = !loading) { Text(stringResource(R.string.event_file_retry)) }
             }
-
-            if (event == null) {
-                item {
-                    Text(
-                        text = stringResource(R.string.event_detail_loading),
-                        color = TextMid,
-                    )
-                }
-                return@LazyColumn
-            }
-
-            item {
-                Text(
-                    text = event.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = TextHigh,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            item {
-                Text(
-                    text = formatRange(event.startAt, event.endAt, event.allDay),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextMid,
-                )
-            }
-
-            event.location?.takeIf { it.isNotBlank() }?.let {
-                item {
-                    Text(text = it, style = MaterialTheme.typography.bodyMedium, color = TextMid)
-                }
-            }
-
-            event.description?.takeIf { it.isNotBlank() }?.let {
-                item {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMid,
-                    )
-                }
-            }
-
-            event.url?.takeIf { it.isNotBlank() }?.let { url ->
-                item {
-                    Text(
-                        text = "🔗 Link",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMid,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = url,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TimeTreeGreen,
-                        textDecoration = TextDecoration.Underline,
-                        modifier = Modifier
-                            .clickable { uriHandler.openUri(url) }
-                            .padding(4.dp),
-                    )
-                }
-            }
-
-            event.recurrenceRule?.takeIf { it.isNotBlank() }?.let { rrule ->
-                item {
-                    Text(
-                        text = "🔄 Wiederholung",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMid,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = formatRecurrenceRule(rrule),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextHigh,
-                    )
-                }
-            }
-
-            if (attachments.isNotEmpty() || attachmentsLoading) {
-                item {
-                    Text(
-                        text = "📎 Dateien",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMid,
-                    )
-                }
-            }
-
-            if (attachmentsLoading) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-
-            items(attachments) { attachment ->
-                AttachmentRow(attachment = attachment, onOpen = { url -> uriHandler.openUri(url) })
+            if (event.isDirty) Text(stringResource(R.string.event_pending), style = MaterialTheme.typography.bodyMedium, color = TextMid)
+            if (!event.canEdit) Text(stringResource(R.string.event_read_only), style = MaterialTheme.typography.bodyMedium, color = TextMid)
+            if (event.visibility != "full") Text(stringResource(R.string.event_visibility_limited), color = TextMid)
+        }
+    }
+    // Never render cached private fields when the server restricts visibility.
+    if (event.visibility != "full") return
+    event.description?.takeIf { it.isNotBlank() }?.let { description ->
+        item("description") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.event_description), style = MaterialTheme.typography.titleSmall, color = TextMid)
+                Text(description, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("event_detail_description"))
             }
         }
     }
+    item("attendees") {
+        EventAttendees(attendees, manageablePeople, attendeesLoading, attendeesError,
+            onRetryAttendees, onRespond, onOpenCollaboration, event.canEdit)
+    }
+    if (!calendarName.isNullOrBlank() || !event.recurrenceRule.isNullOrBlank()) item("metadata") {
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+            Column {
+                calendarName?.takeIf { it.isNotBlank() }?.let {
+                    EventMetadataRow(Icons.Default.CalendarToday, stringResource(R.string.event_calendar), it)
+                }
+                event.recurrenceRule?.takeIf { it.isNotBlank() }?.let {
+                    HorizontalDivider(Modifier.padding(start = 52.dp))
+                    EventMetadataRow(Icons.Default.Repeat, stringResource(R.string.event_recurrence),
+                        recurrenceSummary(event), tag = "event_detail_recurrence")
+                }
+            }
+        }
+    }
+    event.location?.takeIf { it.isNotBlank() }?.let { location ->
+        item("location") {
+            EventMetadataRow(Icons.Default.LocationOn, stringResource(R.string.event_location), location,
+                onClick = { onOpenLocation(location) }, tag = "event_detail_location")
+        }
+    }
+    event.url?.takeIf { it.isNotBlank() }?.let { url ->
+        item("link") {
+            EventMetadataRow(Icons.Default.OpenInNew, stringResource(R.string.event_detail_open_link), url,
+                onClick = { onOpenLink(url) }, tag = "event_detail_link")
+        }
+    }
+    item("settings") {
+        Column(Modifier.fillMaxWidth()) {
+            HorizontalDivider()
+            EventMetadataRow(Icons.Default.NotificationsNone, stringResource(R.string.event_detail_reminders_menu),
+                onClick = onOpenReminders, tag = "event_detail_reminders")
+            HorizontalDivider(Modifier.padding(start = 52.dp))
+            EventMetadataRow(Icons.Default.Lock, stringResource(R.string.event_privacy),
+                onClick = onOpenCollaboration, tag = "event_detail_participation")
+        }
+    }
+}
+
+private fun detailDateFormatter(preference: String, locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    when (preference) {
+        "iso" -> DateTimeFormatter.ofPattern("yyyy-MM-dd", locale)
+        "eu_dot" -> DateTimeFormatter.ofPattern("dd.MM.yyyy", locale)
+        "eu_slash" -> DateTimeFormatter.ofPattern("dd/MM/yyyy", locale)
+        "us_slash" -> DateTimeFormatter.ofPattern("MM/dd/yyyy", locale)
+        "long" -> DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
+        else -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+    }
+
+@Composable
+private fun EventAttendees(
+    attendees: List<EventAttendeeDto>,
+    manageablePeople: Set<String>,
+    loading: Boolean,
+    error: Boolean,
+    onRetry: () -> Unit,
+    onRespond: (String, String) -> Unit,
+    onManage: () -> Unit,
+    canEdit: Boolean,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val responses = listOf("accepted" to R.string.event_rsvp_accepted,
+        "pending" to R.string.event_rsvp_pending, "tentative" to R.string.event_status_tentative,
+        "declined" to R.string.event_rsvp_declined)
+    Column(Modifier.fillMaxWidth().testTag("event_attendees"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.event_attendees), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (canEdit) IconButton(onClick = onManage) {
+                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.event_attendees_manage))
+            }
+        }
+        if (attendees.isNotEmpty()) Text(responses.mapNotNull { (status, label) ->
+            val count = attendees.count { (it.response_status ?: "pending") == status }
+            if (count == 0) null else "$count ${stringResource(label)}"
+        }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = TextMid)
+        if (loading) CircularProgressIndicator(Modifier.size(24.dp))
+        if (error) {
+            Text(stringResource(R.string.event_collaboration_error), color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = onRetry, enabled = !loading) { Text(stringResource(R.string.event_file_retry)) }
+        } else if (!loading && attendees.isEmpty()) Text(stringResource(R.string.event_attendees_empty), color = TextMid)
+        (if (expanded) attendees else attendees.take(5)).forEach { attendee ->
+            androidx.compose.runtime.key(attendee.user_id) {
+                var menu by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().testTag("attendee_${attendee.user_id}"),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AvatarCircle(attendee.display_name ?: stringResource(R.string.event_participant))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(attendee.display_name ?: stringResource(R.string.event_participant), style = MaterialTheme.typography.bodyLarge)
+                        if (attendee.is_optional) Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.labelMedium, color = TextMid)
+                        val label = stringResource(responses.firstOrNull { it.first == attendee.response_status }?.second ?: R.string.event_rsvp_pending)
+                        if (attendee.user_id in manageablePeople) Box {
+                            TextButton(onClick = { menu = true }, enabled = !loading,
+                                modifier = Modifier.testTag("attendee_response_${attendee.user_id}")) { Text(label) }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                responses.filter { it.first != "pending" }.forEach { (status, resource) ->
+                                    DropdownMenuItem(text = { Text(stringResource(resource)) }, onClick = {
+                                        menu = false
+                                        onRespond(attendee.user_id, status)
+                                    })
+                                }
+                            }
+                        } else Text(label, style = MaterialTheme.typography.bodyMedium, color = TextMid)
+                    }
+                }
+            }
+        }
+        if (attendees.size > 5) TextButton(onClick = { expanded = !expanded }) {
+            Text(stringResource(if (expanded) R.string.event_attendees_less else R.string.event_attendees_all, attendees.size))
+        }
+    }
+}
+
+/** API all-day boundaries are UTC dates and the end date is exclusive. */
+@Composable
+private fun EventSchedule(event: Event) {
+    val prefs = LocalUserPreferences.current
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val dateFormat = detailDateFormatter(prefs.dateFormat, locale)
+    val timeFormat = when (prefs.timeFormat) {
+        "h24" -> DateTimeFormatter.ofPattern("HH:mm", locale)
+        "h12" -> DateTimeFormatter.ofPattern("h:mm a", locale)
+        else -> DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+    }
+    val zone = if (event.allDay) java.time.ZoneOffset.UTC else prefs.displayZone()
+    val start = event.startAt.atZone(zone)
+    val end = if (event.allDay) event.endAt.atZone(zone).toLocalDate().minusDays(1)
+        .coerceAtLeast(start.toLocalDate()) else event.endAt.atZone(zone).toLocalDate()
+    val sameDay = start.toLocalDate() == end
+    Surface(color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shape = MaterialTheme.shapes.large) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (sameDay) Text(start.toLocalDate().format(dateFormat), style = MaterialTheme.typography.titleMedium)
+            if (!sameDay || !event.allDay) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(Modifier.weight(1f).testTag("event_schedule_start"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.event_start), style = MaterialTheme.typography.labelMedium)
+                    if (!sameDay) Text(start.toLocalDate().format(dateFormat), style = MaterialTheme.typography.titleMedium)
+                    if (!event.allDay) Text(start.format(timeFormat), style = MaterialTheme.typography.titleLarge)
+                }
+                Column(Modifier.weight(1f).testTag("event_schedule_end"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.event_end), style = MaterialTheme.typography.labelMedium)
+                    if (!sameDay) Text(end.format(dateFormat), style = MaterialTheme.typography.titleMedium)
+                    if (!event.allDay) Text(event.endAt.atZone(zone).format(timeFormat), style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            Text(if (event.allDay) stringResource(R.string.event_all_day) else zone.id, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun EventMetadataRow(icon: ImageVector, label: String, value: String? = null, onClick: (() -> Unit)? = null, tag: String = "") {
+    Row(
+        Modifier.fillMaxWidth().testTag(tag)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick, role = androidx.compose.ui.semantics.Role.Button) else Modifier)
+            .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = TimeTreeGreen, modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (value == null) Text(label, style = MaterialTheme.typography.bodyLarge, color = TextHigh)
+            else {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = TextMid)
+                Text(value, style = MaterialTheme.typography.bodyLarge, color = TextHigh)
+            }
+        }
+        if (onClick != null) Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextMid)
+    }
+}
+
+@Composable
+internal fun recurrenceSummary(event: Event): String {
+    val raw = event.recurrenceRule.orEmpty()
+    val parsed = runCatching { RecurrenceRule.parseOrNull(raw) }.getOrNull()
+    val canonicalParts = parsed?.toRRuleString()?.split(';')?.toSet().orEmpty()
+    val additionalConstraints = raw.removePrefix("RRULE:").split(';').any { part ->
+        val normalized = part.uppercase(Locale.ROOT)
+        normalized != "INTERVAL=1" && normalized !in canonicalParts
+    }
+    val prefs = LocalUserPreferences.current
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val zone = if (event.allDay) java.time.ZoneOffset.UTC else prefs.displayZone()
+    val start = event.startAt.atZone(zone)
+    val parts = mutableListOf<String>()
+    if (parsed == null || additionalConstraints) {
+        parts += stringResource(R.string.event_recurrence_custom)
+    } else {
+        val frequencyLabel = when (parsed.frequency) {
+            RecurrenceRule.Frequency.DAILY -> if (parsed.interval == 1) R.string.event_recurrence_daily else R.string.event_recurrence_days
+            RecurrenceRule.Frequency.WEEKLY -> if (parsed.interval == 1) R.string.event_recurrence_weekly else R.string.event_recurrence_weeks
+            RecurrenceRule.Frequency.MONTHLY -> if (parsed.interval == 1) R.string.event_recurrence_monthly else R.string.event_recurrence_months
+            RecurrenceRule.Frequency.YEARLY -> if (parsed.interval == 1) R.string.event_recurrence_yearly else R.string.event_recurrence_years
+        }
+        parts += stringResource(frequencyLabel, parsed.interval)
+        val days = parsed.byDay.ifEmpty {
+            if (parsed.frequency == RecurrenceRule.Frequency.WEEKLY) listOf(RecurrenceRule.Weekday.fromJava(start.dayOfWeek)) else emptyList()
+        }.map { it.javaDay.getDisplayName(java.time.format.TextStyle.FULL, locale) }
+        if (days.isNotEmpty()) {
+            val weekdays = if (days.size == 1) days.first() else stringResource(R.string.event_recurrence_join_days,
+                days.dropLast(1).joinToString(", "), days.last())
+            val ordinal = when (parsed.bySetPos) {
+                1 -> R.string.event_recurrence_first
+                2 -> R.string.event_recurrence_second
+                3 -> R.string.event_recurrence_third
+                4 -> R.string.event_recurrence_fourth
+                5 -> R.string.event_recurrence_fifth
+                -1 -> R.string.event_recurrence_last
+                else -> null
+            }
+            parts += when {
+                ordinal != null -> stringResource(R.string.event_recurrence_ordinal_day, stringResource(ordinal), weekdays)
+                parsed.bySetPos != null -> stringResource(R.string.event_recurrence_from_end, -parsed.bySetPos, weekdays)
+                else -> stringResource(R.string.event_recurrence_on_days, weekdays)
+            }
+        } else if (parsed.frequency == RecurrenceRule.Frequency.MONTHLY || parsed.frequency == RecurrenceRule.Frequency.YEARLY) {
+            parts += stringResource(R.string.event_recurrence_month_day, parsed.byMonthDay ?: start.dayOfMonth)
+        }
+        if (parsed.frequency == RecurrenceRule.Frequency.YEARLY) {
+            parts += stringResource(R.string.event_recurrence_in_month,
+                java.time.Month.of(parsed.byMonth ?: start.monthValue).getDisplayName(java.time.format.TextStyle.FULL, locale))
+        }
+        parsed.count?.let { parts += pluralStringResource(R.plurals.event_recurrence_occurrences, it, it) }
+    }
+    (parsed?.until ?: event.recurrenceUntil)?.let { until ->
+        parts += stringResource(R.string.event_recurrence_until, detailDateFormatter(prefs.dateFormat).format(until.atZone(zone)))
+    }
+    return parts.joinToString(" · ")
 }
 
 @Composable
 private fun AttachmentRow(
     attachment: EventAttachmentDto,
-    onOpen: (String) -> Unit,
+    disabled: Boolean,
+    busy: Boolean,
+    canDelete: Boolean,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable { onOpen("/events/${attachment.event_id}/attachments/${attachment.id}/download") }
+            .clickable(enabled = !disabled, onClickLabel = stringResource(R.string.event_file_open), onClick = onOpen)
             .border(1.dp, Divider, RoundedCornerShape(8.dp)),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
@@ -363,38 +740,34 @@ private fun AttachmentRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "📄",
-                style = MaterialTheme.typography.titleMedium,
-            )
+            Icon(Icons.Default.AttachFile, contentDescription = null, tint = TimeTreeGreen)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = attachment.original_name,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = TextHigh,
-                    maxLines = 1,
                 )
                 Text(
                     text = "${attachment.mime_type} · ${formatBytes(attachment.size_bytes)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMid,
-                    maxLines = 1,
                 )
             }
+            if (busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            Box {
+                IconButton(onClick = { menuOpen = true }, enabled = !disabled) {
+                    Icon(Icons.Default.MoreVert, contentDescription = attachment.original_name)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.event_file_open)) },
+                        leadingIcon = { Icon(Icons.Default.OpenInNew, null) }, onClick = { menuOpen = false; onOpen() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.event_file_share)) },
+                        leadingIcon = { Icon(Icons.Default.Share, null) }, onClick = { menuOpen = false; onShare() })
+                    if (canDelete) DropdownMenuItem(text = { Text(stringResource(R.string.event_file_delete), color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Default.DeleteOutline, null) }, onClick = { menuOpen = false; onDelete() })
+                }
+            }
         }
-    }
-}
-
-private fun formatRecurrenceRule(rrule: String): String {
-    // Simple RRULE formatter - handles common patterns
-    return when {
-        rrule.contains("FREQ=DAILY") -> "Täglich"
-        rrule.contains("FREQ=WEEKLY") -> {
-            if (rrule.contains("BYDAY=")) "Wöchentlich" else "Jede Woche"
-        }
-        rrule.contains("FREQ=MONTHLY") -> "Monatlich"
-        rrule.contains("FREQ=YEARLY") -> "Jährlich"
-        else -> rrule
     }
 }
 
@@ -489,6 +862,7 @@ private fun CommentRow(
     isOwn: Boolean,
     onEdit: (String) -> Unit,
     onDelete: () -> Unit,
+    reactionContent: @Composable () -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -588,6 +962,7 @@ private fun CommentRow(
                     ) { Text(stringResource(R.string.comment_action_save)) }
                 }
             }
+            reactionContent()
         }
         if (isOwn) {
             Spacer(Modifier.width(8.dp))
@@ -633,7 +1008,7 @@ private fun CommentInputBar(
     enabled: Boolean,
     onSend: (String) -> Unit,
 ) {
-    var text by remember { mutableStateOf("") }
+    var text by rememberSaveable { mutableStateOf("") }
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.imePadding()) {
         Row(
             modifier = Modifier
@@ -696,25 +1071,13 @@ private fun CommentInputBar(
 
 private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
 private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM. HH:mm", Locale.getDefault())
-private val RANGE_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d. MMM, HH:mm", Locale.getDefault())
 
+@Composable
 private fun formatTimestamp(at: Instant): String {
-    val zoned = at.atZone(ZoneId.systemDefault())
-    val today = Instant.now().atZone(ZoneId.systemDefault()).toLocalDate()
+    val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
+    val zoned = at.atZone(zone)
+    val today = Instant.now().atZone(zone).toLocalDate()
     return if (zoned.toLocalDate() == today) TIME_FMT.format(zoned) else DATE_FMT.format(zoned)
-}
-
-private fun formatRange(start: Instant, end: Instant, allDay: Boolean): String {
-    val zoneId = ZoneId.systemDefault()
-    val s = start.atZone(zoneId)
-    val e = end.atZone(zoneId)
-    if (allDay) {
-        val dateOnly = DateTimeFormatter.ofPattern("EEE d. MMM", Locale.getDefault())
-        return dateOnly.format(s)
-    }
-    val startStr = RANGE_DATE.format(s)
-    val endStr = if (s.toLocalDate() == e.toLocalDate()) TIME_FMT.format(e) else RANGE_DATE.format(e)
-    return "$startStr – $endStr"
 }
 
 // ---- T-D2: reactions bar -------------------------------------------------
@@ -723,37 +1086,39 @@ private fun formatRange(start: Instant, end: Instant, allDay: Boolean): String {
  *  match the TimeTree app's reaction set. */
 private val DEFAULT_REACTION_EMOJIS = listOf("👍", "❤️", "😂", "😮", "😢", "🎉", "🙏", "🔥")
 
+@Composable
+private fun ReactionFeedback(state: ReactionsRepository.State, onRetry: () -> Unit) {
+    if (state.loading) CircularProgressIndicator(Modifier.padding(top = 8.dp).size(24.dp))
+    if (state.error != null) {
+        Text(stringResource(R.string.reaction_error), color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = onRetry, enabled = !state.loading) { Text(stringResource(R.string.event_file_retry)) }
+    }
+}
+
 /** Horizontal chip row rendered under the event-details section. Renders
  *  one chip per distinct emoji (`{emoji} {count}`) plus an "Add" chip at
  *  the end that opens the [ReactionPickerSheet]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReactionsBar(
+internal fun ReactionsBar(
     aggregates: List<ReactionsRepository.Aggregate>,
     enabled: Boolean,
     onToggle: (String) -> Unit,
+    onShowPeople: (String) -> Unit = {},
+    tagPrefix: String = "",
 ) {
     var showSheet by remember { mutableStateOf(false) }
     val scrollState = androidx.compose.foundation.rememberScrollState()
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .horizontalScroll(scrollState)
-                .testTag("reactions_bar"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (aggregate in aggregates) {
-                ReactionChip(
-                    aggregate = aggregate,
-                    enabled = enabled,
-                    onClick = { onToggle(aggregate.emoji) },
-                )
-            }
-            AddReactionChip(enabled = enabled, onClick = { showSheet = true })
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(scrollState).testTag("${tagPrefix}reactions_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (aggregate in aggregates) {
+            ReactionChip(aggregate, enabled, onClick = { onToggle(aggregate.emoji) },
+                onShowPeople = { onShowPeople(aggregate.emoji) }, tagPrefix = tagPrefix)
         }
+        AddReactionChip(enabled = enabled, onClick = { showSheet = true }, tagPrefix = tagPrefix)
     }
     if (showSheet) {
         ReactionPickerSheet(
@@ -771,6 +1136,8 @@ private fun ReactionChip(
     aggregate: ReactionsRepository.Aggregate,
     enabled: Boolean,
     onClick: () -> Unit,
+    onShowPeople: () -> Unit,
+    tagPrefix: String,
 ) {
     val mine = aggregate.reactedByMe
     val container = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
@@ -780,28 +1147,29 @@ private fun ReactionChip(
     Row(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(container)
-            .border(width = if (mine) 1.5.dp else 1.dp, color = border, shape = RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-            .testTag("reaction_chip_${aggregate.emoji}")
-            .semantics { contentDescription = cd },
+            .border(width = if (mine) 1.5.dp else 1.dp, color = border, shape = RoundedCornerShape(8.dp)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(text = aggregate.emoji, fontSize = 14.sp)
-        Text(
-            text = aggregate.count.toString(),
-            fontSize = 13.sp,
-            color = textColor,
-            fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Normal,
-        )
+        Box(Modifier.size(48.dp).testTag("${tagPrefix}reaction_chip_${aggregate.emoji}")
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button) { onClick() }
+            .semantics { contentDescription = cd; selected = mine }, contentAlignment = Alignment.Center) {
+            Text(text = aggregate.emoji, fontSize = 18.sp)
+        }
+        Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+            .testTag("${tagPrefix}reaction_people_${aggregate.emoji}")
+            .clickable(onClickLabel = stringResource(R.string.reaction_people_title), role = androidx.compose.ui.semantics.Role.Button, onClick = onShowPeople)
+            .padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Text(aggregate.count.toString(), style = MaterialTheme.typography.labelLarge, color = textColor,
+                fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Normal)
+        }
     }
 }
 
 @Composable
-private fun AddReactionChip(enabled: Boolean, onClick: () -> Unit) {
+private fun AddReactionChip(enabled: Boolean, onClick: () -> Unit, tagPrefix: String = "") {
     val cd = stringResource(R.string.reaction_add_cd)
     Box(
         modifier = Modifier
@@ -810,7 +1178,7 @@ private fun AddReactionChip(enabled: Boolean, onClick: () -> Unit) {
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .border(1.dp, Divider, CircleShape)
             .clickable(enabled = enabled) { onClick() }
-            .testTag("reaction_add")
+            .testTag("${tagPrefix}reaction_add")
             .semantics { contentDescription = cd },
         contentAlignment = Alignment.Center,
     ) {

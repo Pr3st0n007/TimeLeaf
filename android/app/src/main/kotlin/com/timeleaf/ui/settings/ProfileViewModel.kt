@@ -94,6 +94,7 @@ class ProfileViewModel @Inject constructor(
             try {
                 val res = api.getUsersMe()
                 val user = res.data ?: return@launch
+                prefs.setTimezone(user.timezone, user.use_browser_timezone)
                 prefs.applyFromServer(
                     dateFormat = user.date_format,
                     timeFormat = user.time_format,

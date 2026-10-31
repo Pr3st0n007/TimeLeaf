@@ -55,6 +55,7 @@ class MemosRepository @Inject constructor(
         body = body,
         createdAt = parseInstant(created_at),
         updatedAt = parseInstant(updated_at),
+        commentsCount = comments_count,
     )
 
     private fun parseInstant(value: String): Instant =

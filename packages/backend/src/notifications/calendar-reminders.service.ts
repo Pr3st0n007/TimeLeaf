@@ -124,7 +124,7 @@ export async function dispatchCalendarReminders() {
       if (!timing) continue;
       const to = new Date(now.getTime() + (timing.days_before + 2) * 86_400_000);
       let occurrences: Date[];
-      try { occurrences = calendarReminderOccurrences(event, from, to, timing.timezone); } catch { continue; }
+      try { occurrences = calendarReminderOccurrences(event, from, to); } catch { continue; }
       for (const occurrence of occurrences) {
         const originalTrigger = calendarReminderTrigger(occurrence, event.all_day, timing);
         const upcomingAtActivation = event.all_day
@@ -149,7 +149,7 @@ export async function dispatchCalendarReminders() {
       }
       const timing = await effective(event.id, event.calendar_id, notification.user_id);
       if (!timing) { await repo.stopDelivery(notification.id, notification.delivery_claimed_at, true); continue; }
-      if (calendarReminderOccurrences(event, notification.occurrence_start, notification.occurrence_start, timing.timezone).length === 0) {
+      if (calendarReminderOccurrences(event, notification.occurrence_start, notification.occurrence_start).length === 0) {
         await repo.stopDelivery(notification.id, notification.delivery_claimed_at);
         continue;
       }

@@ -21,6 +21,8 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import java.time.*
 import java.time.format.DateTimeFormatter
+import com.timeleaf.data.preferences.UserPreferencesRepository
+import kotlinx.coroutines.flow.first
 
 /**
  * Agenda Widget — Timetree-style vertical list of upcoming events with date, time, title, and calendar color.
@@ -29,7 +31,7 @@ import java.time.format.DateTimeFormatter
 class AgendaWidget : GlanceAppWidget() {
     
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val zone = ZoneId.systemDefault()
+        val zone = UserPreferencesRepository(context).prefsFlow.first().displayZone()
         val now = Instant.now()
         val horizon = now.plus(java.time.Duration.ofDays(14))
 
@@ -48,8 +50,8 @@ class AgendaWidget : GlanceAppWidget() {
                 AgendaEvent(
                     id = event.id,
                     title = event.title,
-                    startAt = event.startAt.atZone(zone),
-                    endAt = event.endAt.atZone(zone),
+                    startAt = event.startAt.atZone(if (event.allDay) ZoneOffset.UTC else zone),
+                    endAt = event.endAt.atZone(if (event.allDay) ZoneOffset.UTC else zone),
                     location = event.location,
                     calendarColor = calendars[event.calendarId] ?: "#3B8752",
                     allDay = event.allDay,

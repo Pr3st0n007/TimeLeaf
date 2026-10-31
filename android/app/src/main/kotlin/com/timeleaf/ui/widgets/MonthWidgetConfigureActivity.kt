@@ -3,10 +3,8 @@ package com.timeleaf.ui.widgets
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +23,7 @@ import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.ui.MainActivity
+import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.auth.BiometricGate
 import com.timeleaf.ui.auth.BiometricLockController
 import dagger.hilt.android.AndroidEntryPoint
@@ -47,10 +46,7 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
             return
         }
         setContent {
-            val colors = if (Build.VERSION.SDK_INT >= 31) {
-                if (isSystemInDarkTheme()) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
-            } else if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
-            MaterialTheme(colorScheme = colors) {
+            TimeLeafTheme {
                 BiometricGate(biometricLockController) {
                     PeoplePicker(widgetId)
                 }
@@ -64,6 +60,7 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
         var selected by remember { mutableStateOf(MonthWidgetPrefs.getPeople(this, widgetId).orEmpty()) }
         var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
         var selectedCalendars by remember { mutableStateOf(MonthWidgetPrefs.getCalendars(this, widgetId)) }
+        var content by remember { mutableStateOf(MonthWidgetPrefs.getContent(this, widgetId)) }
         var loading by remember { mutableStateOf(true) }
         var failed by remember { mutableStateOf(false) }
         var attempt by remember { mutableIntStateOf(0) }
@@ -94,7 +91,7 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
         }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp)) {
-                Text(stringResource(R.string.widget_people_title), style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.widget_configuration_title), style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(16.dp))
                 when {
                     owner == null -> Button(onClick = { startActivity(Intent(this@MonthWidgetConfigureActivity, MainActivity::class.java)); finish() }) {
@@ -107,6 +104,11 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                     }
                 }
                 LazyColumn(Modifier.weight(1f)) {
+                    item(key = "content") {
+                        MonthWidgetContentPicker(content) { content = it }
+                        Text(stringResource(R.string.widget_people_title), Modifier.padding(top = 16.dp),
+                            style = MaterialTheme.typography.titleMedium)
+                    }
                     items(people, key = { "p-" + it.id }) { person ->
                         Row(Modifier.fillMaxWidth().toggleable(value = person.id in selected, role = Role.Checkbox,
                             onValueChange = { checked -> selected = if (checked) selected + person.id else selected - person.id }
@@ -128,13 +130,13 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                         }
                     }
                 }
-                Button(modifier = Modifier.fillMaxWidth(), enabled = !loading && !failed && (selected.isNotEmpty() || selectedCalendars.isNotEmpty()) && owner != null,
+                Button(modifier = Modifier.fillMaxWidth(), enabled = !loading && !failed && owner != null,
                     onClick = {
                         if (owner != MonthWidgetStore.owner(this@MonthWidgetConfigureActivity)) { finish(); return@Button }
                         loading = true
                         lifecycleScope.launch {
                             withContext(Dispatchers.IO) {
-                                MonthWidgetPrefs.setPeople(this@MonthWidgetConfigureActivity, widgetId, selected, selectedCalendars)
+                                MonthWidgetPrefs.setPeople(this@MonthWidgetConfigureActivity, widgetId, selected, selectedCalendars, content)
                                 MonthWidgetStore.clear(this@MonthWidgetConfigureActivity, widgetId)
                             }
                             MonthCalendarWidget.refreshSingle(this@MonthWidgetConfigureActivity, widgetId)
@@ -144,5 +146,20 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                     }) { Text(stringResource(R.string.widget_people_save)) }
             }
         }
+    }
+}
+
+@Composable
+internal fun MonthWidgetContentPicker(content: MonthWidgetContent, onSelect: (MonthWidgetContent) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = content.includesTasks, role = Role.Checkbox,
+                onValueChange = { onSelect(if (it) MonthWidgetContent.BOTH else MonthWidgetContent.EVENTS) })
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = content.includesTasks, onCheckedChange = null)
+        Text(stringResource(R.string.calendar_show_tasks), Modifier.padding(start = 12.dp),
+            style = MaterialTheme.typography.bodyLarge)
     }
 }

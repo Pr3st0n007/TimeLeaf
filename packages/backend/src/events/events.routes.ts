@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { CreateEventSchema, UpdateEventSchema, AddAttendeeSchema, UpdateAttendeeResponseSchema, ErrorCodes } from '@timeleaf/shared';
+import { CreateEventSchema, UpdateEventSchema, AddAttendeeSchema, UpdateAttendeeResponseSchema, UpdateEventAttendeeSchema, ErrorCodes } from '@timeleaf/shared';
 import { authenticate } from '../middleware/authenticate.js';
 import * as service from './events.service.js';
 import { AppError, ConflictError } from '@timeleaf/shared';
@@ -42,6 +42,11 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     return { data: await service.listPeopleEvents(request.user.sub, query.person_ids, query.start, query.end, query.match), error: null };
   });
 
+  fastify.get('/api/v1/events/invitees', async (request) => {
+    const query = z.object({ calendar_id: z.string().uuid() }).parse(request.query);
+    return { data: await service.listEventInvitees(query.calendar_id, request.user.sub), error: null };
+  });
+
   fastify.get('/api/v1/events/:id/permissions', async (request) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
     return { data: await service.listEventPermissions(id, request.user.sub), error: null };
@@ -61,10 +66,16 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
   });
   fastify.patch('/api/v1/events/:id/attendees/:personId', async (request) => {
     const { id, personId } = z.object({ id: z.string().uuid(), personId: z.string().uuid() }).parse(request.params);
-    const body = UpdateAttendeeResponseSchema.parse(request.body);
-    const data = personId === request.user.sub
-      ? await service.updateOwnEventAttendance(id, request.user.sub, body.response_status)
-      : await service.updateManagedAttendance(id, request.user.sub, personId, body.response_status);
+    const body = UpdateEventAttendeeSchema.parse(request.body);
+    let data;
+    if (body.response_status !== undefined) {
+      data = personId === request.user.sub
+        ? await service.updateOwnEventAttendance(id, request.user.sub, body.response_status)
+        : await service.updateManagedAttendance(id, request.user.sub, personId, body.response_status);
+    }
+    if (body.is_optional !== undefined) {
+      data = await service.setEventAttendeeOptional(id, request.user.sub, personId, body.is_optional);
+    }
     const event = await service.getEvent(id, request.user.sub);
     void broadcastEventUpdate(event.calendar_id, null);
     return { data, error: null };
@@ -215,7 +226,7 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: "Validation failed", details: parsed.error.flatten() } });
     }
     try {
-      const attendee = await service.addEventAttendee(request.params.id, request.user.sub, parsed.data.user_id);
+      const attendee = await service.addEventAttendee(request.params.id, request.user.sub, parsed.data.user_id, parsed.data.is_optional);
       return reply.status(201).send({ data: attendee, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });

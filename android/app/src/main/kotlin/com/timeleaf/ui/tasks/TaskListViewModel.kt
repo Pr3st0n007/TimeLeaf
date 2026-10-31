@@ -2,6 +2,7 @@ package com.timeleaf.ui.tasks
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.TaskRepository
 import com.timeleaf.data.sync.ConflictEventBus
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -31,13 +33,62 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import javax.inject.Inject
 
+enum class TaskDueDateFilter {
+    ALL,
+    TODAY,
+    NEXT_7_DAYS,
+    OVERDUE,
+    NO_DUE_DATE,
+    CUSTOM;
+
+    fun matches(
+        dueDate: LocalDate?,
+        today: LocalDate,
+        custom: CustomDueDateRange = CustomDueDateRange(),
+    ): Boolean = when (this) {
+        ALL -> true
+        TODAY -> dueDate == today
+        NEXT_7_DAYS -> dueDate != null &&
+            dueDate >= today.plusDays(1) && dueDate <= today.plusDays(7)
+        OVERDUE -> dueDate != null && dueDate < today
+        NO_DUE_DATE -> dueDate == null
+        CUSTOM -> custom.matches(dueDate)
+    }
+}
+
+/** User-configured due date range. A null bound is open-ended. */
+data class CustomDueDateRange(
+    val from: LocalDate? = null,
+    val to: LocalDate? = null,
+    val includeNoDueDate: Boolean = false,
+) {
+    fun matches(dueDate: LocalDate?): Boolean {
+        if (dueDate == null) return includeNoDueDate
+        return (from == null || dueDate >= from) && (to == null || dueDate <= to)
+    }
+}
+
+/** Calendar option offered by the task calendar filter. */
+data class TaskCalendarOption(val id: String, val name: String, val color: String)
+
 data class TaskListUiState(
     val tasks: List<Task> = emptyList(),
     val filter: Set<TaskStatus> = setOf(TaskStatus.OPEN),
+    val dueDateFilter: TaskDueDateFilter = TaskDueDateFilter.ALL,
+    val customDueDateRange: CustomDueDateRange = CustomDueDateRange(),
+    /** Empty = every priority (web "All priorities"). */
+    val priorityFilter: Set<TaskPriority> = emptySet(),
+    /** null = every calendar (web "All calendars"). */
+    val calendarFilter: String? = null,
+    val calendars: List<TaskCalendarOption> = emptyList(),
     val query: String = "",
     val isLoading: Boolean = true,
     val error: String? = null,
-)
+) {
+    val hasActiveFilters: Boolean
+        get() = filter != setOf(TaskStatus.OPEN) || dueDateFilter != TaskDueDateFilter.ALL ||
+            priorityFilter.isNotEmpty() || calendarFilter != null || query.isNotBlank()
+}
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
@@ -46,9 +97,22 @@ class TaskListViewModel @Inject constructor(
     private val syncRepository: SyncRepository,
     private val conflictEventBus: ConflictEventBus,
     private val conflictResolver: ConflictResolver,
+    private val calendarDao: CalendarDao,
 ) : ViewModel() {
 
     private val filter = MutableStateFlow<Set<TaskStatus>>(setOf(TaskStatus.OPEN))
+    private val dueDateFilter = MutableStateFlow(TaskDueDateFilter.ALL)
+    private val customRange = MutableStateFlow(CustomDueDateRange())
+    private val priorityFilter = MutableStateFlow<Set<TaskPriority>>(emptySet())
+    private val calendarFilter = MutableStateFlow<String?>(null)
+    private val calendars: StateFlow<List<TaskCalendarOption>> = calendarDao.getAllCalendars()
+        .map { entities ->
+            entities.filterNot { it.isDeleted }
+                .sortedWith(compareByDescending<com.timeleaf.data.db.entity.CalendarEntity> { it.isDefault }.thenBy { it.name.lowercase() })
+                .map { TaskCalendarOption(it.id, it.name, it.color) }
+        }
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val rawQuery = MutableStateFlow("")
     private val isLoading = MutableStateFlow(true)
     private val error = MutableStateFlow<String?>(null)
@@ -81,16 +145,34 @@ class TaskListViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    private val dueDateFilterAndLoading = combine(dueDateFilter, customRange, isLoading, ::Triple)
+    private val scopeFilters = combine(priorityFilter, calendarFilter, calendars, ::Triple)
+    private val visibleError = combine(error, conflictEventBus.taskAssignmentErrors) { failure, assignments ->
+        failure ?: assignments.values.firstOrNull()
+    }
+
     val uiState: StateFlow<TaskListUiState> = combine(
-        tasksFlow,
-        filter,
-        rawQuery,
-        isLoading,
-        error,
-    ) { tasks, currentFilter, currentQuery, loading, err ->
+        combine(tasksFlow, filter, rawQuery, ::Triple),
+        dueDateFilterAndLoading,
+        scopeFilters,
+        visibleError,
+    ) { tasksAndQuery, dateFilterAndLoading, scope, err ->
+        val (tasks, currentFilter, currentQuery) = tasksAndQuery
+        val (currentDueDateFilter, currentCustomRange, loading) = dateFilterAndLoading
+        val (currentPriorities, currentCalendar, currentCalendars) = scope
+        val today = LocalDate.now()
         TaskListUiState(
-            tasks = tasks,
+            tasks = tasks.filter { task ->
+                currentDueDateFilter.matches(task.dueDate, today, currentCustomRange) &&
+                    (currentPriorities.isEmpty() || task.priority in currentPriorities) &&
+                    (currentCalendar == null || task.calendarId == currentCalendar)
+            },
             filter = currentFilter,
+            dueDateFilter = currentDueDateFilter,
+            customDueDateRange = currentCustomRange,
+            priorityFilter = currentPriorities,
+            calendarFilter = currentCalendar,
+            calendars = currentCalendars,
             query = currentQuery,
             isLoading = loading,
             error = err,
@@ -161,6 +243,34 @@ class TaskListViewModel @Inject constructor(
         filter.value = statuses
     }
 
+    fun setDueDateFilter(value: TaskDueDateFilter) {
+        dueDateFilter.value = value
+    }
+
+    fun togglePriorityFilter(priority: TaskPriority) {
+        val current = priorityFilter.value
+        priorityFilter.value = if (priority in current) current - priority else current + priority
+    }
+
+    fun setCalendarFilter(calendarId: String?) {
+        calendarFilter.value = calendarId
+    }
+
+    /** Resets every filter to its default (status = open, everything else = all). */
+    fun clearFilters() {
+        filter.value = setOf(TaskStatus.OPEN)
+        dueDateFilter.value = TaskDueDateFilter.ALL
+        customRange.value = CustomDueDateRange()
+        priorityFilter.value = emptySet()
+        calendarFilter.value = null
+        rawQuery.value = ""
+    }
+
+    fun setCustomDueDateRange(range: CustomDueDateRange) {
+        customRange.value = range
+        dueDateFilter.value = TaskDueDateFilter.CUSTOM
+    }
+
     fun clearError() {
         error.value = null
     }
@@ -179,13 +289,14 @@ class TaskListViewModel @Inject constructor(
     }
 
     fun createTask(
-        calendarId: String?,
+        calendarId: String,
         title: String,
         description: String?,
         priority: TaskPriority,
         status: TaskStatus,
         dueDate: LocalDate?,
-        assignedTo: String?,
+        assigneeIds: List<String>,
+        assigneeGroupId: String?,
         createdBy: String,
         recurrenceRule: String? = null,
     ) {
@@ -199,7 +310,8 @@ class TaskListViewModel @Inject constructor(
                         priority = priority,
                         status = status,
                         dueDate = dueDate,
-                        assignedTo = assignedTo,
+                        assigneeIds = assigneeIds,
+                        assigneeGroupId = assigneeGroupId,
                         createdBy = createdBy,
                         recurrenceRule = recurrenceRule,
                     )
@@ -217,8 +329,9 @@ class TaskListViewModel @Inject constructor(
         priority: TaskPriority,
         status: TaskStatus,
         dueDate: LocalDate?,
-        assignedTo: String?,
-        calendarId: String?,
+        assigneeIds: List<String>,
+        assigneeGroupId: String?,
+        calendarId: String,
         recurrenceRule: String? = null,
         editScope: String = "this",
         occurrenceDueDate: String? = null,
@@ -233,7 +346,8 @@ class TaskListViewModel @Inject constructor(
                         priority = priority,
                         status = status,
                         dueDate = dueDate,
-                        assignedTo = assignedTo,
+                        assigneeIds = assigneeIds,
+                        assigneeGroupId = assigneeGroupId,
                         calendarId = calendarId,
                         recurrenceRule = recurrenceRule,
                         editScope = editScope,
@@ -247,15 +361,14 @@ class TaskListViewModel @Inject constructor(
         }
     }
 
-    fun deleteTask(id: String) {
+    fun deleteTask(id: String, scope: String = "all", occurrenceDueDate: String? = null) {
         viewModelScope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { taskRepository.deleteTask(id) }
+                withContext(Dispatchers.IO) { taskRepository.deleteTask(id, scope, occurrenceDueDate) }
             }.onFailure { e ->
                 error.value = e.message ?: "Failed to delete task"
             }
         }
     }
 }
-
 

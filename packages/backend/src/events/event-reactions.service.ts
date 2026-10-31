@@ -4,6 +4,7 @@ import * as eventRepo from './events.repo.js';
 import { listCalendarMembers } from '../calendars/calendars.repo.js';
 import { broadcastToUser } from '../sync/sse.js';
 import { assertEventDetails } from './events.service.js';
+import { findCommentById } from './event-comments.repo.js';
 
 const MAX_USERS_PER_AGGREGATE = 20;
 
@@ -79,3 +80,31 @@ export async function removeReaction(eventId: string, userId: string, emoji: str
 }
 
 export const _internals = { MAX_USERS_PER_AGGREGATE };
+
+async function assertComment(eventId: string, commentId: string, userId: string) {
+  await assertEventDetails(eventId, userId);
+  const comment = await findCommentById(commentId);
+  if (!comment || comment.event_id !== eventId) {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Comment not found', 404);
+  }
+}
+
+export async function listCommentReactions(eventId: string, commentId: string, userId: string) {
+  await assertComment(eventId, commentId, userId);
+  return aggregate(await repo.listCommentReactions(commentId), userId);
+}
+
+export async function changeCommentReaction(eventId: string, commentId: string, userId: string, emoji: string, add: boolean) {
+  await assertComment(eventId, commentId, userId);
+  if (add) await repo.addCommentReaction(commentId, userId, emoji);
+  else await repo.removeCommentReaction(commentId, userId, emoji);
+  return aggregate(await repo.listCommentReactions(commentId), userId);
+}
+
+export async function listReactionPeople(eventId: string, commentId: string | null, userId: string, emoji: string, cursor: string | null) {
+  if (commentId) await assertComment(eventId, commentId, userId);
+  else await assertEventDetails(eventId, userId);
+  const rows = await repo.listReactionPeople(eventId, commentId, emoji, cursor);
+  const people = rows.slice(0, 50);
+  return { people, next_cursor: rows.length > 50 ? people[people.length - 1].id : null };
+}

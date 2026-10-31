@@ -1,13 +1,33 @@
 package com.timeleaf.ui.design
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.TextField
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -20,25 +40,59 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -51,17 +105,87 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.data.preferences.UserFormatPrefs
+import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.ui.calendar.EventEditorDialog
+import com.timeleaf.ui.UiEntryPoint
+import com.timeleaf.ui.uiDeps
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.network.EventAttendeeDto
+import com.timeleaf.data.network.PersonDto
+import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.ui.calendar.EventComposer
+import com.timeleaf.ui.calendar.EventComposerRow
+import com.timeleaf.ui.calendar.EventComposerSchedule
+import com.timeleaf.ui.calendar.EventComposerDisclosure
+import com.timeleaf.ui.calendar.EventComposerDetails
+import com.timeleaf.ui.calendar.eventComposerFieldColors
+import com.timeleaf.ui.settings.LocalUserPreferences
+import com.timeleaf.ui.settings.SettingsScreen
+import com.timeleaf.data.auth.ThemeMode
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import com.timeleaf.data.network.EventAttachmentDto
+import com.timeleaf.domain.model.EventComment
+import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.domain.model.Memo
+import com.timeleaf.domain.model.MemoComment
+import com.timeleaf.domain.model.MemoReaction
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.BottomNavigationBar
 import com.timeleaf.ui.Screen
+import com.timeleaf.ui.appContentModifier
+import com.timeleaf.ui.shared.CompactTopAppBar
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.MonthView
+import com.timeleaf.ui.calendar.WeekView
+import com.timeleaf.ui.calendar.CalendarFilterRow
+import com.timeleaf.ui.calendar.CalendarSelectionPanel
+import com.timeleaf.ui.calendar.CalendarFilterPrefs
+import com.timeleaf.ui.calendar.CalendarViewMenu
+import com.timeleaf.ui.calendar.CalendarTopBar
+import com.timeleaf.ui.calendar.ViewMode
 import com.timeleaf.ui.tasks.TaskCard
+import com.timeleaf.ui.tasks.TaskDueDateFilter
+import com.timeleaf.ui.tasks.TaskFilterRows
+import com.timeleaf.ui.tasks.TaskRecurrenceFields
+import com.timeleaf.ui.keep.MemoCard
+import com.timeleaf.ui.keep.MemoComposer
+import com.timeleaf.ui.keep.MemoDiscussionSheet
+import com.timeleaf.ui.keep.MemoDiscussionState
 import com.timeleaf.ui.theme.TimeLeafTheme
+import com.timeleaf.ui.event.EventDetailContent
+import com.timeleaf.ui.event.EventDetailViewModel
+import com.timeleaf.ui.event.ReactionsBar
+import com.timeleaf.ui.event.recurrenceSummary
+import java.util.Locale
+import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.EventReactionAggregateDto
+import com.timeleaf.data.network.UserDto
+import com.timeleaf.data.network.ReactionPeoplePageDto
+import com.timeleaf.data.network.ReactionPersonDto
+import com.timeleaf.data.network.AddReactionRequest
+import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.repository.CommentsRepository
+import com.timeleaf.data.repository.ReactionsRepository
+import com.timeleaf.data.repository.toEntity
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import io.mockk.coEvery
+import io.mockk.mockk
+import com.timeleaf.ui.widgets.MonthWidgetContent
+import com.timeleaf.ui.widgets.MonthWidgetContentPicker
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -76,6 +200,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.Instant
+import java.time.LocalTime
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -104,6 +230,679 @@ class DesignRenderingTest {
     @After
     fun tearDown() {
         unmockkObject(SessionStore)
+        unmockkStatic("com.timeleaf.ui.UiEntryPointKt")
+    }
+
+    @Test
+    fun eventComposer360Light() = eventComposer(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun eventComposer360Dark() = eventComposer(true, 360, 800, 1f)
+
+    @Test
+    fun eventComposer360LightLargeText() = eventComposer(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun eventComposer360DarkLargeText() = eventComposer(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun eventComposer480Light() = eventComposer(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun eventComposer480Dark() = eventComposer(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun eventComposer480LightLargeText() = eventComposer(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun eventComposer480DarkLargeText() = eventComposer(true, 480, 900, 1.3f)
+
+    /** Exercise the same stateless surface used inside the full-screen editor dialog. */
+    private fun eventComposer(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        var saved = 0
+        var dismissed = 0
+        var datePicks = 0
+        var timePicks = 0
+        content(dark, fontScale) {
+            val fields = eventComposerFieldColors()
+            fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Float {
+                val first = a.luminance()
+                val second = b.luminance()
+                return (maxOf(first, second) + 0.05f) / (minOf(first, second) + 0.05f)
+            }
+            assertTrue("Field text contrast", contrast(fields.unfocusedTextColor, fields.unfocusedContainerColor) >= 4.5f)
+            assertTrue("Field label contrast", contrast(fields.unfocusedLabelColor, fields.unfocusedContainerColor) >= 4.5f)
+            assertTrue("Focused label contrast", contrast(fields.focusedLabelColor, fields.focusedContainerColor) >= 4.5f)
+            assertTrue("Field indicator contrast", contrast(fields.unfocusedIndicatorColor, fields.unfocusedContainerColor) >= 3f)
+            assertTrue("Focused indicator contrast", contrast(fields.focusedIndicatorColor, fields.focusedContainerColor) >= 3f)
+            var title by remember { mutableStateOf("Family weekend planning with a very long event title") }
+            var allDay by remember { mutableStateOf(false) }
+            var expanded by remember { mutableStateOf(false) }
+            var locationVisible by remember { mutableStateOf(false) }
+            var urlVisible by remember { mutableStateOf(false) }
+            var descriptionVisible by remember { mutableStateOf(false) }
+            var recurrenceVisible by remember { mutableStateOf(false) }
+            var filesVisible by remember { mutableStateOf(false) }
+            var location by remember { mutableStateOf("") }
+            EventComposer(
+                isEdit = false, title = title, onTitleChange = { title = it },
+                saveEnabled = title.isNotBlank(), busy = false, saveLabel = "Save", error = null,
+                onSave = { saved++ }, onDismiss = { dismissed++ },
+            ) {
+                EventComposerRow(Icons.Default.CalendarToday) {
+                    TextField(
+                        value = "Family calendar with a long shared calendar name", onValueChange = {},
+                        readOnly = true, label = { Text("Calendar") }, colors = eventComposerFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                HorizontalDivider()
+                EventComposerSchedule(
+                    allDay, { allDay = it }, "Wed, Oct 21, 2026", "12:00", "Thu, Oct 22, 2026", "13:00",
+                    onStartDate = { datePicks++ }, onStartTime = { timePicks++ },
+                    onEndDate = { datePicks++ }, onEndTime = { timePicks++ },
+                )
+                HorizontalDivider()
+                EventComposerDisclosure(Icons.Default.People, "Attendees", "2 required · 1 optional", expanded,
+                    onClick = { expanded = !expanded })
+                if (expanded) Text("Alex with a very long participant name · Required")
+                EventComposerDetails(
+                    locationVisible, urlVisible, descriptionVisible, recurrenceVisible, filesVisible,
+                    onLocation = { locationVisible = true }, onUrl = { urlVisible = true },
+                    onDescription = { descriptionVisible = true }, onRecurrence = { recurrenceVisible = true },
+                    onFiles = { filesVisible = true },
+                )
+                if (locationVisible) TextField(value = location, onValueChange = { location = it },
+                    label = { Text("Location") }, colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
+                if (urlVisible) Text("URL details")
+                if (descriptionVisible) Text("Description details")
+                if (recurrenceVisible) Text("Recurrence details")
+                if (filesVisible) Text("Files details")
+            }
+        }
+        val save = compose.onNodeWithText("Save").assertIsDisplayed().assertIsEnabled()
+        val saveBounds = save.fetchSemanticsNode().boundsInRoot
+        assertTrue("Persistent Save target must be at least 48dp", saveBounds.height >= 48f)
+        val date = compose.onNodeWithContentDescription("Start date: Wed, Oct 21, 2026")
+        val end = compose.onNodeWithContentDescription("End date: Thu, Oct 22, 2026")
+        assertTrue("Schedule must precede attendees",
+            end.fetchSemanticsNode().positionInRoot.y < compose.onNodeWithText("Attendees").fetchSemanticsNode().positionInRoot.y)
+        screenshot("event-composer", dark, width, height, fontScale)
+        date.performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Start time: 12:00").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, datePicks); assertEquals(1, timePicks) }
+        val allDaySwitch = compose.onNodeWithContentDescription("All-day")
+        allDaySwitch.performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithContentDescription("Start time: 12:00").assertDoesNotExist()
+        compose.onNodeWithContentDescription("End time: 13:00").assertDoesNotExist()
+        allDaySwitch.performClick().assertIsOff()
+        val attendees = compose.onNodeWithText("Attendees")
+        attendees.performScrollTo().performClick()
+        attendees.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                compose.activity.getString(R.string.event_editor_expanded),
+            ),
+        )
+        compose.onNodeWithText("Alex with a very long participant name", substring = true).assertExists()
+        attendees.performClick()
+        attendees.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                compose.activity.getString(R.string.event_editor_collapsed),
+            ),
+        )
+        compose.onNodeWithText("Alex with a very long participant name", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Location").performScrollTo().performClick()
+        compose.onNodeWithText("Location").performScrollTo().performTextInput("A long location near the botanical gardens")
+        val detailActions = listOf(
+            "URL" to "URL details",
+            "Description" to "Description details",
+            compose.activity.getString(R.string.event_recurrence) to "Recurrence details",
+            compose.activity.getString(R.string.event_files) to "Files details",
+        )
+        for ((label, details) in detailActions) {
+            val chip = compose.onNodeWithText(label).performScrollTo()
+            val bounds = chip.fetchSemanticsNode().boundsInRoot
+            assertTrue("Detail chips must stay within the screen", bounds.left >= 0f && bounds.right <= width)
+            assertTrue("Detail targets must be at least 48dp", bounds.height >= 48f)
+            chip.performClick()
+            compose.onNodeWithText(details).assertExists()
+        }
+        compose.onNodeWithText("A long location near the botanical gardens").assertExists()
+        screenshot("event-composer-details", dark, width, height, fontScale)
+        save.assertIsDisplayed().performClick()
+        assertEquals("Save stays fixed while the form scrolls", saveBounds, save.fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithContentDescription("Close event editor").performClick()
+        compose.runOnIdle { assertEquals(1, saved); assertEquals(1, dismissed) }
+    }
+
+    @Test
+    fun eventEditorPreservesPopulatedDetailsPeopleAndSeriesScopes() {
+        mockEventEditorDependencies()
+        val start = Instant.parse("2026-10-21T12:00:00Z")
+        val event = Event(
+            id = "editor-event", calendarId = "family", createdBy = "alex", title = "Existing family event",
+            description = "Bring the printed plans", startAt = start, endAt = start.plusSeconds(3600),
+            allDay = false, location = "Botanical gardens", url = "https://example.invalid/visit",
+            recurrenceRule = "FREQ=WEEKLY;BYDAY=WE", pinned = true,
+            status = EventStatus.CONFIRMED, version = 3, syncedAt = null, isDirty = false,
+        )
+        content(dark = true, fontScale = 1.3f) {
+            EventEditorDialog(LocalDate.of(2026, 10, 21), onDismiss = {}, onSaved = {}, existingEvent = event)
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("1 required · 1 optional").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Find people").assertDoesNotExist()
+        // Populated optional sections must be visible without first choosing a chip.
+        for (value in listOf("Botanical gardens", "https://example.invalid/visit", "Bring the printed plans", "Weekly")) {
+            compose.onNodeWithText(value).performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithText("Files").performScrollTo().performClick()
+        compose.onNodeWithText("Add file").performScrollTo().assertIsEnabled()
+        compose.onNodeWithText("No files selected").assertExists()
+        compose.onNodeWithText("Attendees").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Include Alex").performScrollTo().assertIsOn()
+        compose.onNodeWithContentDescription("Alex is optional").assertIsOff()
+        compose.onNodeWithContentDescription("Include Morgan with a very long display name").performScrollTo().assertIsOn()
+        compose.onNodeWithContentDescription("Morgan with a very long display name is optional")
+            .performScrollTo().assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithText("2 required · 0 optional").assertExists()
+        compose.onNodeWithText("No attendees").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Include Alex").assertIsOff()
+        compose.onNodeWithText("Add all calendar members").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Include Alex").assertIsOn()
+        compose.onNodeWithContentDescription("Morgan with a very long display name is optional").assertIsOff()
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Apply changes to").assertIsDisplayed()
+        for (scope in listOf(
+            R.string.event_editor_scope_only_this,
+            R.string.event_editor_scope_this_and_future,
+            R.string.event_editor_scope_complete_series,
+        )) {
+            compose.onNodeWithText(compose.activity.getString(scope)).assertIsDisplayed()
+        }
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Delete event").performScrollTo().performClick()
+        compose.onNodeWithText("Delete recurring event").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Existing family event").assertExists()
+    }
+
+    @Test
+    fun eventEditorRetainsCreateValidationAndPrefilledTimes() {
+        mockEventEditorDependencies()
+        content(dark = false, fontScale = 1f) {
+            EventEditorDialog(LocalDate.of(2026, 10, 21), onDismiss = {}, onSaved = {},
+                initialStartTime = LocalTime.of(13, 0), initialEndTime = LocalTime.of(12, 0))
+        }
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Title").performTextInput("Schedule validation")
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNode(hasContentDescription("Start time:", substring = true)).assertExists()
+        compose.onNode(hasContentDescription("End time:", substring = true)).assertExists()
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Failed to create event: End must be after start").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Failed to create event: End must be after start").assertIsDisplayed()
+        compose.onNodeWithText("Schedule validation").assertExists()
+        compose.onNodeWithText("Save").assertIsEnabled()
+    }
+
+    @Test
+    fun eventEditorCreateStoresUrlWithoutValidation() = eventEditorUrlStorage(false)
+
+    @Test
+    fun eventLinksLaunchBrowserWithoutValidation() {
+        val context = mockk<android.content.Context>()
+        val launched = io.mockk.slot<android.content.Intent>()
+        every { context.startActivity(capture(launched)) } returns Unit
+        for ((input, expected) in listOf(
+            "https://example.com/path" to "https://example.com/path",
+            "HTTP://example.com/path" to "http://example.com/path",
+            "  example.com/family gathering  " to "https://example.com/family gathering",
+            "example.com:8443/path" to "https://example.com:8443/path",
+            "localhost:3000/path" to "https://localhost:3000/path",
+            "//example.com/path" to "https://example.com/path",
+            "https://" to "https://",
+        )) {
+            com.timeleaf.ui.event.openEventLink(context, input)
+            assertEquals(android.content.Intent.ACTION_VIEW, launched.captured.action)
+            assertEquals(expected, launched.captured.dataString)
+        }
+    }
+
+    @Test
+    fun eventEditorRecurringEditStoresUrlWithoutValidation() = eventEditorUrlStorage(true)
+
+    private fun eventEditorUrlStorage(edit: Boolean) {
+        val deps = mockEventEditorDependencies()
+        val create = mockk<com.timeleaf.domain.usecase.CreateEventUseCase>()
+        val repository = mockk<com.timeleaf.data.repository.EventRepository>()
+        every { deps.createEvent() } returns create
+        every { deps.eventRepository() } returns repository
+        val createPayload = io.mockk.slot<com.timeleaf.domain.usecase.CreateEventParams>()
+        val editPayload = io.mockk.slot<com.timeleaf.data.repository.EventDraft>()
+        coEvery { create(capture(createPayload)) } returns "editor-event"
+        coEvery { repository.updateEvent(any(), capture(editPayload), any(), any()) } returns "editor-event"
+        val start = Instant.parse("2026-10-21T12:00:00Z")
+        val event = if (edit) Event(
+            id = "editor-event", calendarId = "family", createdBy = "alex", title = "URL validation",
+            description = null, startAt = start, endAt = start.plusSeconds(3600),
+            allDay = false, location = null, url = null, recurrenceRule = "FREQ=WEEKLY;BYDAY=WE",
+            pinned = false, status = EventStatus.CONFIRMED, version = 3, syncedAt = null, isDirty = false,
+        ) else null
+        var saved = 0
+        content(dark = edit, fontScale = 1f) {
+            EventEditorDialog(LocalDate.of(2026, 10, 21), onDismiss = {}, onSaved = { saved++ }, existingEvent = event)
+        }
+        if (!edit) compose.onNodeWithText("Title").performTextInput("URL validation")
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("URL").performScrollTo().performClick()
+        val url = compose.onNodeWithText("URL")
+        val input = if (edit) "htps://example.com" else "  example.com/visit?q=family gathering  "
+        url.performScrollTo().performTextInput(input)
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        if (edit) {
+            compose.onNodeWithText("Apply changes to").assertIsDisplayed()
+            compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role,
+                androidx.compose.ui.semantics.Role.RadioButton)).onLast().performClick()
+            compose.onAllNodesWithText("Save").onLast().performClick()
+        }
+        compose.waitUntil(10_000) { saved == 1 }
+        compose.runOnIdle {
+            assertEquals(input, if (edit) editPayload.captured.url else createPayload.captured.url)
+        }
+        if (edit) {
+            io.mockk.coVerify(exactly = 1) {
+                repository.updateEvent("editor-event", any(), com.timeleaf.domain.model.EventEditScope.ALL, null)
+            }
+        } else {
+            io.mockk.coVerify(exactly = 1) { create(any()) }
+        }
+    }
+
+    private fun mockEventEditorDependencies(): UiEntryPoint {
+        val api = mockk<TimeLeafApi>()
+        val deps = mockk<UiEntryPoint>()
+        mockkStatic("com.timeleaf.ui.UiEntryPointKt")
+        every { any<Context>().uiDeps() } returns deps
+        every { deps.api() } returns api
+        val calendar = CalendarDto(
+            id = "family", owner_id = "alex", name = "Family calendar", color = "#227766",
+            description = null, is_default = true, created_at = "2026-10-21T00:00:00Z", updated_at = "2026-10-21T00:00:00Z",
+        )
+        coEvery { api.getCalendars() } returns ApiResponse(listOf(calendar), null)
+        coEvery { api.getMe() } returns ApiResponse(null, null)
+        coEvery { api.getEventInvitees("family") } returns ApiResponse(listOf(
+            PersonDto("alex", "alex", "Alex", true),
+            PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
+        ), null)
+        coEvery { api.getEventAttendees("editor-event") } returns ApiResponse(listOf(
+            EventAttendeeDto("a", "editor-event", "alex", display_name = "Alex", is_optional = false),
+            EventAttendeeDto("m", "editor-event", "morgan", display_name = "Morgan with a very long display name", is_optional = true),
+        ), null)
+        return deps
+    }
+
+    @Test
+    fun eventComposerBusyAndErrorStates() {
+        content(dark = true, fontScale = 1.3f) {
+            EventComposer(isEdit = true, title = "Existing event", onTitleChange = {}, saveEnabled = false,
+                busy = true, saveLabel = "Uploading files…", error = "Failed to upload. Reconnect and save again.",
+                onSave = {}, onDismiss = {}) { Text("Existing details remain visible") }
+        }
+        compose.onNodeWithText("Uploading files…").assertIsNotEnabled().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close event editor").assertIsNotEnabled()
+        compose.onNodeWithText("Failed to upload. Reconnect and save again.").assertIsDisplayed()
+        compose.onNodeWithText("Existing details remain visible").assertIsDisplayed()
+        screenshot("event-composer-error", true, 360, 800, 1.3f)
+    }
+
+    @Test
+    fun compactHeaders360Light() = compactHeaders(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactHeaders360Dark() = compactHeaders(true, 360, 800, 1f)
+
+    @Test
+    fun compactHeaders360LightLargeText() = compactHeaders(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactHeaders360DarkLargeText() = compactHeaders(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun compactHeaders480Light() = compactHeaders(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun compactHeaders480Dark() = compactHeaders(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun compactHeaders480LightLargeText() = compactHeaders(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun compactHeaders480DarkLargeText() = compactHeaders(true, 480, 900, 1.3f)
+
+    private fun compactHeaders(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val titles = listOf(
+            compose.activity.getString(R.string.tasks_title),
+            "Keep",
+            compose.activity.getString(R.string.reminder_notifications),
+            "Settings",
+        )
+        val routes = listOf(Screen.Tasks.route, Screen.Keep.route, Screen.Notifications.route, Screen.Settings.route)
+        val readAll = compose.activity.getString(R.string.reminder_read_all)
+        var selected by mutableStateOf(0)
+        var clicks = 0
+        content(dark, fontScale) {
+            // Use deterministic status-bar insets even though the rendering host hides system bars.
+            val insets = WindowInsets(top = 24.dp)
+            Scaffold(
+                contentWindowInsets = insets,
+                bottomBar = { BottomNavigationBar(rememberNavController(), routes[selected]) },
+            ) { outerPadding ->
+                NavHost(
+                    navController = rememberNavController(),
+                    startDestination = "headers",
+                    modifier = Modifier.appContentModifier(outerPadding, routes[selected]),
+                ) {
+                    composable("headers") {
+                        Scaffold(
+                            contentWindowInsets = insets,
+                            topBar = {
+                                CompactTopAppBar(
+                                    modifier = Modifier.testTag("compact-header"),
+                                    windowInsets = insets,
+                                    title = {
+                                        Row {
+                                            Text(titles[selected], Modifier.testTag("header-title"))
+                                            if (selected == 0) {
+                                                Text(
+                                                    "12",
+                                                    modifier = Modifier.padding(start = 12.dp),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    actions = {
+                                        if (selected != 3) {
+                                            IconButton(onClick = { clicks++ }, modifier = Modifier.size(48.dp).testTag("header-action")) {
+                                                Icon(
+                                                    if (selected == 0) Icons.Default.Search else Icons.Default.Refresh,
+                                                    contentDescription = "Header action",
+                                                )
+                                            }
+                                        }
+                                        if (selected == 2) {
+                                            TextButton(
+                                                onClick = { clicks++ },
+                                                modifier = Modifier.heightIn(min = 48.dp).testTag("header-read-all"),
+                                            ) {
+                                                Text(readAll)
+                                            }
+                                        }
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            Box(Modifier.fillMaxSize().padding(innerPadding)) {
+                                Text("Screen content", Modifier.testTag("header-content"))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        titles.indices.forEach { index ->
+            compose.runOnIdle { selected = index }
+            val header = compose.onNodeWithTag("compact-header").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val title = compose.onNodeWithTag("header-title").assertIsDisplayed()
+            val titleBounds = title.fetchSemanticsNode().boundsInRoot
+            compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit)).assertExists()
+            val layouts = mutableListOf<TextLayoutResult>()
+            title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layoutSummary = layouts.joinToString {
+                "${it.layoutInput.text.text}: lines=${it.lineCount}, size=${it.size}, " +
+                    "constraints=${it.layoutInput.constraints}, overflow=${it.hasVisualOverflow}"
+            }
+            assertTrue("Title must have a measurable layout at $width dp / font $fontScale ($layoutSummary)",
+                layouts.isNotEmpty())
+            assertEquals("Status-bar space is applied once", 24f, header.top, 0.5f)
+            assertEquals("Only text or the 48dp target may determine row height", maxOf(48f, titleBounds.height), header.height, 0.5f)
+            assertTrue("Title stays within the header", titleBounds.top >= header.top && titleBounds.bottom <= header.bottom)
+            assertEquals("Content starts immediately after the header", header.bottom, compose.onNodeWithTag("header-content").fetchSemanticsNode().boundsInRoot.top, 0.5f)
+            val actionTags = when (index) {
+                3 -> emptyList()
+                2 -> listOf("header-action", "header-read-all")
+                else -> listOf("header-action")
+            }
+            var previousRight = titleBounds.right
+            actionTags.forEach { tag ->
+                val action = compose.onNodeWithTag(tag).assertIsDisplayed().assertHasClickAction()
+                val bounds = action.fetchSemanticsNode().boundsInRoot
+                assertTrue("Control $tag keeps a 48dp target: $bounds", bounds.width >= 48f && bounds.height >= 48f)
+                assertTrue("Title and actions must not overlap", bounds.left >= previousRight)
+                assertTrue("Controls stay inside the header", bounds.top >= header.top && bounds.bottom <= header.bottom && bounds.right <= width)
+                previousRight = bounds.right
+                val before = clicks
+                action.performClick()
+                compose.runOnIdle { assertEquals("Header action reaches its caller", before + 1, clicks) }
+            }
+            if (index == 2) {
+                val actionLayouts = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText(readAll, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(actionLayouts) }
+                assertTrue("Read-all label must fit on one line", actionLayouts.isNotEmpty() && actionLayouts.all { it.lineCount == 1 })
+            }
+            screenshot("compact-header-$index", dark, width, height, fontScale)
+        }
+    }
+
+    @Test
+    fun calendarHeader360Light() = calendarHeader(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun calendarHeader360Dark() = calendarHeader(true, 360, 800, 1f)
+
+    @Test
+    fun calendarHeader360LightLargeText() = calendarHeader(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun calendarHeader360DarkLargeText() = calendarHeader(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun calendarHeader480Light() = calendarHeader(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun calendarHeader480Dark() = calendarHeader(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun calendarHeader480LightLargeText() = calendarHeader(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun calendarHeader480DarkLargeText() = calendarHeader(true, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h800dp-mdpi")
+    fun calendarHeaderGerman360Light() = calendarHeader(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h800dp-night-mdpi")
+    fun calendarHeaderGerman360Dark() = calendarHeader(true, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h800dp-mdpi")
+    fun calendarHeaderGerman360LightLargeText() = calendarHeader(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h800dp-night-mdpi")
+    fun calendarHeaderGerman360DarkLargeText() = calendarHeader(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w480dp-h900dp-mdpi")
+    fun calendarHeaderGerman480Light() = calendarHeader(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w480dp-h900dp-night-mdpi")
+    fun calendarHeaderGerman480Dark() = calendarHeader(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w480dp-h900dp-mdpi")
+    fun calendarHeaderGerman480LightLargeText() = calendarHeader(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "de-rDE-w480dp-h900dp-night-mdpi")
+    fun calendarHeaderGerman480DarkLargeText() = calendarHeader(true, 480, 900, 1.3f)
+
+    private fun calendarHeader(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        var date by mutableStateOf(LocalDate.of(2026, 9, 20))
+        var mode by mutableStateOf(ViewMode.MONTH)
+        val clicks = mutableListOf<String>()
+        val locale = compose.activity.resources.configuration.locales[0]
+        lateinit var measurer: TextMeasurer
+        lateinit var titleStyle: TextStyle
+        content(dark, fontScale) {
+            measurer = rememberTextMeasurer()
+            titleStyle = MaterialTheme.typography.titleLarge
+            Scaffold(
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                topBar = {
+                    CalendarTopBar(
+                        selectedDate = date,
+                        viewMode = mode,
+                        onChooseMonthYear = { clicks += "picker" },
+                        onToday = { clicks += "Today" },
+                        onPrevious = { clicks += "Previous" },
+                        onNext = { clicks += "Next" },
+                        onViewModeChange = { mode = it },
+                        onSearch = { clicks += "Search events" },
+                        modifier = Modifier.testTag("calendar-header"),
+                    )
+                },
+            ) { padding ->
+                Box(Modifier.padding(padding).fillMaxSize().testTag("calendar-header-content")) {
+                    MonthView(
+                        month = YearMonth.from(date), events = emptyList(), tasks = emptyList(),
+                        calendarsById = emptyMap(), fallbackColor = MaterialTheme.colorScheme.primary,
+                        onDateClick = {}, modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        fun assertSingleRow() {
+            val fullDate = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
+            val header = compose.onNodeWithTag("calendar-header").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val picker = compose.onNode(
+                hasAnyAncestor(hasTestTag("calendar-header")) and hasContentDescription(fullDate),
+            ).assertIsDisplayed().assertHasClickAction()
+            val pickerBounds = picker.fetchSemanticsNode().boundsInRoot
+            val fullMonth = date.month.getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, locale)
+            val shortMonth = date.month.getDisplayName(java.time.format.TextStyle.SHORT_STANDALONE, locale)
+            val fullMonthFits = measurer.measure(fullMonth, titleStyle, softWrap = false).size.width <= pickerBounds.width
+            val displayedMonth = if (fullMonthFits) fullMonth else shortMonth
+            compose.onNodeWithText(displayedMonth, useUnmergedTree = true).assertIsDisplayed()
+            if (width == 480) assertTrue("Wide toolbar retains the full localized month", fullMonthFits)
+            assertEquals("All remaining width belongs to the date, not padding or hidden targets",
+                width - 8f - 5 * 48f, pickerBounds.width, 0.5f)
+            val texts = compose.onAllNodes(
+                hasAnyAncestor(hasTestTag("calendar-header")) and
+                    hasAnyAncestor(hasContentDescription(fullDate)) and
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+                useUnmergedTree = true,
+            )
+            texts.assertCountEquals(2)
+            texts.fetchSemanticsNodes().indices.forEach { index ->
+                val text = texts[index].assertIsDisplayed()
+                val layouts = mutableListOf<TextLayoutResult>()
+                text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                val layoutSummary = layouts.joinToString {
+                    "${it.layoutInput.text.text}: lines=${it.lineCount}, size=${it.size}, " +
+                        "constraints=${it.layoutInput.constraints}, overflow=${it.hasVisualOverflow}"
+                }
+                val textBounds = text.fetchSemanticsNode().boundsInRoot
+                assertTrue("Date text must not overflow at $width dp / font $fontScale / $locale / $mode " +
+                    "(picker=$pickerBounds, text=$textBounds, $layoutSummary)",
+                    layouts.isNotEmpty() && layouts.all { it.lineCount == 1 })
+                val bounds = text.fetchSemanticsNode().boundsInRoot
+                assertTrue("Date text stays inside its target",
+                    bounds.left >= pickerBounds.left && bounds.right <= pickerBounds.right &&
+                        bounds.top >= pickerBounds.top && bounds.bottom <= pickerBounds.bottom)
+            }
+            val targets = listOf(
+                compose.onNodeWithContentDescription("Today"), picker,
+                compose.onNodeWithContentDescription("Previous"),
+                compose.onNodeWithContentDescription("Next"),
+                compose.onNodeWithContentDescription("Calendar view: ${mode.name.lowercase()}"),
+                compose.onNodeWithContentDescription("Search events"),
+            )
+            var previousRight = header.left
+            targets.forEach { target ->
+                val bounds = target.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+                assertTrue("All controls and the picker keep 48dp targets", bounds.width >= 48f && bounds.height >= 48f)
+                assertTrue("Controls and date must not overlap", bounds.left >= previousRight)
+                assertEquals("Every target shares one vertical center", header.center.y, bounds.center.y, 0.5f)
+                assertTrue("Targets remain inside the header",
+                    bounds.right <= header.right && bounds.top >= header.top && bounds.bottom <= header.bottom)
+                previousRight = bounds.right
+            }
+            assertEquals("Only date typography or a 48dp target determines row height",
+                maxOf(48f, pickerBounds.height), header.height, 0.5f)
+            assertEquals("Content starts immediately below the single toolbar", header.bottom,
+                compose.onNodeWithTag("calendar-header-content").fetchSemanticsNode().boundsInRoot.top, 0.5f)
+        }
+        for (month in listOf(9, 10, 11, 12)) {
+            compose.runOnIdle { date = LocalDate.of(2026, month, 20) }
+            assertSingleRow()
+            val fullDate = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
+            compose.onNode(
+                hasAnyAncestor(hasTestTag("calendar-header")) and hasContentDescription(fullDate),
+            ).performClick()
+            for (description in listOf("Today", "Previous", "Next", "Search events")) {
+                compose.onNodeWithContentDescription(description).performClick()
+            }
+            compose.runOnIdle {
+                assertEquals(listOf("picker", "Today", "Previous", "Next", "Search events"), clicks)
+                clicks.clear()
+                assertEquals("Header callbacks do not mutate the supplied date", LocalDate.of(2026, month, 20), date)
+            }
+            screenshot("calendar-header-${locale.language}-$month-month", dark, width, height, fontScale)
+            for (nextMode in listOf(ViewMode.WEEK, ViewMode.DAY, ViewMode.MONTH)) {
+                compose.onNodeWithContentDescription("Calendar view: ${mode.name.lowercase()}").performClick()
+                compose.onNodeWithText(nextMode.name.lowercase().replaceFirstChar { it.uppercase() })
+                    .assertIsDisplayed().performClick()
+                compose.runOnIdle { assertEquals(nextMode, mode) }
+                assertSingleRow()
+                screenshot("calendar-header-${locale.language}-$month-${nextMode.name.lowercase()}", dark, width, height, fontScale)
+            }
+        }
     }
 
     @Test
@@ -137,7 +936,694 @@ class DesignRenderingTest {
     fun largeDarkTaskAndNavigationWithLargeText() = tasks(dark = true, width = 480, height = 900, fontScale = 1.3f)
 
     @Test
+    fun compactLightTaskRecurrenceFields() = taskRecurrenceFields(dark = false, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkTaskRecurrenceFields() = taskRecurrenceFields(dark = true, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightTaskRecurrenceFields() =
+        taskRecurrenceFields(dark = false, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkTaskRecurrenceFields() =
+        taskRecurrenceFields(dark = true, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    fun unsupportedTaskRecurrenceRuleIsPreserved() {
+        val originalRule = "FREQ=HOURLY;INTERVAL=2"
+        var currentRule by mutableStateOf<String?>(originalRule)
+        var callbacks = 0
+        content(false, 1f) {
+            TaskRecurrenceFields(
+                startDate = LocalDate.of(2026, 10, 20),
+                initialRule = currentRule,
+                onRuleChange = {
+                    callbacks++
+                    currentRule = it
+                },
+            )
+        }
+
+        compose.onNodeWithText(
+            "This recurrence format can’t be edited here. Turn repetition off to remove it.",
+        ).assertIsDisplayed()
+        compose.onNodeWithText("Weekly").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(originalRule, currentRule)
+            assertEquals(0, callbacks)
+        }
+    }
+
+    @Test
+    fun existingTaskRecurrenceRuleIsPreservedUntilEdited() {
+        val originalRule = "COUNT=7;BYDAY=TU,FR;INTERVAL=2;FREQ=WEEKLY"
+        var currentRule by mutableStateOf<String?>(originalRule)
+        var callbacks = 0
+        content(false, 1f) {
+            Column {
+                TaskRecurrenceFields(
+                    startDate = LocalDate.of(2026, 10, 20),
+                    initialRule = currentRule,
+                    onRuleChange = {
+                        callbacks++
+                        currentRule = it
+                    },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Weekly").assertIsDisplayed()
+        compose.onNodeWithText("After").assertIsSelected()
+        compose.onNodeWithText("Fri").assertIsSelected()
+        compose.runOnIdle {
+            assertEquals(originalRule, currentRule)
+            assertEquals(0, callbacks)
+        }
+        compose.onNodeWithText("Weekly").performClick()
+        compose.onNode(hasText("Daily") and hasClickAction()).performClick()
+        compose.onAllNodesWithText("Daily").onFirst().assertIsDisplayed()
+        compose.onNodeWithText("After").assertIsSelected()
+        compose.runOnIdle { assertEquals("FREQ=DAILY;INTERVAL=2;COUNT=7", currentRule) }
+    }
+
+    @Test
     fun compactLightCalendar() = calendar(dark = false, width = 360, height = 800)
+
+    @Test
+    fun compactLightEventDetails() = eventDetails(false, 360, 800, 1f, false)
+
+    @Test
+    fun compactLightEventDetailsLargeText() = eventDetails(false, 360, 800, 1.3f, true)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkEventDetails() = eventDetails(true, 360, 800, 1f, true)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkEventDetailsLargeText() = eventDetails(true, 360, 800, 1.3f, false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightEventDetails() = eventDetails(false, 480, 900, 1f, true)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightEventDetailsLargeText() = eventDetails(false, 480, 900, 1.3f, false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkEventDetails() = eventDetails(true, 480, 900, 1f, false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkEventDetailsLargeText() = eventDetails(true, 480, 900, 1.3f, true)
+
+    private fun detailEvent(allDay: Boolean = false) = Event(
+        id = "event", calendarId = "calendar-id-not-a-name", createdBy = "alex",
+        title = "Family weekend with a very long event title that needs room to wrap",
+        description = "Meet at the entrance. Bring lunch and comfortable shoes. ".repeat(8),
+        startAt = Instant.parse(if (allDay) "2026-10-20T00:00:00Z" else "2026-10-20T01:00:00Z"),
+        endAt = Instant.parse(if (allDay) "2026-10-23T00:00:00Z" else "2026-10-22T18:00:00Z"),
+        allDay = allDay, location = "Botanical garden, main entrance",
+        url = "https://example.invalid/weekend/meeting-information",
+        recurrenceRule = "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;COUNT=10",
+        reminderOffsets = listOf(0, 60, 1440), status = EventStatus.TENTATIVE,
+        version = 1, syncedAt = null, isDirty = true, canEdit = false,
+    )
+
+    private fun detailFile() = EventAttachmentDto(
+        "file", "event", "alex", "Weekend itinerary and meeting points.pdf", "application/pdf", 4096,
+        null, "2026-10-18T09:00:00Z",
+    )
+
+    private fun eventDetails(dark: Boolean, width: Int, height: Int, fontScale: Float, allDay: Boolean) {
+        val event = detailEvent(allDay)
+        var participation = 0
+        var eventRetries = 0
+        var reminders = 0
+        var openedLocation: String? = null
+        var openedLink: String? = null
+        var openedFile: String? = null
+        var response: Pair<String, String>? = null
+        var reaction: Pair<String?, String>? = null
+        var people: Pair<String?, String>? = null
+        val attendees = (1..7).map { index -> EventAttendeeDto("attendee-$index", "event", "person-$index",
+            if (index % 2 == 0) "accepted" else "pending", if (index == 1) "Alexandra with a longer family name" else "Participant $index", index == 1) }
+        val aggregates = listOf(ReactionsRepository.Aggregate("👍", 2, true, listOf("sam", "alex")))
+        val comment = EventComment("comment", "event", "sam", "See you at the entrance!",
+            Instant.parse("2026-10-18T09:00:00Z"), Instant.parse("2026-10-18T09:00:00Z"))
+        content(dark, fontScale) {
+            CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT.copy(
+                dateFormat = "iso", timeFormat = "h12", timezone = "America/Los_Angeles")) {
+                EventDetailContent(
+                    event = event, offline = true, onRetryEvent = { eventRetries++ },
+                    attachments = listOf(detailFile()), attachmentsLoading = false,
+                    comments = listOf(comment), calendarName = "Family calendar",
+                    currentUserId = "alex", attendees = attendees, manageablePeople = setOf("person-1"),
+                    onRespond = { personId, status -> response = personId to status },
+                    commentReactions = mapOf(comment.id to ReactionsRepository.State(aggregates = aggregates)),
+                    onToggleCommentReaction = { commentId, emoji -> reaction = commentId to emoji },
+                    onShowReactionPeople = { commentId, emoji -> people = commentId to emoji },
+                    onOpenCollaboration = { participation++ }, onOpenReminders = { reminders++ },
+                    onOpenLocation = { openedLocation = it }, onOpenLink = { openedLink = it },
+                    onOpenAttachment = { openedFile = it.id },
+                    eventActions = { Box(Modifier.testTag("event_reactions_test")) {
+                        ReactionsBar(aggregates, true, onToggle = { reaction = null to it }, onShowPeople = { people = null to it })
+                    } },
+                )
+            }
+        }
+        val title = compose.onNodeWithTag("event_detail_heading").assertIsDisplayed()
+        val titleLayouts = mutableListOf<TextLayoutResult>()
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(titleLayouts) }
+        assertTrue("Long title wraps without clipping", titleLayouts.isNotEmpty() && titleLayouts.all { it.lineCount > 1 && !it.hasVisualOverflow })
+        val start = compose.onNodeWithTag("event_schedule_start").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val end = compose.onNodeWithTag("event_schedule_end").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Start/end blocks must not overlap", start.right <= end.left)
+        assertTrue("Schedule stays inside the viewport", start.left >= 0 && end.right <= width)
+        compose.onNodeWithText(if (allDay) "2026-10-20" else "2026-10-19").assertIsDisplayed()
+        compose.onNodeWithText("2026-10-22").assertIsDisplayed()
+        if (allDay) {
+            compose.onNodeWithText("2026-10-23").assertDoesNotExist()
+            compose.onAllNodesWithText(compose.activity.getString(R.string.event_all_day)).assertCountEquals(1)
+        } else {
+            compose.onNodeWithText("6:00 PM").assertIsDisplayed()
+            compose.onNodeWithText("11:00 AM").assertIsDisplayed()
+            compose.onNodeWithText("America/Los_Angeles").assertIsDisplayed()
+        }
+        assertDetailTextFits(width)
+        // Capture the opening surface BEFORE scrolling into metadata/discussion.
+        screenshot("event-details-top", dark, width, height, fontScale)
+        detailNode(hasText(compose.activity.getString(R.string.event_offline))).assertIsDisplayed()
+        detailNode(hasText(compose.activity.getString(R.string.event_file_retry))).performClick()
+        compose.runOnIdle { assertEquals(1, eventRetries) }
+        detailNode(hasText(compose.activity.getString(R.string.event_read_only))).assertIsDisplayed()
+        detailNode(hasText(compose.activity.getString(R.string.event_pending))).assertIsDisplayed()
+        detailNode(hasText("Family calendar")).assertIsDisplayed()
+        compose.onNodeWithText(event.calendarId).assertDoesNotExist()
+        listOf("event_detail_reminders", "event_detail_participation").forEach { tag ->
+            val action = detailNode(hasTestTag(tag)).assertIsDisplayed().assertHasClickAction()
+            val bounds = action.fetchSemanticsNode().boundsInRoot
+            assertTrue("Metadata action needs a 48dp target", bounds.height >= 48f)
+            assertDetailTextFits(width)
+            action.performClick()
+        }
+        compose.runOnIdle { assertEquals(1, participation); assertEquals(1, reminders) }
+        screenshot("event-details-metadata", dark, width, height, fontScale)
+        detailNode(hasTestTag("attendee_person-1")).assertIsDisplayed()
+        assertDetailTextFits(width)
+        screenshot("event-details-attendees", dark, width, height, fontScale)
+        detailNode(hasTestTag("attendee_response_person-1")).performClick()
+        compose.onNode(hasText(compose.activity.getString(R.string.event_rsvp_accepted)) and hasClickAction()).performClick()
+        compose.runOnIdle { assertEquals("person-1" to "accepted", response) }
+        compose.onNodeWithTag("attendee_person-7").assertDoesNotExist()
+        detailNode(hasText(compose.activity.getString(R.string.event_attendees_all, 7))).performClick()
+        detailNode(hasTestTag("attendee_person-7")).assertIsDisplayed()
+        detailNode(hasText(compose.activity.getString(R.string.event_attendees_less))).performClick()
+        compose.onNodeWithTag("attendee_person-7").assertDoesNotExist()
+        detailNode(hasTestTag("event_detail_recurrence")).assertIsDisplayed()
+        compose.onNodeWithText(event.recurrenceRule!!, substring = true).assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_recurrence_weeks, 2), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.event_recurrence_occurrences, 10, 10), substring = true).assertIsDisplayed()
+        detailNode(hasTestTag("event_detail_location")).performClick()
+        detailNode(hasTestTag("event_detail_description")).assertIsDisplayed()
+        val descriptionLayouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("event_detail_description").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(descriptionLayouts) }
+        assertTrue("Entire description remains laid out, not ellipsized", descriptionLayouts.isNotEmpty() && descriptionLayouts.all { detailTextFits(it) })
+        detailNode(hasTestTag("event_detail_link")).performClick()
+        detailNode(hasText(detailFile().original_name)).assertHasClickAction().performClick()
+        compose.runOnIdle {
+            assertEquals(event.location, openedLocation)
+            assertEquals(event.url, openedLink)
+            assertEquals("file", openedFile)
+        }
+        detailNode(hasTestTag("event_reactions_test")).assertIsDisplayed()
+        detailNode(hasTestTag("reaction_chip_👍")).assertIsSelected().performClick()
+        compose.runOnIdle { assertEquals(null to "👍", reaction) }
+        detailNode(hasTestTag("reaction_people_👍")).performClick()
+        compose.runOnIdle { assertEquals(null to "👍", people) }
+        detailNode(hasText(compose.activity.getString(R.string.event_detail_section_comments))).assertIsDisplayed()
+        detailNode(hasText(comment.body)).assertIsDisplayed()
+        compose.onNodeWithTag("event_detail_list").performTouchInput { swipeUp() }
+        detailNode(hasTestTag("comment_comment_reaction_chip_👍")).assertIsSelected().performClick()
+        compose.runOnIdle { assertEquals("comment" to "👍", reaction) }
+        detailNode(hasTestTag("comment_comment_reaction_people_👍")).performClick()
+        compose.runOnIdle { assertEquals("comment" to "👍", people) }
+        assertDetailTextFits(width)
+        screenshot("event-details-discussion", dark, width, height, fontScale)
+    }
+
+    @Test
+    fun eventDetailsSettingsAreTitleOnlyBelowLinkAndRemainWithoutLink() {
+        val displayed = mutableStateOf(detailEvent().copy(title = "Dinner", description = null, location = null, recurrenceRule = null))
+        var reminders = 0
+        var privacy = 0
+        content(false, 1.3f) {
+            EventDetailContent(event = displayed.value, attachments = emptyList(), attachmentsLoading = false,
+                onOpenReminders = { reminders++ }, onOpenCollaboration = { privacy++ })
+        }
+        detailNode(hasTestTag("event_detail_participation"))
+        val link = compose.onNodeWithTag("event_detail_link").fetchSemanticsNode().boundsInRoot
+        val reminderNode = compose.onNodeWithTag("event_detail_reminders").assertHasClickAction()
+        val privacyNode = compose.onNodeWithTag("event_detail_participation").assertHasClickAction()
+        assertTrue("Settings follow link in reading order", link.bottom <= reminderNode.fetchSemanticsNode().boundsInRoot.top)
+        assertTrue("Privacy follows reminders", reminderNode.fetchSemanticsNode().boundsInRoot.bottom <= privacyNode.fetchSemanticsNode().boundsInRoot.top)
+        assertEquals(listOf(compose.activity.getString(R.string.event_detail_reminders_menu)), reminderNode.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
+        assertEquals(listOf(compose.activity.getString(R.string.event_privacy)), privacyNode.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
+        screenshot("event-details-settings", false, 360, 800, 1.3f)
+        reminderNode.performClick()
+        privacyNode.performClick()
+        compose.runOnIdle { displayed.value = displayed.value.copy(url = null) }
+        compose.onNodeWithTag("event_detail_link").assertDoesNotExist()
+        detailNode(hasTestTag("event_detail_reminders")).performClick()
+        detailNode(hasTestTag("event_detail_participation")).performClick()
+        compose.runOnIdle { assertEquals(2, reminders); assertEquals(2, privacy) }
+    }
+
+    @Test
+    fun eventDetailsAbsentOptionalContentDoesNotCreateEmptySections() {
+        content(false, 1f) {
+            EventDetailContent(event = detailEvent().copy(title = "Dinner", description = " ", location = null, url = ""),
+                attachments = emptyList(), attachmentsLoading = false)
+        }
+        compose.onNodeWithTag("event_detail_description").assertDoesNotExist()
+        compose.onNodeWithTag("event_detail_location").assertDoesNotExist()
+        compose.onNodeWithTag("event_detail_link").assertDoesNotExist()
+        detailNode(hasText(compose.activity.getString(R.string.event_detail_section_comments))).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_files)).assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_files_empty)).assertDoesNotExist()
+    }
+
+    @Test
+    fun eventDetailsRecurrenceUsesFriendlyDaysCountsAndDates() {
+        val displayed = mutableStateOf(detailEvent().copy(recurrenceRule = "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;COUNT=10"))
+        content(false, 1.3f) { Text(recurrenceSummary(displayed.value)) }
+        val res = compose.activity.resources
+        compose.onNodeWithText(res.getString(R.string.event_recurrence_weeks, 2), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(res.getQuantityString(R.plurals.event_recurrence_occurrences, 10, 10), substring = true).assertIsDisplayed()
+        val tuesday = java.time.DayOfWeek.TUESDAY.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
+        val thursday = java.time.DayOfWeek.THURSDAY.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
+        compose.onNodeWithText(res.getString(R.string.event_recurrence_join_days, tuesday, thursday), substring = true).assertIsDisplayed()
+        compose.runOnIdle { displayed.value = displayed.value.copy(recurrenceRule = "FREQ=MONTHLY;BYDAY=TU;BYSETPOS=1;COUNT=1") }
+        val monthlyFirstTuesday = listOf(
+            res.getString(R.string.event_recurrence_monthly),
+            res.getString(R.string.event_recurrence_ordinal_day, res.getString(R.string.event_recurrence_first), tuesday),
+            res.getQuantityString(R.plurals.event_recurrence_occurrences, 1, 1),
+        ).joinToString(" · ")
+        compose.onNodeWithText(monthlyFirstTuesday).assertIsDisplayed()
+        compose.runOnIdle { displayed.value = displayed.value.copy(recurrenceRule = "FREQ=DAILY;UNTIL=20261031T000000Z") }
+        val untilPrefix = res.getString(R.string.event_recurrence_until, "").trim()
+        compose.onNodeWithText(res.getString(R.string.event_recurrence_daily) + " · " + untilPrefix, substring = true).assertIsDisplayed()
+        compose.runOnIdle { displayed.value = displayed.value.copy(recurrenceRule = "FREQ=MONTHLY;BYDAY=1TU") }
+        compose.onNodeWithText(res.getString(R.string.event_recurrence_custom)).assertIsDisplayed()
+        compose.runOnIdle { displayed.value = displayed.value.copy(recurrenceRule = "FREQ=MONTHLY;BYMONTHDAY=1,15") }
+        compose.onNodeWithText(res.getString(R.string.event_recurrence_custom)).assertIsDisplayed()
+    }
+
+    private fun detailNode(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+        compose.onNodeWithTag("event_detail_list").performScrollToNode(matcher)
+        return compose.onNode(matcher).performScrollTo().assertIsDisplayed()
+    }
+
+    private fun detailTextFits(layout: TextLayoutResult): Boolean =
+        layout.lineCount <= layout.layoutInput.maxLines && (0 until layout.lineCount).all { line ->
+            !layout.isLineEllipsized(line) && layout.getLineRight(line) - layout.getLineLeft(line) <= layout.size.width + 1f &&
+                layout.getLineBottom(line) <= layout.size.height + 1f
+        }
+
+    private fun assertDetailTextFits(width: Int) {
+        val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+        compose.runOnIdle {
+            nodes.forEach { node ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                assertTrue("Visible detail text must not clip: ${layouts.map { it.layoutInput.text.text }}", layouts.all { detailTextFits(it) })
+                assertTrue("Text stays inside viewport", node.boundsInRoot.left >= 0f && node.boundsInRoot.right <= width.toFloat())
+            }
+        }
+    }
+
+    @Test
+    fun eventDetailsCommentReactionStatePersistsAndRetainsSnapshotOnFailure() {
+        val api = mockk<TimeLeafApi>(relaxed = true)
+        val dao = mockk<EventDao>(relaxed = true)
+        val comments = mockk<CommentsRepository>(relaxed = true)
+        val reactions = mockk<ReactionsRepository>(relaxed = true)
+        val cached = com.timeleaf.data.db.entity.EventEntity(
+            id = "event", calendarId = "family", createdBy = "alex", title = "Dinner", description = null,
+            startAt = Instant.parse("2026-10-20T12:00:00Z"), endAt = Instant.parse("2026-10-20T13:00:00Z"),
+            allDay = false, location = null, recurrenceRule = null, status = "confirmed", version = 1,
+            syncedAt = null, isDirty = false, createdAt = Instant.parse("2026-10-18T09:00:00Z"),
+            updatedAt = Instant.parse("2026-10-18T09:00:00Z"))
+        val user = mockk<UserDto>()
+        every { user.id } returns "alex"
+        every { dao.observeEvent("event") } returns MutableStateFlow(cached)
+        coEvery { dao.getEventById("event") } returns cached
+        every { comments.observe("event") } returns MutableStateFlow(CommentsRepository.State())
+        every { reactions.observe("event") } returns MutableStateFlow(ReactionsRepository.State())
+        coEvery { api.getEvent("event") } returns ApiResponse(null, null)
+        coEvery { api.getMe() } returns ApiResponse(user, null)
+        coEvery { api.getPeople() } returns ApiResponse(listOf(PersonDto("alex", "alex", "Alex", true)), null)
+        coEvery { api.getEventAttendees("event") } returns ApiResponse(emptyList(), null)
+        coEvery { api.getEventAttachments("event") } returns ApiResponse(emptyList(), null)
+        coEvery { api.getCalendarMembers("family") } returns ApiResponse(null, null)
+        coEvery { api.getCommentReactions("event", "comment") } returns ApiResponse(emptyList(), null)
+        coEvery { api.addCommentReaction("event", "comment", AddReactionRequest("👍")) } returns ApiResponse(
+            listOf(EventReactionAggregateDto("👍", 1, true, listOf("alex"))), null)
+        coEvery { api.removeCommentReaction("event", "comment", "👍") } throws java.io.IOException("Offline")
+        coEvery { api.getCommentReactionPeople("event", "comment", "👍", null) } returns ApiResponse(
+            ReactionPeoplePageDto(listOf(ReactionPersonDto("alex", "Alex")), null), null)
+        content(false, 1f) { Text("Reaction state") }
+        lateinit var viewModel: EventDetailViewModel
+        compose.runOnIdle { viewModel = EventDetailViewModel(SavedStateHandle(mapOf("eventId" to "event")), comments, reactions, dao, api) }
+        try {
+            compose.waitUntil { viewModel.event.value != null && viewModel.currentUserId.value == "alex" }
+            compose.runOnIdle { viewModel.loadCommentReactions("comment") }
+            compose.waitUntil { viewModel.commentReactions.value["comment"]?.loading == false }
+            compose.runOnIdle { viewModel.toggleCommentReaction("comment", "👍") }
+            compose.waitUntil { viewModel.commentReactions.value["comment"]?.aggregates?.singleOrNull()?.reactedByMe == true }
+            compose.runOnIdle { viewModel.toggleCommentReaction("comment", "👍") }
+            compose.waitUntil { viewModel.commentReactions.value["comment"]?.error != null }
+            compose.runOnIdle {
+                assertEquals(1, viewModel.commentReactions.value["comment"]?.aggregates?.single()?.count)
+                assertTrue(viewModel.commentReactions.value["comment"]?.aggregates?.single()?.reactedByMe == true)
+                viewModel.showReactionPeople("comment", "👍")
+            }
+            compose.waitUntil { viewModel.reactionPeople.value?.people?.size == 1 }
+            compose.runOnIdle {
+                assertEquals("Alex", viewModel.reactionPeople.value?.people?.single()?.display_name)
+                viewModel.dismissReactionPeople()
+                assertEquals(null, viewModel.reactionPeople.value)
+            }
+        } finally { compose.runOnIdle { viewModel.viewModelScope.cancel() } }
+    }
+
+    @Test
+    fun eventDetailsOfflineRefreshKeepsCacheAndClearsOnRetry() {
+        val api = mockk<TimeLeafApi>(relaxed = true)
+        val dao = mockk<EventDao>(relaxed = true)
+        val comments = mockk<CommentsRepository>(relaxed = true)
+        val reactions = mockk<ReactionsRepository>(relaxed = true)
+        val dto = EventDto(
+            id = "event", calendar_id = "family", created_by = "alex", title = "Cached weekend",
+            description = null, start_at = "2026-10-20T12:00:00Z", end_at = "2026-10-20T13:00:00Z",
+            all_day = false, location = null, url = null, label_color = null, recurrence_rule = null,
+            recurrence_until = null, reminder_offsets = emptyList(), status = "confirmed", version = 1,
+            created_at = "2026-10-18T09:00:00Z", updated_at = "2026-10-18T09:00:00Z", visibility = "full",
+        )
+        val cached = dto.toEntity()
+        every { dao.observeEvent("event") } returns MutableStateFlow(cached)
+        coEvery { dao.getEventById("event") } returns cached
+        every { comments.observe("event") } returns MutableStateFlow(CommentsRepository.State())
+        every { reactions.observe("event") } returns MutableStateFlow(ReactionsRepository.State())
+        coEvery { api.getEvent("event") } throws java.io.IOException("Offline")
+        coEvery { api.getMe() } returns ApiResponse(null, null)
+        coEvery { api.getEventAttachments("event") } returns ApiResponse(emptyList(), null)
+        coEvery { api.getCalendarMembers("family") } returns ApiResponse(null, null)
+        content(false, 1f) { Text(dto.title) }
+        lateinit var viewModel: EventDetailViewModel
+        compose.runOnIdle {
+            viewModel = EventDetailViewModel(SavedStateHandle(mapOf("eventId" to "event")), comments, reactions, dao, api)
+        }
+        try {
+            compose.waitUntil { viewModel.offline.value && viewModel.event.value != null }
+            compose.runOnIdle {
+                assertEquals("Cached weekend", viewModel.event.value?.title)
+                assertTrue(!viewModel.eventLoading.value)
+            }
+            coEvery { api.getEvent("event") } returns ApiResponse(dto, null)
+            compose.runOnIdle { viewModel.reload() }
+            compose.waitUntil { !viewModel.offline.value && !viewModel.eventLoading.value }
+            compose.runOnIdle { assertEquals("Cached weekend", viewModel.event.value?.title) }
+        } finally {
+            compose.runOnIdle { viewModel.viewModelScope.cancel() }
+        }
+    }
+
+    @Test
+    fun eventDetailsSingleDayAnd24HourPreferences() {
+        val displayed = mutableStateOf(detailEvent().copy(
+            title = "Weekend", description = null, startAt = Instant.parse("2026-10-20T14:30:00Z"),
+            endAt = Instant.parse("2026-10-20T16:00:00Z"), canEdit = true, isDirty = false,
+            recurrenceRule = "FREQ=DAILY;INTERVAL=3", recurrenceUntil = Instant.parse("2026-10-27T00:00:00Z"),
+        ))
+        val preferences = mutableStateOf(UserFormatPrefs.DEFAULT.copy(dateFormat = "eu_dot", timeFormat = "h24", timezone = "Asia/Tokyo"))
+        content(false, 1f) {
+            CompositionLocalProvider(LocalUserPreferences provides preferences.value) {
+                EventDetailContent(event = displayed.value, attachments = emptyList(), attachmentsLoading = false)
+            }
+        }
+        compose.onNodeWithText("20.10.2026").assertIsDisplayed()
+        compose.onNodeWithText("21.10.2026").assertIsDisplayed()
+        compose.onNodeWithText("23:30").assertIsDisplayed()
+        compose.onNodeWithText("01:00").assertIsDisplayed()
+        compose.onNodeWithText("Asia/Tokyo").assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_recurrence_until, "27.10.2026"), substring = true)
+            .performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            displayed.value = detailEvent(true).copy(title = "Weekend", description = null,
+                endAt = Instant.parse("2026-10-21T00:00:00Z"), canEdit = true, isDirty = false)
+            preferences.value = preferences.value.copy(dateFormat = "iso", timezone = "America/Los_Angeles")
+        }
+        compose.onNodeWithTag("event_detail_heading").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("2026-10-20").assertCountEquals(1)
+        compose.onNodeWithText("2026-10-19").assertDoesNotExist()
+        compose.onNodeWithText("2026-10-21").assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_read_only)).assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_calendar)).assertDoesNotExist()
+        compose.onNodeWithText(displayed.value.calendarId).assertDoesNotExist()
+        assertDetailTextFits(360)
+        screenshot("event-details-single-day", false, 360, 800, 1f)
+    }
+
+    @Test
+    fun eventDetailsLimitedVisibilityDoesNotExposePrivateFields() {
+        val displayed = mutableStateOf(detailEvent().copy(visibility = "busy"))
+        content(true, 1.3f) {
+            EventDetailContent(event = displayed.value, attachments = listOf(detailFile()), attachmentsLoading = false,
+                calendarName = "Private calendar", eventActions = { Text("Private reactions") })
+        }
+        listOf("busy", "title", "none").forEach { visibility ->
+            compose.runOnIdle { displayed.value = detailEvent().copy(visibility = visibility) }
+            compose.onNodeWithText(if (visibility == "title") detailEvent().title else compose.activity.getString(R.string.event_visibility_busy)).assertIsDisplayed()
+            if (visibility != "title") compose.onNodeWithText(detailEvent().title).assertDoesNotExist()
+            compose.onNodeWithText(compose.activity.getString(R.string.event_read_only)).assertIsDisplayed()
+            compose.onNodeWithText(compose.activity.getString(R.string.event_visibility_limited)).assertIsDisplayed()
+            compose.onNodeWithText(detailEvent().description!!).assertDoesNotExist()
+            compose.onNodeWithText(detailEvent().location!!).assertDoesNotExist()
+            compose.onNodeWithText(detailEvent().url!!).assertDoesNotExist()
+            compose.onNodeWithText("Private calendar").assertDoesNotExist()
+            compose.onNodeWithText("Private reactions").assertDoesNotExist()
+            compose.onNodeWithText(detailFile().original_name).assertDoesNotExist()
+            compose.onNodeWithTag("event_detail_participation").assertDoesNotExist()
+            compose.onNodeWithTag("event_detail_reminders").assertDoesNotExist()
+            compose.onNodeWithText(compose.activity.getString(R.string.event_detail_section_comments)).assertDoesNotExist()
+            assertDetailTextFits(360)
+        }
+        screenshot("event-details-limited", true, 360, 800, 1.3f)
+    }
+
+    @Test
+    fun eventDetailsLoadingRetryAndAttachmentErrorsRemainReachable() {
+        val displayed = mutableStateOf<Event?>(null)
+        val loading = mutableStateOf(true)
+        var retries = 0
+        content(false, 1f) {
+            EventDetailContent(event = displayed.value, eventLoading = loading.value,
+                onRetryEvent = { displayed.value = detailEvent().copy(title = "Weekend", description = null) },
+                attachments = emptyList(), attachmentsLoading = false, attachmentsError = true,
+                onRetryAttachments = { retries++ })
+        }
+        compose.onNodeWithText(compose.activity.getString(R.string.event_detail_loading)).assertIsDisplayed()
+        compose.runOnIdle { loading.value = false }
+        compose.onNodeWithText(compose.activity.getString(R.string.event_detail_not_found)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_file_retry)).performClick()
+        compose.onNodeWithText("Weekend").assertIsDisplayed()
+        detailNode(hasText(compose.activity.getString(R.string.event_files_error))).assertIsDisplayed()
+        detailNode(hasText(compose.activity.getString(R.string.event_file_retry))).performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
+    }
+
+    @Test
+    fun eventDetailsBusyAttachmentDisablesDirectOpen() {
+        var opens = 0
+        content(false, 1f) {
+            EventDetailContent(event = detailEvent().copy(title = "Weekend", description = null),
+                attachments = listOf(detailFile()), attachmentsLoading = false, busyAttachmentId = "file",
+                onOpenAttachment = { opens++ })
+        }
+        detailNode(hasText(detailFile().original_name)).assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle { assertEquals(0, opens) }
+    }
+
+    @Test
+    fun compactLightSpanningCalendars() = spanningCalendars(false, 360, 800)
+
+    @Test
+    fun compactLightSpanningCalendarsWithLargeText() = spanningCalendars(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkSpanningCalendarsWithLargeText() = spanningCalendars(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightSpanningCalendarsWithNormalText() = spanningCalendars(false, 480, 900)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkSpanningCalendarsWithNormalText() = spanningCalendars(true, 480, 900)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkSpanningCalendars() = spanningCalendars(true, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightSpanningCalendars() = spanningCalendars(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkSpanningCalendars() = spanningCalendars(true, 480, 900, 1.3f)
+
+    @Test
+    fun spanningWeekOverflowOpensHiddenEvents() {
+        val day = LocalDate.of(2026, 10, 19)
+        val zone = ZoneId.systemDefault()
+        val events = (1..4).map { index ->
+            Event("holiday-$index", "family", "alex", "Holiday $index", null,
+                day.atTime(18, 0).atZone(zone).toInstant(), day.plusDays(3).atTime(10, 0).atZone(zone).toInstant(),
+                false, null, recurrenceRule = null, status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false)
+        }
+        var clicked: Event? = null
+        content(false, 1f) {
+            WeekView(day, { events }, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                {}, { clicked = it }, {}, { _, _ -> })
+        }
+        compose.onNodeWithText("Holiday 4", useUnmergedTree = true).assertDoesNotExist()
+        compose.onAllNodesWithText("+1 more").onFirst().performClick()
+        compose.onNodeWithText("Holiday 4", useUnmergedTree = true).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("holiday-4", clicked?.id) }
+    }
+
+    private fun spanningCalendars(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
+        val firstDay = LocalDate.of(2026, 10, 16)
+        val zone = ZoneId.systemDefault()
+        val trip = Event("trip", "family", "alex", "Family trip", null,
+            firstDay.atTime(18, 0).atZone(zone).toInstant(), firstDay.plusDays(5).atTime(10, 0).atZone(zone).toInstant(),
+            false, null, recurrenceRule = null, status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false)
+        val events = listOf(trip, trip.copy(id = "second", title = "Overlapping holiday with a long title", pinned = true,
+            startAt = firstDay.plusDays(1).atStartOfDay(zone).toInstant()),
+            trip.copy(id = "single", title = "Coffee", startAt = firstDay.atTime(12, 0).atZone(zone).toInstant(),
+                endAt = firstDay.atTime(13, 0).atZone(zone).toInstant()))
+        var week by mutableStateOf(false)
+        var selected: LocalDate? = null
+        var clicked: Event? = null
+        content(dark, fontScale) {
+            Column {
+                TextButton(onClick = { week = !week }) { Text(if (week) "Month" else "Week") }
+                Box(modifier = Modifier.weight(1f)) {
+                    if (week) WeekView(firstDay, { events }, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                        {}, { clicked = it }, {}, { _, _ -> })
+                    else MonthView(YearMonth.from(firstDay), events, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                        onDateClick = { selected = it })
+                }
+            }
+        }
+        val monthBars = compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true)
+        monthBars.assertCountEquals(2)
+        fun assertCenteredTitle() {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(layouts) }
+            val layout = layouts.single()
+            assertEquals(TextAlign.Center, layout.layoutInput.style.textAlign)
+            assertEquals("Title glyphs must be centered within their text box", layout.size.width / 2f,
+                (layout.getLineLeft(0) + layout.getLineRight(0)) / 2f, 1f)
+            assertEquals(1, layout.lineCount)
+            val longLayouts = mutableListOf<TextLayoutResult>()
+            compose.onAllNodesWithText("Overlapping holiday with a long title", substring = true, useUnmergedTree = true).onFirst()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(longLayouts) }
+            val longLayout = longLayouts.single()
+            assertEquals("Long spanning titles must clip without ellipsis", androidx.compose.ui.text.style.TextOverflow.Clip,
+                longLayout.layoutInput.overflow)
+            assertEquals(false, longLayout.layoutInput.softWrap)
+            assertEquals(1, longLayout.lineCount)
+        }
+        assertCenteredTitle()
+        for (date in listOf(firstDay, firstDay.minusDays(2))) {
+            val cell = compose.onNodeWithContentDescription(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
+                .fetchSemanticsNode().boundsInRoot
+            val number = compose.onNodeWithText(date.dayOfMonth.toString(), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue("Date numbers stay near the start regardless of events", number.center.x - cell.left < cell.width * 0.4f)
+        }
+        val clickableBars = compose.onAllNodesWithContentDescription("Family trip", substring = true)
+        val bounds = clickableBars.fetchSemanticsNodes().first().boundsInRoot
+        assertTrue("A multi-day bar must be wider than one date cell", bounds.width > width / 7f * 2)
+        clickableBars.onFirst().performClick()
+        compose.runOnIdle { assertEquals(firstDay.plusDays(1), selected) }
+        screenshot("month-spanning", dark, width, height, fontScale)
+        compose.onNodeWithText("Week", useUnmergedTree = true).performClick()
+        assertCenteredTitle()
+        compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()
+            .assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(trip, clicked) }
+        screenshot("week-spanning", dark, width, height, fontScale)
+    }
+
+    @Test
+    fun compactLightCalendarTaskFilter() = calendarTaskFilter(false, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkCalendarTaskFilter() = calendarTaskFilter(true, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightCalendarTaskFilter() = calendarTaskFilter(false, 480, 900)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkCalendarTaskFilter() = calendarTaskFilter(true, 480, 900)
+
+    @Test
+    fun calendarSelectionPanelRestoresCollapsedState() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            TimeLeafTheme {
+                CalendarSelectionPanel { Text("Panel selections") }
+            }
+        }
+        val show = compose.activity.getString(R.string.calendar_filters_show)
+        val hide = compose.activity.getString(R.string.calendar_filters_hide)
+        compose.onNodeWithContentDescription(hide).performClick()
+        compose.onNodeWithText("Panel selections").assertDoesNotExist()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithContentDescription(show).assertIsDisplayed().performClick()
+        compose.onNodeWithText("Panel selections").assertIsDisplayed()
+    }
+
+    @Test
+    fun compactLightWidgetContentPicker() = widgetContentPicker(false, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkWidgetContentPicker() = widgetContentPicker(true, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightWidgetContentPicker() = widgetContentPicker(false, 480, 900)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkWidgetContentPicker() = widgetContentPicker(true, 480, 900)
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
@@ -150,6 +1636,253 @@ class DesignRenderingTest {
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
     fun largeDarkCalendarWithLargeText() = calendar(dark = true, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    fun calendarViewMenuSelectsAndDismisses() {
+        content(dark = false, fontScale = 1f) {
+            var mode by remember { mutableStateOf(ViewMode.MONTH) }
+            CalendarViewMenu(mode, onViewModeChange = { mode = it })
+        }
+        compose.onNodeWithText("Month").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Calendar view: month").performClick()
+        compose.onNodeWithText("Month").assertIsSelected()
+        compose.onNodeWithText("Week").performClick()
+        compose.onNodeWithText("Week").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Calendar view: week").performClick()
+        compose.onNodeWithText("Week").assertIsSelected()
+        compose.onNodeWithText("Day").performClick()
+        compose.onNodeWithContentDescription("Calendar view: day").performClick()
+        compose.onNodeWithText("Day").assertIsSelected()
+        compose.onNodeWithText("Month").performClick()
+        compose.onNodeWithContentDescription("Calendar view: month").assertIsDisplayed()
+        compose.onNodeWithText("Month").assertDoesNotExist()
+    }
+
+    @Test
+    fun fiveWeekCalendarUsesTallerCells() = crowdedMonth(YearMonth.of(2026, 10), visibleEvents = 8)
+
+    @Test
+    fun sixWeekCalendarFitsWithoutScrolling() = crowdedMonth(YearMonth.of(2026, 3), visibleEvents = 6)
+
+    @Test
+    fun sixWeekCalendarReservesOverflowWithLargeText() =
+        crowdedMonth(YearMonth.of(2026, 3), visibleEvents = 4, fontScale = 1.3f)
+
+    @Test
+    fun denseNovember360Light() = denseNovember(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun denseNovember360Dark() = denseNovember(true, 360, 800, 1f)
+
+    @Test
+    fun denseNovember360LightLargeText() = denseNovember(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun denseNovember360DarkLargeText() = denseNovember(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun denseNovember480Light() = denseNovember(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun denseNovember480Dark() = denseNovember(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun denseNovember480LightLargeText() = denseNovember(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun denseNovember480DarkLargeText() = denseNovember(true, 480, 900, 1.3f)
+
+    private fun denseNovember(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val firstDay = LocalDate.of(2026, 10, 29)
+        val zone = ZoneId.systemDefault()
+        val trip = Event("trip", "family", "alex", "A long calendar event title", null,
+            firstDay.atStartOfDay(zone).toInstant(), firstDay.plusDays(11).atStartOfDay(zone).toInstant(),
+            false, null, recurrenceRule = null, status = EventStatus.CONFIRMED,
+            version = 1, syncedAt = null, isDirty = false)
+        val events = (1..4).map { trip.copy(id = "trip-$it", title = "Long calendar event $it") }
+        var selected: LocalDate? = null
+        content(dark, fontScale) {
+            Column {
+                Box(Modifier.height(540.dp)) {
+                    MonthView(YearMonth.of(2026, 11), events, emptyList(), emptyMap(),
+                        MaterialTheme.colorScheme.primary, onDateClick = { selected = it })
+                }
+            }
+        }
+        screenshot("month-dense-november", dark, width, height, fontScale)
+        val visible = if (fontScale == 1f) 4 else 2
+        for (index in 1..visible) {
+            val bars = compose.onAllNodesWithContentDescription("Long calendar event $index,", substring = true)
+            bars.assertCountEquals(2)
+            bars.fetchSemanticsNodes().forEachIndexed { week, bar ->
+                val date = firstDay.plusDays(if (week == 0) 0 else 4)
+                val cell = compose.onNodeWithContentDescription(
+                    date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
+                ).fetchSemanticsNode().boundsInRoot
+                assertTrue("Event bars must stay within their week row", bar.boundsInRoot.bottom <= cell.bottom)
+            }
+        }
+        if (fontScale > 1f) {
+            compose.onAllNodesWithText("+2 more", useUnmergedTree = true).onFirst().assertIsDisplayed()
+        } else {
+            compose.onAllNodesWithText("+2 more", useUnmergedTree = true).assertCountEquals(0)
+        }
+        compose.onAllNodesWithContentDescription("Long calendar event 1,", substring = true).onFirst().performClick()
+        compose.runOnIdle { assertEquals(firstDay.plusDays(2), selected) }
+    }
+
+    @Test
+    fun densityMonth360Light() = densityMonth(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun densityMonth360Dark() = densityMonth(true, 360, 800, 1f)
+
+    @Test
+    fun densityMonth360LightLargeFont() = densityMonth(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun densityMonth360DarkLargeFont() = densityMonth(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun densityMonth480Light() = densityMonth(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun densityMonth480Dark() = densityMonth(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun densityMonth480LightLargeFont() = densityMonth(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun densityMonth480DarkLargeFont() = densityMonth(true, 480, 900, 1.3f)
+
+    private fun densityMonth(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val day = LocalDate.of(2026, 10, 18)
+        val start = day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        val event = Event("density", "family", "alex", "Density item 1 with a long title", null,
+            start, start.plusSeconds(3600), false, null, recurrenceRule = null,
+            status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false)
+        val events = (1..12).map { event.copy(id = "density-$it", title = "Density item $it with a long title") } +
+            (1..2).map { event.copy(id = "trip-$it", title = "Density trip $it", startAt = start.minusSeconds(86400),
+                endAt = start.plusSeconds(2 * 86400), allDay = true) }
+        var density by mutableStateOf(MonthDensity.STANDARD)
+        var selected: LocalDate? = null
+        content(dark, fontScale) {
+            CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT.copy(monthDensity = density)) {
+                Column {
+                    TextButton(onClick = { density = MonthDensity.COMPACT }) { Text("Compact density") }
+                    Box(Modifier.weight(1f)) {
+                        MonthView(YearMonth.from(day), events, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                            onDateClick = { selected = it })
+                    }
+                }
+            }
+        }
+        fun verifyAndCapture(): Int {
+            val visible = compose.onAllNodesWithText("Density item ", substring = true, useUnmergedTree = true)
+                .fetchSemanticsNodes().size
+            assertTrue(visible in 1..11)
+            val overflow = compose.onNodeWithText("+${12 - visible} more", useUnmergedTree = true)
+            overflow.assertIsDisplayed()
+            val cell = compose.onNodeWithContentDescription(day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
+            assertTrue(overflow.fetchSemanticsNode().boundsInRoot.bottom <= cell.fetchSemanticsNode().boundsInRoot.bottom)
+            overflow.performClick()
+            compose.runOnIdle { assertEquals(day, selected) }
+            for (title in listOf("Density item ", "Density trip ")) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onAllNodesWithText(title, substring = true, useUnmergedTree = true).onFirst()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                assertEquals(1, layouts.single().lineCount)
+                assertTrue("Text must fit vertically", layouts.single().getLineBottom(0) <= layouts.single().size.height + 1f)
+            }
+            screenshot("month-density-${density.name.lowercase()}", dark, width, height, fontScale)
+            return visible
+        }
+        val standardCount = verifyAndCapture()
+        compose.onNodeWithText("Compact density").performClick()
+        assertTrue("Compact must not fit fewer events", verifyAndCapture() >= standardCount)
+    }
+
+    @Test
+    fun settingsDensitySelectionPersistsAndUpdatesReactively() {
+        val repository = UserPreferencesRepository(compose.activity.applicationContext)
+        runBlocking { repository.setMonthDensity(MonthDensity.STANDARD) }
+        every { SessionStore.displayName(any()) } returns "Alex"
+        every { SessionStore.email(any()) } returns "alex@example.invalid"
+        try {
+            content(false, 1f) {
+                val preferences by repository.prefsFlow.collectAsState(UserFormatPrefs.DEFAULT)
+                CompositionLocalProvider(LocalUserPreferences provides preferences) {
+                    SettingsScreen(rememberNavController(), ThemeMode.SYSTEM, {})
+                }
+            }
+            compose.onNodeWithText("Month event density").performScrollTo().performClick()
+            compose.onNodeWithText("Standard").assertIsSelected()
+            compose.onNodeWithText("Compact").performClick()
+            compose.waitUntil(5_000) {
+                runBlocking { repository.prefsFlow.first().monthDensity == MonthDensity.COMPACT }
+            }
+            compose.onNodeWithText("Compact · App and all month widgets").assertIsDisplayed()
+            compose.onNodeWithText("Month event density").performClick()
+            compose.onNodeWithText("Compact").assertIsSelected()
+            compose.onNodeWithText("Standard").performClick()
+            compose.waitUntil(5_000) {
+                runBlocking { repository.prefsFlow.first().monthDensity == MonthDensity.STANDARD }
+            }
+        } finally {
+            runBlocking { repository.setMonthDensity(MonthDensity.STANDARD) }
+        }
+    }
+
+    private fun crowdedMonth(month: YearMonth, visibleEvents: Int, fontScale: Float = 1f) {
+        val day = month.atDay(18)
+        val start = day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        var selected: LocalDate? = null
+        content(dark = false, fontScale = fontScale) {
+            Box(Modifier.height(780.dp)) {
+                MonthView(
+                    month = month,
+                    events = (1..12).map { index ->
+                        Event(
+                            id = "event-$index", calendarId = "family", createdBy = "alex", title = "Event $index",
+                            description = null, startAt = start.plusSeconds(index.toLong()), endAt = start.plusSeconds(3600),
+                            allDay = false, location = null, recurrenceRule = null,
+                            status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false,
+                        )
+                    },
+                    tasks = emptyList(),
+                    calendarsById = emptyMap(),
+                    fallbackColor = MaterialTheme.colorScheme.primary,
+                    onDateClick = { selected = it },
+                )
+            }
+        }
+        val first = month.atDay(1).let { it.minusDays((it.dayOfWeek.value - 1).toLong()) }
+        val last = month.atEndOfMonth().let { it.plusDays((7 - it.dayOfWeek.value).toLong()) }
+        listOf(first, last).forEach { date ->
+            compose.onNodeWithContentDescription(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
+                .assertIsDisplayed()
+        }
+        compose.onNodeWithText("Event $visibleEvents", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Event ${visibleEvents + 1}", useUnmergedTree = true).assertDoesNotExist()
+        val cell = compose.onNodeWithContentDescription(day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
+        val overflow = compose.onNodeWithText("+${12 - visibleEvents} more", useUnmergedTree = true)
+        overflow.assertIsDisplayed()
+        assertTrue("Overflow must remain inside its date cell", overflow.fetchSemanticsNode().boundsInRoot.bottom <= cell.fetchSemanticsNode().boundsInRoot.bottom)
+        overflow.performClick()
+        compose.runOnIdle { assertEquals(day, selected) }
+    }
 
     @Test
     fun tabSwitchingRestoresNestedSettingsAndKeepsBackStackBounded() {
@@ -184,6 +1917,128 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(Screen.Calendar.route, navigation.currentDestination?.route) }
     }
 
+    @Test
+    fun compactLightTaskDueDateFilters() = taskDueDateFilters(dark = false, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkTaskDueDateFilters() = taskDueDateFilters(dark = true, width = 360, height = 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightTaskDueDateFilters() = taskDueDateFilters(dark = false, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkTaskDueDateFilters() = taskDueDateFilters(dark = true, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    fun compactLightMemoDiscussion() = memoDiscussion(dark = false, width = 360, height = 800, fontScale = 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkMemoDiscussion() = memoDiscussion(dark = true, width = 360, height = 800, fontScale = 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightMemoDiscussion() = memoDiscussion(dark = false, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkMemoDiscussion() = memoDiscussion(dark = true, width = 480, height = 900, fontScale = 1.3f)
+
+    @Test
+    fun memoCardShowsCompactDiscussionAction() {
+        var opened = false
+        content(dark = false, fontScale = 1f) {
+            MemoCard(
+                memo = sampleMemo(),
+                isOwn = true,
+                onEdit = {},
+                onDelete = {},
+                onDiscussion = { opened = true },
+            )
+        }
+        compose.onNodeWithText("2 comments").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue("Discussion action opens the memo thread", opened) }
+    }
+
+    @Test
+    fun memoComposerKeepsEnteredTextVisibleAndSubmits() {
+        var text by mutableStateOf("")
+        var submitted: String? = null
+        content(dark = true, fontScale = 1f) {
+            Scaffold(
+                bottomBar = {
+                    MemoComposer(
+                        text = text,
+                        onTextChange = { text = it },
+                        enabled = true,
+                        isSending = false,
+                        onAdd = { submitted = text },
+                        focusRequester = FocusRequester(),
+                    )
+                },
+            ) {}
+        }
+
+        compose.onNodeWithText("Add a memo…").performTextInput("Keep this note")
+        compose.onNodeWithText("Keep this note").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Add memo").performClick()
+        compose.runOnIdle { assertEquals("Keep this note", submitted) }
+    }
+
+    private fun memoDiscussion(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        var selectedReaction: String? = null
+        var postedComment: String? = null
+        val memo = sampleMemo()
+        content(dark = dark, fontScale = fontScale) {
+            MemoDiscussionSheet(
+                memo = memo,
+                state = MemoDiscussionState(
+                    memoId = memo.id,
+                    comments = listOf(
+                        MemoComment(
+                            id = "comment-1",
+                            memoId = memo.id,
+                            authorId = "alex",
+                            authorName = "Alex",
+                            body = "Helpful context for everyone.",
+                            createdAt = Instant.parse("2026-10-18T10:00:00Z"),
+                            updatedAt = Instant.parse("2026-10-18T10:00:00Z"),
+                        ),
+                    ),
+                    reactions = listOf(MemoReaction("👍", 2, reactedByMe = false)),
+                ),
+                onDismiss = {},
+                onAddComment = { body, onAdded -> postedComment = body; onAdded() },
+                onToggleReaction = { selectedReaction = it },
+                onRetry = {},
+            )
+        }
+
+        compose.onNodeWithText("Discussion").assertIsDisplayed()
+        compose.onNodeWithText("Helpful context for everyone.").assertIsDisplayed()
+        compose.onNodeWithText("👍 2").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Add a comment…").performTextInput("Thanks for the update")
+        compose.onNodeWithContentDescription("Post comment").performClick()
+        compose.runOnIdle {
+            assertEquals("👍", selectedReaction)
+            assertEquals("Thanks for the update", postedComment)
+        }
+    }
+
+    private fun sampleMemo() = Memo(
+        id = "memo-1",
+        calendarId = "family",
+        authorId = "alex",
+        authorName = "Alex",
+        body = "Remember to bring the printed calendar to dinner this weekend.",
+        createdAt = Instant.parse("2026-10-18T09:00:00Z"),
+        updatedAt = Instant.parse("2026-10-18T09:00:00Z"),
+        commentsCount = 2,
+    )
+
     private fun content(dark: Boolean, fontScale: Float, body: @Composable () -> Unit) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
@@ -196,24 +2051,54 @@ class DesignRenderingTest {
         }
     }
 
+    private fun taskDueDateFilters(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
+        content(dark = dark, fontScale = fontScale) {
+            var dueDateFilter by remember { mutableStateOf(TaskDueDateFilter.ALL) }
+            TaskFilterRows(
+                filter = setOf(TaskStatus.OPEN),
+                dueDateFilter = dueDateFilter,
+                onStatusToggle = {},
+                onDueDateFilterChange = { dueDateFilter = it },
+            )
+        }
+
+        compose.onNodeWithText("To Do").assertIsSelected()
+        compose.onNodeWithText("All due dates").assertIsSelected()
+        screenshot("task-due-date-filters", dark, width, height, fontScale)
+        listOf("Today", "Next 7 days", "Overdue", "No due date").forEach { label ->
+            compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithText("Today").performScrollTo().performClick()
+        compose.onNodeWithText("Today").assertIsSelected()
+        compose.onNodeWithText("No due date").performScrollTo().performClick()
+        compose.onNodeWithText("No due date").assertIsSelected()
+    }
+
     private fun login(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
         content(dark, fontScale) {
             LoginScreen(rememberNavController())
         }
-        compose.onNodeWithText("Benutzername oder E-Mail").assertIsDisplayed()
-        compose.onNodeWithText("Passwort").assertIsDisplayed()
-        compose.onNodeWithText("Konto erstellen").performScrollTo()
+        val usernameLabel = compose.activity.getString(R.string.login_username)
+        val passwordLabel = compose.activity.getString(R.string.login_password)
+        val createAccount = compose.activity.getString(R.string.login_create_account)
+        val showPassword = compose.activity.getString(R.string.login_show_password)
+        val hidePassword = compose.activity.getString(R.string.login_hide_password)
+        val signIn = compose.activity.getString(R.string.login_title)
+        val missingCredentials = compose.activity.getString(R.string.login_missing_credentials)
+        compose.onNodeWithText(usernameLabel).assertIsDisplayed()
+        compose.onNodeWithText(passwordLabel).assertIsDisplayed()
+        compose.onNodeWithText(createAccount).performScrollTo()
             .assertIsDisplayed().assertHasClickAction()
-        compose.onNodeWithContentDescription("Passwort anzeigen")
+        compose.onNodeWithContentDescription(showPassword)
             .performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Passwort verbergen")
+        compose.onNodeWithContentDescription(hidePassword)
             .assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Passwort anzeigen").assertIsDisplayed()
+        compose.onNodeWithContentDescription(showPassword).assertIsDisplayed()
         screenshot("login", dark, width, height, fontScale)
 
-        compose.onNode(hasText("Anmelden") and hasClickAction())
+        compose.onNode(hasText(signIn) and hasClickAction())
             .performScrollTo().assertIsEnabled().performClick()
-        compose.onNodeWithText("Bitte Benutzername oder E-Mail und Passwort eingeben.")
+        compose.onNodeWithText(missingCredentials)
             .performScrollTo().assertIsDisplayed()
         screenshot("login-validation", dark, width, height, fontScale)
     }
@@ -260,6 +2145,191 @@ class DesignRenderingTest {
         checkbox.performClick().assertIsOff()
     }
 
+    private fun taskRecurrenceFields(
+        dark: Boolean,
+        width: Int,
+        height: Int,
+        fontScale: Float = 1f,
+    ) {
+        var currentRule by mutableStateOf<String?>(null)
+        content(dark, fontScale) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            ) {
+                TaskRecurrenceFields(
+                    startDate = LocalDate.of(2026, 10, 20),
+                    initialRule = currentRule,
+                    onRuleChange = { currentRule = it },
+                )
+            }
+        }
+
+        compose.runOnIdle { assertEquals("FREQ=WEEKLY;BYDAY=TU", currentRule) }
+        compose.onNodeWithText(
+            "This recurrence format can’t be edited here. Turn repetition off to remove it.",
+        ).assertDoesNotExist()
+        compose.onNodeWithText("Weekly").assertIsDisplayed().performClick()
+        compose.onNode(hasText("Daily") and hasClickAction()).performClick()
+        compose.onAllNodesWithText("Daily").onFirst().assertIsDisplayed()
+        compose.runOnIdle { assertEquals("FREQ=DAILY", currentRule) }
+
+        compose.onNode(hasText("Daily") and hasClickAction()).performClick()
+        compose.onNodeWithText("Weekly").performClick()
+        compose.onNodeWithText("Fri").performClick()
+        compose.runOnIdle { assertEquals("FREQ=WEEKLY;BYDAY=TU,FR", currentRule) }
+
+        compose.onNodeWithText("After").performClick()
+        compose.onNodeWithText("Occurrences").assertIsDisplayed()
+        screenshot("task-recurrence-fields", dark, width, height, fontScale)
+    }
+
+    private fun widgetContentPicker(dark: Boolean, width: Int, height: Int) {
+        content(dark, 1f) {
+            var selected by remember { mutableStateOf(MonthWidgetContent.EVENTS) }
+            var fontScale by remember { mutableStateOf(1f) }
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                Column(Modifier.fillMaxSize().padding(24.dp)) {
+                    Text("Monatswidget", style = MaterialTheme.typography.headlineSmall)
+                    MonthWidgetContentPicker(selected) { selected = it }
+                    TextButton(onClick = { fontScale = 1.3f }) { Text("Larger text") }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = {}, modifier = Modifier.fillMaxWidth()) { Text("Übernehmen") }
+                }
+            }
+        }
+        val tasks = compose.onNodeWithText(compose.activity.getString(R.string.calendar_show_tasks))
+        tasks.assertIsOff().assertIsDisplayed().performClick().assertIsOn()
+        screenshot("widget-content-picker", dark, width, height, 1f)
+        compose.onNodeWithText("Larger text").performClick()
+        tasks.assertIsDisplayed().assertIsOn().performClick().assertIsOff()
+        screenshot("widget-content-picker", dark, width, height, 1.3f)
+    }
+
+    private fun calendarTaskFilter(dark: Boolean, width: Int, height: Int) {
+        val context = compose.activity
+        var hasCalendars by mutableStateOf(true)
+        context.getSharedPreferences("timeleaf_calendar_filter", 0).edit().clear().commit()
+        assertTrue(CalendarFilterPrefs.getShowTasks(context))
+        content(dark, 1f) {
+            var showTasks by remember { mutableStateOf(CalendarFilterPrefs.getShowTasks(context)) }
+            var selectedPerson by remember { mutableStateOf(false) }
+            var hiddenCalendars by remember { mutableStateOf(emptySet<String>()) }
+            var fontScale by remember { mutableStateOf(1f) }
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                Column(Modifier.fillMaxSize()) {
+                    CalendarSelectionPanel(
+                        collapsedSummary = context.getString(
+                            R.string.calendar_filters_summary,
+                            if (selectedPerson) 1 else 0,
+                            hiddenCalendars.size,
+                            context.getString(if (showTasks) R.string.calendar_filter_enabled else R.string.calendar_filter_disabled),
+                        ),
+                    ) {
+                        FilterChip(
+                            selected = selectedPerson, onClick = { selectedPerson = !selectedPerson },
+                            label = { Text("People: Alex with a long display name") },
+                        )
+                        CalendarFilterRow(
+                            if (hasCalendars) listOf(CalendarEntity("family", "alex", "Family", "#276749", null, false,
+                                null, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)) else emptyList(),
+                            hiddenCalendars, MaterialTheme.colorScheme.primary,
+                            showTasks, { showTasks = it; CalendarFilterPrefs.setShowTasks(context, it) },
+                            { id -> hiddenCalendars = if (id in hiddenCalendars) hiddenCalendars - id else hiddenCalendars + id },
+                        )
+                    }
+                    MonthView(
+                        month = YearMonth.of(2026, 10), events = emptyList(),
+                        tasks = if (showTasks) listOf(sampleTask()) else emptyList(),
+                        calendarsById = emptyMap(), fallbackColor = MaterialTheme.colorScheme.primary,
+                        onDateClick = {}, modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { fontScale = if (fontScale == 1f) 1.3f else 1f }) { Text("Larger text") }
+                }
+            }
+        }
+        val filter = compose.onNodeWithContentDescription(context.getString(R.string.calendar_show_tasks))
+        val calendar = compose.onNodeWithText("Family")
+        val person = compose.onNodeWithText("People: Alex with a long display name")
+        fun assertCompactRow(withCalendar: Boolean = true) {
+            compose.onAllNodesWithText(context.getString(R.string.calendar_filters_tasks)).assertCountEquals(1)
+            val taskBounds = filter.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+            assertTrue("Task chip keeps a 48dp semantic target", taskBounds.width >= 48f && taskBounds.height >= 48f)
+            assertTrue("Task target stays within the viewport", taskBounds.left >= 0f && taskBounds.right <= width)
+            assertTrue("People and task targets do not overlap", person.fetchSemanticsNode().boundsInRoot.bottom <= taskBounds.top)
+            if (withCalendar) {
+                val calendarBounds = calendar.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+                assertTrue("Calendar chip keeps a 48dp semantic target", calendarBounds.width >= 48f && calendarBounds.height >= 48f)
+                assertEquals("Task and first calendar align in one row", taskBounds.center.y, calendarBounds.center.y, 0.5f)
+                assertTrue("Task comes first without overlapping the calendar target", taskBounds.right <= calendarBounds.left)
+                assertTrue("First calendar stays within the viewport", calendarBounds.right <= width)
+            }
+            val labels = if (withCalendar) listOf(context.getString(R.string.calendar_filters_tasks), "Family")
+                else listOf(context.getString(R.string.calendar_filters_tasks))
+            labels.forEach { label ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                val labelNode = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+                labelNode
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                assertTrue("Filter label must fit on one line: $label", layouts.isNotEmpty() && layouts.all { it.lineCount == 1 })
+            }
+        }
+        filter.assertIsSelected().assertIsDisplayed()
+        compose.onNodeWithText("Wochenplan", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        assertCompactRow()
+        screenshot("calendar-task-filter", dark, width, height, 1f)
+        filter.performClick().assertIsNotSelected()
+        compose.onNodeWithText("Wochenplan", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(false, CalendarFilterPrefs.getShowTasks(context)) }
+        filter.performClick().assertIsSelected()
+        compose.onNodeWithText("Larger text").performClick()
+        filter.assertIsDisplayed().assertIsSelected()
+        assertCompactRow()
+        screenshot("calendar-task-filter", dark, width, height, 1.3f)
+        val hide = context.getString(R.string.calendar_filters_hide)
+        val show = context.getString(R.string.calendar_filters_show)
+        person.performClick().assertIsSelected()
+        calendar.performScrollTo().performClick().assertIsNotSelected()
+        for (scale in listOf(1.3f, 1f)) {
+            // Reuse the existing density toggle to exercise both text sizes.
+            if (scale == 1f) compose.onNodeWithText("Larger text").performClick()
+            filter.assertIsDisplayed().assertIsSelected()
+            person.assertIsSelected()
+            calendar.assertIsNotSelected()
+            compose.onNodeWithContentDescription(hide).performClick()
+            filter.assertDoesNotExist()
+            person.assertDoesNotExist()
+            compose.onNodeWithText(
+                context.getString(
+                    R.string.calendar_filters_summary,
+                    1,
+                    1,
+                    context.getString(R.string.calendar_filter_enabled),
+                ),
+            ).assertIsDisplayed()
+            compose.onNodeWithText("Wochenplan", substring = true, useUnmergedTree = true).assertIsDisplayed()
+            screenshot("calendar-filters-collapsed", dark, width, height, scale)
+            compose.onNodeWithContentDescription(show).performClick()
+            filter.assertIsDisplayed().assertIsSelected()
+            person.assertIsSelected()
+            calendar.assertIsNotSelected()
+            assertCompactRow()
+            screenshot("calendar-filters-expanded", dark, width, height, scale)
+        }
+        compose.runOnIdle { hasCalendars = false }
+        for (scale in listOf(1f, 1.3f)) {
+            if (scale == 1.3f) compose.onNodeWithText("Larger text").performClick()
+            calendar.assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.calendar_filters_calendars)).assertDoesNotExist()
+            filter.assertIsSelected().performClick().assertIsNotSelected()
+            compose.runOnIdle { assertEquals(false, CalendarFilterPrefs.getShowTasks(context)) }
+            assertCompactRow(withCalendar = false)
+            screenshot("calendar-task-filter-empty", dark, width, height, scale)
+            filter.performClick().assertIsSelected()
+        }
+        context.getSharedPreferences("timeleaf_calendar_filter", 0).edit().clear().commit()
+    }
+
     private fun calendar(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
         val day = LocalDate.of(2026, 10, 20)
         val start = day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
@@ -292,10 +2362,14 @@ class DesignRenderingTest {
     private fun screenshot(surface: String, dark: Boolean, width: Int, height: Int, fontScale: Float) {
         compose.waitForIdle()
         lateinit var bitmap: Bitmap
-        compose.runOnIdle {
-            val view = compose.activity.findViewById<View>(android.R.id.content)
-            bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            view.draw(Canvas(bitmap))
+        if (compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()) {
+            bitmap = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+        } else {
+            compose.runOnIdle {
+                val view = compose.activity.findViewById<View>(android.R.id.content)
+                bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bitmap))
+            }
         }
         assertEquals("Screenshot width", width, bitmap.width)
         assertEquals("Screenshot height", height, bitmap.height)

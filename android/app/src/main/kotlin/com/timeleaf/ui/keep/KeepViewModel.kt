@@ -6,9 +6,14 @@ import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.data.repository.MemosRepository
 import com.timeleaf.domain.model.Memo
+import com.timeleaf.domain.model.MemoComment
+import com.timeleaf.domain.model.MemoReaction
+import com.timeleaf.data.repository.MemoInteractionsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,9 +29,20 @@ data class KeepUiState(
     val error: String? = null,
 )
 
+data class MemoDiscussionState(
+    val memoId: String? = null,
+    val comments: List<MemoComment> = emptyList(),
+    val reactions: List<MemoReaction> = emptyList(),
+    val reactionsInProgress: Set<String> = emptySet(),
+    val isLoading: Boolean = false,
+    val isSending: Boolean = false,
+    val error: String? = null,
+)
+
 @HiltViewModel
 class KeepViewModel @Inject constructor(
     private val memosRepository: MemosRepository,
+    private val interactionsRepository: MemoInteractionsRepository,
     calendarDao: CalendarDao,
 ) : ViewModel() {
 
@@ -36,6 +52,8 @@ class KeepViewModel @Inject constructor(
 
     private val _ui = MutableStateFlow(KeepUiState())
     val uiState: StateFlow<KeepUiState> = _ui
+    private val _discussion = MutableStateFlow(MemoDiscussionState())
+    val discussion: StateFlow<MemoDiscussionState> = _discussion
 
     init {
         // Auto-select the default calendar once the calendar list arrives.
@@ -78,7 +96,7 @@ class KeepViewModel @Inject constructor(
         }
     }
 
-    fun addMemo(body: String) {
+    fun addMemo(body: String, onAdded: () -> Unit = {}) {
         val calendarId = _ui.value.selectedCalendarId ?: return
         val trimmed = body.trim()
         if (trimmed.isEmpty()) return
@@ -91,6 +109,7 @@ class KeepViewModel @Inject constructor(
                     memos = listOf(memo) + _ui.value.memos,
                     isSending = false,
                 )
+                onAdded()
             }.onFailure { e ->
                 _ui.value = _ui.value.copy(
                     isSending = false,
@@ -130,5 +149,103 @@ class KeepViewModel @Inject constructor(
 
     fun clearError() {
         _ui.value = _ui.value.copy(error = null)
+    }
+
+    fun loadDiscussion(memoId: String) {
+        _discussion.value = MemoDiscussionState(memoId = memoId, isLoading = true)
+        viewModelScope.launch {
+            runCatching {
+                coroutineScope {
+                    val comments = async(Dispatchers.IO) {
+                        interactionsRepository.listComments(memoId)
+                    }
+                    val reactions = async(Dispatchers.IO) {
+                        interactionsRepository.listReactions(memoId)
+                    }
+                    comments.await() to reactions.await()
+                }
+            }.onSuccess { (comments, reactions) ->
+                if (_discussion.value.memoId == memoId) {
+                    _discussion.value = MemoDiscussionState(
+                        memoId = memoId,
+                        comments = comments,
+                        reactions = reactions,
+                    )
+                }
+            }.onFailure { error ->
+                if (_discussion.value.memoId == memoId) {
+                    _discussion.value = _discussion.value.copy(
+                        isLoading = false,
+                        error = error.message ?: "Failed to load discussion",
+                    )
+                }
+            }
+        }
+    }
+
+    fun addComment(body: String, onAdded: () -> Unit = {}) {
+        val memoId = _discussion.value.memoId ?: return
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            _discussion.value = _discussion.value.copy(isSending = true, error = null)
+            runCatching {
+                withContext(Dispatchers.IO) { interactionsRepository.createComment(memoId, trimmed) }
+            }.onSuccess { comment ->
+                if (_discussion.value.memoId == memoId) {
+                    _discussion.value = _discussion.value.copy(
+                        comments = listOf(comment) + _discussion.value.comments,
+                        isSending = false,
+                    )
+                    _ui.value = _ui.value.copy(
+                        memos = _ui.value.memos.map {
+                            if (it.id == memoId) it.copy(commentsCount = it.commentsCount + 1) else it
+                        },
+                    )
+                    onAdded()
+                }
+            }.onFailure { error ->
+                if (_discussion.value.memoId == memoId) {
+                    _discussion.value = _discussion.value.copy(
+                        isSending = false,
+                        error = error.message ?: "Failed to add comment",
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleReaction(emoji: String) {
+        val discussion = _discussion.value
+        val memoId = discussion.memoId ?: return
+        if (emoji in discussion.reactionsInProgress) return
+        val reactedByMe = discussion.reactions.firstOrNull { it.emoji == emoji }?.reactedByMe == true
+        _discussion.value = discussion.copy(reactionsInProgress = discussion.reactionsInProgress + emoji)
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    interactionsRepository.toggleReaction(memoId, emoji, reactedByMe)
+                }
+            }.onSuccess { reactions ->
+                if (_discussion.value.memoId == memoId) {
+                    _discussion.value = _discussion.value.copy(
+                        reactions = reactions,
+                        reactionsInProgress = _discussion.value.reactionsInProgress - emoji,
+                        error = null,
+                    )
+                }
+            }.onFailure { error ->
+                if (_discussion.value.memoId == memoId) {
+                    _discussion.value = _discussion.value.copy(
+                        reactionsInProgress = _discussion.value.reactionsInProgress - emoji,
+                        error = error.message ?: "Failed to update reaction",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearDiscussion() {
+        _discussion.value = MemoDiscussionState()
     }
 }

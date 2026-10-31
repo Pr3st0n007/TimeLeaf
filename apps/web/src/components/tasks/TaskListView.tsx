@@ -8,7 +8,7 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import { useState } from 'react';
-import type { Task } from '@timeleaf/shared';
+import { taskOccurrenceKey, type Task } from '@timeleaf/shared';
 import { formatDate } from "@/lib/formatting";
 import { usePreferences } from "@/lib/usePreferences";
 import { useI18n } from '@/lib/useI18n';
@@ -100,6 +100,7 @@ export function TaskListView({ tasks, onEdit }: Props) {
 
   const table = useReactTable({
     data: tasks,
+    getRowId: taskOccurrenceKey,
     columns,
     state: { sorting },
     onSortingChange: setSorting,

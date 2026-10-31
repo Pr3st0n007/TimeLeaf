@@ -7,9 +7,10 @@ import java.time.Instant
 @Entity(tableName = "tasks")
 data class TaskEntity(
     @PrimaryKey val id: String,
-    val calendarId: String?,
+    val calendarId: String,
     val createdBy: String,
     val assignedTo: String?,
+    val assigneeIds: List<String> = listOfNotNull(assignedTo),
     val title: String,
     val description: String?,
     val priority: String,
@@ -36,4 +37,13 @@ data class TaskEntity(
     val pendingScope: String = "this",
     /** Original due_date used for recurring partial-scope edits/deletes. */
     val pendingOccurrenceDueDate: String? = null,
+    /** Scoped preview edits must not replace the persisted master cursor offline. */
+    val pendingTaskChanges: String? = null,
+    val assigneeGroupId: String? = null,
+    val recurrenceSeriesId: String? = null,
+    val occurrenceDueDate: String? = null,
+    val seriesOrderDate: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "'[]'")
+    val recurrenceExceptions: List<String> = emptyList(),
+
 )

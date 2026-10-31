@@ -8,6 +8,10 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.repository.CommentsRepository
 import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.data.network.EventAttachmentDto
+import com.timeleaf.data.network.EventAttendeeDto
+import com.timeleaf.data.network.AddReactionRequest
+import com.timeleaf.data.network.ReactionPersonDto
+import com.timeleaf.ui.settings.requiredData
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventComment
 import com.timeleaf.domain.model.EventStatus
@@ -20,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import com.timeleaf.data.repository.toEntity
 import retrofit2.HttpException
 
@@ -42,15 +47,49 @@ class EventDetailViewModel @Inject constructor(
 
     private val _event = MutableStateFlow<Event?>(null)
     val event: StateFlow<Event?> = _event.asStateFlow()
+    private val _eventLoading = MutableStateFlow(true)
+    val eventLoading = _eventLoading.asStateFlow()
+    private val _offline = MutableStateFlow(false)
+    /** Last event refresh failed for connectivity; cached details stay readable. */
+    val offline = _offline.asStateFlow()
 
     private val _currentUserId = MutableStateFlow<String?>(null)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
+
+    private val _attendees = MutableStateFlow<List<EventAttendeeDto>>(emptyList())
+    val attendees = _attendees.asStateFlow()
+    private val _manageablePeople = MutableStateFlow<Set<String>>(emptySet())
+    val manageablePeople = _manageablePeople.asStateFlow()
+    private val _attendeesLoading = MutableStateFlow(false)
+    val attendeesLoading = _attendeesLoading.asStateFlow()
+    private val _attendeesError = MutableStateFlow(false)
+    val attendeesError = _attendeesError.asStateFlow()
+
+    private val _commentReactions = MutableStateFlow<Map<String, ReactionsRepository.State>>(emptyMap())
+    val commentReactions = _commentReactions.asStateFlow()
+    data class ReactionPeopleState(
+        val emoji: String,
+        val commentId: String?,
+        val people: List<ReactionPersonDto> = emptyList(),
+        val cursor: String? = null,
+        val loading: Boolean = false,
+        val error: Boolean = false,
+    )
+    private val _reactionPeople = MutableStateFlow<ReactionPeopleState?>(null)
+    val reactionPeople = _reactionPeople.asStateFlow()
 
     private val _attachments = MutableStateFlow<List<EventAttachmentDto>>(emptyList())
     val attachments: StateFlow<List<EventAttachmentDto>> = _attachments.asStateFlow()
 
     private val _attachmentsLoading = MutableStateFlow(false)
     val attachmentsLoading: StateFlow<Boolean> = _attachmentsLoading.asStateFlow()
+
+    private val _attachmentsError = MutableStateFlow(false)
+    val attachmentsError = _attachmentsError.asStateFlow()
+    private val _attachmentOwners = MutableStateFlow<Set<String>>(emptySet())
+    val attachmentOwners = _attachmentOwners.asStateFlow()
+    private val _deletingAttachment = MutableStateFlow<String?>(null)
+    val deletingAttachment = _deletingAttachment.asStateFlow()
 
     val comments: StateFlow<List<EventComment>> = commentsRepository.observe(eventId)
         .map { it.comments }
@@ -67,7 +106,12 @@ class EventDetailViewModel @Inject constructor(
             viewModelScope.launch {
                 loadEvent()
                 if (_event.value?.visibility == "full") {
+                    loadAttendees()
                     loadAttachments()
+                    runCatching { api.getCalendarMembers(_event.value!!.calendarId).data?.members }
+                        .getOrNull()?.let { members ->
+                            _attachmentOwners.value = members.filter { it.role == "owner" && it.accepted_at != null }.map { it.user_id }.toSet()
+                        }
                     commentsRepository.loadInitial(eventId)
                     reactionsRepository.loadInitial(eventId)
                 }
@@ -78,15 +122,22 @@ class EventDetailViewModel @Inject constructor(
     }
 
     private suspend fun loadEvent() {
+        _eventLoading.value = true
         try {
-            api.getEvent(eventId).data?.let { eventDao.upsert(it.toEntity()) }
+            val response = api.getEvent(eventId)
+            _offline.value = false
+            response.data?.let { eventDao.upsert(it.toEntity()) }
         } catch (failure: HttpException) {
+            _offline.value = false
             if (failure.code() == 404 || failure.code() == 403) {
                 eventDao.delete(eventId)
                 _event.value = null
                 return
             }
         } catch (_: java.io.IOException) {
+            _offline.value = true
+        } finally {
+            _eventLoading.value = false
         }
         runCatching { eventDao.getEventById(eventId) }.getOrNull()?.let { entity ->
             _event.value = entity.toDomain()
@@ -99,17 +150,63 @@ class EventDetailViewModel @Inject constructor(
         }
     }
 
+    private suspend fun loadAttendees() {
+        _attendeesLoading.value = true
+        _attendeesError.value = false
+        try {
+            val people = api.getPeople().requiredData()
+            val attendees = api.getEventAttendees(eventId).requiredData()
+            _manageablePeople.value = people.filter { it.can_manage }.map { it.id }.toSet()
+            _attendees.value = attendees.map { attendee ->
+                attendee.copy(display_name = people.firstOrNull { it.id == attendee.user_id }?.display_name ?: attendee.display_name)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            _attendeesError.value = true
+        } finally {
+            _attendeesLoading.value = false
+        }
+    }
+
+    fun refreshAttendees() {
+        if (_event.value?.visibility != "full") return
+        viewModelScope.launch { loadAttendees() }
+    }
+
+    fun respond(personId: String, response: String) {
+        if (_event.value?.visibility != "full" || personId !in _manageablePeople.value || _attendeesLoading.value) return
+        if (response !in setOf("accepted", "tentative", "declined")) return
+        viewModelScope.launch {
+            _attendeesLoading.value = true
+            _attendeesError.value = false
+            try {
+                api.respondEvent(eventId, personId, mapOf("response_status" to response)).requiredData()
+                loadAttendees()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _attendeesError.value = true
+            } finally {
+                _attendeesLoading.value = false
+            }
+        }
+    }
+
     private suspend fun loadAttachments() {
         _attachmentsLoading.value = true
+        _attachmentsError.value = false
         try {
             val res = api.getEventAttachments(eventId)
             if (res.error != null) {
-                android.util.Log.e("EventDetailViewModel", "Failed to load attachments: ${res.error.message}")
+                _attachmentsError.value = true
             } else {
                 _attachments.value = res.data ?: emptyList()
             }
-        } catch (e: Exception) {
-            android.util.Log.e("EventDetailViewModel", "Exception loading attachments", e)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            _attachmentsError.value = true
         } finally {
             _attachmentsLoading.value = false
         }
@@ -117,6 +214,18 @@ class EventDetailViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch { commentsRepository.loadInitial(eventId) }
+    }
+
+    fun reload() {
+        viewModelScope.launch {
+            loadEvent()
+            if (_event.value?.visibility == "full") {
+                loadAttendees()
+                loadAttachments()
+                commentsRepository.loadInitial(eventId)
+                reactionsRepository.loadInitial(eventId)
+            }
+        }
     }
 
     fun loadOlder() {
@@ -160,8 +269,91 @@ class EventDetailViewModel @Inject constructor(
         commentsRepository.clearError(eventId)
     }
 
+    fun loadCommentReactions(commentId: String, retry: Boolean = false) {
+        if (_event.value?.visibility != "full") return
+        val current = _commentReactions.value[commentId]
+        if (current?.loading == true || (current != null && !retry)) return
+        _commentReactions.value = _commentReactions.value + (commentId to (current ?: ReactionsRepository.State()).copy(loading = true, error = null))
+        viewModelScope.launch {
+            try {
+                val data = api.getCommentReactions(eventId, commentId).requiredData()
+                _commentReactions.value = _commentReactions.value + (commentId to ReactionsRepository.State(
+                    aggregates = data.map { ReactionsRepository.Aggregate(it.emoji, it.count, it.reactedByMe, it.users) }))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _commentReactions.value = _commentReactions.value + (commentId to (current ?: ReactionsRepository.State()).copy(error = "load_failed"))
+            }
+        }
+    }
+
+    fun toggleCommentReaction(commentId: String, emoji: String) {
+        if (_event.value?.visibility != "full" || _currentUserId.value == null || emoji.isBlank() || emoji.length > 16) return
+        val snapshot = _commentReactions.value[commentId] ?: return
+        if (snapshot.loading) return
+        _commentReactions.value = _commentReactions.value + (commentId to snapshot.copy(loading = true, error = null))
+        viewModelScope.launch {
+            try {
+                val data = if (snapshot.aggregates.any { it.emoji == emoji && it.reactedByMe }) {
+                    api.removeCommentReaction(eventId, commentId, emoji).requiredData()
+                } else api.addCommentReaction(eventId, commentId, AddReactionRequest(emoji)).requiredData()
+                _commentReactions.value = _commentReactions.value + (commentId to ReactionsRepository.State(
+                    aggregates = data.map { ReactionsRepository.Aggregate(it.emoji, it.count, it.reactedByMe, it.users) }))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _commentReactions.value = _commentReactions.value + (commentId to snapshot.copy(error = "toggle_failed"))
+            }
+        }
+    }
+
+    fun showReactionPeople(commentId: String?, emoji: String) {
+        if (_event.value?.visibility != "full") return
+        _reactionPeople.value = ReactionPeopleState(emoji, commentId)
+        loadReactionPeople()
+    }
+
+    fun dismissReactionPeople() { _reactionPeople.value = null }
+
+    fun loadReactionPeople() {
+        val snapshot = _reactionPeople.value ?: return
+        if (snapshot.loading || _event.value?.visibility != "full") return
+        val loading = snapshot.copy(loading = true, error = false)
+        _reactionPeople.value = loading
+        viewModelScope.launch {
+            try {
+                val page = if (snapshot.commentId == null) api.getEventReactionPeople(eventId, snapshot.emoji, snapshot.cursor).requiredData()
+                    else api.getCommentReactionPeople(eventId, snapshot.commentId, snapshot.emoji, snapshot.cursor).requiredData()
+                if (_reactionPeople.value === loading) _reactionPeople.value = snapshot.copy(
+                    people = (snapshot.people + page.people).distinctBy { it.id }, cursor = page.next_cursor)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (_reactionPeople.value === loading) _reactionPeople.value = snapshot.copy(error = true)
+            }
+        }
+    }
+
+    fun retryReactions() {
+        if (_event.value?.visibility != "full") return
+        viewModelScope.launch { reactionsRepository.loadInitial(eventId) }
+    }
+
     fun refreshAttachments() {
         viewModelScope.launch { loadAttachments() }
+    }
+
+    suspend fun removeAttachment(attachment: EventAttachmentDto) {
+        check(_event.value?.visibility == "full")
+        check(attachment.uploaded_by == _currentUserId.value || _currentUserId.value in _attachmentOwners.value)
+        _deletingAttachment.value = attachment.id
+        try {
+            val response = api.deleteEventAttachment(eventId, attachment.id)
+            check(response.error == null) { response.error?.message.orEmpty() }
+            _attachments.value = _attachments.value.filterNot { it.id == attachment.id }
+        } finally {
+            _deletingAttachment.value = null
+        }
     }
 }
 
@@ -185,6 +377,7 @@ private fun com.timeleaf.data.db.entity.EventEntity.toDomain(): Event = Event(
     version = version,
     syncedAt = syncedAt,
     isDirty = isDirty,
+    pinned = pinned,
     occurrenceStartAt = null,
     canEdit = canEdit,
     visibility = visibility,

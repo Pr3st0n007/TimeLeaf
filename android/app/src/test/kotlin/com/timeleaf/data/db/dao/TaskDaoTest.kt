@@ -32,7 +32,7 @@ class TaskDaoTest {
         isDeleted: Boolean = false,
     ) = TaskEntity(
         id = id,
-        calendarId = null,
+        calendarId = "calendar-1",
         createdBy = "user1",
         assignedTo = null,
         title = title,

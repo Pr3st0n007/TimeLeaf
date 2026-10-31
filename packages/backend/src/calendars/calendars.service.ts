@@ -28,6 +28,8 @@ export async function createCalendar(userId: string, params: {
   is_default?: boolean;
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
+  default_event_assignment?: 'creator' | 'all' | 'none';
+  default_task_assignment?: 'creator' | 'all' | 'none';
 }) {
   if (params.group_id) await assertGroup(userId, params.group_id, true);
   else await assertManage(userId, params.owner_id ?? userId);
@@ -41,6 +43,8 @@ export async function createCalendar(userId: string, params: {
     is_default: params.is_default ?? false,
     default_event_duration_minutes: params.default_event_duration_minutes ?? 60,
     default_event_start_hour: params.default_event_start_hour ?? 12,
+    default_event_assignment: params.default_event_assignment ?? 'all',
+    default_task_assignment: params.default_task_assignment ?? 'all',
   });
   if (!params.group_id && (!params.owner_id || params.owner_id === userId)) await repo.addCalendarMember({
     calendar_id: calendar.id,
@@ -58,7 +62,16 @@ export async function updateCalendar(id: string, params: {
   description?: string | null;
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
+  default_event_assignment?: 'creator' | 'all' | 'none';
+  default_task_assignment?: 'creator' | 'all' | 'none';
 }) {
+  const current = await repo.findCalendarById(id);
+  if (!current) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
+  if (current.personal_user_id && (
+    params.default_event_assignment === 'all' || params.default_task_assignment === 'all'
+  )) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Personal calendars cannot default assignments to all members', 400);
+  }
   const updated = await repo.updateCalendar(id, params);
   if (!updated) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);
   if (params.default_visibility !== undefined) await getDb()`UPDATE events SET updated_at = now() WHERE calendar_id = ${id}`;

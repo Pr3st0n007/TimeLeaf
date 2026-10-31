@@ -164,7 +164,8 @@ class MutationQueue @Inject constructor(
                             "recurrence_rule" to event.recurrenceRule,
                             "pinned" to event.pinned,
                             "participant_ids" to event.participantIds,
-                            "participants_visible" to event.participantsVisible,
+                            "optional_participant_ids" to event.optionalParticipantIds,
+                            "attendee_group_id" to event.attendeeGroupId,
                         )
                     )
                     val created = response.data
@@ -179,6 +180,7 @@ class MutationQueue @Inject constructor(
                                 isDirty = false,
                                 createdAt = java.time.Instant.parse(created.created_at),
                                 updatedAt = java.time.Instant.parse(created.updated_at),
+                                attendeeGroupId = created.attendee_group_id,
                             )
                         )
                     }
@@ -222,15 +224,43 @@ class MutationQueue @Inject constructor(
     }
 
     private suspend fun flushTasks() {
-        val dirty = taskDao.getDirtyTasks()
-        for (task in dirty) {
+        val dirty = taskDao.getDirtyTasks().toMutableList()
+        var index = 0
+        while (index < dirty.size) {
+            val task = dirty[index++]
             try {
                 when {
-                    task.isDeleted -> {
+                    task.isDeleted && (task.syncedAt != null || task.pendingScope == "all") -> {
                         if (task.syncedAt != null) {
-                            api.deleteTask(task.id)
+                            val response = api.deleteTask(
+                                task.id, task.pendingScope, task.pendingOccurrenceDueDate, task.version,
+                            )
+                            if (response.error?.code == "CONFLICT") {
+                                emitTaskDeletionConflict(task, response.error.details)
+                                continue
+                            }
+                            if (response.error != null) continue
+                            // A scoped delete changes the master rather than deleting it.
+                            if (task.recurrenceRule != null && task.pendingScope != "all") {
+                                val date = com.timeleaf.util.parseApiLocalDate(task.pendingOccurrenceDueDate)
+                                // The mutation succeeded even if the following pull fails.
+                                // Never retry it with the old version or overwrite unrelated
+                                // locally queued work while refreshing the changed master.
+                                taskDao.upsert(task.copy(isDirty = false, isDeleted = false, pendingTaskChanges = null,
+                                    recurrenceExceptions = if (task.pendingScope == "this" && date != null)
+                                        task.recurrenceExceptions + date.atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toString()
+                                        else task.recurrenceExceptions,
+                                    recurrenceUntil = if (task.pendingScope == "this_and_future" && date != null)
+                                        date.minusDays(1).atStartOfDay().toInstant(java.time.ZoneOffset.UTC) else task.recurrenceUntil))
+                                refreshTaskFamily(task)
+                                continue
+                            }
                         }
                         taskDao.delete(task.id)
+                        if (task.recurrenceRule != null || task.parentTaskId != null || task.recurrenceSeriesId != null) {
+                            refreshTaskFamily(task)
+                        }
+                        conflictEventBus.clearTaskAssignmentError(task.id)
                     }
                     task.syncedAt == null -> {
                         // Locally-created task — push as create.
@@ -243,28 +273,39 @@ class MutationQueue @Inject constructor(
                                 "status" to task.status,
                                 "due_date" to task.dueDate,
                                 "assigned_to" to task.assignedTo,
+                                "assignee_ids" to task.assigneeIds,
+                                "assignee_group_id" to task.assigneeGroupId,
                                 "recurrence_rule" to task.recurrenceRule,
                                 "recurrence_until" to task.recurrenceUntil?.toString(),
                                 "reminder_offsets" to task.reminderOffsets.takeIf { it.isNotEmpty() },
                             )
                         )
                         val created = response.data
-                        if (created != null) {
+                        if (response.error?.code in setOf("FORBIDDEN", "VALIDATION_ERROR", "RESOURCE_NOT_FOUND")) {
+                            conflictEventBus.rejectTaskAssignment(task.id, task.title)
+                        } else if (created != null && response.error == null) {
+                            conflictEventBus.clearTaskAssignmentError(task.id)
                             taskDao.delete(task.id)
-                            taskDao.upsert(
-                                task.copy(
+                            val pendingMutation = task.pendingTaskChanges != null ||
+                                (task.isDeleted && task.pendingScope != "all")
+                            val syncedTask = task.copy(
                                     id = created.id,
                                     createdBy = created.created_by,
                                     version = created.version,
                                     syncedAt = java.time.Instant.now(),
-                                    isDirty = false,
+                                    isDirty = pendingMutation,
                                     createdAt = java.time.Instant.parse(created.created_at),
                                     updatedAt = java.time.Instant.parse(created.updated_at),
                                     recurrenceRule = created.recurrence_rule,
+                                    recurrenceSeriesId = created.recurrence_series_id,
+                                    occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(if (created.recurrence_rule != null) created.due_date else created.occurrence_due_date),
+                                    seriesOrderDate = com.timeleaf.util.normalizeApiLocalDate(created.series_order_date ?: if (created.recurrence_rule != null) created.occurrence_due_date else null),
+                                    recurrenceExceptions = created.recurrence_exceptions ?: emptyList(),
                                     recurrenceUntil = created.recurrence_until?.let { java.time.Instant.parse(it) },
                                     reminderOffsets = created.reminder_offsets ?: emptyList(),
                                 )
-                            )
+                            taskDao.upsert(syncedTask)
+                            if (pendingMutation) dirty.add(syncedTask)
                         }
                     }
                     else -> {
@@ -273,6 +314,7 @@ class MutationQueue @Inject constructor(
                             scope = task.pendingScope,
                             occurrenceDueDate = task.pendingOccurrenceDueDate,
                             changes = mapOf(
+                                "calendar_id" to task.calendarId,
                                 "title" to task.title,
                                 "scope" to task.pendingScope,
                                 "occurrence_due_date" to task.pendingOccurrenceDueDate,
@@ -281,14 +323,21 @@ class MutationQueue @Inject constructor(
                                 "status" to task.status,
                                 "due_date" to task.dueDate,
                                 "assigned_to" to task.assignedTo,
+                                "assignee_ids" to task.assigneeIds,
+                                "assignee_group_id" to task.assigneeGroupId,
                                 "recurrence_rule" to task.recurrenceRule,
                                 "recurrence_until" to task.recurrenceUntil?.toString(),
                                 "parent_task_id" to task.parentTaskId,
                                 "reminder_offsets" to task.reminderOffsets.takeIf { it.isNotEmpty() },
                                 "version" to task.version,
-                            )
+                            ) + (task.pendingTaskChanges?.let { json ->
+                                com.google.gson.Gson().fromJson<Map<String, Any?>>(json,
+                                    object : com.google.gson.reflect.TypeToken<Map<String, Any?>>() {}.type)
+                            } ?: emptyMap())
                         )
-                        if (response.error?.code == "CONFLICT") {
+                        if (response.error?.code in setOf("FORBIDDEN", "VALIDATION_ERROR", "RESOURCE_NOT_FOUND")) {
+                            conflictEventBus.rejectTaskAssignment(task.id, task.title)
+                        } else if (response.error?.code == "CONFLICT") {
                             val serverDetails = response.error.details
                             // The backend nests the winning row under
                             // `current_server_state`; the version we must adopt for
@@ -306,11 +355,14 @@ class MutationQueue @Inject constructor(
                             conflictEventBus.emitTaskConflict(
                                 TaskConflictEvent(
                                     localChanges = mapOf(
+                                        "calendar_id" to task.calendarId,
                                         "title" to task.title,
                                         "status" to task.status,
                                         "priority" to task.priority,
                                         "due_date" to task.dueDate,
                                         "assigned_to" to task.assignedTo,
+                                        "assignee_ids" to task.assigneeIds,
+                                        "assignee_group_id" to task.assigneeGroupId,
                                         "description" to task.description,
                                     ),
                                     serverState = serverState,
@@ -321,9 +373,13 @@ class MutationQueue @Inject constructor(
                                 )
                             )
                             // Keep task dirty — user resolves via ConflictDialog
-                        } else if (response.data != null) {
+                        } else if (response.data != null && response.error == null) {
+                            conflictEventBus.clearTaskAssignmentError(task.id)
                             val saved = response.data
-                            if (saved.id != task.id) taskDao.delete(task.id)
+                            if (saved.id != task.id) {
+                                taskDao.upsert(task.copy(isDirty = false, pendingTaskChanges = null))
+                                refreshTaskFamily(task)
+                            }
                             taskDao.upsert(task.copy(
                                 id = saved.id,
                                 title = saved.title,
@@ -332,7 +388,13 @@ class MutationQueue @Inject constructor(
                                 status = saved.status,
                                 dueDate = com.timeleaf.util.normalizeApiLocalDate(saved.due_date),
                                 assignedTo = saved.assigned_to,
+                                assigneeIds = saved.assignee_ids ?: listOfNotNull(saved.assigned_to),
+                                assigneeGroupId = saved.assignee_group_id,
                                 recurrenceRule = saved.recurrence_rule,
+                                recurrenceSeriesId = saved.recurrence_series_id,
+                                occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(if (saved.recurrence_rule != null) saved.due_date else saved.occurrence_due_date),
+                                seriesOrderDate = com.timeleaf.util.normalizeApiLocalDate(saved.series_order_date ?: if (saved.recurrence_rule != null) saved.occurrence_due_date else null),
+                                recurrenceExceptions = saved.recurrence_exceptions ?: emptyList(),
                                 recurrenceUntil = saved.recurrence_until?.let { java.time.Instant.parse(it) },
                                 parentTaskId = saved.parent_task_id,
                                 reminderOffsets = saved.reminder_offsets ?: emptyList(),
@@ -340,15 +402,93 @@ class MutationQueue @Inject constructor(
                                 isDirty = false,
                                 pendingScope = "this",
                                 pendingOccurrenceDueDate = null,
+                                pendingTaskChanges = null,
                                 version = saved.version,
                             ))
                             saved.next_task?.let { taskDao.upsert(it.toEntity()) }
                         }
                     }
                 }
-            } catch (_: Exception) {
-                // Keep in queue for next sync
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                if (task.isDeleted && failure is retrofit2.HttpException && failure.code() == 409) {
+                    emitTaskDeletionConflict(task)
+                }
+                if (failure is retrofit2.HttpException && failure.code() in setOf(400, 403, 404)) {
+                    conflictEventBus.rejectTaskAssignment(task.id, task.title)
+                }
             }
+        }
+    }
+
+    private suspend fun emitTaskDeletionConflict(
+        task: TaskEntity,
+        details: Map<String, Any?>? = null,
+    ) {
+        @Suppress("UNCHECKED_CAST")
+        var state = details?.get("current_server_state") as? Map<String, Any?> ?: details ?: emptyMap()
+        if (state["version"] == null) {
+            val remote = try {
+                api.getTasks().data?.firstOrNull { it.id == task.id }
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                null
+            }
+            if (remote != null) {
+                state = mapOf(
+                    "id" to remote.id,
+                    "calendar_id" to remote.calendar_id,
+                    "title" to remote.title,
+                    "description" to remote.description,
+                    "priority" to remote.priority,
+                    "due_date" to remote.due_date,
+                    "status" to remote.status,
+                    "version" to remote.version,
+                )
+            }
+        }
+        val serverVersion = (state["version"] as? Double)?.toInt()
+            ?: (state["version"] as? Int)
+            ?: task.version
+        conflictEventBus.emitTaskConflict(
+            TaskConflictEvent(
+                localChanges = mapOf(
+                    "delete" to true,
+                    "scope" to task.pendingScope,
+                    "occurrence_due_date" to task.pendingOccurrenceDueDate,
+                ),
+                serverState = state,
+                taskId = task.id,
+                serverVersion = serverVersion,
+            )
+        )
+    }
+
+    private suspend fun refreshTaskFamily(changed: com.timeleaf.data.db.entity.TaskEntity) {
+        try {
+            val response = api.getTasks()
+            val remote = response.data ?: return
+            if (response.error != null) return
+            val root = changed.parentTaskId ?: changed.id
+            val seriesId = changed.recurrenceSeriesId ?: changed.parentTaskId ?: changed.id
+            val family = remote.filter {
+                it.id == root || it.parent_task_id == root || it.id == changed.id ||
+                    it.recurrence_series_id == seriesId
+            }
+            val local = taskDao.getActiveTasks().orEmpty()
+            for (task in family) {
+                val cached = local.firstOrNull { it.id == task.id }
+                if (cached?.isDirty != true || task.id == changed.id) taskDao.upsert(task.toEntity())
+            }
+            val present = family.map { it.id }.toSet()
+            for (task in local) {
+                if ((task.id == root || task.parentTaskId == root || task.id == changed.id ||
+                        task.recurrenceSeriesId == seriesId) &&
+                    task.id !in present && (!task.isDirty || task.id == changed.id)) taskDao.delete(task.id)
+            }
+        } catch (failure: Exception) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            // The successful mutation is already clean; regular sync will refresh it.
         }
     }
 

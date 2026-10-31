@@ -242,7 +242,10 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     const editor = page.getByRole('dialog', { name: 'Create Event', exact: true });
     await editor.getByRole('textbox', { name: 'Event title', exact: true }).fill(title);
     await editor.getByRole('combobox').first().selectOption({ label: calendarName });
+    await editor.getByRole('searchbox', { name: 'Find people', exact: true }).fill(profileName);
+    await expect(editor.getByRole('checkbox', { name: profileName, exact: true })).toBeVisible();
     await editor.getByRole('button', { name: 'Add current group members', exact: true }).click();
+    await expect(editor.getByRole('list', { name: 'Selected participants', exact: true })).toContainText(profileName);
     await editor.getByRole('textbox', { name: 'Optional description', exact: true }).fill('Confidential team notes');
     await editor.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(editor).toBeHidden();

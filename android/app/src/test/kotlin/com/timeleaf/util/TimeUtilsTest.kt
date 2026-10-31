@@ -5,9 +5,29 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
+import java.time.LocalDateTime
+import com.timeleaf.data.preferences.UserFormatPrefs
 
 class TimeUtilsTest {
     private val utc: ZoneId = ZoneId.of("UTC")
+
+    @Test
+    fun `selected timezone overrides device and saves UTC instants`() {
+        val prefs = UserFormatPrefs.DEFAULT.copy(timezone = "Europe/Berlin")
+        val zone = prefs.displayZone(ZoneId.of("America/New_York"))
+        val local = LocalDateTime.parse("2026-10-18T12:00")
+        val saved = local.atZone(zone).toInstant()
+        assertEquals(Instant.parse("2026-10-18T10:00:00Z"), saved)
+        assertEquals(local, saved.atZone(zone).toLocalDateTime())
+        assertEquals(Instant.parse("2026-10-25T11:00:00Z"), local.plusDays(7).atZone(zone).toInstant())
+    }
+
+    @Test
+    fun `device timezone is used only when selected`() {
+        val device = ZoneId.of("Asia/Tokyo")
+        assertEquals(device, UserFormatPrefs.DEFAULT.copy(useDeviceTimezone = true).displayZone(device))
+        assertEquals(utc, UserFormatPrefs.DEFAULT.displayZone(device))
+    }
 
     @Test
     fun `between hours rounds up to next full hour`() {

@@ -310,6 +310,10 @@ class SseSyncClient internal constructor(
 
     private suspend fun handleTaskPayload(payload: JsonObject?) {
         if (payload == null) return
+        if (payload.get("action")?.asString == "invalidate") {
+            sink.pullAll(force = false)
+            return
+        }
         if (payload.get("action")?.asString == "deleted") {
             val id = payload.get("task_id")?.asString ?: return
             sink.applyRemoteTaskDelete(id)

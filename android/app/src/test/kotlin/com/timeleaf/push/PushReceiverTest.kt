@@ -104,6 +104,8 @@ private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
     override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?) = error("nyi")
     override suspend fun uploadEventAttachment(id: String, file: okhttp3.MultipartBody.Part) = error("nyi")
     override suspend fun getEventAttachments(eventId: String) = error("nyi")
+    override suspend fun downloadEventAttachment(eventId: String, attachmentId: String) = error("nyi")
+    override suspend fun deleteEventAttachment(eventId: String, attachmentId: String) = error("nyi")
     override suspend fun getTasks(status: String?, assignee: String?, calendarId: String?, due: String?) = error("nyi")
     override suspend fun createTask(task: Map<String, Any?>) = error("nyi")
     override suspend fun updateTask(
@@ -112,7 +114,7 @@ private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
         occurrenceDueDate: String?,
         changes: Map<String, @JvmSuppressWildcards Any?>,
     ) = error("nyi")
-    override suspend fun deleteTask(id: String) = error("nyi")
+    override suspend fun deleteTask(id: String, scope: String, occurrenceDueDate: String?, version: Int?) = error("nyi")
     override suspend fun getSubtasks(taskId: String) = error("nyi")
     override suspend fun createSubtask(taskId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("nyi")
     override suspend fun updateSubtask(taskId: String, subId: String, body: Map<String, @JvmSuppressWildcards Any?>) = error("nyi")

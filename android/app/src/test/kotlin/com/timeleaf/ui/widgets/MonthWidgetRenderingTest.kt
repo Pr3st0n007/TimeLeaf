@@ -2,15 +2,25 @@ package com.timeleaf.ui.widgets
 
 import android.app.Application
 import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.content.Context
+import android.os.Bundle
+import android.widget.RemoteViews
 import android.content.Intent
+import android.content.res.Configuration
 import android.appwidget.AppWidgetManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import android.widget.ImageView
+import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.data.preferences.UserPreferencesRepository
+import android.widget.ImageButton
 import androidx.test.core.app.ApplicationProvider
 import com.google.gson.Gson
 import com.timeleaf.R
@@ -19,10 +29,12 @@ import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.PersonDto
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.verify
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.runBlocking
@@ -31,12 +43,15 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "mdpi")
@@ -49,6 +64,7 @@ class MonthWidgetRenderingTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        runBlocking { UserPreferencesRepository(context).setMonthDensity(MonthDensity.STANDARD) }
         mockkObject(SessionStore)
         every { SessionStore.hasSession(any()) } returns true
         every { SessionStore.userId(any()) } returns "account"
@@ -65,28 +81,190 @@ class MonthWidgetRenderingTest {
         }
         val snapshot = MonthWidgetSnapshot(MonthWidgetStore.owner(context)!!, day.withDayOfMonth(1).toString(),
             ZoneId.systemDefault().id, listOf("self", "child"),
-            listOf(MonthWidgetPerson("self", "Alex"), MonthWidgetPerson("child", "Emma")), entries, System.currentTimeMillis())
+            listOf(MonthWidgetPerson("self", "Alex", "account"), MonthWidgetPerson("child", "Emma")), entries + listOf(
+                MonthWidgetEntry("task-1", "Aufgabe heute", day.atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
+                    day.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
+                    true, "#6B7280", false, "", false, task = true),
+                MonthWidgetEntry("task-2", "Nur Aufgabe", day.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
+                    day.plusDays(2).atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
+                    true, "#6B7280", false, "", false, task = true)), System.currentTimeMillis(),
+            projectionVersion = MONTH_WIDGET_PROJECTION_VERSION)
         context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
             .putString("snapshot_$widgetId", Gson().toJson(snapshot)).commit()
     }
 
     @After
     fun tearDown() {
+        runBlocking { UserPreferencesRepository(context).setMonthDensity(MonthDensity.STANDARD) }
         unmockkObject(SessionStore)
+        unmockkObject(MonthCalendarWidget.Companion)
         unmockkStatic("com.timeleaf.ui.widgets.WidgetEntryPointKt")
     }
 
     private fun model(): MonthWidgetModel = runBlocking { MonthWidgetDataSource.getModel(context, widgetId) }
 
-    private fun render(height: Int, name: String): View {
+    @Test
+    fun `standard restores density when a launcher recycles a compact agenda row`() {
+        val event = model().selectedEvents.first()
+        val compact = MonthCalendarWidget.eventRow(context, event, day, MonthDensity.COMPACT)
+        val root = compact.apply(context, LinearLayout(context))
+        assertEquals(48, root.minimumHeight)
+        assertEquals(1, root.findViewById<TextView>(R.id.widget_event_title).maxLines)
+        MonthCalendarWidget.eventRow(context, event, day, MonthDensity.STANDARD).reapply(context, root)
+        assertEquals(56, root.minimumHeight)
+        assertEquals(6, root.paddingTop)
+        assertEquals(2, root.findViewById<TextView>(R.id.widget_event_title).maxLines)
+        assertEquals(14f, root.findViewById<TextView>(R.id.widget_event_title).textSize, 0.01f)
+    }
+
+    @Test
+    fun `density change refreshes every existing widget without a network fetch`() = runBlocking {
+        val manager = mockk<AppWidgetManager>()
+        val providerComponent = ComponentName(context, MonthCalendarWidget::class.java)
+        val updates = mutableMapOf<Int, RemoteViews>()
+        mockkStatic(AppWidgetManager::class)
+        try {
+            every { AppWidgetManager.getInstance(any()) } returns manager
+            every { manager.getAppWidgetIds(providerComponent) } returns intArrayOf(widgetId, widgetId + 1)
+            every { manager.getAppWidgetInfo(any()) } returns AppWidgetProviderInfo().apply { provider = providerComponent }
+            every { manager.getAppWidgetOptions(any()) } returns Bundle()
+            every { manager.updateAppWidget(any<Int>(), any<RemoteViews>()) } answers {
+                updates[firstArg<Int>()] = secondArg<RemoteViews>()
+                Unit
+            }
+            UserPreferencesRepository(context).setMonthDensity(MonthDensity.COMPACT)
+            MonthCalendarWidget.refreshAll(context, fetch = false)
+            assertEquals(setOf(widgetId, widgetId + 1), updates.keys)
+            verify(exactly = 1) { manager.updateAppWidget(widgetId, any<RemoteViews>()) }
+            verify(exactly = 1) { manager.updateAppWidget(widgetId + 1, any<RemoteViews>()) }
+        } finally {
+            unmockkStatic(AppWidgetManager::class)
+        }
+        val root = updates.getValue(widgetId).apply(context, AppWidgetHostView(context))
+        val list = root.findViewById<ListView>(R.id.widget_month_events)
+        assertEquals(1, list.adapter.getView(0, null, list).findViewById<TextView>(R.id.widget_event_title).maxLines)
+    }
+
+    @Test
+    fun `density widget matrix light 360`() = densityWidgets(360)
+
+    @Test
+    @Config(qualifiers = "night-mdpi")
+    fun `density widget matrix dark 360`() = densityWidgets(360)
+
+    @Test
+    fun `density widget matrix light 480`() = densityWidgets(480)
+
+    @Test
+    @Config(qualifiers = "night-mdpi")
+    fun `density widget matrix dark 480`() = densityWidgets(480)
+
+    private fun densityWidgets(width: Int) {
+        val baseContext = context
+        val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+        val spans = (1..5).map { index ->
+            MonthWidgetEntry("span-$index", "Family trip $index with a long title",
+                day.atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
+                day.plusDays(3).atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
+                true, "#368F6A", false, "", false)
+        }
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
+            .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + spans))).commit()
+        for (scale in listOf(1f, 1.3f)) {
+            context = baseContext.createConfigurationContext(Configuration(baseContext.resources.configuration).apply { fontScale = scale })
+            val rowHeights = mutableListOf<Int>()
+            val gridHeights = mutableListOf<Int>()
+            for (density in MonthDensity.entries) {
+                runBlocking { UserPreferencesRepository(context).setMonthDensity(density) }
+                assertEquals(density, model().monthDensity)
+                assertEquals(density, runBlocking { MonthWidgetDataSource.getModel(context, widgetId + 1).monthDensity })
+                val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                val root = render(480, "month-density-${density.name.lowercase()}-$width-${if (night) "dark" else "light"}-font$scale", width)
+                val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+                gridHeights += grid.height
+                val dayIndex = model().dayCells.indexOfFirst { it.date == day }
+                val cell = grid.getChildAt(dayIndex / 7).findViewById<LinearLayout>(R.id.widget_week_row).getChildAt(dayIndex % 7)
+                // 12 events + 5 multi-day events: three dots, the rest counted.
+                assertEquals("+14", cell.findViewById<TextView>(R.id.widget_day_more).text.toString())
+                val list = root.findViewById<ListView>(R.id.widget_month_events)
+                assertEquals(17, list.adapter.count)
+                val eventRow = list.adapter.getView(5, null, list)
+                val title = eventRow.findViewById<TextView>(R.id.widget_event_title)
+                assertEquals(if (density == MonthDensity.COMPACT) 1 else 2, title.maxLines)
+                assertTrue(eventRow.minimumHeight >= 48)
+                rowHeights += eventRow.minimumHeight
+            }
+            assertTrue(rowHeights[1] < rowHeights[0])
+            assertEquals("Agenda density never changes the month grid", 1, gridHeights.distinct().size)
+        }
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun `legacy factory applies compact density without changing event navigation`() {
+        val service = org.robolectric.Robolectric.buildService(MonthWidgetListService::class.java).create().get()
+        val factory = service.onGetViewFactory(Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            .putExtra("selected_date", day.toString())
+            .putExtra("selection_version", MonthWidgetPrefs.getSelectionVersion(context, widgetId))
+            .putExtra("month_density", MonthDensity.COMPACT.name))
+        factory.onDataSetChanged()
+        val root = checkNotNull(factory.getViewAt(0)).apply(context, LinearLayout(context))
+        assertEquals(1, root.findViewById<TextView>(R.id.widget_event_title).maxLines)
+        assertEquals(48, root.minimumHeight)
+        assertEquals(12, factory.count)
+    }
+
+    @Test
+    fun `multi-day events are dots on every covered date and never resize the month`() {
+        val plainHeights = listOf(320, 480, 680).associateWith { height ->
+            render(height, "month-plain-$height").findViewById<LinearLayout>(R.id.widget_month_grid).height
+        }
+        val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+        val start = day.minusDays(2).atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant()
+        val entry = MonthWidgetEntry("trip", "Family trip across several dates", start.toString(),
+            day.plusDays(3).atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            false, "#368F6A", false, "Alex", false)
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
+            .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry))).commit()
+        val tripColor = parseCalendarColorInt("#368F6A")
+        val cells = model().dayCells
+        for (offset in listOf(-2L, -1L, 1L, 2L, 3L)) {
+            assertTrue("Day $offset shows the trip as a dot", tripColor in cells.single { it.date == day.plusDays(offset) }.dotColors)
+        }
+        assertEquals(1, model().selectedEvents.count { it.id == "trip" })
+        assertTrue(cells.first { it.date == day }.hasMore)
+
+        for ((height, name) in listOf(320 to "month-spanning-compact", 480 to "month-spanning-events", 680 to "month-spanning-tall")) {
+            val root = render(height, name)
+            val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+            assertEquals("$name: the month keeps its height with multi-day events", plainHeights.getValue(height), grid.height)
+            assertTrue(root.findViewById<ListView>(R.id.widget_month_events).height >= 56)
+            val rowHeights = (0 until grid.childCount).map { grid.getChildAt(it).height }.distinct()
+            assertTrue("$name: all weeks are equally tall, got $rowHeights", rowHeights.max() - rowHeights.min() <= 1)
+            for (weekIndex in 0 until grid.childCount) {
+                val dateRow = grid.getChildAt(weekIndex).findViewById<LinearLayout>(R.id.widget_week_row)
+                for (dayIndex in 0 until dateRow.childCount) {
+                    val cell = dateRow.getChildAt(dayIndex)
+                    val content = cell.findViewById<View>(R.id.widget_day_root)
+                    val number = cell.findViewById<TextView>(R.id.widget_day_number)
+                    assertTrue("$name: dates are centered in their cell",
+                        kotlin.math.abs((number.left + number.right) - content.width) <= 2)
+                }
+            }
+        }
+        val tall = render(680, "month-spanning-tall")
+        assertTrue("Tall widgets show several agenda rows", tall.findViewById<ListView>(R.id.widget_month_events).height >= 4 * 56)
+    }
+
+    private fun render(height: Int, name: String, width: Int = 360): View {
         val host = AppWidgetHostView(context)
         val views = MonthCalendarWidget.createViews(context, widgetId, model(), height)
         val root = views.apply(context, host)
         host.addView(root)
-        root.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-        root.layout(0, 0, 360, height)
-        val bitmap = Bitmap.createBitmap(360, height, Bitmap.Config.ARGB_8888)
+        root.layout(0, 0, width, height)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
         val output = File("build/reports/widget/$name.png")
         requireNotNull(output.parentFile).mkdirs()
@@ -99,10 +277,251 @@ class MonthWidgetRenderingTest {
         val root = render(320, "month-compact")
         val list = root.findViewById<ListView>(R.id.widget_month_events)
         assertTrue("The compact layout needs at least one full event row", list.height >= 56)
-        assertEquals(6, root.findViewById<LinearLayout>(R.id.widget_month_grid).childCount)
+        assertEquals(model().dayCells.size / 7, root.findViewById<LinearLayout>(R.id.widget_month_grid).childCount)
         assertEquals(12, list.adapter.count)
         assertEquals(View.GONE, root.findViewById<View>(R.id.widget_month_sync).visibility)
         assertTrue(list.getChildAt(0).height <= list.height)
+    }
+
+    @Test
+    fun `320dp header preserves compact layout and exposes a stateful accessible task toggle`() {
+        val hidden = render(320, "month-320-hidden", width = 320)
+        val toggle = hidden.findViewById<ImageButton>(R.id.widget_month_tasks)
+        assertEquals(R.drawable.widget_tasks_off, shadowOf(toggle.drawable).createdFromResId)
+        assertEquals(context.getString(R.string.widget_tasks_hidden), toggle.contentDescription)
+        val title = hidden.findViewById<TextView>(R.id.widget_month_title)
+        assertTrue(title.width >= 100)
+        assertTrue(toggle.width >= 48)
+        assertTrue(toggle.height >= 48)
+        assertTrue(toggle.isClickable)
+        assertTrue(hidden.findViewById<ListView>(R.id.widget_month_events).height >= 56)
+        assertHeaderSelection(hidden)
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        val shownRoot = render(320, "month-320-shown", width = 320)
+        val shown = shownRoot.findViewById<ImageButton>(R.id.widget_month_tasks)
+        assertEquals(R.drawable.widget_tasks_on, shadowOf(shown.drawable).createdFromResId)
+        assertEquals(context.getString(R.string.widget_tasks_shown), shown.contentDescription)
+        assertHeaderSelection(shownRoot)
+    }
+
+    private fun assertHeaderSelection(root: View) {
+        val model = model()
+        val people = root.findViewById<TextView>(R.id.widget_month_people)
+        assertEquals("Alex · Emma", people.text.toString())
+        assertEquals(Gravity.START, people.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+        assertTrue(people.isClickable)
+        val subtitle = root.findViewById<LinearLayout>(R.id.widget_month_subtitle)
+        assertEquals(1, subtitle.childCount)
+        assertEquals(subtitle.paddingLeft, people.left)
+        assertEquals(subtitle.width - subtitle.paddingRight, people.right)
+        val count = root.findViewById<TextView>(R.id.widget_month_selected_count).text.toString()
+        val selected = model.selectedEvents.size
+        val selectedLabel = context.resources.getQuantityString(R.plurals.widget_day_entry_count, selected, selected)
+        assertEquals(if (selected > 0) selectedLabel else "", count)
+        assertTrue(root.findViewById<View>(R.id.widget_month_selected_header).contentDescription.toString().contains(selectedLabel))
+    }
+
+    @Test
+    fun `month week count matrix light 360`() = monthWeekCounts(360)
+
+    @Test
+    fun `month week count matrix light 480`() = monthWeekCounts(480)
+
+    @Test
+    @Config(qualifiers = "night-mdpi")
+    fun `month week count matrix dark 360`() = monthWeekCounts(360)
+
+    @Test
+    @Config(qualifiers = "night-mdpi")
+    fun `month week count matrix dark 480`() = monthWeekCounts(480)
+
+    @Test
+    @Config(sdk = [28])
+    fun `legacy month grid shrinks with its week count`() = monthWeekCounts(360)
+
+    private fun monthWeekCounts(width: Int) {
+        val baseContext = context
+        val snapshot = checkNotNull(model().snapshot)
+        val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val months = listOf(
+            LocalDate.of(2021, 2, 1) to 4,
+            LocalDate.of(2024, 2, 1) to 5,
+            LocalDate.of(2026, 10, 1) to 5,
+            LocalDate.of(2026, 8, 1) to 6,
+        )
+        for (scale in listOf(1f, 1.3f)) {
+            context = baseContext.createConfigurationContext(Configuration(baseContext.resources.configuration).apply { fontScale = scale })
+            val heights = mutableMapOf<Int, Int>()
+            for ((month, weeks) in months) {
+                val offset = ChronoUnit.MONTHS.between(LocalDate.now().withDayOfMonth(1), month).toInt()
+                MonthWidgetPrefs.setSelection(context, widgetId, offset, month.plusDays(16).toEpochDay())
+                val dateShift = ChronoUnit.DAYS.between(day, month.plusDays(16))
+                val entries = snapshot.entries.map { entry ->
+                    entry.copy(
+                        start = Instant.parse(entry.start).atZone(ZoneId.of(snapshot.zone)).plusDays(dateShift).toInstant().toString(),
+                        end = Instant.parse(entry.end).atZone(ZoneId.of(snapshot.zone)).plusDays(dateShift).toInstant().toString(),
+                    )
+                }
+                context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
+                    .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(month = month.toString(), entries = entries))).commit()
+                val cells = model().dayCells
+                assertEquals(weeks * 7, cells.size)
+                assertEquals(month.minusDays((month.dayOfWeek.value - 1).toLong()), cells.first().date)
+                assertEquals(cells.first().date.plusDays((weeks * 7 - 1).toLong()), cells.last().date)
+                assertEquals(month.lengthOfMonth(), cells.count { it.isCurrentMonth })
+                assertEquals(1, cells.count { it.isSelected })
+                val root = render(680, "month-weeks-$month-$width-night$night-font$scale-sdk${android.os.Build.VERSION.SDK_INT}", width)
+                val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+                assertEquals(weeks, grid.childCount)
+                heights[weeks] = grid.height
+                assertHeaderSelection(root)
+                assertTrue(root.findViewById<ListView>(R.id.widget_month_events).height >= 4 * 56)
+                val rowHeights = (0 until weeks).map { grid.getChildAt(it).height }
+                assertTrue(rowHeights.max() - rowHeights.min() <= 1)
+            }
+            assertTrue(heights.getValue(4) < heights.getValue(5))
+            assertTrue(heights.getValue(5) < heights.getValue(6))
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                // Five old maximum-height rows were 5 * (44dp + 1dp divider).
+                assertEquals(225f, heights.getValue(6).toFloat(), 5f)
+            }
+        }
+    }
+
+    @Test
+    fun `day cells render dots as tinted images that fit inside their week row`() {
+        for ((height, name) in listOf(320 to "month-cells-320", 480 to "month-cells-480", 680 to "month-cells-680")) {
+            val root = render(height, name)
+            val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+            var visibleDots = 0
+            var visibleMore = 0
+            for (weekIndex in 0 until grid.childCount) {
+                val week = grid.getChildAt(weekIndex)
+                val dateRow = week.findViewById<LinearLayout>(R.id.widget_week_row)
+                for (dayIndex in 0 until dateRow.childCount) {
+                    val cell = dateRow.getChildAt(dayIndex)
+                    val content = cell.findViewById<LinearLayout>(R.id.widget_day_root)
+                    val number = cell.findViewById<TextView>(R.id.widget_day_number)
+                    val dots = cell.findViewById<View>(R.id.widget_day_dots)
+                    assertTrue("$name week $weekIndex day $dayIndex overflows its row",
+                        content.getChildAt(0).top >= 0 && dots.bottom <= content.height && number.bottom <= content.height)
+                    assertTrue(number.textSize >= 11f * context.resources.displayMetrics.scaledDensity - 0.5f)
+                    listOf(R.id.widget_day_dot_1, R.id.widget_day_dot_2, R.id.widget_day_dot_3).forEach { id ->
+                        val dot = cell.findViewById<ImageView>(id)
+                        if (dot.visibility == View.VISIBLE) {
+                            visibleDots++
+                            assertNotNull(dot.colorFilter)
+                            assertTrue(dot.width >= 5 && dot.height >= 5)
+                        }
+                    }
+                    val more = cell.findViewById<TextView>(R.id.widget_day_more)
+                    if (more.visibility == View.VISIBLE) {
+                        visibleMore++
+                        assertTrue(more.text.startsWith("+"))
+                        assertTrue(more.textSize >= 9f * context.resources.displayMetrics.density - 0.5f)
+                    }
+                }
+            }
+            assertTrue("$name shows no dots", visibleDots >= 3)
+            assertTrue("$name hides the overflow count", visibleMore >= 1)
+        }
+    }
+
+    @Test
+    fun `toggle filters both dots and day list without losing snapshot date or filters`() {
+        val configured = model().snapshot!!.copy(selectedCalendars = listOf("shared-calendar"),
+            calendarNames = listOf("Shared"))
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("self", "child"), setOf("shared-calendar"))
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
+            .putString("snapshot_$widgetId", Gson().toJson(configured)).commit()
+        val before = model()
+        val snapshot = before.snapshot
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        assertEquals(12, before.selectedEvents.size)
+        assertTrue(before.dayCells.single { it.date == day.plusDays(1) }.dotColors.isEmpty())
+
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        val shown = model()
+        assertEquals(13, shown.selectedEvents.size)
+        assertEquals("task-1", shown.selectedEvents.single { it.isTask }.id)
+        assertEquals(context.getString(R.string.widget_task_label), shown.selectedEvents.single { it.isTask }.timeLabel)
+        assertEquals(1, shown.dayCells.single { it.date == day.plusDays(1) }.dotColors.size)
+        assertEquals(snapshot, shown.snapshot)
+        assertEquals(day, shown.selectedDate)
+        assertEquals(before.currentMonth, shown.currentMonth)
+        assertEquals(setOf("self", "child"), MonthWidgetPrefs.getPeople(context, widgetId))
+        assertEquals(setOf("shared-calendar"), MonthWidgetPrefs.getCalendars(context, widgetId))
+        assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) > version)
+
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        assertEquals(before, model())
+        assertEquals(snapshot, MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+    }
+
+    @Test
+    fun `task event and busy clicks use distinct safe deep links`() {
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        val task = model().selectedEvents.single { it.isTask }
+        assertEquals("timeleaf://task/task-1", task.deepLink(day).toString())
+        val event = model().selectedEvents.first { !it.isTask }
+        assertEquals("timeleaf://event/${event.id}?details=true", event.deepLink(day).toString())
+        assertEquals("timeleaf://calendar?date=$day", event.copy(busy = true).deepLink(day).toString())
+        assertEquals("task%2Fid", task.copy(id = "task/id").deepLink(day).encodedPath!!.removePrefix("/"))
+    }
+
+    @Test
+    fun `toggle broadcast accepts only this provider and twice preserves snapshot without fetching`() {
+        val manager = AppWidgetManager.getInstance(context)
+        shadowOf(manager).addBoundWidget(widgetId, AppWidgetProviderInfo().apply {
+            provider = ComponentName(context, MonthCalendarWidget::class.java)
+        })
+        shadowOf(manager).addBoundWidget(widgetId + 1, AppWidgetProviderInfo().apply {
+            provider = ComponentName(context, AgendaWidgetReceiver::class.java)
+        })
+        mockkObject(MonthCalendarWidget.Companion)
+        coEvery { MonthCalendarWidget.refreshSingle(any(), any(), any()) } returns Unit
+        val provider = MonthCalendarWidget()
+        fun toggle(id: Int) = provider.onReceive(context, Intent(MonthCalendarWidget.ACTION_TOGGLE_TASKS)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+        val snapshot = model().snapshot
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        toggle(AppWidgetManager.INVALID_APPWIDGET_ID)
+        toggle(widgetId + 1)
+        toggle(widgetId + 2)
+        assertFalse(MonthWidgetPrefs.getShowTasks(context, widgetId + 1))
+        assertFalse(MonthWidgetPrefs.getShowTasks(context, widgetId + 2))
+        assertEquals(version, MonthWidgetPrefs.getSelectionVersion(context, widgetId))
+        toggle(widgetId)
+        assertTrue(MonthWidgetPrefs.getShowTasks(context, widgetId))
+        toggle(widgetId)
+        assertFalse(MonthWidgetPrefs.getShowTasks(context, widgetId))
+        assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) >= version + 2)
+        assertEquals(snapshot, model().snapshot)
+        assertEquals(day, model().selectedDate)
+        assertEquals(setOf("self", "child"), MonthWidgetPrefs.getPeople(context, widgetId))
+        coVerify(timeout = 3_000, exactly = 2) { MonthCalendarWidget.refreshSingle(context, widgetId, false) }
+        coVerify(exactly = 0) { MonthCalendarWidget.refreshSingle(any(), any(), true) }
+    }
+
+    @Test
+    fun `older event only snapshots stay usable with tasks shown or hidden`() {
+        val projection = context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+        val json = Gson().toJsonTree(model().snapshot).asJsonObject
+        json.remove("selectedCalendars")
+        json.remove("calendarNames")
+        val events = com.google.gson.JsonArray()
+        json.getAsJsonArray("entries").filter { !it.asJsonObject.get("task").asBoolean }.forEach {
+            it.asJsonObject.remove("task")
+            events.add(it)
+        }
+        json.add("entries", events)
+        projection.edit().putString("snapshot_$widgetId", json.toString()).commit()
+        assertEquals(12, model().selectedEvents.size)
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        assertEquals(12, model().selectedEvents.size)
+        assertFalse(model().selectedEvents.any { it.isTask })
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        assertNotNull(model().snapshot)
     }
 
     @Test
@@ -153,6 +572,49 @@ class MonthWidgetRenderingTest {
 
     @Test
     @Config(sdk = [28])
+    fun `legacy list is invalidated by task toggle and refreshed with the new visibility`() {
+        val service = org.robolectric.Robolectric.buildService(MonthWidgetListService::class.java).create().get()
+        fun factory(): android.widget.RemoteViewsService.RemoteViewsFactory = service.onGetViewFactory(Intent()
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            .putExtra("selected_date", day.toString())
+            .putExtra("selection_version", MonthWidgetPrefs.getSelectionVersion(context, widgetId)))
+        val hidden = factory()
+        hidden.onDataSetChanged()
+        assertEquals(12, hidden.count)
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        assertEquals(0, hidden.count)
+        assertNull(hidden.getViewAt(0))
+        val shown = factory()
+        shown.onDataSetChanged()
+        assertEquals(13, shown.count)
+        // Inflating the provider on API 28 also guards against unsupported RemoteViews controls.
+        val root = MonthCalendarWidget.createViews(context, widgetId, model(), 320)
+            .apply(context, AppWidgetHostView(context))
+        assertEquals(R.drawable.widget_tasks_on,
+            shadowOf(root.findViewById<ImageButton>(R.id.widget_month_tasks).drawable).createdFromResId)
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        assertEquals(0, shown.count)
+        val hiddenAgain = factory()
+        hiddenAgain.onDataSetChanged()
+        assertEquals(12, hiddenAgain.count)
+    }
+
+    @Test
+    fun `session clear resets visibility and removes snapshots for registered widgets`() {
+        shadowOf(AppWidgetManager.getInstance(context)).addBoundWidget(widgetId, AppWidgetProviderInfo().apply {
+            provider = ComponentName(context, MonthCalendarWidget::class.java)
+        })
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        MonthCalendarWidget.clearSession(context)
+        assertFalse(MonthWidgetPrefs.getShowTasks(context, widgetId))
+        assertNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+        assertNull(MonthWidgetPrefs.getPeople(context, widgetId))
+        assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) > version)
+    }
+
+    @Test
+    @Config(sdk = [28])
     fun `legacy list factory rejects stale selection and logged out sessions`() {
         val service = org.robolectric.Robolectric.buildService(MonthWidgetListService::class.java).create().get()
         val intent = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
@@ -177,7 +639,46 @@ class MonthWidgetRenderingTest {
         every { deps.api() } returns api
         coEvery { api.getPeople() } returns ApiResponse(listOf(PersonDto("self", "account", "Alex", true),
             PersonDto("child", null, "Emma", true)), null)
+        coEvery { api.getTasks() } returns ApiResponse(emptyList(), null)
         return api
+    }
+
+    @Test
+    fun `normal sync caches authorized tasks even when hidden and toggle reveals them without querying`() = runBlocking {
+        val api = api()
+        coEvery { api.getPeopleEvents(any(), any(), any(), any()) } returns ApiResponse(emptyList(), null)
+        val task = Gson().fromJson("""{"id":"authorized-task","calendar_id":"calendar","created_by":"account",
+            "assigned_to":"child","title":"Homework","due_date":"$day","status":"in_progress",
+            "priority":"medium","version":1}""", com.timeleaf.data.network.TaskDto::class.java)
+        coEvery { api.getTasks() } returns ApiResponse(listOf(task), null)
+        assertTrue(MonthWidgetStore.sync(context, widgetId))
+        assertTrue(model().selectedEvents.isEmpty())
+        val snapshot = model().snapshot!!
+        assertTrue(snapshot.entries.single().task)
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        assertEquals("authorized-task", model().selectedEvents.single().id)
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        assertTrue(model().selectedEvents.isEmpty())
+        assertEquals(snapshot, model().snapshot)
+        coVerify(exactly = 1) { api.getTasks() }
+    }
+
+    @Test
+    fun `two toggles while syncing invalidate the old generation but preserve its usable snapshot`() = runBlocking {
+        val api = api()
+        val snapshot = model().snapshot
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        coEvery { api.getPeopleEvents(any(), any(), any(), any()) } returns ApiResponse(emptyList(), null)
+        coEvery { api.getTasks() } coAnswers {
+            MonthWidgetPrefs.toggleTasks(context, widgetId)
+            MonthWidgetPrefs.toggleTasks(context, widgetId)
+            ApiResponse(emptyList(), null)
+        }
+        assertFalse(MonthWidgetStore.sync(context, widgetId))
+        assertFalse(MonthWidgetPrefs.getShowTasks(context, widgetId))
+        assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) >= version + 2)
+        assertEquals(snapshot, model().snapshot)
+        assertEquals(day, model().selectedDate)
     }
 
     @Test
@@ -209,5 +710,82 @@ class MonthWidgetRenderingTest {
         assertFalse(MonthWidgetStore.sync(context, widgetId))
         assertEquals(setOf("self"), MonthWidgetPrefs.getPeople(context, widgetId))
         assertNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+    }
+
+    @Test
+    fun `tasks checkbox filters both day dots and the selected day list`() = contentModes(360)
+
+    @Test
+    @Config(qualifiers = "night-mdpi")
+    fun `compact dark content modes remain readable with large text`() = contentModes(360)
+
+    @Test
+    fun `wide content modes remain readable with large text`() = contentModes(480)
+
+    @Test
+    @Config(qualifiers = "night-mdpi")
+    fun `wide dark content modes remain readable with large text`() = contentModes(480)
+
+    private fun contentModes(width: Int) {
+        val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+        for (fontScale in listOf(1f, 1.3f)) {
+            context = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+                this.fontScale = fontScale
+            })
+            listOf(MonthWidgetContent.EVENTS, MonthWidgetContent.BOTH).forEach { content ->
+                MonthWidgetPrefs.setPeople(context, widgetId, setOf("self", "child"), content = content)
+                context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
+                    .putString("snapshot_$widgetId", Gson().toJson(snapshot)).commit()
+                val model = model()
+                assertEquals(12, model.selectedEvents.count { !it.isTask })
+                assertEquals(if (content.includesTasks) 1 else 0, model.selectedEvents.count { it.isTask })
+                val dayCell = model.dayCells.single { it.date == day }
+                assertEquals(minOf(3, model.selectedEvents.size), dayCell.dotColors.size)
+                assertEquals(model.selectedEvents.size > 3, dayCell.hasMore)
+                val theme = if ((context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                    Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
+                val root = render(680, "month-content-${content.name.lowercase()}-$width-$theme-font$fontScale", width)
+                assertEquals(model.selectedEvents.size, root.findViewById<ListView>(R.id.widget_month_events).adapter.count)
+                if (content.includesTasks) {
+                    val list = root.findViewById<ListView>(R.id.widget_month_events)
+                    val taskRow = list.adapter.getView(0, null, list)
+                    assertEquals(context.getString(R.string.widget_task_label), taskRow.findViewById<TextView>(R.id.widget_event_time).text.toString())
+                    assertTrue(taskRow.findViewById<TextView>(R.id.widget_event_title).text.startsWith("\u2611 "))
+                }
+            }
+        }
+        every { SessionStore.hasSession(any()) } returns false
+        assertTrue(model().selectedEvents.isEmpty())
+    }
+
+    @Test
+    fun `enabling tasks in configuration keeps event requests and selected people`() = runBlocking {
+        val api = api()
+        coEvery { api.getPeopleEvents(any(), any(), any(), any()) } returns ApiResponse(emptyList(), null)
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("self"), content = MonthWidgetContent.BOTH)
+        assertTrue(MonthWidgetStore.sync(context, widgetId))
+        assertEquals("account", MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1))!!.people.single().userId)
+        assertTrue(MonthWidgetPrefs.getShowTasks(context, widgetId))
+        io.mockk.coVerify(exactly = 1) { api.getPeopleEvents("self", any(), any(), "any") }
+    }
+
+    @Test
+    fun `empty state matches the selected content mode`() {
+        val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1))).copy(entries = emptyList())
+        listOf(MonthWidgetContent.EVENTS, MonthWidgetContent.BOTH).forEach { content ->
+            MonthWidgetPrefs.setPeople(context, widgetId, setOf("self", "child"), content = content)
+            context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
+                .putString("snapshot_$widgetId", Gson().toJson(snapshot)).commit()
+            val root = render(320, "month-empty-${content.name.lowercase()}")
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_month_events).visibility)
+            val empty = root.findViewById<TextView>(R.id.widget_month_empty)
+            assertEquals(View.VISIBLE, empty.visibility)
+            val expected = when (content) {
+                MonthWidgetContent.EVENTS -> R.string.widget_month_no_events
+                MonthWidgetContent.TASKS -> R.string.widget_month_no_tasks
+                MonthWidgetContent.BOTH -> R.string.widget_month_no_items
+            }
+            assertEquals(context.getString(expected), empty.text.toString())
+        }
     }
 }

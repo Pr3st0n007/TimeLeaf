@@ -99,29 +99,7 @@ class SyncRepository @Inject constructor(
 
         val entities = changes.tasks
             .filter { it.deleted_at == null && it.id !in dirtyIds }
-            .map { dto ->
-                TaskEntity(
-                    id = dto.id,
-                    calendarId = dto.calendar_id,
-                    createdBy = dto.created_by,
-                    assignedTo = dto.assigned_to,
-                    title = dto.title,
-                    description = dto.description,
-                    priority = dto.priority,
-                    dueDate = normalizeApiLocalDate(dto.due_date),
-                    status = dto.status,
-                    version = dto.version,
-                    syncedAt = now,
-                    isDirty = false,
-                    isDeleted = false,
-                    createdAt = Instant.parse(dto.created_at),
-                    updatedAt = Instant.parse(dto.updated_at),
-                    recurrenceRule = dto.recurrence_rule,
-                    recurrenceUntil = dto.recurrence_until?.let { Instant.parse(it) },
-                    parentTaskId = dto.parent_task_id,
-                    reminderOffsets = dto.reminder_offsets ?: emptyList(),
-                )
-            }
+            .map { dto -> dto.toEntity(syncedAt = now) }
         if (entities.isNotEmpty()) {
             taskDao.upsertAll(entities)
             // Schedule reminders for updated tasks
@@ -177,29 +155,7 @@ class SyncRepository @Inject constructor(
         deletedTasks
             .filter { it.id !in dirtyTaskIds }
             .forEach { taskDao.delete(it.id) }
-        val activeTaskEntities = activeTasks.filter { it.id !in dirtyTaskIds }.map { dto ->
-            TaskEntity(
-                id = dto.id,
-                calendarId = dto.calendar_id,
-                createdBy = dto.created_by,
-                assignedTo = dto.assigned_to,
-                title = dto.title,
-                description = dto.description,
-                priority = dto.priority,
-                dueDate = normalizeApiLocalDate(dto.due_date),
-                status = dto.status,
-                version = dto.version,
-                syncedAt = Instant.now(),
-                isDirty = false,
-                isDeleted = false,
-                createdAt = Instant.parse(dto.created_at),
-                updatedAt = Instant.parse(dto.updated_at),
-                recurrenceRule = dto.recurrence_rule,
-                recurrenceUntil = dto.recurrence_until?.let { Instant.parse(it) },
-                parentTaskId = dto.parent_task_id,
-                reminderOffsets = dto.reminder_offsets ?: emptyList(),
-            )
-        }
+        val activeTaskEntities = activeTasks.filter { it.id !in dirtyTaskIds }.map { it.toEntity() }
         if (activeTaskEntities.isNotEmpty()) {
             taskDao.upsertAll(activeTaskEntities)
             // Schedule reminders for all pulled tasks
@@ -269,11 +225,11 @@ class SyncRepository @Inject constructor(
     }
 
     override suspend fun applyRemoteTask(dto: TaskDto) {
-        taskDao.upsert(dto.toEntity())
+        if (taskDao.getTaskByIdIncludingDeleted(dto.id)?.isDirty != true) taskDao.upsert(dto.toEntity())
     }
 
     override suspend fun applyRemoteTaskDelete(taskId: String) {
-        taskDao.softDelete(taskId)
+        if (taskDao.getTaskByIdIncludingDeleted(taskId)?.isDirty != true) taskDao.delete(taskId)
     }
 
     override suspend fun applyRemoteCalendar(dto: CalendarDto) {
@@ -353,7 +309,7 @@ internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boole
         updatedAt = parseInstant(updated_at, now),
         canEdit = can_edit && disclosed == "full",
         visibility = disclosed,
-        participantsVisible = participants_visible,
+        attendeeGroupId = attendee_group_id,
     )
 }
 
@@ -375,6 +331,8 @@ internal fun TaskDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolea
         calendarId = calendar_id,
         createdBy = created_by,
         assignedTo = assigned_to,
+        assigneeIds = assignee_ids ?: listOfNotNull(assigned_to),
+        assigneeGroupId = assignee_group_id,
         title = title,
         description = description,
         priority = priority,
@@ -386,6 +344,10 @@ internal fun TaskDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolea
         createdAt = parseInstant(created_at, now),
         updatedAt = parseInstant(updated_at, now),
         recurrenceRule = recurrence_rule,
+        recurrenceSeriesId = recurrence_series_id,
+        occurrenceDueDate = normalizeApiLocalDate(if (recurrence_rule != null) due_date else occurrence_due_date),
+        seriesOrderDate = normalizeApiLocalDate(series_order_date ?: if (recurrence_rule != null) occurrence_due_date else null),
+        recurrenceExceptions = recurrence_exceptions ?: emptyList(),
         recurrenceUntil = recurrence_until?.let { Instant.parse(it) },
         parentTaskId = parent_task_id,
         reminderOffsets = reminder_offsets ?: emptyList(),
@@ -422,4 +384,3 @@ internal fun NotificationDto.toEntity(): NotificationEntity {
         calendarId = calendarId,
     )
 }
-

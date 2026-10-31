@@ -64,7 +64,7 @@ class SyncWorker @AssistedInject constructor(
                 .build()
 
         fun periodicRequest(): PeriodicWorkRequest {
-            return PeriodicWorkRequestBuilder<SyncWorker>(5, TimeUnit.MINUTES)
+            return PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)

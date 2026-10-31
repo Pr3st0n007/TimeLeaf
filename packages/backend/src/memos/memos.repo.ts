@@ -12,14 +12,22 @@ export interface DbMemo {
 
 export interface DbMemoWithAuthor extends DbMemo {
   author_name: string;
+  comments_count?: number;
 }
 
 export async function listMemosByCalendar(calendarId: string): Promise<DbMemoWithAuthor[]> {
   const sql = getDb();
   return sql<DbMemoWithAuthor[]>`
-    SELECT m.*, u.display_name AS author_name
+    SELECT m.*, u.display_name AS author_name,
+           COALESCE(comments.total, 0)::int AS comments_count
       FROM memos m
       JOIN users u ON u.id = m.author_id
+      LEFT JOIN (
+        SELECT memo_id, COUNT(*) AS total
+          FROM memo_comments
+         WHERE deleted_at IS NULL
+         GROUP BY memo_id
+      ) comments ON comments.memo_id = m.id
      WHERE m.calendar_id = ${calendarId}
        AND m.deleted_at IS NULL
      ORDER BY m.created_at DESC
@@ -67,9 +75,16 @@ export async function updateMemo(id: string, body: string): Promise<DbMemoWithAu
        WHERE id = ${id} AND deleted_at IS NULL
        RETURNING *
     )
-    SELECT upd.*, u.display_name AS author_name
+    SELECT upd.*, u.display_name AS author_name,
+           COALESCE(comments.total, 0)::int AS comments_count
       FROM upd
       JOIN users u ON u.id = upd.author_id
+      LEFT JOIN (
+        SELECT memo_id, COUNT(*) AS total
+          FROM memo_comments
+         WHERE deleted_at IS NULL
+         GROUP BY memo_id
+      ) comments ON comments.memo_id = upd.id
   `;
   return rows[0] ?? null;
 }
