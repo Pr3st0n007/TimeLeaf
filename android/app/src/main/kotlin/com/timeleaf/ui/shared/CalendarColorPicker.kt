@@ -98,7 +98,7 @@ fun CalendarColorPicker(
         OutlinedTextField(
             value = value,
             onValueChange = { raw ->
-                val cleaned = raw.trim().let { if (it.startsWith("#")) it else "#$it" }
+                val cleaned = "#${raw.trim().filterNot { it == '#' }}"
                 onValueChange(cleaned.take(7))
             },
             label = { Text(stringResource(R.string.calendar_color_hex)) },

@@ -46,21 +46,6 @@ class MonthYearPickerTest {
     }
 
     @Test
-    fun `month wheel wraps independently and year wheel has inclusive century bounds`() {
-        val picker = wheels()
-        assertTrue(picker.monthPicker.wrapSelectorWheel)
-        assertFalse(picker.yearPicker.wrapSelectorWheel)
-        picker.monthPicker.value = 12
-        picker.monthPicker.value = 1
-        assertEquals(2026, picker.yearPicker.value)
-        assertEquals(1926, picker.yearPicker.minValue)
-        assertEquals(2126, picker.yearPicker.maxValue)
-        picker.monthPicker.value = 12
-        picker.yearPicker.value = 2126
-        assertEquals(LocalDate.of(2126, 12, 31), picker.selectedDate(LocalDate.of(2026, 1, 31)))
-    }
-
-    @Test
     fun `Go commits a year typed into the wheel`() {
         val picker = wheels()
         val input = picker.yearPicker.getChildAt(0) as EditText

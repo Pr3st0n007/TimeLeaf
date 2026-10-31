@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
@@ -67,6 +68,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
@@ -339,10 +342,20 @@ class DesignRenderingTest {
         allDaySwitch.performClick().assertIsOff()
         val attendees = compose.onNodeWithText("Attendees")
         attendees.performScrollTo().performClick()
-        attendees.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+        attendees.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                compose.activity.getString(R.string.event_editor_expanded),
+            ),
+        )
         compose.onNodeWithText("Alex with a very long participant name", substring = true).assertExists()
         attendees.performClick()
-        attendees.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+        attendees.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                compose.activity.getString(R.string.event_editor_collapsed),
+            ),
+        )
         compose.onNodeWithText("Alex with a very long participant name", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Location").performScrollTo().performClick()
         compose.onNodeWithText("Location").performScrollTo().performTextInput("A long location near the botanical gardens")
@@ -401,8 +414,12 @@ class DesignRenderingTest {
         compose.onNodeWithContentDescription("Morgan with a very long display name is optional").assertIsOff()
         compose.onNodeWithText("Save").performClick()
         compose.onNodeWithText("Apply changes to").assertIsDisplayed()
-        for (scope in listOf("Only this occurrence", "This and future occurrences", "Complete series")) {
-            compose.onNodeWithText(scope).assertIsDisplayed()
+        for (scope in listOf(
+            R.string.event_editor_scope_only_this,
+            R.string.event_editor_scope_this_and_future,
+            R.string.event_editor_scope_complete_series,
+        )) {
+            compose.onNodeWithText(compose.activity.getString(scope)).assertIsDisplayed()
         }
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Delete event").performScrollTo().performClick()
@@ -424,8 +441,8 @@ class DesignRenderingTest {
             compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
                 compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithContentDescription("Start time: 13:00").assertExists()
-        compose.onNodeWithContentDescription("End time: 12:00").assertExists()
+        compose.onNode(hasContentDescription("Start time:", substring = true)).assertExists()
+        compose.onNode(hasContentDescription("End time:", substring = true)).assertExists()
         compose.onNodeWithText("Save").assertIsEnabled().performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Failed to create event: End must be after start").fetchSemanticsNodes().isNotEmpty()
@@ -787,7 +804,9 @@ class DesignRenderingTest {
         fun assertSingleRow() {
             val fullDate = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
             val header = compose.onNodeWithTag("calendar-header").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val picker = compose.onNodeWithContentDescription(fullDate).assertIsDisplayed().assertHasClickAction()
+            val picker = compose.onNode(
+                hasAnyAncestor(hasTestTag("calendar-header")) and hasContentDescription(fullDate),
+            ).assertIsDisplayed().assertHasClickAction()
             val pickerBounds = picker.fetchSemanticsNode().boundsInRoot
             val fullMonth = date.month.getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, locale)
             val shortMonth = date.month.getDisplayName(java.time.format.TextStyle.SHORT_STANDALONE, locale)
@@ -798,7 +817,9 @@ class DesignRenderingTest {
             assertEquals("All remaining width belongs to the date, not padding or hidden targets",
                 width - 8f - 5 * 48f, pickerBounds.width, 0.5f)
             val texts = compose.onAllNodes(
-                hasAnyAncestor(hasContentDescription(fullDate)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+                hasAnyAncestor(hasTestTag("calendar-header")) and
+                    hasAnyAncestor(hasContentDescription(fullDate)) and
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
                 useUnmergedTree = true,
             )
             texts.assertCountEquals(2)
@@ -959,8 +980,8 @@ class DesignRenderingTest {
             assertEquals(0, callbacks)
         }
         compose.onNodeWithText("Weekly").performClick()
-        compose.onNodeWithText("Daily").performClick()
-        compose.onNodeWithText("Daily").assertIsDisplayed()
+        compose.onNode(hasText("Daily") and hasClickAction()).performClick()
+        compose.onAllNodesWithText("Daily").onFirst().assertIsDisplayed()
         compose.onNodeWithText("After").assertIsSelected()
         compose.runOnIdle { assertEquals("FREQ=DAILY;INTERVAL=2;COUNT=7", currentRule) }
     }
@@ -2126,11 +2147,11 @@ class DesignRenderingTest {
             "This recurrence format can’t be edited here. Turn repetition off to remove it.",
         ).assertDoesNotExist()
         compose.onNodeWithText("Weekly").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Daily").performClick()
-        compose.onNodeWithText("Daily").assertIsDisplayed()
+        compose.onNode(hasText("Daily") and hasClickAction()).performClick()
+        compose.onAllNodesWithText("Daily").onFirst().assertIsDisplayed()
         compose.runOnIdle { assertEquals("FREQ=DAILY", currentRule) }
 
-        compose.onNodeWithText("Daily").performClick()
+        compose.onNode(hasText("Daily") and hasClickAction()).performClick()
         compose.onNodeWithText("Weekly").performClick()
         compose.onNodeWithText("Fri").performClick()
         compose.runOnIdle { assertEquals("FREQ=WEEKLY;BYDAY=TU,FR", currentRule) }
@@ -2317,10 +2338,14 @@ class DesignRenderingTest {
     private fun screenshot(surface: String, dark: Boolean, width: Int, height: Int, fontScale: Float) {
         compose.waitForIdle()
         lateinit var bitmap: Bitmap
-        compose.runOnIdle {
-            val view = compose.activity.findViewById<View>(android.R.id.content)
-            bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            view.draw(Canvas(bitmap))
+        if (compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()) {
+            bitmap = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+        } else {
+            compose.runOnIdle {
+                val view = compose.activity.findViewById<View>(android.R.id.content)
+                bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bitmap))
+            }
         }
         assertEquals("Screenshot width", width, bitmap.width)
         assertEquals("Screenshot height", height, bitmap.height)

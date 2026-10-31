@@ -214,9 +214,9 @@ class TaskRepositoryTest {
             .deleteTask(existing.id, "this", "2026-10-20")
         val stored = Mockito.mockingDetails(dao).invocations.single { it.method.name == "upsert" }
             .arguments.first() as com.timeleaf.data.db.entity.TaskEntity
-        assertTrue(stored.isDeleted)
         assertEquals("this", stored.pendingScope)
         assertEquals("2026-10-20", stored.pendingOccurrenceDueDate)
+        assertTrue(Mockito.mockingDetails(dao).invocations.any { it.method.name == "softDelete" })
         assertTrue(Mockito.mockingDetails(queue).invocations.any { it.method.name == "enqueueTaskDelete" })
         assertTrue(Mockito.mockingDetails(dao).invocations.none { it.method.name == "delete" })
     }
@@ -329,7 +329,9 @@ class TaskRepositoryTest {
         queue.enqueueTaskDelete(task.id)
 
         Mockito.verify(api).deleteTask(task.id, task.pendingScope, task.pendingOccurrenceDueDate, task.version)
-        Mockito.verify(conflictBus).emitTaskConflict(Mockito.any(com.timeleaf.data.sync.TaskConflictEvent::class.java))
+        assertTrue(
+            Mockito.mockingDetails(conflictBus).invocations.any { it.method.name == "emitTaskConflict" },
+        )
         assertTrue(Mockito.mockingDetails(dao).invocations.none { it.method.name == "delete" })
     }
 

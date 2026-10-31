@@ -705,7 +705,7 @@ internal fun CalendarFilterRow(
             FilterChip(
                 selected = showTasks,
                 onClick = { onShowTasksChange(!showTasks) },
-                modifier = Modifier.semantics { contentDescription = showTasksDescription },
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = showTasksDescription },
                 label = { Text(stringResource(R.string.calendar_filters_tasks), maxLines = 1) },
                 leadingIcon = {
                     Icon(
@@ -721,6 +721,7 @@ internal fun CalendarFilterRow(
                 FilterChip(
                     selected = visible,
                     onClick = { onToggle(cal.id) },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     label = { Text(cal.name, maxLines = 1) },
                     leadingIcon = {
                         Box(

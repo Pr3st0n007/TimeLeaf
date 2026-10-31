@@ -45,7 +45,7 @@ internal fun CompactTopAppBar(
                 .padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.weight(1f).semantics { heading() }) {
+            Box(Modifier.weight(1f).fillMaxWidth().semantics { heading() }) {
                 ProvideTextStyle(MaterialTheme.typography.titleLarge, content = title)
             }
             CompositionLocalProvider(
