@@ -49,11 +49,15 @@ fun NotificationsScreen(navController: NavController) {
             CompactTopAppBar(
                 title = { Text(stringResource(R.string.reminder_notifications)) },
                 actions = {
-                    IconButton(onClick = viewModel::refresh, enabled = !state.isRefreshing) {
+                    IconButton(
+                        onClick = viewModel::refresh,
+                        enabled = !state.isRefreshing,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.reminder_refresh))
                     }
                     if (notifications.any { it.isUnread }) {
-                        TextButton(onClick = viewModel::markAllRead) {
+                        TextButton(onClick = viewModel::markAllRead, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.reminder_read_all))
                         }
                     }

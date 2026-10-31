@@ -20,6 +20,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,8 +31,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.timeleaf.R
@@ -59,6 +64,12 @@ fun CalendarColorPicker(
     enabled: Boolean = true,
 ) {
     val valid = isValidCalendarColor(value)
+    val fieldValue = remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    LaunchedEffect(value) {
+        if (fieldValue.value.text != value) {
+            fieldValue.value = TextFieldValue(value, TextRange(value.length))
+        }
+    }
     Column(modifier) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -96,10 +107,21 @@ fun CalendarColorPicker(
         }
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
-            value = value,
+            value = fieldValue.value,
             onValueChange = { raw ->
-                val cleaned = "#${raw.trim().filterNot { it == '#' }}"
-                onValueChange(cleaned.take(7))
+                val trimmed = raw.text.trim()
+                val cleaned = "#${trimmed.filterNot { it == '#' }}".take(7)
+                val leadingTrim = raw.text.indexOf(trimmed).coerceAtLeast(0)
+                fun mapOffset(offset: Int): Int {
+                    if (trimmed.isEmpty()) return 1
+                    val beforeCursor = trimmed.take((offset - leadingTrim).coerceIn(0, trimmed.length))
+                    return (1 + beforeCursor.count { it != '#' }).coerceIn(1, cleaned.length)
+                }
+                fieldValue.value = TextFieldValue(
+                    text = cleaned,
+                    selection = TextRange(mapOffset(raw.selection.start), mapOffset(raw.selection.end)),
+                )
+                onValueChange(cleaned)
             },
             label = { Text(stringResource(R.string.calendar_color_hex)) },
             supportingText = if (!valid) ({ Text(stringResource(R.string.calendar_color_invalid)) }) else null,

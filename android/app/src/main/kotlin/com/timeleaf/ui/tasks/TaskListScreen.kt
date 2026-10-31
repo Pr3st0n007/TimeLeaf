@@ -90,10 +90,13 @@ fun TaskBoardScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        searchOpen = !searchOpen
-                        if (!searchOpen) viewModel.setQuery("")
-                    }) {
+                    IconButton(
+                        onClick = {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) viewModel.setQuery("")
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             if (searchOpen) Icons.Default.Close else Icons.Default.Search,
                             contentDescription = stringResource(R.string.tasks_search_label),

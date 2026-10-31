@@ -90,7 +90,11 @@ fun KeepScreen(
             CompactTopAppBar(
                 title = { Text("Keep", style = MaterialTheme.typography.titleLarge) },
                 actions = {
-                    IconButton(onClick = viewModel::refresh, enabled = !uiState.isLoading && uiState.selectedCalendarId != null) {
+                    IconButton(
+                        onClick = viewModel::refresh,
+                        enabled = !uiState.isLoading && uiState.selectedCalendarId != null,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh memos")
                     }
                 }

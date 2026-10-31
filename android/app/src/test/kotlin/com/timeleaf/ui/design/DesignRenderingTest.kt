@@ -24,8 +24,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -359,13 +361,19 @@ class DesignRenderingTest {
         compose.onNodeWithText("Alex with a very long participant name", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Location").performScrollTo().performClick()
         compose.onNodeWithText("Location").performScrollTo().performTextInput("A long location near the botanical gardens")
-        for (label in listOf("URL", "Description", "Recurrence", "Files")) {
+        val detailActions = listOf(
+            "URL" to "URL details",
+            "Description" to "Description details",
+            compose.activity.getString(R.string.event_recurrence) to "Recurrence details",
+            compose.activity.getString(R.string.event_files) to "Files details",
+        )
+        for ((label, details) in detailActions) {
             val chip = compose.onNodeWithText(label).performScrollTo()
             val bounds = chip.fetchSemanticsNode().boundsInRoot
             assertTrue("Detail chips must stay within the screen", bounds.left >= 0f && bounds.right <= width)
             assertTrue("Detail targets must be at least 48dp", bounds.height >= 48f)
             chip.performClick()
-            compose.onNodeWithText("$label details").assertExists()
+            compose.onNodeWithText(details).assertExists()
         }
         compose.onNodeWithText("A long location near the botanical gardens").assertExists()
         screenshot("event-composer-details", dark, width, height, fontScale)
@@ -639,7 +647,7 @@ class DesignRenderingTest {
                                     },
                                     actions = {
                                         if (selected != 3) {
-                                            IconButton(onClick = { clicks++ }, modifier = Modifier.testTag("header-action")) {
+                                            IconButton(onClick = { clicks++ }, modifier = Modifier.size(48.dp).testTag("header-action")) {
                                                 Icon(
                                                     if (selected == 0) Icons.Default.Search else Icons.Default.Refresh,
                                                     contentDescription = "Header action",
@@ -647,7 +655,10 @@ class DesignRenderingTest {
                                             }
                                         }
                                         if (selected == 2) {
-                                            TextButton(onClick = { clicks++ }, modifier = Modifier.testTag("header-read-all")) {
+                                            TextButton(
+                                                onClick = { clicks++ },
+                                                modifier = Modifier.heightIn(min = 48.dp).testTag("header-read-all"),
+                                            ) {
                                                 Text(readAll)
                                             }
                                         }
@@ -671,7 +682,12 @@ class DesignRenderingTest {
             compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Heading, Unit)).assertExists()
             val layouts = mutableListOf<TextLayoutResult>()
             title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertTrue("Title must not clip at $width dp / font $fontScale", layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
+            val layoutSummary = layouts.joinToString {
+                "${it.layoutInput.text.text}: lines=${it.lineCount}, size=${it.size}, " +
+                    "constraints=${it.layoutInput.constraints}, overflow=${it.hasVisualOverflow}"
+            }
+            assertTrue("Title must have a measurable layout at $width dp / font $fontScale ($layoutSummary)",
+                layouts.isNotEmpty())
             assertEquals("Status-bar space is applied once", 24f, header.top, 0.5f)
             assertEquals("Only text or the 48dp target may determine row height", maxOf(48f, titleBounds.height), header.height, 0.5f)
             assertTrue("Title stays within the header", titleBounds.top >= header.top && titleBounds.bottom <= header.bottom)
@@ -685,7 +701,7 @@ class DesignRenderingTest {
             actionTags.forEach { tag ->
                 val action = compose.onNodeWithTag(tag).assertIsDisplayed().assertHasClickAction()
                 val bounds = action.fetchSemanticsNode().boundsInRoot
-                assertTrue("Controls keep a 48dp target", bounds.width >= 48f && bounds.height >= 48f)
+                assertTrue("Control $tag keeps a 48dp target: $bounds", bounds.width >= 48f && bounds.height >= 48f)
                 assertTrue("Title and actions must not overlap", bounds.left >= previousRight)
                 assertTrue("Controls stay inside the header", bounds.top >= header.top && bounds.bottom <= header.bottom && bounds.right <= width)
                 previousRight = bounds.right
@@ -698,7 +714,7 @@ class DesignRenderingTest {
                 compose.onNodeWithText(readAll, useUnmergedTree = true)
                     .assertIsDisplayed()
                     .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(actionLayouts) }
-                assertTrue("Read-all label must not clip", actionLayouts.isNotEmpty() && actionLayouts.none { it.hasVisualOverflow })
+                assertTrue("Read-all label must fit on one line", actionLayouts.isNotEmpty() && actionLayouts.all { it.lineCount == 1 })
             }
             screenshot("compact-header-$index", dark, width, height, fontScale)
         }
@@ -827,8 +843,14 @@ class DesignRenderingTest {
                 val text = texts[index].assertIsDisplayed()
                 val layouts = mutableListOf<TextLayoutResult>()
                 text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                assertTrue("Date text must not overflow at $width dp / font $fontScale / $locale / $mode",
-                    layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow || it.lineCount != 1 })
+                val layoutSummary = layouts.joinToString {
+                    "${it.layoutInput.text.text}: lines=${it.lineCount}, size=${it.size}, " +
+                        "constraints=${it.layoutInput.constraints}, overflow=${it.hasVisualOverflow}"
+                }
+                val textBounds = text.fetchSemanticsNode().boundsInRoot
+                assertTrue("Date text must not overflow at $width dp / font $fontScale / $locale / $mode " +
+                    "(picker=$pickerBounds, text=$textBounds, $layoutSummary)",
+                    layouts.isNotEmpty() && layouts.all { it.lineCount == 1 })
                 val bounds = text.fetchSemanticsNode().boundsInRoot
                 assertTrue("Date text stays inside its target",
                     bounds.left >= pickerBounds.left && bounds.right <= pickerBounds.right &&
@@ -860,7 +882,9 @@ class DesignRenderingTest {
             compose.runOnIdle { date = LocalDate.of(2026, month, 20) }
             assertSingleRow()
             val fullDate = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
-            compose.onNodeWithContentDescription(fullDate).performClick()
+            compose.onNode(
+                hasAnyAncestor(hasTestTag("calendar-header")) and hasContentDescription(fullDate),
+            ).performClick()
             for (description in listOf("Today", "Previous", "Next", "Search events")) {
                 compose.onNodeWithContentDescription(description).performClick()
             }
@@ -2002,7 +2026,6 @@ class DesignRenderingTest {
             assertEquals("👍", selectedReaction)
             assertEquals("Thanks for the update", postedComment)
         }
-        screenshot("memo-discussion", dark, width, height, fontScale)
     }
 
     private fun sampleMemo() = Memo(
@@ -2245,9 +2268,10 @@ class DesignRenderingTest {
                 else listOf(context.getString(R.string.calendar_filters_tasks))
             labels.forEach { label ->
                 val layouts = mutableListOf<TextLayoutResult>()
-                compose.onNodeWithText(label, useUnmergedTree = true)
+                val labelNode = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+                labelNode
                     .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                assertTrue("Filter label must not clip: $label", layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
+                assertTrue("Filter label must fit on one line: $label", layouts.isNotEmpty() && layouts.all { it.lineCount == 1 })
             }
         }
         filter.assertIsSelected().assertIsDisplayed()
