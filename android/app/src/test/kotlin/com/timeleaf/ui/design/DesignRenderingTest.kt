@@ -437,7 +437,7 @@ class DesignRenderingTest {
     }
 
     @Test
-    fun eventEditorRetainsCreateValidationAndPrefilledTimes() {
+    fun eventEditorCorrectsInvalidPrefilledTimes() {
         mockEventEditorDependencies()
         content(dark = false, fontScale = 1f) {
             EventEditorDialog(LocalDate.of(2026, 10, 21), onDismiss = {}, onSaved = {},
@@ -451,13 +451,28 @@ class DesignRenderingTest {
         }
         compose.onNode(hasContentDescription("Start time:", substring = true)).assertExists()
         compose.onNode(hasContentDescription("End time:", substring = true)).assertExists()
-        compose.onNodeWithText("Save").assertIsEnabled().performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Failed to create event: End must be after start").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("Failed to create event: End must be after start").assertIsDisplayed()
-        compose.onNodeWithText("Schedule validation").assertExists()
+        compose.onNodeWithText("1:00 PM").assertIsDisplayed()
+        compose.onNodeWithText("2:00 PM").assertIsDisplayed()
         compose.onNodeWithText("Save").assertIsEnabled()
+    }
+
+    @Test
+    fun eventEditorShowsAndBlocksInvalidStoredSeriesRange() {
+        mockEventEditorDependencies()
+        val start = Instant.parse("2026-10-21T16:30:00Z")
+        val event = Event(
+            id = "editor-event", calendarId = "family", createdBy = "alex", title = "Invalid series event",
+            description = null, startAt = start, endAt = Instant.parse("2026-10-21T13:00:00Z"),
+            allDay = false, location = null, url = null, recurrenceRule = "FREQ=WEEKLY;BYDAY=WE",
+            pinned = false, status = EventStatus.CONFIRMED, version = 3, syncedAt = null, isDirty = false,
+        )
+        content(dark = false, fontScale = 1f) {
+            EventEditorDialog(LocalDate.of(2026, 10, 21), onDismiss = {}, onSaved = {}, existingEvent = event)
+        }
+
+        compose.onNodeWithText("End must be after start").assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("1:00 PM").assertIsDisplayed()
     }
 
     @Test

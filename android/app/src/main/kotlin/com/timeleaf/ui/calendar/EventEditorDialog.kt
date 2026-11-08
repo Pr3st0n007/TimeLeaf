@@ -227,8 +227,6 @@ fun EventEditorDialog(
     initialStartTime: LocalTime? = null,
     initialEndTime: LocalTime? = null,
 ) {
-    // Capture the optional pre-fill values so they don't collide with the
-    // locally-declared `initialStartTime` / `initialEndTime` vals below.
     val prefilledStart = initialStartTime
     val prefilledEnd = initialEndTime
     val context = LocalContext.current
@@ -321,40 +319,52 @@ fun EventEditorDialog(
         finally { loadingInvitees = false }
     }
 
-    // Prefill from the existing event when editing; otherwise start blank.
-    val initialStartDate: LocalDate
-    val initialStartTime: LocalTime
-    val initialEndDate: LocalDate
-    val initialEndTime: LocalTime
-    if (existingEvent != null) {
-        val eventZone = if (existingEvent.allDay) java.time.ZoneOffset.UTC else zone
-        val startZdt = existingEvent.startAt.atZone(eventZone)
-        val endZdt = existingEvent.endAt.atZone(eventZone)
-        initialStartDate = startZdt.toLocalDate()
-        initialStartTime = startZdt.toLocalTime().withSecond(0).withNano(0)
-        // For all-day events the API stores end as exclusive midnight of the next day.
-        initialEndDate = if (existingEvent.allDay) endZdt.toLocalDate().minusDays(1) else endZdt.toLocalDate()
-        initialEndTime = endZdt.toLocalTime().withSecond(0).withNano(0)
-    } else {
-        initialStartDate = initialDate
-        initialStartTime = prefilledStart ?: LocalTime.of(12, 0)
-        initialEndDate = initialDate
-        initialEndTime = prefilledEnd ?: LocalTime.of(13, 0)
+    val initialSchedule = remember(
+        existingEvent?.startAt, existingEvent?.endAt, existingEvent?.allDay,
+        initialDate, prefilledStart, prefilledEnd, zone,
+    ) {
+        if (existingEvent != null) {
+            val eventZone = if (existingEvent.allDay) java.time.ZoneOffset.UTC else zone
+            val startZdt = existingEvent.startAt.atZone(eventZone)
+            val endZdt = existingEvent.endAt.atZone(eventZone)
+            EventScheduleDraft(
+                startDate = startZdt.toLocalDate(),
+                startTime = startZdt.toLocalTime().withSecond(0).withNano(0),
+                // All-day events store an exclusive midnight after the last displayed date.
+                endDate = if (existingEvent.allDay) endZdt.toLocalDate().minusDays(1) else endZdt.toLocalDate(),
+                endTime = endZdt.toLocalTime().withSecond(0).withNano(0),
+                allDay = existingEvent.allDay,
+                startInstant = existingEvent.startAt,
+                endInstant = existingEvent.endAt,
+            )
+        } else {
+            EventScheduleDraft.newTimed(
+                startDate = initialDate,
+                startTime = prefilledStart ?: LocalTime.of(12, 0),
+                endDate = initialDate,
+                endTime = prefilledEnd ?: LocalTime.of(13, 0),
+                zone = zone,
+            )
+        }
     }
 
     var title by remember { mutableStateOf(existingEvent?.title ?: "") }
     var location by remember { mutableStateOf(existingEvent?.location ?: "") }
     var url by remember { mutableStateOf(existingEvent?.url ?: "") }
     var description by remember { mutableStateOf(existingEvent?.description ?: "") }
-    var allDay by remember { mutableStateOf(existingEvent?.allDay ?: false) }
+    var schedule by remember { mutableStateOf(initialSchedule) }
+    var rangeNotice by remember {
+        mutableStateOf(if (initialSchedule.isValid) null else resources.getString(R.string.event_editor_end_before_start))
+    }
+    val startDate = schedule.startDate
+    val startTime = schedule.startTime
+    val endDate = schedule.endDate
+    val endTime = schedule.endTime
+    val allDay = schedule.allDay
     var pinned by remember { mutableStateOf(existingEvent?.pinned ?: false) }
     var reminderOffsets by remember { mutableStateOf(existingEvent?.reminderOffsets?.toSet() ?: emptySet()) }
     var useCustomColor by remember { mutableStateOf(existingEvent?.labelColor != null) }
     var labelColor by remember { mutableStateOf(existingEvent?.labelColor ?: EVENT_LABEL_COLORS.first()) }
-    var startDate by remember { mutableStateOf(initialStartDate) }
-    var startTime by remember { mutableStateOf(initialStartTime) }
-    var endDate by remember { mutableStateOf(initialEndDate) }
-    var endTime by remember { mutableStateOf(initialEndTime) }
     val parsedRecurrence = remember(existingEvent?.recurrenceRule) {
         RecurrenceRule.parseOrNull(existingEvent?.recurrenceRule)
     }
@@ -383,9 +393,9 @@ fun EventEditorDialog(
         mutableStateListOf<RecurrenceRule.Weekday>().apply {
             addAll(
                 parsedRecurrence?.byDay?.ifEmpty {
-                    listOf(RecurrenceRule.Weekday.fromJava(initialStartDate.dayOfWeek))
+                    listOf(RecurrenceRule.Weekday.fromJava(initialSchedule.startDate.dayOfWeek))
                 }
-                    ?: listOf(RecurrenceRule.Weekday.fromJava(initialStartDate.dayOfWeek))
+                    ?: listOf(RecurrenceRule.Weekday.fromJava(initialSchedule.startDate.dayOfWeek))
             )
         }
     }
@@ -533,10 +543,8 @@ fun EventEditorDialog(
     suspend fun runSave(scopeSelection: EventEditScope?) {
         val normalizedUrl = normalizeEventUrl(url)
         val cal = selectedCalendar ?: return
-        val start = if (allDay) startDate.atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
-        else startDate.atTime(startTime).atZone(zone).toInstant()
-        val end = if (allDay) endDate.plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
-        else endDate.atTime(endTime).atZone(zone).toInstant()
+        val start = schedule.startInstant
+        val end = schedule.endInstant
 
         if (!end.isAfter(start)) {
             throw IllegalStateException(resources.getString(R.string.event_editor_end_before_start))
@@ -697,7 +705,8 @@ fun EventEditorDialog(
             title = title,
             onTitleChange = { title = it },
             saveEnabled = !saving && !deleting && !duplicating && !restoring && !uploadingAttachments &&
-                (isEdit || (participantsLoaded && inviteesLoaded)) && title.isNotBlank() && selectedCalendar != null,
+                (isEdit || (participantsLoaded && inviteesLoaded)) && title.isNotBlank() &&
+                selectedCalendar != null && schedule.isValid,
             busy = saving || deleting || duplicating || restoring || uploadingAttachments,
             saveLabel = when {
                 uploadingAttachments -> stringResource(R.string.event_editor_uploading_files)
@@ -756,14 +765,54 @@ fun EventEditorDialog(
             }
             HorizontalDivider()
             EventComposerSchedule(
-                allDay = allDay, onAllDayChange = { allDay = it },
+                allDay = allDay,
+                onAllDayChange = {
+                    val updated = schedule.selectAllDay(it, zone)
+                    if (updated == null) {
+                        rangeNotice = resources.getString(R.string.event_editor_end_before_start)
+                    } else {
+                        schedule = updated
+                        rangeNotice = if (schedule.isValid) null else resources.getString(R.string.event_editor_end_before_start)
+                    }
+                },
                 startDate = startDate.format(dateFmt), startTime = startTime.format(timeFmt),
                 endDate = endDate.format(dateFmt), endTime = endTime.format(timeFmt),
-                onStartDate = { showDate(startDate) { startDate = it } },
-                onStartTime = { showTime(startTime) { startTime = it } },
-                onEndDate = { showDate(endDate) { endDate = it } },
-                onEndTime = { showTime(endTime) { endTime = it } },
+                onStartDate = {
+                    showDate(startDate) {
+                        schedule = schedule.selectStartDate(it, zone)
+                        rangeNotice = if (schedule.isValid) null else resources.getString(R.string.event_editor_end_before_start)
+                    }
+                },
+                onStartTime = {
+                    showTime(startTime) {
+                        schedule = schedule.selectStartTime(it, zone)
+                        rangeNotice = if (schedule.isValid) null else resources.getString(R.string.event_editor_end_before_start)
+                    }
+                },
+                onEndDate = {
+                    showDate(endDate) {
+                        val updated = schedule.selectEndDate(it, zone)
+                        if (updated == null) {
+                            rangeNotice = resources.getString(R.string.event_editor_end_before_start)
+                        } else {
+                            schedule = updated
+                            rangeNotice = if (schedule.isValid) null else resources.getString(R.string.event_editor_end_before_start)
+                        }
+                    }
+                },
+                onEndTime = {
+                    showTime(endTime) {
+                        val updated = schedule.selectEndTime(it, zone)
+                        if (updated == null) {
+                            rangeNotice = resources.getString(R.string.event_editor_end_before_start)
+                        } else {
+                            schedule = updated
+                            rangeNotice = if (schedule.isValid) null else resources.getString(R.string.event_editor_end_before_start)
+                        }
+                    }
+                },
             )
+            rangeNotice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             HorizontalDivider()
             EventComposerDisclosure(
                 icon = Icons.Default.People,
