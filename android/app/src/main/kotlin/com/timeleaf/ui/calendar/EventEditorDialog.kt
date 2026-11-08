@@ -226,6 +226,9 @@ fun EventEditorDialog(
     existingEvent: Event? = null,
     initialStartTime: LocalTime? = null,
     initialEndTime: LocalTime? = null,
+    visible: Boolean = true,
+    sharedDraft: CreationDraftState? = null,
+    onSwitchToTask: ((LocalDate) -> Unit)? = null,
 ) {
     // Capture the optional pre-fill values so they don't collide with the
     // locally-declared `initialStartTime` / `initialEndTime` vals below.
@@ -342,10 +345,10 @@ fun EventEditorDialog(
         initialEndTime = prefilledEnd ?: LocalTime.of(13, 0)
     }
 
-    var title by remember { mutableStateOf(existingEvent?.title ?: "") }
+    var title by remember { mutableStateOf(existingEvent?.title ?: sharedDraft?.title.orEmpty()) }
     var location by remember { mutableStateOf(existingEvent?.location ?: "") }
     var url by remember { mutableStateOf(existingEvent?.url ?: "") }
-    var description by remember { mutableStateOf(existingEvent?.description ?: "") }
+    var description by remember { mutableStateOf(existingEvent?.description ?: sharedDraft?.description.orEmpty()) }
     var allDay by remember { mutableStateOf(existingEvent?.allDay ?: false) }
     var pinned by remember { mutableStateOf(existingEvent?.pinned ?: false) }
     var reminderOffsets by remember { mutableStateOf(existingEvent?.reminderOffsets?.toSet() ?: emptySet()) }
@@ -355,6 +358,23 @@ fun EventEditorDialog(
     var startTime by remember { mutableStateOf(initialStartTime) }
     var endDate by remember { mutableStateOf(initialEndDate) }
     var endTime by remember { mutableStateOf(initialEndTime) }
+    LaunchedEffect(visible, sharedDraft?.title, sharedDraft?.description) {
+        if (visible && !isEdit && sharedDraft != null) {
+            title = sharedDraft.title
+            description = sharedDraft.description
+        }
+    }
+    LaunchedEffect(visible) {
+        if (visible && !isEdit && sharedDraft != null && !sharedDraft.eventFormInitialized) {
+            startDate = sharedDraft.eventDate ?: initialDate
+            endDate = startDate
+            sharedDraft.eventDate = startDate
+            sharedDraft.eventFormInitialized = true
+        }
+    }
+    LaunchedEffect(startDate, visible) {
+        if (visible && !isEdit && sharedDraft != null) sharedDraft.eventDate = startDate
+    }
     val parsedRecurrence = remember(existingEvent?.recurrenceRule) {
         RecurrenceRule.parseOrNull(existingEvent?.recurrenceRule)
     }
@@ -506,6 +526,15 @@ fun EventEditorDialog(
             }
         } catch (e: Exception) {
             loadError = resources.getString(R.string.event_editor_calendars_load_error, e.message ?: resources.getString(R.string.common_unknown_error))
+        }
+    }
+    LaunchedEffect(visible, calendars, sharedDraft?.calendarId) {
+        if (visible && !isEdit && sharedDraft != null && calendars.isNotEmpty()) {
+            val sharedCalendar = sharedDraft.calendarId?.let { id -> calendars.firstOrNull { it.id == id } }
+            if (sharedDraft.calendarId != null && sharedCalendar == null) sharedDraft.calendarFallback = true
+            val selected = sharedCalendar ?: selectedCalendar ?: calendars.firstOrNull { it.is_default } ?: calendars.firstOrNull()
+            selectedCalendar = selected
+            sharedDraft.calendarId = selected?.id
         }
     }
 
@@ -688,14 +717,17 @@ fun EventEditorDialog(
         refreshEventWindow(restored.calendar_id, windowStart, windowEnd)
     }
 
-    Dialog(
+    if (visible) Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         EventComposer(
             isEdit = isEdit,
             title = title,
-            onTitleChange = { title = it },
+            onTitleChange = {
+                title = it
+                sharedDraft?.title = it
+            },
             saveEnabled = !saving && !deleting && !duplicating && !restoring && !uploadingAttachments &&
                 (isEdit || (participantsLoaded && inviteesLoaded)) && title.isNotBlank() && selectedCalendar != null,
             busy = saving || deleting || duplicating || restoring || uploadingAttachments,
@@ -706,6 +738,7 @@ fun EventEditorDialog(
             },
             error = saveError,
             onDismiss = onDismiss,
+            onSwitchToTask = onSwitchToTask?.let { switch -> { switch(startDate) } },
             onSave = save@{
                 if (isRecurringEdit) {
                     scopeDialog = ScopeDialogMode.SAVE
@@ -730,6 +763,9 @@ fun EventEditorDialog(
             },
         ) {
             loadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (sharedDraft?.calendarFallback == true) {
+                Text(stringResource(R.string.creation_calendar_changed), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             EventComposerRow(Icons.Default.CalendarToday) {
                 ExposedDropdownMenuBox(
                     expanded = calendarMenuOpen,
@@ -748,6 +784,8 @@ fun EventEditorDialog(
                         calendars.forEach { cal ->
                             DropdownMenuItem(text = { Text(cal.name) }, onClick = {
                                 selectedCalendar = cal
+                                sharedDraft?.calendarId = cal.id
+                                sharedDraft?.calendarFallback = false
                                 calendarMenuOpen = false
                             })
                         }
@@ -950,7 +988,10 @@ fun EventEditorDialog(
                     colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
             }
             if (descriptionVisible) EventComposerRow(Icons.AutoMirrored.Filled.Notes) {
-                TextField(value = description, onValueChange = { description = it }, label = { Text(stringResource(R.string.event_description)) },
+                TextField(value = description, onValueChange = {
+                    description = it
+                    sharedDraft?.description = it
+                }, label = { Text(stringResource(R.string.event_description)) },
                     minLines = 2, colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
             }
             if (recurrenceVisible) EventComposerRow(Icons.Default.Repeat) {

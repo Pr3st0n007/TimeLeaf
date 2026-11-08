@@ -28,6 +28,9 @@ import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
+import com.timeleaf.ui.calendar.CreationEntryType
+import com.timeleaf.ui.calendar.EventTaskCreationDialog
+import com.timeleaf.ui.calendar.TaskCreationCallback
 import com.timeleaf.ui.shared.CompactTopAppBar
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -246,35 +249,13 @@ fun TaskBoardScreen(
 
     if (showEditor) {
         val task = editingTask
-        TaskEditorDialog(
-            existingTask = task,
-            onDismiss = { showEditor = false },
-            onSave = { title, description, priority, status, dueDate, assigneeIds, assigneeGroupId, calendarId, recurrenceRule, editScope ->
-                if (task == null) {
-                    // Use cached userId from SessionStore instead of API call
-                    val createdBy = SessionStore.userId(context)
-                    if (createdBy != null) {
-                        viewModel.createTask(
-                            calendarId = calendarId,
-                            title = title,
-                            description = description,
-                            priority = priority,
-                            status = status,
-                            dueDate = dueDate,
-                            assigneeIds = assigneeIds,
-                            assigneeGroupId = assigneeGroupId,
-                            createdBy = createdBy,
-                            recurrenceRule = recurrenceRule,
-                        )
-                        showEditor = false
-                    } else {
-                        scope.launch {
-                            snackbarHostState.showSnackbar("User not authenticated. Please log in again.")
-                        }
-                    }
-                } else {
-                    viewModel.updateTask(
-                        id = task.id,
+        val saveTask: TaskCreationCallback = { title, description, priority, status, dueDate, assigneeIds,
+                                               assigneeGroupId, calendarId, recurrenceRule, editScope ->
+            if (task == null) {
+                val createdBy = SessionStore.userId(context)
+                if (createdBy != null) {
+                    viewModel.createTask(
+                        calendarId = calendarId,
                         title = title,
                         description = description,
                         priority = priority,
@@ -282,21 +263,52 @@ fun TaskBoardScreen(
                         dueDate = dueDate,
                         assigneeIds = assigneeIds,
                         assigneeGroupId = assigneeGroupId,
-                        calendarId = calendarId,
+                        createdBy = createdBy,
                         recurrenceRule = recurrenceRule,
-                        editScope = editScope,
-                        occurrenceDueDate = task.occurrenceDueDate ?: task.dueDate?.toString(),
                     )
                     showEditor = false
+                } else {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("User not authenticated. Please log in again.")
+                    }
                 }
-            },
-            onDelete = task?.let {
-                { deleteScope ->
-                    viewModel.deleteTask(it.id, deleteScope, it.occurrenceDueDate ?: it.dueDate?.toString())
+            } else {
+                viewModel.updateTask(
+                    id = task.id,
+                    title = title,
+                    description = description,
+                    priority = priority,
+                    status = status,
+                    dueDate = dueDate,
+                    assigneeIds = assigneeIds,
+                    assigneeGroupId = assigneeGroupId,
+                    calendarId = calendarId,
+                    recurrenceRule = recurrenceRule,
+                    editScope = editScope,
+                    occurrenceDueDate = task.occurrenceDueDate ?: task.dueDate?.toString(),
+                )
+                showEditor = false
+            }
+        }
+        if (task == null) {
+            EventTaskCreationDialog(
+                initialDate = LocalDate.now(),
+                initialType = CreationEntryType.TASK,
+                onDismiss = { showEditor = false },
+                onEventSaved = { showEditor = false },
+                onTaskSave = saveTask,
+            )
+        } else {
+            TaskEditorDialog(
+                existingTask = task,
+                onDismiss = { showEditor = false },
+                onSave = saveTask,
+                onDelete = { deleteScope ->
+                    viewModel.deleteTask(task.id, deleteScope, task.occurrenceDueDate ?: task.dueDate?.toString())
                     showEditor = false
-                }
-            },
-        )
+                },
+            )
+        }
     }
 }
 

@@ -117,6 +117,9 @@ import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.ui.calendar.EventComposer
+import com.timeleaf.ui.calendar.CreationDraftState
+import com.timeleaf.ui.calendar.CreationEntryType
+import com.timeleaf.ui.calendar.CreationTypeSelector
 import com.timeleaf.ui.calendar.EventComposerRow
 import com.timeleaf.ui.calendar.EventComposerSchedule
 import com.timeleaf.ui.calendar.EventComposerDisclosure
@@ -294,6 +297,7 @@ class DesignRenderingTest {
                 isEdit = false, title = title, onTitleChange = { title = it },
                 saveEnabled = title.isNotBlank(), busy = false, saveLabel = "Save", error = null,
                 onSave = { saved++ }, onDismiss = { dismissed++ },
+                onSwitchToTask = {},
             ) {
                 EventComposerRow(Icons.Default.CalendarToday) {
                     TextField(
@@ -327,6 +331,7 @@ class DesignRenderingTest {
             }
         }
         val save = compose.onNodeWithText("Save").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("Task").assertIsDisplayed()
         val saveBounds = save.fetchSemanticsNode().boundsInRoot
         assertTrue("Persistent Save target must be at least 48dp", saveBounds.height >= 48f)
         val date = compose.onNodeWithContentDescription("Start date: Wed, Oct 21, 2026")
@@ -458,6 +463,78 @@ class DesignRenderingTest {
         compose.onNodeWithText("Failed to create event: End must be after start").assertIsDisplayed()
         compose.onNodeWithText("Schedule validation").assertExists()
         compose.onNodeWithText("Save").assertIsEnabled()
+    }
+
+    @Test
+    fun creationTypeSwitchSeedsDatesOnceAndKeepsThemIndependent() {
+        val selectedDay = LocalDate.of(2026, 11, 12)
+        val draft = CreationDraftState(selectedDay, CreationEntryType.EVENT)
+        draft.title = "Shared title"
+        draft.description = "Shared description"
+        draft.calendarId = "shared-calendar"
+
+        draft.switchToTask(selectedDay)
+        assertEquals(selectedDay, draft.taskDueDate)
+        assertEquals("Shared title", draft.title)
+        assertEquals("Shared description", draft.description)
+        assertEquals("shared-calendar", draft.calendarId)
+        draft.taskDueDate = selectedDay.plusDays(2)
+        draft.switchToEvent(selectedDay.plusDays(5), draft.taskDueDate)
+        assertEquals(selectedDay, draft.eventDate)
+        draft.switchToTask(selectedDay.plusDays(4))
+        assertEquals(selectedDay.plusDays(2), draft.taskDueDate)
+
+        val taskWithoutDueDate = CreationDraftState(selectedDay, CreationEntryType.TASK)
+        taskWithoutDueDate.switchToEvent(selectedDay, null)
+        assertEquals(selectedDay, taskWithoutDueDate.eventDate)
+        assertEquals(null, taskWithoutDueDate.taskDueDate)
+    }
+
+    @Test
+    fun eventEditorCreateOffersTaskSwitch() {
+        mockEventEditorDependencies()
+        var switched = false
+        content(dark = false, fontScale = 1f) {
+            EventEditorDialog(
+                LocalDate.of(2026, 10, 21),
+                onDismiss = {},
+                onSaved = {},
+                onSwitchToTask = { switched = true },
+            )
+        }
+
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Task").assertIsDisplayed()
+        compose.onNodeWithText("Task").performClick()
+        compose.runOnIdle { assertTrue(switched) }
+    }
+
+    @Test
+    fun taskCreationTypeSelectorSwitchesToEvent() {
+        var selectedType by mutableStateOf(CreationEntryType.TASK)
+        content(dark = false, fontScale = 1f) {
+            CreationTypeSelector(selectedType) { selectedType = it }
+        }
+
+        compose.onNodeWithText("Event").performClick()
+        compose.runOnIdle { assertEquals(CreationEntryType.EVENT, selectedType) }
+    }
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h800dp-mdpi")
+    fun creationTypeSelectorGermanLargeTextFitsNarrowScreen() {
+        content(dark = false, fontScale = 1.3f) {
+            CreationTypeSelector(CreationEntryType.EVENT) {}
+        }
+
+        val event = compose.onNodeWithText("Termin").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val task = compose.onNodeWithText("Aufgabe").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Event label stays within the 360dp viewport", event.left >= 0f && event.right <= 360f)
+        assertTrue("Task label stays within the 360dp viewport", task.left >= 0f && task.right <= 360f)
+        screenshot("creation-type-selector-de", dark = false, width = 360, height = 800, fontScale = 1.3f)
     }
 
     @Test

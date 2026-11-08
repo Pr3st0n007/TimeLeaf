@@ -44,10 +44,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
 import com.timeleaf.data.db.entity.CalendarEntity
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.Task
+import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.util.expandTaskOccurrences
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.eventDetailRoute
@@ -520,25 +522,60 @@ fun CalendarScreen(
     }
 
     if (showEventEditor) {
-        EventEditorDialog(
-            initialDate = selectedDate,
-            existingEvent = editingEvent,
-            initialStartTime = creatingStartTime,
-            initialEndTime = creatingEndTime,
-            onDismiss = {
-                showEventEditor = false
-                editingEvent = null
-                creatingStartTime = null
-                creatingEndTime = null
-            },
-            onSaved = {
-                showEventEditor = false
-                editingEvent = null
-                creatingStartTime = null
-                creatingEndTime = null
-                refreshTick++
-            },
-        )
+        val closeEditor = {
+            showEventEditor = false
+            editingEvent = null
+            creatingStartTime = null
+            creatingEndTime = null
+        }
+        if (editingEvent != null) {
+            EventEditorDialog(
+                initialDate = selectedDate,
+                existingEvent = editingEvent,
+                initialStartTime = creatingStartTime,
+                initialEndTime = creatingEndTime,
+                onDismiss = closeEditor,
+                onSaved = {
+                    closeEditor()
+                    refreshTick++
+                },
+            )
+        } else {
+            EventTaskCreationDialog(
+                initialDate = selectedDate,
+                initialType = CreationEntryType.EVENT,
+                onDismiss = closeEditor,
+                onEventSaved = {
+                    closeEditor()
+                    refreshTick++
+                },
+                onTaskSave = { title, description, priority, status, dueDate, assigneeIds, assigneeGroupId,
+                               calendarId, recurrenceRule, _ ->
+                    val createdBy = SessionStore.userId(context)
+                    if (createdBy != null) {
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                deps.taskRepository().createTask(
+                                    calendarId = calendarId,
+                                    title = title,
+                                    description = description,
+                                    priority = priority,
+                                    status = status,
+                                    dueDate = dueDate,
+                                    assigneeIds = assigneeIds,
+                                    assigneeGroupId = assigneeGroupId,
+                                    createdBy = createdBy,
+                                    recurrenceRule = recurrenceRule,
+                                )
+                                deps.syncRepository().pullTasks()
+                            }
+                            refreshTick++
+                        }
+                        closeEditor()
+                    }
+                },
+            )
+        }
     }
 
     editingTask?.let { task ->
