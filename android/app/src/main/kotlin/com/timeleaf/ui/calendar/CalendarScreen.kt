@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,12 +48,14 @@ import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.PersonDto
+import com.timeleaf.data.repository.EventDeleteResult
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.util.expandTaskOccurrences
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.eventDetailRoute
+import com.timeleaf.ui.event.EVENT_DELETE_MESSAGE_KEY
 import com.timeleaf.ui.tasks.TaskEditorDialog
 import com.timeleaf.R
 import com.timeleaf.ui.uiDeps
@@ -78,6 +81,14 @@ fun CalendarScreen(
     openEventId: String? = null,
     createEvent: Boolean = false,
 ) {
+    val calendarEntry = remember(navController) { navController.currentBackStackEntry }
+    val deleteMessageFlow = remember(calendarEntry) {
+        calendarEntry?.savedStateHandle?.getStateFlow<String?>(EVENT_DELETE_MESSAGE_KEY, null)
+    }
+    val deleteMessageState = deleteMessageFlow?.collectAsStateWithLifecycle(initialValue = null)
+        ?: remember { mutableStateOf<String?>(null) }
+    val deleteMessage by deleteMessageState
+    val snackbarHostState = remember { SnackbarHostState() }
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     var selectedDate by remember { mutableStateOf(LocalDate.now(zone)) }
     var viewMode by remember { mutableStateOf(ViewMode.MONTH) }
@@ -94,6 +105,8 @@ fun CalendarScreen(
     var creatingEndTime by remember { mutableStateOf<LocalTime?>(null) }
 
     val context = LocalContext.current
+    val eventDeleteSuccess = stringResource(R.string.event_delete_success)
+    val eventDeletePending = stringResource(R.string.event_delete_pending)
     val deps = remember(context) { context.uiDeps() }
     val scope = rememberCoroutineScope()
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
@@ -249,9 +262,16 @@ fun CalendarScreen(
     }
 
     val fallbackColor = MaterialTheme.colorScheme.primary
+
+    LaunchedEffect(calendarEntry, deleteMessage) {
+        val message = deleteMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        calendarEntry?.savedStateHandle?.remove<String>(EVENT_DELETE_MESSAGE_KEY)
+    }
     
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             CalendarTopBar(
                 selectedDate = selectedDate,
@@ -538,6 +558,15 @@ fun CalendarScreen(
                 onSaved = {
                     closeEditor()
                     refreshTick++
+                },
+                onDeleted = { result ->
+                    closeEditor()
+                    refreshTick++
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (result == EventDeleteResult.PENDING_SYNC) eventDeletePending else eventDeleteSuccess,
+                        )
+                    }
                 },
             )
         } else {

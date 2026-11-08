@@ -491,6 +491,8 @@
     <string name="event_editor_create_failed">Failed to create event: %1$s</string>
     <string name="event_editor_update_failed">Failed to update event: %1$s</string>
     <string name="event_editor_delete_failed">Failed to delete event: %1$s</string>
+    <string name="event_delete_success">Event deleted.</string>
+    <string name="event_delete_pending">Deletion queued; waiting to sync.</string>
     <string name="event_editor_uploading_files">Uploading files…</string>
     <string name="event_editor_single_override">This is a single changed occurrence of a repeating event.</string>
     <string name="event_editor_part_of_series">Part of a repeating series</string>

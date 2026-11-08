@@ -100,6 +100,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -114,6 +115,8 @@ import com.timeleaf.ui.uiDeps
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.EventAttendeeDto
+import com.timeleaf.data.repository.EventDeleteResult
+import com.timeleaf.data.repository.EventRepository
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.ui.calendar.EventComposer
@@ -166,6 +169,8 @@ import com.timeleaf.ui.keep.MemoDiscussionState
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.event.EventDetailContent
 import com.timeleaf.ui.event.EventDetailViewModel
+import com.timeleaf.ui.event.EVENT_DELETE_MESSAGE_KEY
+import com.timeleaf.ui.event.navigateToCalendarAfterEventDelete
 import com.timeleaf.ui.event.ReactionsBar
 import com.timeleaf.ui.event.recurrenceSummary
 import java.util.Locale
@@ -510,6 +515,145 @@ class DesignRenderingTest {
         compose.onNodeWithText("Task").assertIsDisplayed()
         compose.onNodeWithText("Task").performClick()
         compose.runOnIdle { assertTrue(switched) }
+    }
+
+    @Test
+    fun eventEditorReportsPendingDeleteSeparatelyFromSave() {
+        val deps = mockEventEditorDependencies()
+        val repository = mockk<EventRepository>()
+        every { deps.eventRepository() } returns repository
+        coEvery { repository.deleteEvent("editor-event", any(), any()) } returns EventDeleteResult.PENDING_SYNC
+        var saved = 0
+        var deleteResult: EventDeleteResult? = null
+        content(dark = false, fontScale = 1f) {
+            EventEditorDialog(
+                initialDate = LocalDate.of(2026, 10, 21),
+                onDismiss = {},
+                onSaved = { saved++ },
+                onDeleted = { deleteResult = it },
+                existingEvent = deletionTestEvent(),
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+
+        compose.onNodeWithText("Delete event").performScrollTo().performClick()
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitUntil(10_000) { deleteResult != null }
+        compose.runOnIdle {
+            assertEquals(EventDeleteResult.PENDING_SYNC, deleteResult)
+            assertEquals(0, saved)
+        }
+    }
+
+    @Test
+    fun eventEditorStaysOpenWhenDeleteIsRejected() {
+        val deps = mockEventEditorDependencies()
+        val repository = mockk<EventRepository>()
+        every { deps.eventRepository() } returns repository
+        coEvery { repository.deleteEvent("editor-event", any(), any()) } throws
+            IllegalStateException("Event cannot be deleted")
+        var saved = 0
+        var deleted = false
+        content(dark = false, fontScale = 1f) {
+            EventEditorDialog(
+                initialDate = LocalDate.of(2026, 10, 21),
+                onDismiss = {},
+                onSaved = { saved++ },
+                onDeleted = { deleted = true },
+                existingEvent = deletionTestEvent(),
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+
+        compose.onNodeWithText("Delete event").performScrollTo().performClick()
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Failed to delete event: Event cannot be deleted")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Delete event").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Failed to delete event: Event cannot be deleted").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(0, saved)
+            assertEquals(false, deleted)
+        }
+    }
+
+    private fun deletionTestEvent(): Event {
+        val start = Instant.parse("2026-10-21T12:00:00Z")
+        return Event(
+            id = "editor-event", calendarId = "family", createdBy = "alex", title = "Delete test",
+            description = null, startAt = start, endAt = start.plusSeconds(3600), allDay = false,
+            location = null, url = null, recurrenceRule = null, pinned = false,
+            status = EventStatus.CONFIRMED, version = 3, syncedAt = start, isDirty = false, canEdit = true,
+        )
+    }
+
+    @Test
+    fun deleteNavigationReturnsToCalendarWithSavedFeedback() {
+        lateinit var navController: NavHostController
+        content(dark = false, fontScale = 1f) {
+            val controller = rememberNavController()
+            navController = controller
+            NavHost(controller, startDestination = "calendar") {
+                composable("calendar") { Text("Calendar destination") }
+                composable("event_detail/{eventId}") { Text("Event detail") }
+            }
+            androidx.compose.runtime.LaunchedEffect(controller) { controller.navigate("event_detail/42") }
+        }
+        compose.onNodeWithText("Event detail").assertIsDisplayed()
+
+        compose.runOnIdle {
+            navigateToCalendarAfterEventDelete(
+                navController,
+                LocalDate.of(2026, 10, 21),
+                "Deletion queued; waiting to sync.",
+            )
+        }
+
+        compose.onNodeWithText("Calendar destination").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(
+                "Deletion queued; waiting to sync.",
+                navController.currentBackStackEntry?.savedStateHandle?.get<String>(EVENT_DELETE_MESSAGE_KEY),
+            )
+        }
+    }
+
+    @Test
+    fun deleteNavigationFallsBackToCalendarForDirectDetail() {
+        lateinit var navController: NavHostController
+        content(dark = false, fontScale = 1f) {
+            val controller = rememberNavController()
+            navController = controller
+            NavHost(controller, startDestination = "event_detail/42") {
+                composable("event_detail/{eventId}") { Text("Event detail") }
+                composable("calendar?date={date}&create={create}") { Text("Calendar fallback") }
+            }
+        }
+        compose.onNodeWithText("Event detail").assertIsDisplayed()
+
+        compose.runOnIdle {
+            navigateToCalendarAfterEventDelete(
+                navController,
+                LocalDate.of(2026, 10, 21),
+                "Event deleted.",
+            )
+        }
+
+        compose.onNodeWithText("Calendar fallback").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(
+                "Event deleted.",
+                navController.currentBackStackEntry?.savedStateHandle?.get<String>(EVENT_DELETE_MESSAGE_KEY),
+            )
+        }
     }
 
     @Test

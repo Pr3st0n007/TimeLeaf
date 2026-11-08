@@ -491,6 +491,8 @@
     <string name="event_editor_create_failed">Termin konnte nicht erstellt werden: %1$s</string>
     <string name="event_editor_update_failed">Termin konnte nicht gespeichert werden: %1$s</string>
     <string name="event_editor_delete_failed">Termin konnte nicht gelöscht werden: %1$s</string>
+    <string name="event_delete_success">Termin gelöscht.</string>
+    <string name="event_delete_pending">Löschung vorgemerkt; Synchronisierung steht noch aus.</string>
     <string name="event_editor_uploading_files">Dateien werden hochgeladen…</string>
     <string name="event_editor_single_override">Dies ist ein einzeln geänderter Termin einer Serie.</string>
     <string name="event_editor_part_of_series">Teil einer Terminserie</string>

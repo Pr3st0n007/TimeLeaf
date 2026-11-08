@@ -41,6 +41,8 @@ data class EventDraft(
     val pinned: Boolean = false,
 )
 
+enum class EventDeleteResult { SERVER_CONFIRMED, PENDING_SYNC }
+
 @Singleton
 class EventRepository @Inject constructor(
     private val eventDao: EventDao,
@@ -381,8 +383,8 @@ class EventRepository @Inject constructor(
         eventId: String,
         scope: EventEditScope = EventEditScope.THIS,
         occurrenceStart: Instant? = null,
-    ) {
-        val existing = eventDao.getEventById(eventId) ?: return
+    ): EventDeleteResult {
+        val existing = eventDao.getEventById(eventId) ?: return EventDeleteResult.SERVER_CONFIRMED
         check(existing.canEdit || existing.syncedAt == null) { "Event is read-only" }
         eventDao.upsert(existing.copy(
             isDeleted = true,
@@ -392,16 +394,30 @@ class EventRepository @Inject constructor(
             updatedAt = Instant.now(),
         ))
         reminderScheduler.cancel(eventId, existing.reminderOffsets)
-        try {
+        suspend fun restoreAfterRejection() {
+            eventDao.upsert(existing)
+            reminderScheduler.schedule(existing, Instant.now())
+        }
+
+        val response = try {
             api.deleteEvent(
                 id = eventId,
                 scope = scope.apiValue,
                 occurrenceStart = occurrenceStart?.toString(),
             )
-            eventDao.delete(eventId)
+        } catch (failure: HttpException) {
+            restoreAfterRejection()
+            throw IllegalStateException(failure.message(), failure)
         } catch (_: Exception) {
             // MutationQueue will retry.
+            return EventDeleteResult.PENDING_SYNC
         }
+        response.error?.let { error ->
+            restoreAfterRejection()
+            throw IllegalStateException(error.message)
+        }
+        eventDao.delete(eventId)
+        return EventDeleteResult.SERVER_CONFIRMED
     }
 
     private fun EventEntity.toDomain() = Event(
