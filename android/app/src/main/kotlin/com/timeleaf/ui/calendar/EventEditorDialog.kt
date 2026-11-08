@@ -39,6 +39,7 @@ import com.timeleaf.data.network.RestoreOccurrencesRequest
 import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.shared.DateTimeFormats
 import com.timeleaf.data.repository.EventDraft
+import com.timeleaf.data.repository.EventDeleteResult
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventEditScope
 import com.timeleaf.domain.model.EventStatus
@@ -223,6 +224,7 @@ fun EventEditorDialog(
     initialDate: LocalDate,
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
+    onDeleted: ((EventDeleteResult) -> Unit)? = null,
     existingEvent: Event? = null,
     initialStartTime: LocalTime? = null,
     initialEndTime: LocalTime? = null,
@@ -677,9 +679,9 @@ fun EventEditorDialog(
         queuedAttachmentUris.clear()
     }
 
-    suspend fun runDelete(scopeSelection: EventEditScope) {
-        val existing = existingEvent ?: return
-        withContext(Dispatchers.IO) {
+    suspend fun runDelete(scopeSelection: EventEditScope): EventDeleteResult {
+        val existing = existingEvent ?: return EventDeleteResult.SERVER_CONFIRMED
+        return withContext(Dispatchers.IO) {
             context.uiDeps().eventRepository().deleteEvent(
                 eventId = existing.id,
                 scope = scopeSelection,
@@ -1304,10 +1306,10 @@ fun EventEditorDialog(
                         saveError = null
                         scope.launch {
                             try {
-                                withContext(Dispatchers.IO) {
+                                val result = withContext(Dispatchers.IO) {
                                     context.uiDeps().eventRepository().deleteEvent(existingEvent.id)
                                 }
-                                onSaved()
+                                onDeleted?.invoke(result) ?: onSaved()
                             } catch (e: Exception) {
                                 saveError = resources.getString(R.string.event_editor_delete_failed, e.message ?: resources.getString(R.string.common_unknown_error))
                             } finally {
@@ -1384,8 +1386,8 @@ fun EventEditorDialog(
                         saveError = null
                         scope.launch {
                             try {
-                                runDelete(selectedScope)
-                                onSaved()
+                                val result = runDelete(selectedScope)
+                                onDeleted?.invoke(result) ?: onSaved()
                             } catch (e: Exception) {
                                 saveError = resources.getString(R.string.event_editor_delete_failed, e.message ?: resources.getString(R.string.common_unknown_error))
                             } finally {

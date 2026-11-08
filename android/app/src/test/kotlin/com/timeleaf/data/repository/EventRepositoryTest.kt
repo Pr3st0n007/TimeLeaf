@@ -35,6 +35,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import retrofit2.HttpException
+import retrofit2.Response
 import java.time.Instant
 
 class EventRepositoryTest {
@@ -191,11 +195,12 @@ class EventRepositoryTest {
     @Test
     fun `deleteEvent stages local soft delete then removes on api success`() = runTest {
         dao.storage["e1"] = entity("e1")
-        repo.deleteEvent(
+        val result = repo.deleteEvent(
             "e1",
             scope = EventEditScope.THIS,
             occurrenceStart = Instant.parse("2026-05-14T10:00:00Z"),
         )
+        assertEquals(EventDeleteResult.SERVER_CONFIRMED, result)
         assertTrue(dao.storage.isEmpty()) // hard delete after successful api call
         assertEquals("e1", api.lastDeleteId)
         assertEquals("this", api.lastDeleteScope)
@@ -207,12 +212,39 @@ class EventRepositoryTest {
         dao.storage["e1"] = entity("e1")
         api.failDelete = true
 
-        repo.deleteEvent("e1", scope = EventEditScope.THIS_AND_FUTURE)
+        val result = repo.deleteEvent("e1", scope = EventEditScope.THIS_AND_FUTURE)
 
         val stored = dao.storage["e1"]!!
+        assertEquals(EventDeleteResult.PENDING_SYNC, result)
         assertTrue(stored.isDeleted)
         assertTrue(stored.isDirty)
         assertEquals("this_and_future", stored.pendingScope)
+    }
+
+    @Test
+    fun `deleteEvent restores event when api explicitly rejects deletion`() = runTest {
+        val existing = entity("e1")
+        dao.storage["e1"] = existing
+        api.deleteResponse = ApiResponse(null, ApiError("FORBIDDEN", "Event cannot be deleted", null))
+
+        val failure = runCatching { repo.deleteEvent("e1") }.exceptionOrNull()
+
+        assertEquals("Event cannot be deleted", failure?.message)
+        assertEquals(existing, dao.storage["e1"])
+    }
+
+    @Test
+    fun `deleteEvent restores event on http rejection`() = runTest {
+        val existing = entity("e1")
+        dao.storage["e1"] = existing
+        api.deleteFailure = HttpException(
+            Response.error<Map<String, String>>(403, "Forbidden".toResponseBody("text/plain".toMediaType())),
+        )
+
+        val failure = runCatching { repo.deleteEvent("e1") }.exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
+        assertEquals(existing, dao.storage["e1"])
     }
 
     @Test
@@ -389,9 +421,11 @@ private class FakeEventDao : EventDao {
 private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     var createResponse: ApiResponse<EventDto> = ApiResponse(null, ApiError("X", "x", null))
     var updateResponse: ApiResponse<EventDto> = ApiResponse(null, ApiError("X", "x", null))
+    var deleteResponse: ApiResponse<Map<String, String>> = ApiResponse(emptyMap(), null)
     var failCreate = false
     var failUpdate = false
     var failDelete = false
+    var deleteFailure: Exception? = null
 
     var lastUpdateScope: String? = null
     var lastUpdateOccurrenceStart: String? = null
@@ -439,10 +473,11 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
 
     override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?): ApiResponse<Map<String, String>> {
         if (failDelete) throw RuntimeException("network")
+        deleteFailure?.let { throw it }
         lastDeleteId = id
         lastDeleteScope = scope
         lastDeleteOccurrenceStart = occurrenceStart
-        return ApiResponse(emptyMap(), null)
+        return deleteResponse
     }
 
     override suspend fun downloadEventAttachment(eventId: String, attachmentId: String) = error("not used")

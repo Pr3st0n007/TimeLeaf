@@ -93,6 +93,7 @@ import androidx.navigation.NavHostController
 import com.timeleaf.R
 import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.network.EventAttendeeDto
+import com.timeleaf.data.repository.EventDeleteResult
 import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.domain.model.EventComment
 import com.timeleaf.domain.model.Event
@@ -100,11 +101,13 @@ import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.settings.CalendarRemindersDialog
 import com.timeleaf.ui.calendar.EventEditorDialog
+import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.util.RecurrenceRule
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import java.time.Instant
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
@@ -120,6 +123,28 @@ private val TextHigh: Color
     @Composable get() = MaterialTheme.colorScheme.onSurface
 private val TextMid: Color
     @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+
+internal const val EVENT_DELETE_MESSAGE_KEY = "event_delete_message"
+
+internal fun navigateToCalendarAfterEventDelete(
+    navController: NavHostController,
+    eventDate: LocalDate,
+    message: String,
+) {
+    val calendarEntry = runCatching { navController.getBackStackEntry(Screen.Calendar.route) }.getOrNull()
+    val returnedToCalendar = if (calendarEntry != null) {
+        calendarEntry.savedStateHandle[EVENT_DELETE_MESSAGE_KEY] = message
+        navController.popBackStack(Screen.Calendar.route, inclusive = false)
+    } else false
+    if (!returnedToCalendar) {
+        navController.navigate("calendar?date=$eventDate&create=false") {
+            val currentId = navController.currentDestination?.id
+            if (currentId != null) popUpTo(currentId) { inclusive = true }
+            launchSingleTop = true
+        }
+        navController.currentBackStackEntry?.savedStateHandle?.set(EVENT_DELETE_MESSAGE_KEY, message)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -148,6 +173,8 @@ fun EventDetailScreen(
     val offline by viewModel.offline.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val actionError = stringResource(R.string.event_action_error)
+    val eventDeleteSuccess = stringResource(R.string.event_delete_success)
+    val eventDeletePending = stringResource(R.string.event_delete_pending)
     val fileDownloadError = stringResource(R.string.event_file_download_error)
     val filesError = stringResource(R.string.event_files_error)
     val calendars by remember(context) { context.uiDeps().calendarDao().getAllCalendars() }
@@ -157,6 +184,7 @@ fun EventDetailScreen(
     var showCollaboration by rememberSaveable { mutableStateOf(false) }
     var showReminderSettings by rememberSaveable { mutableStateOf(false) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
+    var editingEvent by remember { mutableStateOf<Event?>(null) }
     var downloadingAttachment by remember { mutableStateOf<String?>(null) }
     var deleteAttachment by remember { mutableStateOf<EventAttachmentDto?>(null) }
     fun externalAction(action: () -> Unit) {
@@ -180,11 +208,21 @@ fun EventDetailScreen(
             }
         }
     }
-    if (showEditor && event?.canEdit == true) EventEditorDialog(
-        initialDate = event!!.startAt.atZone(if (event!!.allDay) java.time.ZoneOffset.UTC else com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()).toLocalDate(),
-        existingEvent = event,
-        onDismiss = { showEditor = false },
-        onSaved = { showEditor = false; viewModel.reload() },
+    val editorEventDate = editingEvent?.let {
+        it.startAt.atZone(if (it.allDay) java.time.ZoneOffset.UTC else LocalUserPreferences.current.displayZone()).toLocalDate()
+    }
+    if (showEditor && editingEvent?.canEdit == true) EventEditorDialog(
+        initialDate = editorEventDate ?: LocalDate.now(),
+        existingEvent = editingEvent,
+        onDismiss = { showEditor = false; editingEvent = null },
+        onSaved = { showEditor = false; editingEvent = null; viewModel.reload() },
+        onDeleted = { result ->
+            showEditor = false
+            editingEvent = null
+            val eventDate = editorEventDate ?: LocalDate.now()
+            val message = if (result == EventDeleteResult.PENDING_SYNC) eventDeletePending else eventDeleteSuccess
+            navigateToCalendarAfterEventDelete(navController, eventDate, message)
+        },
     )
     deleteAttachment?.let { attachment ->
         AlertDialog(
@@ -254,7 +292,10 @@ fun EventDetailScreen(
                     }
                 },
                 actions = {
-                    if (event?.canEdit == true) IconButton(onClick = { showEditor = true }) {
+                    if (event?.canEdit == true) IconButton(onClick = {
+                        editingEvent = event
+                        showEditor = true
+                    }) {
                         Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.event_edit))
                     }
                 },

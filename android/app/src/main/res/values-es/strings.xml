@@ -491,6 +491,8 @@
     <string name="event_editor_create_failed">No se pudo crear el evento: %1$s</string>
     <string name="event_editor_update_failed">No se pudo actualizar el evento: %1$s</string>
     <string name="event_editor_delete_failed">No se pudo eliminar el evento: %1$s</string>
+    <string name="event_delete_success">Evento eliminado.</string>
+    <string name="event_delete_pending">Eliminación pendiente de sincronización.</string>
     <string name="event_editor_uploading_files">Subiendo archivos…</string>
     <string name="event_editor_single_override">Esta es una repetición modificada de un evento recurrente.</string>
     <string name="event_editor_part_of_series">Parte de una serie recurrente</string>
