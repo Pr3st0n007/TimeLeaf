@@ -22,6 +22,27 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.timeleaf.R
 
+internal enum class CreationEntryType { EVENT, TASK }
+
+@Composable
+internal fun CreationTypeSelector(
+    selected: CreationEntryType,
+    onSelect: (CreationEntryType) -> Unit,
+) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        SegmentedButton(
+            selected = selected == CreationEntryType.EVENT,
+            onClick = { onSelect(CreationEntryType.EVENT) },
+            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+        ) { Text(stringResource(R.string.creation_type_event)) }
+        SegmentedButton(
+            selected = selected == CreationEntryType.TASK,
+            onClick = { onSelect(CreationEntryType.TASK) },
+            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+        ) { Text(stringResource(R.string.creation_type_task)) }
+    }
+}
+
 /** Presentation only; the editor retains ownership of drafts, loading and mutations. */
 @Composable
 internal fun EventComposer(
@@ -34,6 +55,7 @@ internal fun EventComposer(
     error: String?,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
+    onSwitchToTask: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -52,6 +74,11 @@ internal fun EventComposer(
                 )
                 TextButton(onClick = onSave, enabled = saveEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(saveLabel)
+                }
+            }
+            if (!isEdit && onSwitchToTask != null) {
+                CreationTypeSelector(CreationEntryType.EVENT) {
+                    if (it == CreationEntryType.TASK) onSwitchToTask()
                 }
             }
             HorizontalDivider()

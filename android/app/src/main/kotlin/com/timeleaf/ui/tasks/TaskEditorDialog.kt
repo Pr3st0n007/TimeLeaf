@@ -31,6 +31,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.timeleaf.R
+import com.timeleaf.ui.calendar.CreationDraftState
+import com.timeleaf.ui.calendar.CreationEntryType
+import com.timeleaf.ui.calendar.CreationTypeSelector
 import com.timeleaf.data.db.entity.SubtaskEntity
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.PersonDto
@@ -67,6 +70,9 @@ fun TaskEditorDialog(
     ) -> Unit,
     onDelete: ((String) -> Unit)? = null,
     existingTask: Task? = null,
+    visible: Boolean = true,
+    sharedDraft: CreationDraftState? = null,
+    onSwitchToEvent: ((LocalDate?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -84,11 +90,11 @@ fun TaskEditorDialog(
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var currentUserId by remember { mutableStateOf<String?>(null) }
 
-    var title by remember { mutableStateOf(existingTask?.title ?: "") }
-    var description by remember { mutableStateOf(existingTask?.description ?: "") }
+    var title by remember { mutableStateOf(existingTask?.title ?: sharedDraft?.title.orEmpty()) }
+    var description by remember { mutableStateOf(existingTask?.description ?: sharedDraft?.description.orEmpty()) }
     var priority by remember { mutableStateOf(existingTask?.priority ?: TaskPriority.MEDIUM) }
     var status by remember { mutableStateOf(existingTask?.status ?: TaskStatus.OPEN) }
-    var dueDate by remember { mutableStateOf(existingTask?.dueDate) }
+    var dueDate by remember { mutableStateOf(existingTask?.dueDate ?: sharedDraft?.taskDueDate) }
     var selectedAssigneeIds by remember {
         mutableStateOf(existingTask?.assigneeIds ?: listOfNotNull(existingTask?.assignedTo))
     }
@@ -118,6 +124,23 @@ fun TaskEditorDialog(
     var showScopeDialog by remember { mutableStateOf(false) }
     var deleteScopePrompt by remember { mutableStateOf(false) }
     val recurring = existingTask?.let { it.recurrenceRule != null || it.parentTaskId != null } == true
+
+    LaunchedEffect(visible, sharedDraft?.title, sharedDraft?.description) {
+        if (visible && !isEdit && sharedDraft != null) {
+            title = sharedDraft.title
+            description = sharedDraft.description
+        }
+    }
+    LaunchedEffect(visible) {
+        if (visible && !isEdit && sharedDraft != null && !sharedDraft.taskFormInitialized) {
+            dueDate = if (sharedDraft.taskDatePrepared) sharedDraft.taskDueDate else sharedDraft.eventDate
+            sharedDraft.taskDatePrepared = true
+            sharedDraft.taskFormInitialized = true
+        }
+    }
+    LaunchedEffect(dueDate, visible) {
+        if (visible && !isEdit && sharedDraft != null) sharedDraft.taskDueDate = dueDate
+    }
 
     fun save(editScope: String) {
         if (status == TaskStatus.DONE && existingTask?.canComplete == false && existingTask.status != TaskStatus.DONE) return
@@ -155,6 +178,15 @@ fun TaskEditorDialog(
             } catch (e: Exception) {
                 loadError = "Failed to load calendars: ${e.message ?: "unknown error"}"
             }
+        }
+    }
+    LaunchedEffect(visible, calendars, sharedDraft?.calendarId) {
+        if (visible && !isEdit && sharedDraft != null && calendars.isNotEmpty()) {
+            val sharedCalendar = sharedDraft.calendarId?.let { id -> calendars.firstOrNull { it.id == id } }
+            if (sharedDraft.calendarId != null && sharedCalendar == null) sharedDraft.calendarFallback = true
+            val selected = sharedCalendar ?: selectedCalendar ?: calendars.firstOrNull { it.is_default } ?: calendars.firstOrNull()
+            selectedCalendar = selected
+            sharedDraft.calendarId = selected?.id
         }
     }
     
@@ -220,7 +252,7 @@ fun TaskEditorDialog(
         ).show()
     }
 
-    Dialog(
+    if (visible) Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
@@ -240,6 +272,12 @@ fun TaskEditorDialog(
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                if (!isEdit && onSwitchToEvent != null) {
+                    CreationTypeSelector(CreationEntryType.TASK) {
+                        if (it == CreationEntryType.EVENT) onSwitchToEvent(dueDate)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
@@ -256,12 +294,21 @@ fun TaskEditorDialog(
                                 .padding(12.dp),
                         )
                     }
+                    if (sharedDraft?.calendarFallback == true) {
+                        Text(
+                            stringResource(R.string.creation_calendar_changed),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
                 item {
                     OutlinedTextField(
                         value = title,
-                        onValueChange = { title = it },
+                        onValueChange = {
+                            title = it
+                            sharedDraft?.title = it
+                        },
                         label = { Text(stringResource(R.string.tasks_field_title)) },
                         textStyle = MaterialTheme.typography.titleLarge,
                         maxLines = 3,
@@ -272,7 +319,10 @@ fun TaskEditorDialog(
                 item {
                     OutlinedTextField(
                         value = description,
-                        onValueChange = { description = it },
+                        onValueChange = {
+                            description = it
+                            sharedDraft?.description = it
+                        },
                         label = { Text(stringResource(R.string.tasks_field_description)) },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
@@ -306,6 +356,8 @@ fun TaskEditorDialog(
                                     text = { Text(cal.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     onClick = {
                                         selectedCalendar = cal
+                                        sharedDraft?.calendarId = cal.id
+                                        sharedDraft?.calendarFallback = false
                                         calendarMenuOpen = false
                                     },
                                 )

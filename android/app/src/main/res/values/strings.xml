@@ -470,6 +470,9 @@
     <!-- Event editor -->
     <string name="event_editor_title_new">New event</string>
     <string name="event_editor_title_edit">Edit event</string>
+    <string name="creation_type_event">Event</string>
+    <string name="creation_type_task">Task</string>
+    <string name="creation_calendar_changed">This item uses a different default calendar.</string>
     <string name="event_editor_close">Close event editor</string>
     <string name="event_title">Title</string>
     <string name="event_title_placeholder">Add title</string>

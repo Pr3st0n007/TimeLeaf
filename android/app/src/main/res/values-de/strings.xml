@@ -470,6 +470,9 @@
     <!-- Event editor -->
     <string name="event_editor_title_new">Neuer Termin</string>
     <string name="event_editor_title_edit">Termin bearbeiten</string>
+    <string name="creation_type_event">Termin</string>
+    <string name="creation_type_task">Aufgabe</string>
+    <string name="creation_calendar_changed">Für diesen Eintrag wird ein anderer Standardkalender verwendet.</string>
     <string name="event_editor_close">Termineditor schließen</string>
     <string name="event_title">Titel</string>
     <string name="event_title_placeholder">Titel hinzufügen</string>
