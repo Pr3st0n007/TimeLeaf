@@ -107,6 +107,12 @@ class EventScheduleDraftTest {
 
         assertTrue(schedule.isValid)
         assertEquals(Duration.ofMinutes(60), elapsed(schedule))
+        val selected = schedule.copy(
+            endInstant = start,
+            endTime = LocalTime.of(2, 30),
+        ).selectEndTime(LocalTime.of(2, 30), zone)
+        assertEquals(end, selected?.endInstant)
+        assertEquals(Duration.ofMinutes(60), elapsed(selected!!))
         val moved = schedule.selectStartDate(LocalDate.of(2026, 10, 26), zone)
         assertEquals(LocalTime.of(2, 30), moved.startTime)
         assertEquals(LocalTime.of(3, 30), moved.endTime)

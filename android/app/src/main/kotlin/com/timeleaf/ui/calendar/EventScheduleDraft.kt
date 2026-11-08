@@ -91,7 +91,13 @@ internal data class EventScheduleDraft(
     }
 
     private fun selectTimedEnd(date: LocalDate, time: LocalTime, zone: ZoneId): EventScheduleDraft? {
-        val end = LocalDateTime.of(date, time).atZone(zone).toInstant()
+        val localEnd = LocalDateTime.of(date, time)
+        val end = zone.rules.getValidOffsets(localEnd)
+            .asSequence()
+            .map { localEnd.atOffset(it).toInstant() }
+            .filter { it.isAfter(startInstant) }
+            .minOrNull()
+            ?: localEnd.atZone(zone).toInstant()
         if (!end.isAfter(startInstant)) return null
         return copy(
             endDate = end.atZone(zone).toLocalDate(),
