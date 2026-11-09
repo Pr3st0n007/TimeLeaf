@@ -306,22 +306,22 @@ export async function groupMembership(actorId: string, groupId: string) {
 export async function groupMembers(groupId: string): Promise<GroupMember[]> {
   const sql = getDb();
   return sql<GroupMember[]>`
-    SELECT gm.id, gm.person_id, p.display_name, gm.role, gm.accepted_at
+    SELECT gm.id, gm.person_id, p.display_name, gm.role, gm.calendar_role, gm.accepted_at
     FROM group_members gm JOIN persons p ON p.id = gm.person_id AND p.deleted_at IS NULL
     WHERE gm.group_id = ${groupId} ORDER BY p.display_name
   `;
 }
 
-export async function addGroupMember(groupId: string, personId: string, role: string, accepted: boolean) {
+export async function addGroupMember(groupId: string, personId: string, role: string, accepted: boolean, calendarRole: 'editor' | 'reader' = 'reader') {
   const sql = getDb();
   return sql.begin(async (tx) => {
     const [person] = await tx`SELECT id FROM persons WHERE id = ${personId} AND deleted_at IS NULL FOR UPDATE`;
     const [group] = await tx`SELECT id FROM groups WHERE id = ${groupId} AND deleted_at IS NULL FOR UPDATE`;
     if (!person || !group) return null;
     const rows = await tx`
-      INSERT INTO group_members (group_id, person_id, role, accepted_at)
-      VALUES (${groupId}, ${personId}, ${role}, ${accepted ? new Date() : null})
-      ON CONFLICT (group_id, person_id) DO NOTHING RETURNING id, person_id, role, accepted_at
+      INSERT INTO group_members (group_id, person_id, role, calendar_role, accepted_at)
+      VALUES (${groupId}, ${personId}, ${role}, ${calendarRole}, ${accepted ? new Date() : null})
+      ON CONFLICT (group_id, person_id) DO NOTHING RETURNING id, person_id, role, calendar_role, accepted_at
     `;
     if (accepted && rows[0]) await updateGroupCalendarAccess(tx, groupId, personId, true);
     if (accepted && rows[0]) await refreshGroupAssignments(tx, groupId);
@@ -479,7 +479,7 @@ export async function activatePerson(personId: string, username: string, passwor
   });
 }
 
-export async function changeGroupMember(groupId: string, memberId: string, role: 'admin' | 'member' | null, actorId: string) {
+export async function changeGroupMember(groupId: string, memberId: string, role: 'admin' | 'member' | null, actorId: string, calendarRole?: 'editor' | 'reader') {
   const sql = getDb();
   return sql.begin(async (tx) => {
     const [group] = await tx`SELECT id FROM groups WHERE id = ${groupId} AND deleted_at IS NULL FOR UPDATE`;
@@ -487,11 +487,12 @@ export async function changeGroupMember(groupId: string, memberId: string, role:
     const [actor] = await tx`SELECT role FROM group_members WHERE group_id = ${groupId} AND person_id = ${actorId} AND accepted_at IS NOT NULL`;
     const [target] = await tx`SELECT id, person_id, role, accepted_at FROM group_members WHERE group_id = ${groupId} AND id = ${memberId}`;
     if (!actor || !target || (actor.role !== 'admin' && !(role === null && target.person_id === actorId))) return 'not_found';
-    if (target.role === 'admin' && target.accepted_at && role !== 'admin') {
+    if (!calendarRole && target.role === 'admin' && target.accepted_at && role !== 'admin') {
       const [count] = await tx`SELECT COUNT(*)::int AS total FROM group_members WHERE group_id = ${groupId} AND role = 'admin' AND accepted_at IS NOT NULL`;
       if (count.total <= 1) return 'last_admin';
     }
-    if (role === null) {
+    if (calendarRole) await tx`UPDATE group_members SET calendar_role = ${calendarRole}, updated_at = now() WHERE id = ${memberId}`;
+    else if (role === null) {
       if (target.accepted_at) await updateGroupCalendarAccess(tx, groupId, target.person_id, false);
       await tx`DELETE FROM group_members WHERE id = ${memberId}`;
       if (target.accepted_at) await refreshGroupAssignments(tx, groupId);

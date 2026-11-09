@@ -190,20 +190,41 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                                 Text(people.firstOrNull { it.id == policy.person_id }?.display_name ?: stringResource(R.string.event_participant),
                                     style = MaterialTheme.typography.titleSmall)
                                 Text(visibilityOptions.firstOrNull { it.first == policy.visibility }?.second ?: stringResource(R.string.event_permissions_default))
-                                Text(stringResource(if (policy.can_edit) R.string.event_can_edit else R.string.event_read_only),
+                                Text(stringResource(when (policy.can_edit) {
+                                    true -> R.string.event_can_edit
+                                    false -> R.string.event_read_only
+                                    null -> R.string.event_permissions_default
+                                }),
                                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         SettingChoice(stringResource(R.string.event_permissions_for), recipientId, people.filter { it.id != event?.created_by }.map { it.id to it.display_name }, !busy) { recipientId = it }
                         if (recipientId.isNotBlank()) {
                             SettingChoice(stringResource(R.string.event_visibility), permission?.visibility ?: "inherit", listOf("inherit" to stringResource(R.string.event_permissions_default)) + visibilityOptions, !busy) { visibility -> run {
-                                api.setEventPermission(eventId, mapOf("person_id" to recipientId, "visibility" to visibility.takeUnless { it == "inherit" }, "can_edit" to (permission?.can_edit ?: false))).requiredData()
+                                api.setEventPermission(eventId, mapOf("person_id" to recipientId, "visibility" to visibility.takeUnless { it == "inherit" }, "can_edit" to permission?.can_edit)).requiredData()
                             } }
-                            Row {
-                                Checkbox(checked = permission?.can_edit == true, enabled = !busy, onCheckedChange = { canEdit -> run {
+                            SettingChoice(
+                                label = stringResource(R.string.event_edit_policy_for, people.firstOrNull { it.id == recipientId }?.display_name.orEmpty()),
+                                value = when (permission?.can_edit) {
+                                    true -> "edit"
+                                    false -> "read-only"
+                                    null -> "inherit"
+                                },
+                                choices = listOf(
+                                    "inherit" to stringResource(R.string.event_permissions_default),
+                                    "read-only" to stringResource(R.string.event_read_only),
+                                    "edit" to stringResource(R.string.event_can_edit),
+                                ),
+                                enabled = !busy,
+                            ) { selected ->
+                                val canEdit = when (selected) {
+                                    "edit" -> true
+                                    "read-only" -> false
+                                    else -> null
+                                }
+                                run {
                                     api.setEventPermission(eventId, mapOf("person_id" to recipientId, "visibility" to permission?.visibility, "can_edit" to canEdit)).requiredData()
-                                } })
-                                Text(stringResource(R.string.event_can_edit), modifier = Modifier.padding(top = 12.dp))
+                                }
                             }
                         }
                     }

@@ -309,6 +309,7 @@
     <string name="people_management_delete_group_title">Delete %1$s?</string>
     <string name="people_management_delete_group_body">Deleting this group removes its shared calendars and access for all members. This cannot be undone.</string>
     <string name="people_management_members">Members</string>
+    <string name="people_management_calendar_role">Calendar role</string>
     <string name="people_management_no_members">No members</string>
     <string name="people_management_member_is_you">%1$s (You)</string>
     <string name="people_management_invitation_or_joined">%1$s · %2$s</string>
@@ -626,8 +627,10 @@
     <!-- Member roles and actions -->
     <string name="role_owner">Owner</string>
     <string name="role_member">Editor</string>
+    <string name="role_reader">Reader</string>
     <string name="member_action_make_owner">Make owner</string>
     <string name="member_action_make_member">Make editor</string>
+    <string name="member_action_make_reader">Make reader</string>
     <string name="member_action_remove">Remove</string>
     <string name="member_remove_confirm_title">Remove member?</string>
     <string name="member_remove_confirm_message">The member loses access to this calendar. Events, tasks, assignments and history are kept.</string>
@@ -637,6 +640,7 @@
     <!-- Invite dialog -->
     <string name="invite_dialog_title">Invite member</string>
     <string name="invite_dialog_username">Username</string>
+    <string name="invite_dialog_calendar_role">Calendar access</string>
     <string name="invite_dialog_send">Send</string>
     <string name="invite_dialog_cancel">Cancel</string>
     <string name="invite_dialog_username_invalid">Please enter a valid username (3–40 characters)</string>
@@ -682,6 +686,7 @@
     <string name="event_editor_color_chip">Color</string>
     <string name="event_calendar">Calendar</string>
     <string name="event_editor_calendars_load_error">Calendars could not be loaded: %1$s</string>
+    <string name="event_editor_no_editable_calendars">You do not have an editable calendar to create events.</string>
     <string name="event_editor_end_before_start">End must be after start</string>
     <string name="event_editor_create_failed">Failed to create event: %1$s</string>
     <string name="event_editor_update_failed">Failed to update event: %1$s</string>
@@ -923,6 +928,7 @@
     <string name="event_file_delete_confirm">Remove “%1$s” for everyone?</string>
     <string name="event_file_retry">Try again</string>
     <string name="event_read_only">Read-only</string>
+    <string name="event_permission_denied">Your access to %1$s changed. The event is now read-only and your unsaved changes were discarded.</string>
     <string name="event_offline">Offline. Check your connection and reload.</string>
     <string name="event_pending">Sync pending</string>
     <string name="event_detail_status">Event status: %1$s</string>
@@ -945,6 +951,7 @@
     <string name="event_rsvp_declined">Declined</string>
     <string name="event_privacy">Sharing and privacy</string>
     <string name="event_permissions_for">Share with</string>
+    <string name="event_edit_policy_for">Edit access for %1$s</string>
     <string name="event_permissions_default">Default sharing</string>
     <string name="event_can_edit">Can edit</string>
     <string name="event_private_note">Private note</string>

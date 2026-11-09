@@ -210,7 +210,7 @@ describe('People and group boundaries', () => {
       const retained = await call(manager.token, 'GET', `/events/${event.id}`);
       expect(retained.statusCode).toBe(200);
       expect(retained.json().data.visibility).toBe(source === 'busy_share' ? 'busy' : source === 'attendance' || source === 'managed_attendance' ? 'title' : 'full');
-      expect(retained.json().data.can_edit).toBe(source === 'editor');
+      expect(retained.json().data.can_edit).toBe(source === 'calendar' || source === 'group' || source === 'editor');
       expect(await sql`SELECT calendar_id FROM calendar_access_revocations WHERE user_id = ${manager.id} AND calendar_id = ${calendar.id}`).toHaveLength(0);
       if (source === 'calendar' || source === 'group') expect((await call(manager.token, 'GET', '/users/me')).json().data.default_task_calendar_id).toBe(calendar.id);
       if (source !== 'attendance' && source !== 'busy_share') {

@@ -151,9 +151,9 @@ class CalendarDetailViewModel @Inject constructor(
     fun openEditDialog() = _state.update { it.copy(showEditDialog = true) }
     fun closeEditDialog() = _state.update { it.copy(showEditDialog = false) }
 
-    fun sendInvite(username: String, onResult: (InviteSendResult) -> Unit) {
+    fun sendInvite(username: String, role: String, onResult: (InviteSendResult) -> Unit) {
         viewModelScope.launch {
-            val result = invitesRepository.sendInvite(calendarId, username)
+            val result = invitesRepository.sendInvite(calendarId, username, role)
             if (result is InviteSendResult.Success) refresh()
             onResult(result)
         }
@@ -236,7 +236,7 @@ fun inferCurrentUserRole(
     members.firstOrNull { it.user_id == uid }?.let {
         return if (it.accepted_at == null) null else calendar.role ?: it.role
     }
-    calendar.role?.takeIf { it in setOf("owner", "member") }?.let { return it }
+    calendar.role?.takeIf { it in setOf("owner", "member", "reader") }?.let { return it }
     return if (calendar.owner_id == uid) "owner" else null
 }
 
@@ -372,7 +372,8 @@ fun CalendarDetailScreen(navController: NavController) {
                     MemberRow(
                         member = m,
                         showOwnerActions = isOwner,
-                        canTransferOwnership = !isPersonal,
+                        canChangeRole = cal.group_id == null,
+                        canTransferOwnership = !isPersonal && cal.group_id == null,
                         canRemoveMember = !isPersonal || m.user_id != cal.personal_user_id,
                         onRoleChange = { newRole -> vm.updateMemberRole(m.id, newRole) },
                         onRemove = { pendingMemberRemoval = m },
@@ -414,7 +415,7 @@ fun CalendarDetailScreen(navController: NavController) {
     if (state.showInviteDialog) {
         InviteDialog(
             onDismiss = { vm.closeInviteDialog() },
-            onSubmit = { username, onResult -> vm.sendInvite(username) { result -> onResult(result) } },
+            onSubmit = { username, role, onResult -> vm.sendInvite(username, role) { result -> onResult(result) } },
             validateUsername = { vm.isUsernameValid(it) },
         )
     }
@@ -456,6 +457,7 @@ fun CalendarDetailScreen(navController: NavController) {
 private fun MemberRow(
     member: CalendarMemberDto,
     showOwnerActions: Boolean,
+    canChangeRole: Boolean,
     canTransferOwnership: Boolean,
     canRemoveMember: Boolean,
     onRoleChange: (String) -> Unit,
@@ -491,7 +493,7 @@ private fun MemberRow(
             }
             RoleChip(member.role)
         }
-        if (showOwnerActions && (canTransferOwnership || canRemoveMember)) {
+        if (showOwnerActions && (canChangeRole || canTransferOwnership || canRemoveMember)) {
             Box {
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
@@ -504,15 +506,22 @@ private fun MemberRow(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
                 ) {
-                    if (canTransferOwnership && member.role == "member") {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.member_action_make_owner)) },
-                            onClick = { menuOpen = false; onRoleChange("owner") },
-                        )
-                    } else if (canTransferOwnership) {
+                    if (canChangeRole && member.role != "member") {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.member_action_make_member)) },
                             onClick = { menuOpen = false; onRoleChange("member") },
+                        )
+                    }
+                    if (canChangeRole && member.role != "reader") {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.member_action_make_reader)) },
+                            onClick = { menuOpen = false; onRoleChange("reader") },
+                        )
+                    }
+                    if (canTransferOwnership && member.role != "owner") {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.member_action_make_owner)) },
+                            onClick = { menuOpen = false; onRoleChange("owner") },
                         )
                     }
                     if (canRemoveMember) {
@@ -531,6 +540,7 @@ private fun MemberRow(
 private fun RoleChip(role: String) {
     val (label, color) = when (role) {
         "owner" -> stringResource(R.string.role_owner) to MaterialTheme.colorScheme.primary
+        "reader" -> stringResource(R.string.role_reader) to MaterialTheme.colorScheme.onSurfaceVariant
         else -> stringResource(R.string.role_member) to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(
@@ -550,17 +560,18 @@ private fun RoleChip(role: String) {
 @Composable
 private fun InviteDialog(
     onDismiss: () -> Unit,
-    onSubmit: (String, (InviteSendResult) -> Unit) -> Unit,
+    onSubmit: (String, String, (InviteSendResult) -> Unit) -> Unit,
     validateUsername: (String) -> Boolean,
 ) {
     val context = LocalContext.current
     var username by remember { mutableStateOf("") }
+    var role by remember { mutableStateOf("reader") }
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
-        unsavedChangesGuard.register(isDirty = username.isNotBlank(), saving = sending, discard = { username = "" })
+        unsavedChangesGuard.register(isDirty = username.isNotBlank() || role != "reader", saving = sending, discard = { username = ""; role = "reader" })
     }
     DisposableEffect(unsavedChangesGuard) {
         onDispose { unsavedChangesGuard.unregister() }
@@ -577,6 +588,16 @@ private fun InviteDialog(
         title = { Text(stringResource(R.string.invite_dialog_title)) },
         text = {
             Column {
+                SettingChoice(
+                    label = stringResource(R.string.invite_dialog_calendar_role),
+                    value = role,
+                    choices = listOf(
+                        "reader" to stringResource(R.string.role_reader),
+                        "member" to stringResource(R.string.role_member),
+                    ),
+                    enabled = !sending,
+                    onChange = { role = it },
+                )
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it; error = null },
@@ -599,7 +620,7 @@ private fun InviteDialog(
                         return@Button
                     }
                     sending = true
-                    onSubmit(username) { result ->
+                    onSubmit(username, role) { result ->
                         sending = false
                         when (result) {
                             is InviteSendResult.Success -> onDismiss()

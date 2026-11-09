@@ -218,6 +218,17 @@ fun EventDetailScreen(
         initialDate = editorEventDate ?: LocalDate.now(),
         existingEvent = editingEvent,
         onDismiss = { showEditor = false; editingEventId = null; editingEventSnapshot = null },
+        onPermissionDenied = {
+            showEditor = false
+            editingEventId = null
+            editingEventSnapshot = null
+            viewModel.reload()
+            scope.launch {
+                snackbar.showSnackbar(
+                    context.getString(R.string.event_permission_denied, editingEvent.title),
+                )
+            }
+        },
         onSaved = {
             showEditor = false
             editingEventId = null

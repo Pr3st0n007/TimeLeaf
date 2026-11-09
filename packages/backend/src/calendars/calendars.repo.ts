@@ -7,7 +7,7 @@ export interface DbCalendar {
   personal_user_id: string | null;
   group_id: string | null;
   default_visibility: 'none' | 'busy' | 'title' | 'full';
-  role?: 'owner' | 'member';
+  role?: 'owner' | 'member' | 'reader';
   name: string;
   color: string;
   description: string | null;
@@ -27,6 +27,7 @@ export interface DbCalendarMember {
   calendar_id: string;
   user_id: string;
   role: string;
+  calendar_role?: 'editor' | 'reader';
   invited_at: Date;
   accepted_at: Date | null;
   created_at: Date;
@@ -35,8 +36,11 @@ export interface DbCalendarMember {
 
 export async function listCalendarsForUser(userId: string, sql: postgres.Sql | postgres.TransactionSql = getDb()): Promise<DbCalendar[]> {
   return sql<DbCalendar[]>`
-    SELECT c.*, CASE WHEN cm.role = 'owner' OR c.owner_id = ${userId}
-      OR pm.manager_id IS NOT NULL OR gm.role = 'admin' THEN 'owner' ELSE 'member' END AS role
+    SELECT c.*, CASE
+      WHEN cm.role = 'owner' OR c.owner_id = ${userId} OR pm.manager_id IS NOT NULL OR gm.role = 'admin' THEN 'owner'
+      WHEN cm.role = 'reader' OR gm.calendar_role = 'reader' THEN 'reader'
+      ELSE 'member'
+    END AS role
     FROM calendars c
     LEFT JOIN calendar_members cm ON cm.calendar_id = c.id AND cm.user_id = ${userId} AND cm.accepted_at IS NOT NULL
     LEFT JOIN person_managers pm ON pm.person_id = c.owner_id AND pm.manager_id = ${userId}
@@ -189,6 +193,7 @@ export async function updateMemberAcceptedAt(memberId: string, accepted: boolean
 }
 
 export interface DbCalendarMemberWithUser extends DbCalendarMember {
+  group_role?: 'admin' | 'member';
   display_name: string;
   username: string;
   email: string | null;
@@ -200,7 +205,8 @@ export async function listCalendarMembers(calendarId: string): Promise<DbCalenda
   const calendar = await findCalendarById(calendarId);
   if (calendar?.group_id) return sql<DbCalendarMemberWithUser[]>`
     SELECT gm.id, ${calendarId}::uuid AS calendar_id, gm.person_id AS user_id,
-      CASE WHEN gm.role = 'admin' THEN 'owner' ELSE 'member' END AS role,
+      CASE WHEN gm.role = 'admin' THEN 'owner' WHEN gm.calendar_role = 'reader' THEN 'reader' ELSE 'member' END AS role,
+      gm.role AS group_role, gm.calendar_role,
       gm.created_at AS invited_at, gm.accepted_at, gm.created_at, gm.updated_at,
       p.display_name, COALESCE(u.username, '') AS username, NULL::text AS email, u.avatar_url
     FROM group_members gm JOIN persons p ON p.id = gm.person_id AND p.deleted_at IS NULL
@@ -224,7 +230,7 @@ export async function findMemberById(memberId: string): Promise<DbCalendarMember
   return rows[0] ?? null;
 }
 
-export async function updateMemberRole(memberId: string, role: string): Promise<DbCalendarMember | null> {
+export async function updateMemberRole(memberId: string, role: 'owner' | 'member' | 'reader'): Promise<DbCalendarMember | null> {
   const sql = getDb();
   return sql.begin(async (tx) => {
     const [member] = await tx<DbCalendarMember[]>`

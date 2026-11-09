@@ -84,8 +84,11 @@ export const peopleRoutes: FastifyPluginAsync = async (fastify) => {
   });
   fastify.patch('/api/v1/groups/:id/members/:memberId', async (request) => {
     const { id, memberId } = z.object({ id: z.string().uuid(), memberId: z.string().uuid() }).parse(request.params);
-    const body = z.object({ role: z.enum(['admin', 'member']) }).strict().parse(request.body);
-    return { data: await service.changeGroupMember(request.user.sub, id, memberId, body.role), error: null };
+    const body = z.object({
+      role: z.enum(['admin', 'member']).optional(),
+      calendar_role: z.enum(['editor', 'reader']).optional(),
+    }).strict().refine((value) => Number(value.role !== undefined) + Number(value.calendar_role !== undefined) === 1).parse(request.body);
+    return { data: await service.changeGroupMember(request.user.sub, id, memberId, body.role ?? null, body.calendar_role), error: null };
   });
   fastify.delete('/api/v1/groups/:id/members/:memberId', async (request) => {
     const { id, memberId } = z.object({ id: z.string().uuid(), memberId: z.string().uuid() }).parse(request.params);

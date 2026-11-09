@@ -7,6 +7,7 @@ interface AccessRow {
   id: string;
   organizer: boolean;
   editor: boolean;
+  edit_restricted: boolean;
   profile_manager: boolean;
   participant: boolean;
   grants: Visibility[];
@@ -23,11 +24,17 @@ export async function eventAccess(userId: string, events: DbEvent[], includeMana
   const rows = await sql<AccessRow[]>`
     SELECT e.id, e.created_by = ${userId} AS organizer,
       EXISTS (SELECT 1 FROM calendar_access_revocations car WHERE car.calendar_id = e.calendar_id AND car.user_id = ${userId}) AS revoked,
-      COALESCE(ep.can_edit, FALSE) AS editor,
-      (c.owner_id = ${userId} OR EXISTS (
+      COALESCE((
+        ep.can_edit IS TRUE
+        OR (ep.can_edit IS NULL AND (
+          c.owner_id = ${userId} OR cm.role IN ('owner', 'member') OR gm.role = 'admin' OR gm.calendar_role = 'editor'
+        ))
+      ), FALSE) AS editor,
+      (ep.can_edit IS FALSE OR (ep.can_edit IS NULL AND ep.visibility IS NOT NULL AND ep.visibility <> 'full')) AS edit_restricted,
+      EXISTS (
         SELECT 1 FROM person_managers pm WHERE pm.manager_id = ${userId}
           AND (pm.person_id = c.owner_id OR pm.person_id = e.created_by)
-      )) IS TRUE AS profile_manager,
+      ) AS profile_manager,
       ea.id IS NOT NULL AS participant, ea.response_status,
       ARRAY_REMOVE(ARRAY[
         CASE WHEN cm.id IS NOT NULL OR gm.id IS NOT NULL THEN c.default_visibility END
@@ -58,6 +65,7 @@ export async function eventAccess(userId: string, events: DbEvent[], includeMana
   return new Map(rows.map((row) => {
     const access = resolveEventAccess({
       organizer: row.organizer, editor: row.editor, profileManager: row.profile_manager,
+      editRestricted: row.edit_restricted,
       participant: row.participant,
       grants: [...row.grants, ...row.managed_participants.map((personId) => managedAccess.get(personId)?.get(row.id)?.visibility ?? 'none')],
       ceiling: row.ceiling ?? undefined,
@@ -87,7 +95,7 @@ export async function candidateEventsForPeople(personIds: string[], start: Date,
   `;
 }
 
-export async function setPermission(eventId: string, personId: string, visibility: Visibility | null, canEdit: boolean) {
+export async function setPermission(eventId: string, personId: string, visibility: Visibility | null, canEdit: boolean | null) {
   const sql = getDb();
   const [row] = await sql`
     INSERT INTO event_permissions (event_id, person_id, visibility, can_edit)

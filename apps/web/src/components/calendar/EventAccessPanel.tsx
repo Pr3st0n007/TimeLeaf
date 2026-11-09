@@ -7,11 +7,13 @@ import type { Event, EventAttendee, Person, Visibility } from '@timeleaf/shared'
 import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import { visibilityLabels } from '../settings/PeopleSettings';
+import { useI18n } from '@/lib/useI18n';
 
-interface Permission { person_id: string; visibility: Visibility | null; can_edit: boolean }
+interface Permission { person_id: string; visibility: Visibility | null; can_edit: boolean | null }
 
 export function EventAccessPanel({ event }: { event: Event }) {
   const user = useAuthStore((state) => state.user);
+  const { tr } = useI18n();
   const client = useQueryClient();
   const [inviteeSearch, setInviteeSearch] = useState('');
   const [selectedInvitees, setSelectedInvitees] = useState<string[]>([]);
@@ -51,7 +53,7 @@ export function EventAccessPanel({ event }: { event: Event }) {
     onSuccess: () => { void client.invalidateQueries({ queryKey: ['events'] }); void client.invalidateQueries({ queryKey: ['event'] }); void client.invalidateQueries({ queryKey: ['event-attendees'] }); void client.invalidateQueries({ queryKey: ['event-permissions'] }); },
     onError: (failure: Error) => setError(failure.message),
   });
-  const setPermission = (personId: string, visibility: Visibility | null, canEdit: boolean) => mutation.mutate(() => getApiClient().put(`/api/v1/events/${event.id}/permissions`, { person_id: personId, visibility, can_edit: canEdit }));
+  const setPermission = (personId: string, visibility: Visibility | null, canEdit: boolean | null) => mutation.mutate(() => getApiClient().put(`/api/v1/events/${event.id}/permissions`, { person_id: personId, visibility, can_edit: canEdit }));
   return <div className="space-y-4 border-t border-gray-200 pt-3">
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     <div className="space-y-2">
@@ -141,10 +143,20 @@ export function EventAccessPanel({ event }: { event: Event }) {
         return <div key={person.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 text-xs">
           <span className="break-words">{person.display_name}</span>
           <div className="min-w-0 space-y-1">
-            <select aria-label={`Event visibility for ${person.display_name}`} value={permission?.visibility ?? 'inherit'} disabled={mutation.isPending || permissions.isPending} onChange={(change) => setPermission(person.id, change.target.value === 'inherit' ? null : change.target.value as Visibility, permission?.can_edit ?? false)} className="w-full rounded border border-gray-300 px-2 py-1">
+            <select aria-label={`Event visibility for ${person.display_name}`} value={permission?.visibility ?? 'inherit'} disabled={mutation.isPending || permissions.isPending} onChange={(change) => setPermission(person.id, change.target.value === 'inherit' ? null : change.target.value as Visibility, permission?.can_edit ?? null)} className="w-full rounded border border-gray-300 px-2 py-1">
               <option value="inherit">Default permissions</option>{Object.entries(visibilityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={permission?.can_edit ?? false} disabled={mutation.isPending} onChange={(change) => setPermission(person.id, permission?.visibility ?? null, change.target.checked)} />Can edit</label>
+            <select
+              aria-label={tr('eventPermission.editPolicyFor').replace('{name}', person.display_name)}
+              value={permission?.can_edit === true ? 'edit' : permission?.can_edit === false ? 'read-only' : 'inherit'}
+              disabled={mutation.isPending || permissions.isPending}
+              onChange={(change) => setPermission(person.id, permission?.visibility ?? null, change.target.value === 'inherit' ? null : change.target.value === 'edit')}
+              className="w-full rounded border border-gray-300 px-2 py-1"
+            >
+              <option value="inherit">{tr('eventPermission.inherit')}</option>
+              <option value="read-only">{tr('eventPermission.readOnly')}</option>
+              <option value="edit">{tr('eventPermission.canEdit')}</option>
+            </select>
           </div>
         </div>;
       })}

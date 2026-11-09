@@ -309,6 +309,7 @@
     <string name="people_management_delete_group_title">¿Eliminar %1$s?</string>
     <string name="people_management_delete_group_body">Al eliminar este grupo, se quitarán sus calendarios compartidos y el acceso de todos sus miembros. Esta acción no se puede deshacer.</string>
     <string name="people_management_members">Miembros</string>
+    <string name="people_management_calendar_role">Rol del calendario</string>
     <string name="people_management_no_members">Sin miembros</string>
     <string name="people_management_member_is_you">%1$s (Tú)</string>
     <string name="people_management_invitation_or_joined">%1$s · %2$s</string>
@@ -626,8 +627,10 @@
     <!-- Member roles and actions -->
     <string name="role_owner">Propietario</string>
     <string name="role_member">Editor</string>
+    <string name="role_reader">Lector</string>
     <string name="member_action_make_owner">Hacer propietario</string>
     <string name="member_action_make_member">Hacer editor</string>
+    <string name="member_action_make_reader">Hacer lector</string>
     <string name="member_action_remove">Quitar</string>
     <string name="member_remove_confirm_title">¿Quitar miembro?</string>
     <string name="member_remove_confirm_message">El miembro pierde el acceso a este calendario. Los eventos, tareas, asignaciones e historial se conservan.</string>
@@ -637,6 +640,7 @@
     <!-- Invite dialog -->
     <string name="invite_dialog_title">Invitar miembro</string>
     <string name="invite_dialog_username">Usuario</string>
+    <string name="invite_dialog_calendar_role">Acceso al calendario</string>
     <string name="invite_dialog_send">Enviar</string>
     <string name="invite_dialog_cancel">Cancelar</string>
     <string name="invite_dialog_username_invalid">Introduce un usuario válido (3–40 caracteres)</string>
@@ -682,6 +686,7 @@
     <string name="event_editor_color_chip">Color</string>
     <string name="event_calendar">Calendario</string>
     <string name="event_editor_calendars_load_error">No se pudieron cargar los calendarios: %1$s</string>
+    <string name="event_editor_no_editable_calendars">No tienes un calendario editable para crear eventos.</string>
     <string name="event_editor_end_before_start">El fin debe ser posterior al inicio</string>
     <string name="event_editor_create_failed">No se pudo crear el evento: %1$s</string>
     <string name="event_editor_update_failed">No se pudo actualizar el evento: %1$s</string>
@@ -923,6 +928,7 @@
     <string name="event_file_delete_confirm">¿Quitar «%1$s» para todos?</string>
     <string name="event_file_retry">Reintentar</string>
     <string name="event_read_only">Solo lectura</string>
+    <string name="event_permission_denied">Tu acceso a %1$s ha cambiado. El evento ahora es de solo lectura y se descartaron los cambios sin guardar.</string>
     <string name="event_offline">Sin conexión. Comprueba tu conexión y recarga.</string>
     <string name="event_pending">Sincronización pendiente</string>
     <string name="event_detail_status">Estado del evento: %1$s</string>
@@ -945,6 +951,7 @@
     <string name="event_rsvp_declined">Rechazado</string>
     <string name="event_privacy">Compartir y privacidad</string>
     <string name="event_permissions_for">Compartir con</string>
+    <string name="event_edit_policy_for">Permiso de edición para %1$s</string>
     <string name="event_permissions_default">Compartir predeterminado</string>
     <string name="event_can_edit">Puede editar</string>
     <string name="event_private_note">Nota privada</string>

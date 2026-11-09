@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
-import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
 import { loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
+import fs from 'node:fs';
+import path from 'node:path';
 
 let app: FastifyInstance;
 
@@ -100,6 +102,84 @@ describe('Events', () => {
     expect(updatedEvent.can_edit).toBe(true);
     expect(updatedEvent.label_color).toBe('#00FF0000');
     expect(updatedEvent.url).toBe('https://example.com/updated');
+  });
+
+  it('inherits Editor write access unless an explicit event restriction overrides it', async () => {
+    const owner = await createTestUser({ username: 'policy_owner' });
+    const editor = await createTestUser({ username: 'policy_editor' });
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const editorToken = await loginAndGetToken(app, editor.username, editor.password);
+    const ownerHeaders = { authorization: `Bearer ${ownerToken}` };
+    const editorHeaders = { authorization: `Bearer ${editorToken}` };
+    const calendarId = await createCalendar(ownerToken, 'Editor calendar');
+    const invite = await app.inject({
+      method: 'POST', url: `/api/v1/calendars/${calendarId}/invites`, headers: ownerHeaders,
+      payload: { username: editor.username, role: 'member' },
+    });
+    expect(invite.statusCode).toBe(201);
+    const inviteId = invite.json().data.id as string;
+    const accepted = await app.inject({
+      method: 'PATCH', url: `/api/v1/calendars/${calendarId}/invites/${inviteId}`, headers: editorHeaders,
+      payload: { action: 'accept' },
+    });
+    expect(accepted.statusCode).toBe(200);
+
+    const created = await app.inject({
+      method: 'POST', url: '/api/v1/events', headers: ownerHeaders,
+      payload: { calendar_id: calendarId, title: 'Inherited edit', start_at: '2026-01-01T10:00:00Z', end_at: '2026-01-01T11:00:00Z' },
+    });
+    expect(created.statusCode).toBe(201);
+    const eventId = created.json().data.id as string;
+    const inherited = await app.inject({ method: 'GET', url: `/api/v1/events/${eventId}`, headers: editorHeaders });
+    expect(inherited.json().data.can_edit).toBe(true);
+
+    const readOnly = await app.inject({
+      method: 'PUT', url: `/api/v1/events/${eventId}/permissions`, headers: ownerHeaders,
+      payload: { person_id: editor.id, visibility: 'full', can_edit: false },
+    });
+    expect(readOnly.statusCode).toBe(200);
+    const restricted = await app.inject({ method: 'GET', url: `/api/v1/events/${eventId}`, headers: editorHeaders });
+    expect(restricted.json().data).toMatchObject({ visibility: 'full', can_edit: false });
+    const deniedUpdate = await app.inject({
+      method: 'PATCH', url: `/api/v1/events/${eventId}`, headers: editorHeaders,
+      payload: { title: 'Should be denied', version: restricted.json().data.version },
+    });
+    expect(deniedUpdate.statusCode).toBe(403);
+
+    const cleared = await app.inject({
+      method: 'PUT', url: `/api/v1/events/${eventId}/permissions`, headers: ownerHeaders,
+      payload: { person_id: editor.id, visibility: null, can_edit: null },
+    });
+    expect(cleared.statusCode).toBe(200);
+    const inheritedAgain = await app.inject({ method: 'GET', url: `/api/v1/events/${eventId}`, headers: editorHeaders });
+    expect(inheritedAgain.json().data.can_edit).toBe(true);
+  });
+
+  it('migration preserves legacy false event permissions as explicit read-only restrictions', async () => {
+    const sql = getTestDb();
+    const user = await createTestUser({ username: 'legacy_policy' });
+    const [calendar] = await sql<{ id: string }[]>`SELECT default_event_calendar_id AS id FROM users WHERE id = ${user.id}`;
+    const [event] = await sql<{ id: string }[]>`
+      INSERT INTO events (calendar_id, created_by, title, start_at, end_at)
+      VALUES (${calendar.id}, ${user.id}, 'Legacy restriction', '2026-01-01T10:00:00Z', '2026-01-01T11:00:00Z')
+      RETURNING id
+    `;
+    await sql`ALTER TABLE event_permissions ALTER COLUMN can_edit SET DEFAULT FALSE`;
+    await sql`ALTER TABLE event_permissions ALTER COLUMN can_edit SET NOT NULL`;
+    await sql`INSERT INTO event_permissions (event_id, person_id, can_edit) VALUES (${event.id}, ${user.id}, FALSE)`;
+
+    const migration = fs.readFileSync(path.resolve(process.cwd(), 'src/db/migrations/018_calendar_event_permissions.sql'), 'utf8');
+    await sql.unsafe(migration.split('-- down:')[0].replace('-- up:', ''));
+
+    const [permission] = await sql<{ can_edit: boolean | null }[]>`
+      SELECT can_edit FROM event_permissions WHERE event_id = ${event.id} AND person_id = ${user.id}
+    `;
+    const [column] = await sql<{ is_nullable: string; column_default: string | null }[]>`
+      SELECT is_nullable, column_default FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'event_permissions' AND column_name = 'can_edit'
+    `;
+    expect(permission.can_edit).toBe(false);
+    expect(column).toMatchObject({ is_nullable: 'YES', column_default: null });
   });
 
   it.each(['example.com/meeting', '  example.com/family gathering  ', 'htps://example.com', 'https://'])

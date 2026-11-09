@@ -3,6 +3,7 @@ package com.timeleaf.data.repository
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventEditScope
@@ -351,6 +352,12 @@ class EventRepository @Inject constructor(
         eventDao.upsert(staged)
         reminderScheduler.schedule(staged, now)
 
+        suspend fun restoreAfterPermissionDenial() {
+            val readOnly = existing.copy(isDirty = false, canEdit = false)
+            eventDao.upsert(readOnly)
+            reminderScheduler.schedule(readOnly, now)
+        }
+
         try {
             val response = api.updateEvent(
                 id = eventId,
@@ -358,6 +365,10 @@ class EventRepository @Inject constructor(
                 occurrenceStart = occurrenceStart?.toString(),
                 changes = draft.toApiPayload(version = existing.version),
             )
+            if (response.error?.code == "FORBIDDEN") {
+                restoreAfterPermissionDenial()
+                throw ApiFailureException("FORBIDDEN")
+            }
             return response.data?.let { dto ->
                 eventDao.upsert(staged.copy(
                     version = dto.version,
@@ -367,6 +378,13 @@ class EventRepository @Inject constructor(
                     syncedAt = now,
                 ))
                 dto.id
+            }
+        } catch (failure: ApiFailureException) {
+            throw failure
+        } catch (failure: HttpException) {
+            if (failure.code() == 403) {
+                restoreAfterPermissionDenial()
+                throw ApiFailureException("FORBIDDEN")
             }
         } catch (_: Exception) {
             // Stay dirty for retry by MutationQueue.
@@ -394,9 +412,10 @@ class EventRepository @Inject constructor(
             updatedAt = Instant.now(),
         ))
         reminderScheduler.cancel(eventId, existing.reminderOffsets)
-        suspend fun restoreAfterRejection() {
-            eventDao.upsert(existing)
-            reminderScheduler.schedule(existing, Instant.now())
+        suspend fun restoreAfterRejection(permissionDenied: Boolean = false) {
+            val restored = if (permissionDenied) existing.copy(isDirty = false, canEdit = false) else existing
+            eventDao.upsert(restored)
+            reminderScheduler.schedule(restored, Instant.now())
         }
 
         val response = try {
@@ -406,15 +425,16 @@ class EventRepository @Inject constructor(
                 occurrenceStart = occurrenceStart?.toString(),
             )
         } catch (failure: HttpException) {
-            restoreAfterRejection()
+            restoreAfterRejection(permissionDenied = failure.code() == 403)
+            if (failure.code() == 403) throw ApiFailureException("FORBIDDEN")
             throw IllegalStateException(failure.message(), failure)
         } catch (_: Exception) {
             // MutationQueue will retry.
             return EventDeleteResult.PENDING_SYNC
         }
         response.error?.let { error ->
-            restoreAfterRejection()
-            throw IllegalStateException(error.message)
+            restoreAfterRejection(permissionDenied = error.code == "FORBIDDEN")
+            throw ApiFailureException(error.code)
         }
         eventDao.delete(eventId)
         return EventDeleteResult.SERVER_CONFIRMED

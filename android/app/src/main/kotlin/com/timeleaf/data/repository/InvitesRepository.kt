@@ -55,11 +55,11 @@ class InvitesRepository @Inject constructor(
         }
     }
 
-    suspend fun sendInvite(calendarId: String, username: String): InviteSendResult {
+    suspend fun sendInvite(calendarId: String, username: String, role: String = "reader"): InviteSendResult {
         val trimmed = username.trim()
         if (!isValidUsername(trimmed)) return InviteSendResult.InvalidUsername
         return try {
-            val response = api.inviteUser(calendarId, mapOf("username" to trimmed))
+            val response = api.inviteUser(calendarId, mapOf("username" to trimmed, "role" to role))
             response.data?.let { InviteSendResult.Success(it) }
                 ?: InviteSendResult.Failure(response.error.code(), response.error.messageOrDefault())
         } catch (e: HttpException) {

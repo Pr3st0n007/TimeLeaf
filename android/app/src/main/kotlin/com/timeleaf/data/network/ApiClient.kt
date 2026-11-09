@@ -23,7 +23,7 @@ class ApiFailureException(val errorCode: String) : RuntimeException()
 
 data class PersonDto(val id: String, val user_id: String?, val display_name: String, val can_manage: Boolean, val can_release: Boolean = false)
 data class GroupDto(val id: String, val name: String, val role: String, val accepted_at: String?)
-data class GroupMemberDto(val id: String, val person_id: String, val display_name: String, val role: String, val accepted_at: String?)
+data class GroupMemberDto(val id: String, val person_id: String, val display_name: String, val role: String, val calendar_role: String = "editor", val accepted_at: String?)
 data class PersonShareDto(val recipient_id: String, val visibility: String)
 data class PersonManagerDto(val manager_id: String, val display_name: String, val can_revoke: Boolean)
 data class EventAttendeeDto(
@@ -34,7 +34,7 @@ data class EventAttendeeDto(
     val display_name: String? = null,
     val is_optional: Boolean = true,
 )
-data class EventPermissionDto(val person_id: String, val visibility: String?, val can_edit: Boolean)
+data class EventPermissionDto(val person_id: String, val visibility: String?, val can_edit: Boolean?)
 
 data class LoginRequest(val username: String, val password: String)
 data class RegisterRequest(

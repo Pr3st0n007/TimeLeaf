@@ -63,13 +63,13 @@ export async function assertVisiblePerson(actorId: string, personId: string) {
   if (!people.some((person) => person.id === personId)) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
 }
 
-export async function addGroupMember(actorId: string, groupId: string, params: { person_id?: string; username?: string; role: string }) {
+export async function addGroupMember(actorId: string, groupId: string, params: { person_id?: string; username?: string; role: string; calendar_role: 'editor' | 'reader' }) {
   await assertGroup(actorId, groupId, true);
   let personId = params.person_id;
   if (params.username) personId = (await findUserByUsername(params.username.toLowerCase()))?.id;
   if (!personId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
   if (params.person_id) await assertVisiblePerson(actorId, personId);
-  const result = await repo.addGroupMember(groupId, personId, params.role, await repo.canManage(actorId, personId));
+  const result = await repo.addGroupMember(groupId, personId, params.role, await repo.canManage(actorId, personId), params.calendar_role);
   if (!result) throw new AppError(ErrorCodes.CONFLICT, 'Person already invited or member', 409);
   return result;
 }
@@ -149,9 +149,9 @@ export async function releasePerson(actorId: string, personId: string) {
   return { released: true };
 }
 
-export async function changeGroupMember(actorId: string, groupId: string, memberId: string, role: 'admin' | 'member' | null) {
+export async function changeGroupMember(actorId: string, groupId: string, memberId: string, role: 'admin' | 'member' | null, calendarRole?: 'editor' | 'reader') {
   const members = await groupMembers(actorId, groupId);
-  const result = await repo.changeGroupMember(groupId, memberId, role, actorId);
+  const result = await repo.changeGroupMember(groupId, memberId, role, actorId, calendarRole);
   if (result === 'last_admin') throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last group admin', 409);
   if (result === 'not_found') throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Member not found', 404);
   for (const member of members) broadcastToUser(member.person_id, { type: 'membership_changed', payload: {} });

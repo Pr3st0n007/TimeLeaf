@@ -50,6 +50,7 @@ export function PeopleSettings() {
   const manageable = (people.data ?? []).filter((person) => person.can_manage);
   const person = manageable.find((item) => item.id === selectedPerson) ?? manageable[0];
   const [{ inviteUsername, managedMember }, updateGroupDraft] = useEntityDraft(group?.id, { inviteUsername: '', managedMember: '' });
+  const [inviteCalendarRole, setInviteCalendarRole] = useState<'editor' | 'reader'>('reader');
   const [{ managerId, username, password }, updateProfileDraft] = useEntityDraft(person?.id, { managerId: '', username: '', password: '' });
   const setInviteUsername = (inviteUsername: string) => updateGroupDraft({ inviteUsername });
   const setManagedMember = (managedMember: string) => updateGroupDraft({ managedMember });
@@ -134,6 +135,10 @@ export function PeopleSettings() {
                   const role = event.target.value;
                   run(async () => dataOrThrow(await getApiClient().patch(`/api/v1/groups/${group.id}/members/${member.id}`, { role })));
                 }} className="rounded border border-gray-300 px-2 py-1 text-xs"><option value="member">Member</option><option value="admin">Admin</option></select> : <span className="text-xs text-gray-500">{member.accepted_at ? member.role : 'Invited'}</span>}
+                {group.role === 'admin' && member.role === 'member' && member.accepted_at && <select aria-label={`Calendar role for ${member.display_name}`} value={member.calendar_role} disabled={mutation.isPending} onChange={(event) => {
+                  const calendarRole = event.target.value;
+                  run(async () => dataOrThrow(await getApiClient().patch(`/api/v1/groups/${group.id}/members/${member.id}`, { calendar_role: calendarRole })));
+                }} className="rounded border border-gray-300 px-2 py-1 text-xs"><option value="reader">Reader</option><option value="editor">Editor</option></select>}
                 {(group.role === 'admin' || isSelf) && <button type="button" disabled={mutation.isPending || isLastAdmin} title={isLastAdmin ? 'Assign another admin before leaving or removing this member' : undefined} onClick={() => {
                   const warning = !member.accepted_at ? `Cancel the invitation for ${member.display_name}?` : isSelf
                     ? 'Leave this group? You will lose access to its shared calendars.'
@@ -145,13 +150,14 @@ export function PeopleSettings() {
             {members.data?.some((member) => member.person_id === selfPersonId && member.role === 'admin') && adminCount === 1 && <p className="text-xs text-gray-600">Assign another admin before leaving or changing your role.</p>}
             {group.role === 'admin' && <>
               <form className="flex flex-wrap items-end gap-2 border-t border-gray-200 pt-4" onSubmit={(event) => { event.preventDefault(); run(async () => {
-                dataOrThrow(await getApiClient().post(`/api/v1/groups/${group.id}/members`, { username: inviteUsername })); setInviteUsername('');
+                dataOrThrow(await getApiClient().post(`/api/v1/groups/${group.id}/members`, { username: inviteUsername, calendar_role: inviteCalendarRole })); setInviteUsername('');
               }); }}>
                 <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium text-gray-700">Invite username<input placeholder="Username" required minLength={3} maxLength={40} pattern="[a-zA-Z0-9._-]+" value={inviteUsername} onChange={(event) => setInviteUsername(event.target.value)} className={inputClass} /></label>
+                <label className="flex flex-col gap-1 text-xs font-medium text-gray-700">Calendar role<select value={inviteCalendarRole} onChange={(event) => setInviteCalendarRole(event.target.value as 'editor' | 'reader')} className={inputClass}><option value="reader">Reader</option><option value="editor">Editor</option></select></label>
                 <button disabled={mutation.isPending || !inviteUsername.trim()} className={actionClass}><UserPlus aria-hidden="true" className="size-4 shrink-0" />Invite</button>
               </form>
               <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); run(async () => {
-                dataOrThrow(await getApiClient().post(`/api/v1/groups/${group.id}/members`, { person_id: managedMember })); setManagedMember('');
+                dataOrThrow(await getApiClient().post(`/api/v1/groups/${group.id}/members`, { person_id: managedMember, calendar_role: inviteCalendarRole })); setManagedMember('');
               }); }}>
                 <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium text-gray-700">Managed group member<select value={managedMember} disabled={!members.data} required onChange={(event) => setManagedMember(event.target.value)} className={inputClass}>
                   <option value="">Managed person</option>{manageable.filter((item) => !members.data?.some((member) => member.person_id === item.id)).map((item) => <option key={item.id} value={item.id}>{item.display_name}</option>)}
