@@ -41,6 +41,7 @@ import com.timeleaf.data.repository.MemberMutationResult
 import com.timeleaf.data.repository.MembersResult
 import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
 import com.timeleaf.ui.shared.CalendarColorPicker
+import com.timeleaf.ui.shared.parseCalendarColorOrNull
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.shared.isValidCalendarColor
 import com.timeleaf.ui.util.apiErrorMessageResource
@@ -296,10 +297,8 @@ fun CalendarDetailScreen(navController: NavController) {
                 .padding(padding),
         ) {
             // Color strip under header
-            val colorParsed = cal?.let {
-                runCatching { Color(android.graphics.Color.parseColor(it.color)) }
-                    .getOrDefault(MaterialTheme.colorScheme.primary)
-            } ?: MaterialTheme.colorScheme.primary
+            val colorParsed = cal?.let { parseCalendarColorOrNull(it.color) }
+                ?: MaterialTheme.colorScheme.primary
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -1,7 +1,7 @@
 import { z } from "zod";
+import { HexColorSchema } from "./color.schema.js";
 
 export const EventStatusSchema = z.enum(["confirmed", "tentative", "cancelled"]);
-const HexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Must be a valid hex color");
 const ReminderOffsetsSchema = z.array(z.number().int().min(0)).max(3);
 
 function addEndAfterStartIssue(

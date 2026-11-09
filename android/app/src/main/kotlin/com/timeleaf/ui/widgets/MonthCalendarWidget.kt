@@ -17,11 +17,13 @@ import android.util.TypedValue
 import android.util.Log
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.glance.unit.ColorProvider
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.preferences.MonthDensity
 import com.timeleaf.ui.MainActivity
+import com.timeleaf.ui.shared.parsePickerHex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -1016,12 +1018,7 @@ internal fun WidgetDayEvent.deepLink(date: LocalDate): Uri = when {
 private const val WIDGET_ACTION_TAG = "MonthCalendarWidgetAction"
 
 internal fun parseCalendarColorInt(hex: String?): Int {
-    if (hex.isNullOrBlank()) return 0xFF3B8752.toInt()
-    return try {
-        android.graphics.Color.parseColor(hex)
-    } catch (_: IllegalArgumentException) {
-        0xFF3B8752.toInt()
-    }
+    return parsePickerHex(hex.orEmpty())?.toArgb() ?: 0xFF3B8752.toInt()
 }
 
 data class ColorScheme(
@@ -1035,10 +1032,5 @@ data class ColorScheme(
 )
 
 internal fun parseCalendarColor(hex: String?): Color {
-    if (hex.isNullOrBlank()) return Color(0xFF3B8752)
-    return try {
-        Color(android.graphics.Color.parseColor(hex))
-    } catch (_: IllegalArgumentException) {
-        Color(0xFF3B8752)
-    }
+    return parsePickerHex(hex.orEmpty()) ?: Color(0xFF3B8752)
 }

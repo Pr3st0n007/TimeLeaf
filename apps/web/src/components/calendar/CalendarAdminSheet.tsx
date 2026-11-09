@@ -8,6 +8,7 @@ import type { Visibility } from '@timeleaf/shared';
 import type { User } from '@timeleaf/shared';
 import { visibilityLabels } from '../settings/PeopleSettings';
 import { CalendarReminderSettings } from './CalendarReminderSettings';
+import { ColorPicker } from '@/components/shared/ColorPicker';
 
 const USER_SEARCH_DEBOUNCE_MS = 250;
 
@@ -265,13 +266,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">{tr('calendarAdmin.color')}</label>
-            <input
-              type="color"
-              value={color}
-              onChange={(e) => setColor(e.target.value)}
-              className="h-8 w-20 cursor-pointer border border-gray-300 rounded"
-            />
+            <ColorPicker value={color} onChange={setColor} label={tr('calendarAdmin.color')} />
           </div>
           <button
             onClick={() => {

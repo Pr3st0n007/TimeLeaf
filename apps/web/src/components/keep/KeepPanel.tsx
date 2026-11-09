@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
+import { colorForDisplay } from '@/lib/colors';
 import type { Memo } from '@timeleaf/shared';
 
 const MEMO_MAX_LENGTH = 2000;
@@ -122,7 +123,7 @@ export function KeepPanel() {
           {selectedCalendar && (
             <span
               className="h-3 w-3 rounded-full"
-              style={{ backgroundColor: selectedCalendar.color }}
+              style={{ backgroundColor: colorForDisplay(selectedCalendar.color) }}
               aria-hidden="true"
             />
           )}

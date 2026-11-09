@@ -993,7 +993,16 @@
     <!-- Calendar color & edit dialog -->
     <string name="calendar_color">Calendar color</string>
     <string name="calendar_color_hex">Color (hex)</string>
-    <string name="calendar_color_invalid">Use a hex color like #2E6F40</string>
+    <string name="calendar_color_invalid">Use #RRGGBB or #RRGGBBAA</string>
+    <string name="color_picker_title">Choose color</string>
+    <string name="color_picker_area">Saturation and brightness</string>
+    <string name="color_picker_preview">Color preview</string>
+    <string name="color_picker_hue">Hue</string>
+    <string name="color_picker_opacity">Opacity: %1$d%%</string>
+    <string name="color_picker_opacity_value">%1$d%%</string>
+    <string name="color_picker_apply">Use color</string>
+    <string name="color_picker_cancel">Cancel</string>
+    <string name="color_picker_open">Choose color</string>
     <string name="people_management_delete_person">Delete %1$s</string>
     <string name="task_editor_delete_subtask">Delete subtask: %1$s</string>
     <string name="edit_dialog_name_required">Name is required</string>

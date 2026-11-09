@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -37,14 +38,21 @@ class CalendarColorPickerTest {
     private fun string(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 
     @Test
-    fun `validator accepts six digit hex only`() {
+    fun `validator accepts six and eight digit RGBA hex`() {
         assertTrue(isValidCalendarColor("#2E6F40"))
+        assertTrue(isValidCalendarColor("#FF000080"))
         assertTrue(isValidCalendarColor(" #abcdef "))
+        assertTrue(isValidCalendarColor("#00FF0000"))
         assertFalse(isValidCalendarColor("2E6F40"))
         assertFalse(isValidCalendarColor("#2E6F4"))
+        assertFalse(isValidCalendarColor("#1234567"))
         assertFalse(isValidCalendarColor("#GGGGGG"))
+        assertFalse(isValidCalendarColor("#123456789"))
         assertFalse(isValidCalendarColor(""))
         assertNull(parseCalendarColorOrNull("#12"))
+        assertEquals(128f / 255f, parseCalendarColorOrNull("#FF000080")!!.alpha, 0.001f)
+        assertEquals("#12345640", withPickerAlpha("#123456", "#ABCDEF40"))
+        assertEquals("#123456FF", withPickerAlpha("#123456", "#ABCDEF"))
         assertEquals(CALENDAR_COLOR_PRESETS.size, CALENDAR_COLOR_PRESETS.distinct().size)
         CALENDAR_COLOR_PRESETS.forEach { assertTrue(it, isValidCalendarColor(it)) }
     }
@@ -62,7 +70,7 @@ class CalendarColorPickerTest {
         val second = CALENDAR_COLOR_PRESETS[1]
         compose.onNodeWithContentDescription(string(R.string.event_editor_color_swatch, second)).performClick()
         compose.waitForIdle()
-        assertEquals(second, current)
+        assertEquals(withPickerAlpha(second, CALENDAR_COLOR_PRESETS.first()), current)
         compose.onNodeWithContentDescription(string(R.string.event_editor_color_swatch, second)).assertIsSelected()
         val bounds = compose.onNodeWithContentDescription(string(R.string.event_editor_color_swatch, second))
             .fetchSemanticsNode().boundsInRoot
@@ -91,5 +99,35 @@ class CalendarColorPickerTest {
         compose.waitForIdle()
         assertEquals("#123456", current)
         compose.onNodeWithText(string(R.string.calendar_color_invalid)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `dialog applies valid alpha draft and cancel discards it`() {
+        var current = "#2E6F40"
+        var dismissed = false
+        compose.setContent {
+            TimeLeafTheme {
+                ColorPickerDialog(
+                    value = current,
+                    presets = CALENDAR_COLOR_PRESETS,
+                    onDismiss = { dismissed = true },
+                    onApply = { current = it },
+                )
+            }
+        }
+
+        val dialogHex = compose.onNodeWithTag("colorPickerHex").assertExists()
+        dialogHex.performTextClearance()
+        dialogHex.performTextInput("FF000080")
+        compose.onNodeWithText(string(R.string.color_picker_apply)).performClick()
+        compose.waitForIdle()
+        assertEquals("#FF000080", current)
+
+        dialogHex.performTextClearance()
+        dialogHex.performTextInput("00FF0000")
+        compose.onNodeWithText(string(R.string.color_picker_cancel)).performClick()
+        compose.waitForIdle()
+        assertTrue(dismissed)
+        assertEquals("#FF000080", current)
     }
 }

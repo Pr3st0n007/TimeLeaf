@@ -136,6 +136,49 @@ for (const width of [1440, 390]) {
     await expect.poll(() => saved.length).toBe(1);
     expect(saved[0]).toMatchObject({ participant_ids: [], attendee_group_id: null });
   });
+  test(`event color picker applies RGBA drafts and discards cancelled edits at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const saved = await mockCalendar(page, 'creator');
+    await page.goto('/calendar');
+    await page.getByRole('button', { name: '+ New Event', exact: true }).click();
+    const eventDialog = page.getByRole('dialog').first();
+    await eventDialog.getByRole('checkbox', { name: 'Custom event color' }).check();
+
+    const openPicker = eventDialog.getByRole('button', { name: /Choose color/ });
+    await openPicker.click();
+    let picker = page.getByRole('dialog', { name: 'Choose color' });
+    await expect(picker.getByRole('slider')).toHaveCount(3);
+    const hex = picker.getByRole('textbox', { name: 'Hex color' });
+    await hex.fill('#FF000080');
+    await expect(picker.getByRole('button', { name: 'Use color' })).toBeEnabled();
+    await picker.getByRole('button', { name: /Presets: #1D4ED8/ }).click();
+    await expect(hex).toHaveValue('#1D4ED880');
+    await picker.screenshot({ path: test.info().outputPath('color-picker.png') });
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+
+    await openPicker.click();
+    picker = page.getByRole('dialog', { name: 'Choose color' });
+    await expect(picker.getByRole('textbox', { name: 'Hex color' })).toHaveValue('#2E6F40FF');
+    await picker.getByRole('textbox', { name: 'Hex color' }).fill('#00FF0000');
+    await page.mouse.click(8, 8);
+    await expect(picker).toBeHidden();
+
+    await openPicker.click();
+    picker = page.getByRole('dialog', { name: 'Choose color' });
+    await expect(picker.getByRole('textbox', { name: 'Hex color' })).toHaveValue('#2E6F40FF');
+    await picker.getByRole('textbox', { name: 'Hex color' }).fill('#1234567');
+    await expect(picker.getByRole('alert')).toHaveText('Enter #RRGGBB or #RRGGBBAA');
+    await expect(picker.getByRole('button', { name: 'Use color' })).toBeDisabled();
+    await picker.getByRole('textbox', { name: 'Hex color' }).fill('#FF000080');
+    await picker.getByRole('button', { name: 'Use color' }).click();
+    await expect(eventDialog.getByRole('button', { name: /Choose color/ })).toContainText('#FF000080');
+
+    await eventDialog.getByRole('textbox', { name: 'Event title' }).fill('Half-transparent event');
+    await eventDialog.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0]).toMatchObject({ label_color: '#FF000080' });
+  });
   test(`calendar shows attendee-free events unless filtered by people at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await mockCalendar(page, 'creator', false, true);

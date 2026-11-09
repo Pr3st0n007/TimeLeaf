@@ -15,6 +15,7 @@ import { fetchSetupStatus } from '@/lib/setup-status';
 import { TimezonePicker } from '@/components/timezone/TimezonePicker';
 import { LanguageSelect } from '@/components/i18n/LanguageSelect';
 import { resolveLanguage, setStoredLanguage, t, type AppLanguage } from '@/lib/i18n';
+import { ColorPicker } from '@/components/shared/ColorPicker';
 
 type BootstrapResponse = { user: User; access_token: string; expires_in: number };
 
@@ -149,11 +150,16 @@ export default function SetupPage() {
               />
             </label>
 
-            <label className="text-sm text-gray-700">
-              {t(language, 'setup.calendarColor')}
-              <input type="color" {...register('calendar_color')} className="mt-1 block h-10 w-full border rounded-md" />
+            <div className="text-sm text-gray-700">
+              <Controller
+                control={control}
+                name="calendar_color"
+                render={({ field }) => (
+                  <ColorPicker value={field.value ?? '#2E6F40'} onChange={field.onChange} label={t(language, 'setup.calendarColor')} />
+                )}
+              />
               {errors.calendar_color && <p className="text-red-500 text-xs mt-1">{errors.calendar_color.message}</p>}
-            </label>
+            </div>
           </div>
 
           <label className="flex items-start gap-2 text-sm text-gray-700">

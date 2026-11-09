@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getApiClient } from "@/lib/api";
 import { useState } from "react";
 import { useI18n } from '@/lib/useI18n';
+import { colorForDisplay } from '@/lib/colors';
 
 interface PendingInvite {
   id: string;
@@ -67,7 +68,7 @@ export function InviteInbox({ invites, onClose }: Props) {
             {invites.map((invite) => (
               <li key={invite.id} className="rounded-lg border border-gray-200 p-3">
                 <div className="mb-2 flex items-center gap-2">
-                  <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: invite.calendar_color }} />
+                  <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: colorForDisplay(invite.calendar_color) }} />
                   <span className="text-sm font-medium text-gray-800">{invite.calendar_name}</span>
                 </div>
                 {errors[invite.id] && <p className="mb-2 text-xs text-red-500">{errors[invite.id]}</p>}

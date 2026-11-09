@@ -22,6 +22,7 @@ import com.timeleaf.data.repository.InviteRespondResult
 import com.timeleaf.data.repository.InvitesListResult
 import com.timeleaf.data.repository.InvitesRepository
 import com.timeleaf.ui.util.apiErrorMessageResource
+import com.timeleaf.ui.shared.parseCalendarColorOrNull
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -122,8 +123,7 @@ private fun InviteCard(
     onAccept: () -> Unit,
     onDecline: () -> Unit,
 ) {
-    val color = runCatching { Color(android.graphics.Color.parseColor(invite.calendar_color)) }
-        .getOrDefault(MaterialTheme.colorScheme.primary)
+    val color = parseCalendarColorOrNull(invite.calendar_color) ?: MaterialTheme.colorScheme.primary
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),

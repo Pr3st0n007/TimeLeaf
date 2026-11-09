@@ -74,6 +74,9 @@ import { WallTimePicker } from './WallTimePicker';
 import { WallDatePicker } from './WallDatePicker';
 import { RecurrenceEditor } from './RecurrenceEditor';
 import { EventCalendarReminder } from './CalendarReminderSettings';
+import { ColorPicker } from '@/components/shared/ColorPicker';
+import { useI18n } from '@/lib/useI18n';
+import { colorForDisplay } from '@/lib/colors';
 
 
 interface Calendar {
@@ -186,6 +189,7 @@ function requireApiData<T>(response: ApiResponse<T>): T {
 }
 
 export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCalendarId, calendars, displayTz, onClose }: Props) {
+  const { tr } = useI18n();
   const queryClient = useQueryClient();
   const prefs = usePreferences();
   const currentUserId = useAuthStore((state) => state.user?.id);
@@ -278,7 +282,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
     }
   }, [invitees.data, isEdit, calendars, calendarId, groupId, currentUserId]);
   const [useLabelColor, setUseLabelColor] = useState(Boolean(event?.label_color));
-  const [labelColor, setLabelColor] = useState(event?.label_color ?? '#2E6F40');
+  const [labelColor, setLabelColor] = useState(colorForDisplay(event?.label_color));
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(event?.recurrence_rule ?? null);
   const [reminderOffset, setReminderOffset] = useState(() => {
     const offset = event?.reminder_offsets?.[0];
@@ -947,22 +951,16 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-medium text-gray-600">Custom label color</label>
+            <label className="mb-2 flex items-center justify-between gap-3 text-xs font-medium text-gray-600">
+              <span>{tr('colorPicker.eventLabel')}</span>
               <input
                 type="checkbox"
                 checked={useLabelColor}
                 onChange={(e) => setUseLabelColor(e.target.checked)}
-                className="rounded"
+                className="size-4 accent-green-700"
               />
-            </div>
-            <input
-              type="color"
-              value={labelColor}
-              onChange={(e) => setLabelColor(e.target.value)}
-              disabled={!useLabelColor}
-              className="h-10 w-full border border-gray-300 rounded p-1 disabled:opacity-50"
-            />
+            </label>
+            <ColorPicker value={labelColor} onChange={setLabelColor} disabled={!useLabelColor} label={tr('colorPicker.eventLabel')} />
           </div>
 
           <div>

@@ -43,6 +43,10 @@ import com.timeleaf.ui.util.userFacingErrorResource
 import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.shared.DateTimeFormats
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
+import com.timeleaf.ui.shared.ColorPickerDialog
+import com.timeleaf.ui.shared.parsePickerHex
+import com.timeleaf.ui.shared.withPickerAlpha
 import com.timeleaf.data.repository.EventDraft
 import com.timeleaf.data.repository.EventDeleteResult
 import com.timeleaf.domain.model.Event
@@ -77,10 +81,7 @@ internal enum class RecurrenceMode(val labelRes: Int, val frequency: RecurrenceR
 internal val EVENT_REMINDER_OPTIONS = listOf(5, 15, 30, 60, 1440, 10080)
 
 /** Label colours offered for custom event colours; the first one is the web default. */
-internal val EVENT_LABEL_COLORS = listOf(
-    "#2E6F40", "#1E88E5", "#8E24AA", "#D81B60", "#E53935", "#FB8C00",
-    "#FDD835", "#43A047", "#00897B", "#3949AB", "#6D4C41", "#546E7A",
-)
+internal val EVENT_LABEL_COLORS = CALENDAR_COLOR_PRESETS
 
 internal fun reminderOffsetLabel(res: Resources, minutes: Int): String = when {
     minutes <= 0 -> res.getString(R.string.event_reminder_at_start)
@@ -88,10 +89,6 @@ internal fun reminderOffsetLabel(res: Resources, minutes: Int): String = when {
     minutes % 1440 == 0 -> res.getQuantityString(R.plurals.event_reminder_days_before_plural, minutes / 1440, minutes / 1440)
     minutes % 60 == 0 -> res.getQuantityString(R.plurals.event_reminder_hours_before_plural, minutes / 60, minutes / 60)
     else -> res.getString(R.string.event_reminder_minutes_before, minutes)
-}
-
-internal fun parseHexColor(value: String?): Color? = value?.let {
-    runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull()
 }
 
 internal enum class RecurrenceEndKind { NEVER, ON, AFTER }
@@ -297,6 +294,7 @@ fun EventEditorDialog(
     val selectedCalendar = calendars.firstOrNull { it.id == selectedCalendarId }
     var calendarMenuOpen by rememberSaveable { mutableStateOf(false) }
     var recurrenceMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var showLabelColorPicker by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var invitees by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var currentUserId by remember { mutableStateOf<String?>(null) }
@@ -1037,14 +1035,17 @@ fun EventEditorDialog(
                         Text(stringResource(R.string.event_editor_custom_color_hint), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(checked = useCustomColor, onCheckedChange = { useCustomColor = it },
+                    Switch(checked = useCustomColor, onCheckedChange = {
+                        useCustomColor = it
+                        if (!it) showLabelColorPicker = false
+                    },
                         modifier = Modifier.semantics { contentDescription = colorLabel })
                 }
                 if (useCustomColor) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         EVENT_LABEL_COLORS.forEach { hex ->
-                            val swatch = parseHexColor(hex) ?: MaterialTheme.colorScheme.primary
-                            val isSelected = hex.equals(labelColor, ignoreCase = true)
+                            val swatch = parsePickerHex(hex) ?: MaterialTheme.colorScheme.primary
+                            val isSelected = hex.equals(labelColor.take(7), ignoreCase = true)
                             val swatchLabel = stringResource(R.string.event_editor_color_swatch, hex)
                             Box(
                                 modifier = Modifier
@@ -1056,13 +1057,29 @@ fun EventEditorDialog(
                                         color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
                                         shape = CircleShape,
                                     )
-                                    .clickable(role = Role.RadioButton) { labelColor = hex }
+                                    .clickable(role = Role.RadioButton) { labelColor = withPickerAlpha(hex, labelColor) }
                                     .semantics { contentDescription = swatchLabel; selected = isSelected },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (isSelected) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White)
                             }
                         }
+                    }
+                    OutlinedButton(onClick = { showLabelColorPicker = true }) {
+                        Icon(Icons.Default.Palette, contentDescription = null)
+                        Spacer(Modifier.size(8.dp))
+                        Text(stringResource(R.string.color_picker_open))
+                    }
+                    if (showLabelColorPicker) {
+                        ColorPickerDialog(
+                            value = labelColor,
+                            presets = EVENT_LABEL_COLORS,
+                            onDismiss = { showLabelColorPicker = false },
+                            onApply = {
+                                labelColor = it
+                                showLabelColorPicker = false
+                            },
+                        )
                     }
                 }
             }

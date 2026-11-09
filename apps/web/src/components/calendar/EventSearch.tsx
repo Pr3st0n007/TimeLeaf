@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { usePreferences } from '@/lib/usePreferences';
 import { formatDate } from '@/lib/formatting';
+import { colorForDisplay } from '@/lib/colors';
 import type { Event } from '@timeleaf/shared';
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -130,7 +131,7 @@ export function EventSearch({ calendars, displayTz, onSelect }: Props) {
             <p className="px-4 py-3 text-center text-xs text-gray-400">No events found.</p>
           )}
           {(results ?? []).map((event) => {
-            const color = event.label_color ?? calendarColorMap[event.calendar_id] ?? '#2E6F40';
+            const color = colorForDisplay(event.label_color, colorForDisplay(calendarColorMap[event.calendar_id]));
             return (
               <button
                 key={`${event.id}_${event.start_at}`}

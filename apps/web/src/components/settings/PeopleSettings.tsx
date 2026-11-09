@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiResponse, Calendar, Group, GroupMember, Person, PersonManager, Visibility } from '@timeleaf/shared';
 import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
+import { colorForDisplay } from '@/lib/colors';
 
 const inputClass = 'min-w-0 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 disabled:opacity-50';
 const actionClass = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-green-700 px-3 py-2 text-sm font-medium text-white hover:bg-green-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 disabled:opacity-50';
@@ -161,7 +162,24 @@ export function PeopleSettings() {
             <div className="border-t border-gray-200 pt-4"><h5 className="flex items-center gap-2 text-sm font-semibold text-gray-800"><CalendarDays aria-hidden="true" className="size-4 shrink-0" />Available group calendars</h5>
               {calendars.isPending && <p role="status" className="mt-2 text-sm text-gray-500">Loading calendars...</p>}
               {(calendars.error || calendars.data?.error) && <p role="alert" className="mt-2 text-sm text-red-700">{calendars.error?.message ?? calendars.data?.error?.message}</p>}
-              {calendars.data?.data && <><p className="mt-2 text-xs text-gray-500">{calendars.data.data.filter((calendar) => calendar.group_id === group.id).length} calendars</p><ul className="mt-2 space-y-2">{calendars.data.data.filter((calendar) => calendar.group_id === group.id).map((calendar) => <li key={calendar.id} className="flex min-w-0 items-center gap-2 text-sm"><span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: calendar.color }} /><span className="break-words">{calendar.name}</span></li>)}</ul><Link href="/calendar" className="mt-3 inline-block text-sm font-medium text-green-800 underline underline-offset-4">Open calendar</Link></>}
+              {calendars.data?.data && (
+                <>
+                  <p className="mt-2 text-xs text-gray-500">
+                    {calendars.data.data.filter((calendar) => calendar.group_id === group.id).length} calendars
+                  </p>
+                  <ul className="mt-2 space-y-2">
+                    {calendars.data.data.filter((calendar) => calendar.group_id === group.id).map((calendar) => (
+                      <li key={calendar.id} className="flex min-w-0 items-center gap-2 text-sm">
+                        <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: colorForDisplay(calendar.color) }} />
+                        <span className="break-words">{calendar.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Link href="/calendar" className="mt-3 inline-block text-sm font-medium text-green-800 underline underline-offset-4">
+                    Open calendar
+                  </Link>
+                </>
+              )}
             </div>
             {group.role === 'admin' && <div className="border-t border-gray-200 pt-4"><button type="button" className={dangerClass} onClick={() => {
               if (window.confirm(`Delete group "${group.name}"? This removes its shared calendars and access. This cannot be undone.`)) run(async () => { dataOrThrow(await getApiClient().delete<{ deleted: true }>(`/api/v1/groups/${group.id}`)); setSelectedGroup(''); setInviteUsername(''); setManagedMember(''); });
