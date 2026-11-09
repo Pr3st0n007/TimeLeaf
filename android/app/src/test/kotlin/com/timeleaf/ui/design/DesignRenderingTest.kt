@@ -152,6 +152,7 @@ import com.timeleaf.ui.Screen
 import com.timeleaf.ui.appContentModifier
 import com.timeleaf.ui.shared.CompactTopAppBar
 import com.timeleaf.ui.auth.LoginScreen
+import com.timeleaf.ui.calendar.DayView
 import com.timeleaf.ui.calendar.MonthView
 import com.timeleaf.ui.calendar.WeekView
 import com.timeleaf.ui.calendar.CalendarFilterRow
@@ -245,6 +246,59 @@ class DesignRenderingTest {
 
     @Test
     fun eventComposer360Light() = eventComposer(false, 360, 800, 1f)
+
+    @Test
+    fun dayViewRendersEventColorBeforeCalendarAndFallbackColors() {
+        val zone = ZoneId.of("UTC")
+        val date = LocalDate.now(zone)
+        val start = date.atTime(10, 0).atZone(zone).toInstant()
+        val event = Event(
+            id = "color-event", calendarId = "color-calendar", createdBy = "alex", title = "Color event",
+            description = null, startAt = start, endAt = start.plusSeconds(3600), allDay = false,
+            location = null, labelColor = "#FF0000", recurrenceRule = null,
+            status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false,
+        )
+        val calendar = CalendarEntity("color-calendar", "alex", "Family", "#00FF00", null,
+            false, null, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)
+        val displayedEvent = mutableStateOf(event)
+        val displayedCalendarColor = mutableStateOf("#00FF00")
+
+        compose.setContent {
+            MaterialTheme {
+                DayView(
+                    currentDate = date,
+                    events = listOf(displayedEvent.value),
+                    tasks = emptyList(),
+                    calendarsById = mapOf("color-calendar" to calendar.copy(color = displayedCalendarColor.value)),
+                    fallbackColor = androidx.compose.ui.graphics.Color.Blue,
+                    onEventClick = {},
+                )
+            }
+        }
+        fun render(labelColor: String?, calendarColor: String) = compose.runOnIdle {
+            displayedEvent.value = event.copy(labelColor = labelColor)
+            displayedCalendarColor.value = calendarColor
+        }
+
+        render("#FF0000", "#00FF00")
+        assertEquals(0xFFFF0000.toInt(), renderedAccentPixel())
+
+        render(null, "#00FF00")
+        assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
+
+        render(null, "invalid")
+        assertEquals(0xFF0000FF.toInt(), renderedAccentPixel())
+    }
+
+    private fun renderedAccentPixel(): Int {
+        compose.waitForIdle()
+        val bounds = compose.onNodeWithTag("event-accent-color-event", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val root = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bitmap))
+        return bitmap.getPixel(bounds.center.x.toInt(), bounds.center.y.toInt())
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
