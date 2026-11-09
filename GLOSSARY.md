@@ -1,0 +1,14 @@
+# TimeLeaf
+
+Domain terms for people and their participation in calendar events.
+
+## Language
+
+**Event Participant (Beteiligte Person)**:
+A person assigned to an event, independently of whether their response is pending, accepted, or declined. Calendar membership alone does not make someone an event participant.
+
+**Optional Participant (Optionale beteiligte Person)**:
+An event participant whose participation is not required. Optionality is separate from the participant's response status.
+
+**Response Status (Teilnahmestatus)**:
+A participant's pending response, acceptance, or decline of an event. This does not determine whether their participation is optional or required.
