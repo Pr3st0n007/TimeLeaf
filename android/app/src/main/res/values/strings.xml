@@ -167,6 +167,12 @@
     <string name="profile_updated">Profile saved.</string>
     <string name="profile_reload">Reload</string>
     <string name="profile_save">Save changes</string>
+    <string name="unsaved_changes_title">Discard unsaved changes?</string>
+    <string name="unsaved_changes_body">Your edits haven’t been saved. Leave this screen and discard them?</string>
+    <string name="unsaved_changes_continue">Continue editing</string>
+    <string name="unsaved_changes_discard">Discard changes</string>
+    <string name="unsaved_changes_saving_title">Saving changes</string>
+    <string name="unsaved_changes_saving_body">Wait for saving to finish before leaving.</string>
     <string name="profile_section_language">Language</string>
     <string name="profile_language">App language</string>
     <string name="profile_language_hint">Applies to this device and is stored in your account for the web app.</string>

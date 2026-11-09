@@ -30,6 +30,7 @@ import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
 import com.timeleaf.ui.shared.CalendarColorPicker
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.shared.isValidCalendarColor
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.CalendarDao
@@ -167,6 +168,7 @@ fun CalendarsScreen(navController: NavController) {
     val vm: CalendarsViewModel = hiltViewModel()
     val state by vm.state.collectAsState()
     val context = LocalContext.current
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val currentUserId = remember(context) { SessionStore.userId(context) }
     var showInvites by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -181,7 +183,7 @@ fun CalendarsScreen(navController: NavController) {
             TopAppBar(
                 title = { Text(stringResource(R.string.calendars_title)) },
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    IconButton(onClick = { unsavedChangesGuard.requestLeave { navController.popBackStack() } }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 },
@@ -431,14 +433,30 @@ private fun CreateCalendarDialog(
     onDismiss: () -> Unit,
     onSubmit: (String, String?, String, (String?) -> Unit) -> Unit,
 ) {
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var color by remember { mutableStateOf(CALENDAR_COLOR_PRESETS.first()) }
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    SideEffect {
+        unsavedChangesGuard.register(
+            isDirty = name.isNotBlank() || description.isNotBlank() || color != CALENDAR_COLOR_PRESETS.first(),
+            saving = submitting,
+            discard = {
+                name = ""
+                description = ""
+                color = CALENDAR_COLOR_PRESETS.first()
+            },
+        )
+    }
+    DisposableEffect(unsavedChangesGuard) {
+        onDispose { unsavedChangesGuard.unregister() }
+    }
 
     AlertDialog(
-        onDismissRequest = { if (!submitting) onDismiss() },
+        onDismissRequest = requestDismiss,
         title = { Text(stringResource(R.string.calendars_create_title)) },
         text = {
             Column {
@@ -504,7 +522,7 @@ private fun CreateCalendarDialog(
         dismissButton = {
             TextButton(
                 enabled = !submitting,
-                onClick = onDismiss,
+                onClick = requestDismiss,
             ) {
                 Text(stringResource(R.string.calendars_create_cancel))
             }

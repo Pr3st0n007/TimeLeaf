@@ -18,6 +18,7 @@ import com.timeleaf.R
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.ReminderSubscriptionDto
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -98,12 +99,27 @@ class ReminderSettingsViewModel @Inject constructor(private val api: TimeLeafApi
 fun CalendarRemindersDialog(calendarId: String? = null, eventId: String? = null, isOwner: Boolean = false, onDismiss: () -> Unit) {
     val viewModel: ReminderSettingsViewModel = hiltViewModel()
     val state by viewModel.state.collectAsState()
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    var baseline by remember(calendarId, eventId) { mutableStateOf<ReminderSettingsState?>(null) }
+    LaunchedEffect(state.loaded, calendarId, eventId) {
+        if (state.loaded && baseline == null) baseline = state.copy(saving = false, error = false)
+    }
     LaunchedEffect(calendarId, eventId) { viewModel.load(calendarId, eventId) }
+    val isDirty = baseline != null && state.copy(loading = false, saving = false, error = false) != baseline
+    val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    SideEffect {
+        unsavedChangesGuard.register(isDirty = isDirty, saving = state.saving, discard = {
+            baseline?.let(viewModel::change)
+        })
+    }
+    DisposableEffect(unsavedChangesGuard, calendarId, eventId) {
+        onDispose { unsavedChangesGuard.unregister() }
+    }
     val editable = eventId != null || isOwner
     val showFields = if (eventId != null) state.mode == "custom" else state.defaultEnabled
     val valid = state.days.toIntOrNull() in 0..365 && Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(state.time)
     AlertDialog(
-        onDismissRequest = { if (!state.saving) onDismiss() },
+        onDismissRequest = requestDismiss,
         title = { Text(stringResource(R.string.reminder_settings_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -143,7 +159,7 @@ fun CalendarRemindersDialog(calendarId: String? = null, eventId: String? = null,
         },
         confirmButton = { TextButton(enabled = state.loaded && !state.loading && !state.saving && valid,
             onClick = { viewModel.save(calendarId, eventId, isOwner, onDismiss) }) { Text(stringResource(R.string.reminder_save)) } },
-        dismissButton = { TextButton(enabled = !state.saving, onClick = onDismiss) { Text(stringResource(R.string.tasks_cancel)) } },
+        dismissButton = { TextButton(enabled = !state.saving, onClick = requestDismiss) { Text(stringResource(R.string.tasks_cancel)) } },
     )
 }
 

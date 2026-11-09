@@ -38,6 +38,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -2234,7 +2235,13 @@ class DesignRenderingTest {
             Scaffold(bottomBar = { BottomNavigationBar(controller, entry?.destination?.route) }) { padding ->
                 NavHost(controller, startDestination = Screen.Calendar.route, modifier = Modifier.padding(padding)) {
                     composable(Screen.Calendar.route) { Text("Calendar content") }
-                    composable(Screen.Tasks.route) { Text("Task content") }
+                    composable(Screen.Tasks.route) {
+                        var taskState by rememberSaveable { mutableStateOf("Task content") }
+                        Column {
+                            Text(taskState)
+                            TextButton(onClick = { taskState = "Task state retained" }) { Text("Change task state") }
+                        }
+                    }
                     composable(Screen.Settings.route) {
                         TextButton(onClick = { controller.navigate(Screen.Profile.route) }) { Text("Open profile") }
                     }
@@ -2246,15 +2253,53 @@ class DesignRenderingTest {
         compose.onNodeWithText("Open profile").performClick()
         compose.onNodeWithText("Profile content").assertIsDisplayed()
         compose.onNode(hasText("Settings") and hasClickAction()).assertIsSelected()
-        compose.onNode(hasText("Tasks") and hasClickAction()).performClick()
-        compose.onNodeWithText("Task content").assertIsDisplayed()
         compose.onNode(hasText("Settings") and hasClickAction()).performClick()
         compose.onNodeWithText("Profile content").assertIsDisplayed()
-        compose.runOnIdle { assertTrue(navigation.popBackStack()) }
+        compose.onNode(hasText("Tasks") and hasClickAction()).performClick()
+        compose.onNodeWithText("Task content").assertIsDisplayed()
+        compose.onNodeWithText("Change task state").performClick()
+        compose.onNode(hasText("Settings") and hasClickAction()).performClick()
         compose.onNodeWithText("Open profile").assertIsDisplayed()
+        compose.onNode(hasText("Tasks") and hasClickAction()).performClick()
+        compose.onNodeWithText("Task state retained").assertIsDisplayed()
         compose.runOnIdle { assertTrue(navigation.popBackStack()) }
         compose.onNodeWithText("Calendar content").assertIsDisplayed()
         compose.runOnIdle { assertEquals(Screen.Calendar.route, navigation.currentDestination?.route) }
+    }
+
+    @Test
+    fun unsavedChangesGuardRequiresExplicitDiscardBeforeNavigation() {
+        val guard = com.timeleaf.ui.shared.UnsavedChangesGuard()
+        var dirty = true
+        var navigationCount = 0
+        guard.register(isDirty = true, saving = false, discard = { dirty = false })
+        content(dark = false, fontScale = 1f) {
+            com.timeleaf.ui.shared.UnsavedChangesGuardDialog(guard)
+        }
+
+        guard.requestLeave { navigationCount++ }
+        compose.onNodeWithText("Continue editing").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(0, navigationCount)
+            assertTrue(dirty)
+        }
+
+        guard.requestLeave { navigationCount++ }
+        compose.onNodeWithText("Discard changes").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(1, navigationCount)
+            assertEquals(false, dirty)
+        }
+
+        dirty = true
+        guard.register(isDirty = true, saving = true, discard = { dirty = false })
+        guard.requestLeave { navigationCount++ }
+        compose.onNodeWithText("Saving changes").assertIsDisplayed()
+        compose.onNodeWithText("Continue editing").performClick()
+        compose.runOnIdle {
+            assertEquals(1, navigationCount)
+            assertEquals(true, dirty)
+        }
     }
 
     @Test

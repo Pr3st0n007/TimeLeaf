@@ -167,6 +167,12 @@
     <string name="profile_updated">Profil gespeichert.</string>
     <string name="profile_reload">Neu laden</string>
     <string name="profile_save">Änderungen speichern</string>
+    <string name="unsaved_changes_title">Ungespeicherte Änderungen verwerfen?</string>
+    <string name="unsaved_changes_body">Deine Änderungen sind nicht gespeichert. Möchtest du die Seite verlassen und sie verwerfen?</string>
+    <string name="unsaved_changes_continue">Weiter bearbeiten</string>
+    <string name="unsaved_changes_discard">Änderungen verwerfen</string>
+    <string name="unsaved_changes_saving_title">Änderungen werden gespeichert</string>
+    <string name="unsaved_changes_saving_body">Warte, bis das Speichern abgeschlossen ist.</string>
     <string name="profile_section_language">Sprache</string>
     <string name="profile_language">App-Sprache</string>
     <string name="profile_language_hint">Gilt für dieses Gerät und wird für die Web-App in deinem Konto gespeichert.</string>

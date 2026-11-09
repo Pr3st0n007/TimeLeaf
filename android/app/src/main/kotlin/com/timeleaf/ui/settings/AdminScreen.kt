@@ -37,6 +37,7 @@ import com.timeleaf.data.network.AdminSettingsRequest
 import com.timeleaf.data.network.AdminUserDto
 import com.timeleaf.data.repository.toApiError
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -315,6 +316,21 @@ private fun AdminCreateUserDialog(
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var isAdmin by rememberSaveable { mutableStateOf(false) }
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    val isDirty = displayName.isNotBlank() || username.isNotBlank() || email.isNotBlank() || password.isNotBlank() || isAdmin
+    val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    SideEffect {
+        unsavedChangesGuard.register(isDirty = isDirty, saving = busy && isDirty, discard = {
+            displayName = ""
+            username = ""
+            email = ""
+            password = ""
+            isAdmin = false
+        })
+    }
+    DisposableEffect(unsavedChangesGuard) {
+        onDispose { unsavedChangesGuard.unregister() }
+    }
 
     val usernameValid = ADMIN_USERNAME_PATTERN.matches(username.trim())
     val passwordValid = password.length in 8..128
@@ -322,7 +338,7 @@ private fun AdminCreateUserDialog(
     val canSubmit = !busy && displayName.isNotBlank() && usernameValid && passwordValid && emailValid
 
     AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = requestDismiss,
         title = { Text(stringResource(R.string.admin_create_user)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -385,7 +401,7 @@ private fun AdminCreateUserDialog(
             ) { Text(stringResource(if (busy) R.string.tasks_saving else R.string.admin_create)) }
         },
         dismissButton = {
-            TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.event_cancel)) }
+            TextButton(enabled = !busy, onClick = requestDismiss) { Text(stringResource(R.string.event_cancel)) }
         },
     )
 }
@@ -399,11 +415,23 @@ private fun AdminResetPasswordDialog(
 ) {
     var password by rememberSaveable { mutableStateOf("") }
     var confirm by rememberSaveable { mutableStateOf("") }
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    val isDirty = password.isNotBlank() || confirm.isNotBlank()
+    val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    SideEffect {
+        unsavedChangesGuard.register(isDirty = isDirty, saving = busy && isDirty, discard = {
+            password = ""
+            confirm = ""
+        })
+    }
+    DisposableEffect(unsavedChangesGuard, user.id) {
+        onDispose { unsavedChangesGuard.unregister() }
+    }
     val passwordValid = password.length in 8..128
     val matches = confirm == password
 
     AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = requestDismiss,
         title = { Text(stringResource(R.string.admin_reset_password_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -435,7 +463,7 @@ private fun AdminResetPasswordDialog(
             }
         },
         dismissButton = {
-            TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.event_cancel)) }
+            TextButton(enabled = !busy, onClick = requestDismiss) { Text(stringResource(R.string.event_cancel)) }
         },
     )
 }

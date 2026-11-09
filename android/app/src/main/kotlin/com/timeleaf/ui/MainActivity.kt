@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -56,6 +57,9 @@ import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.settings.ProfileScreen
 import com.timeleaf.ui.settings.SettingsScreen
 import com.timeleaf.ui.tasks.TaskBoardScreen
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.ui.shared.UnsavedChangesGuard
+import com.timeleaf.ui.shared.UnsavedChangesGuardDialog
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.widgets.QuickAddWidget
 import com.timeleaf.util.AppLanguage
@@ -133,13 +137,15 @@ class MainActivity : FragmentActivity() {
                     AppPermissionRequest()
                     CompositionLocalProvider(LocalUserPreferences provides prefs) {
                         BiometricGate(biometricLockController) {
-                            AppContent(
-                                themeMode = themeMode,
-                                onThemeModeChange = {
-                                    themeMode = it
-                                    SessionStore.setThemeMode(context, it)
-                                },
-                            )
+                            CompositionLocalProvider(LocalUnsavedChangesGuard provides remember { UnsavedChangesGuard() }) {
+                                AppContent(
+                                    themeMode = themeMode,
+                                    onThemeModeChange = {
+                                        themeMode = it
+                                        SessionStore.setThemeMode(context, it)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -170,6 +176,10 @@ class MainActivity : FragmentActivity() {
 
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
+        val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+        BackHandler(enabled = unsavedChangesGuard.hasUnsavedChanges || unsavedChangesGuard.isSaving) {
+            unsavedChangesGuard.requestLeave { navController.popBackStack() }
+        }
         val showBottomBar = currentRoute !in listOf(
             Screen.Splash.route, Screen.Login.route, Screen.Register.route, Screen.Setup.route,
         ) && !WindowInsets.isImeVisible
@@ -259,6 +269,7 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+        UnsavedChangesGuardDialog(unsavedChangesGuard)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -366,6 +377,7 @@ fun BottomNavigationBar(
     navController: NavController,
     currentRoute: String?,
 ) {
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val selectedRoute = when {
         currentRoute?.startsWith("settings") == true || currentRoute?.startsWith("calendar_detail/") == true -> Screen.Settings.route
         currentRoute?.startsWith("calendar") == true || currentRoute?.startsWith("event") == true -> Screen.Calendar.route
@@ -388,11 +400,14 @@ fun BottomNavigationBar(
         NavigationBarItem(
             selected = selectedRoute == screen.route,
             onClick = {
-                if (currentRoute != screen.route) {
-                    navController.navigate(screen.route) {
-                        popUpTo(Screen.Calendar.route) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
+                val isSettingsSubpage = screen == Screen.Settings && selectedRoute == Screen.Settings.route
+                if (currentRoute != screen.route && !isSettingsSubpage) {
+                    unsavedChangesGuard.requestLeave {
+                        navController.navigate(screen.route) {
+                            popUpTo(Screen.Calendar.route) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = screen != Screen.Settings
+                        }
                     }
                 }
             },

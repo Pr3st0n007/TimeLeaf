@@ -30,6 +30,7 @@ import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.shared.CompactTopAppBar
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.util.AppLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
 ) {
     val context = LocalContext.current
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -113,7 +115,7 @@ fun SettingsScreen(
                     icon = Icons.Default.Person,
                     title = stringResource(R.string.settings_profile),
                     subtitle = stringResource(R.string.settings_profile_subtitle),
-                    onClick = { navController.navigate(Screen.Profile.route) },
+                    onClick = { unsavedChangesGuard.requestLeave { navController.navigate(Screen.Profile.route) } },
                 )
                 SettingsItem(
                     icon = Icons.Default.Groups,
@@ -126,7 +128,7 @@ fun SettingsScreen(
                         icon = Icons.Default.AdminPanelSettings,
                         title = stringResource(R.string.admin_title),
                         subtitle = stringResource(R.string.settings_admin_subtitle),
-                        onClick = { navController.navigate(Screen.Admin.route) },
+                        onClick = { unsavedChangesGuard.requestLeave { navController.navigate(Screen.Admin.route) } },
                     )
                 }
             }
@@ -136,7 +138,7 @@ fun SettingsScreen(
                     icon = Icons.Default.CalendarMonth,
                     title = stringResource(R.string.settings_manage_calendars),
                     subtitle = stringResource(R.string.settings_manage_calendars_subtitle),
-                    onClick = { navController.navigate(Screen.Calendars.route) },
+                    onClick = { unsavedChangesGuard.requestLeave { navController.navigate(Screen.Calendars.route) } },
                 )
             }
 
@@ -151,7 +153,7 @@ fun SettingsScreen(
                     icon = Icons.Default.Language,
                     title = stringResource(R.string.profile_language),
                     subtitle = languageLabel,
-                    onClick = { navController.navigate(Screen.Profile.route) },
+                    onClick = { unsavedChangesGuard.requestLeave { navController.navigate(Screen.Profile.route) } },
                 )
                 SettingsItem(
                     icon = Icons.Default.CalendarViewMonth,

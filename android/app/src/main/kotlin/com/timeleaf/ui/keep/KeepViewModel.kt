@@ -26,6 +26,7 @@ data class KeepUiState(
     val selectedCalendarId: String? = null,
     val isLoading: Boolean = false,
     val isSending: Boolean = false,
+    val isUpdating: Boolean = false,
     val error: String? = null,
 )
 
@@ -119,18 +120,22 @@ class KeepViewModel @Inject constructor(
         }
     }
 
-    fun updateMemo(id: String, body: String) {
+    fun updateMemo(id: String, body: String, onComplete: (Boolean) -> Unit = {}) {
         val trimmed = body.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
+            _ui.value = _ui.value.copy(isUpdating = true, error = null)
             runCatching {
                 withContext(Dispatchers.IO) { memosRepository.update(id, trimmed) }
             }.onSuccess { updated ->
                 _ui.value = _ui.value.copy(
                     memos = _ui.value.memos.map { if (it.id == id) updated else it },
+                    isUpdating = false,
                 )
+                onComplete(true)
             }.onFailure { e ->
-                _ui.value = _ui.value.copy(error = e.message ?: "Failed to update memo")
+                _ui.value = _ui.value.copy(isUpdating = false, error = e.message ?: "Failed to update memo")
+                onComplete(false)
             }
         }
     }

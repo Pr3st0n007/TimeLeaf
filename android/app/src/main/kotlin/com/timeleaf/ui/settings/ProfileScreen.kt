@@ -37,6 +37,7 @@ import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.repository.toApiError
 import com.timeleaf.ui.auth.BiometricAvailability
 import com.timeleaf.ui.shared.DateTimeFormats
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.util.AppLanguage
 import kotlinx.coroutines.CancellationException
@@ -86,6 +87,19 @@ internal val LANGUAGE_OPTIONS = listOf(
  * language, username, email, display name, timezone, date/time format, week start,
  * default calendars — plus Android-only avatar and biometric app lock.
  */
+private data class ProfileDraftValues(
+    val displayName: String,
+    val timezone: String,
+    val useDeviceTimezone: Boolean,
+    val dateFormat: String,
+    val timeFormat: String,
+    val weekStart: Int,
+    val language: String,
+    val defaultEventCalendarId: String,
+    val defaultTaskCalendarId: String,
+    val defaultMemoCalendarId: String,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(navController: NavController) {
@@ -118,6 +132,37 @@ fun ProfileScreen(navController: NavController) {
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var success by remember { mutableStateOf(false) }
+    var savedProfileValues by remember { mutableStateOf<ProfileDraftValues?>(null) }
+    val profileValues = ProfileDraftValues(
+        displayName, timezone, useDeviceTimezone, dateFormat, timeFormat, weekStart,
+        language, defaultEventCalendarId, defaultTaskCalendarId, defaultMemoCalendarId,
+    )
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+
+    fun restoreProfileValues(values: ProfileDraftValues) {
+        displayName = values.displayName
+        timezone = values.timezone
+        useDeviceTimezone = values.useDeviceTimezone
+        dateFormat = values.dateFormat
+        timeFormat = values.timeFormat
+        weekStart = values.weekStart
+        language = values.language
+        defaultEventCalendarId = values.defaultEventCalendarId
+        defaultTaskCalendarId = values.defaultTaskCalendarId
+        defaultMemoCalendarId = values.defaultMemoCalendarId
+    }
+
+    SideEffect {
+        val baseline = savedProfileValues
+        unsavedChangesGuard.register(
+            isDirty = loaded && baseline != null && profileValues != baseline,
+            saving = saving,
+            discard = { baseline?.let(::restoreProfileValues) },
+        )
+    }
+    DisposableEffect(unsavedChangesGuard) {
+        onDispose { unsavedChangesGuard.unregister() }
+    }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.onAvatarPicked(uri)
@@ -147,6 +192,10 @@ fun ProfileScreen(navController: NavController) {
             defaultEventCalendarId = user.default_event_calendar_id ?: fallbackId
             defaultTaskCalendarId = user.default_task_calendar_id ?: fallbackId
             defaultMemoCalendarId = user.default_memo_calendar_id ?: fallbackId
+            savedProfileValues = ProfileDraftValues(
+                displayName, timezone, useDeviceTimezone, dateFormat, timeFormat, weekStart,
+                language, defaultEventCalendarId, defaultTaskCalendarId, defaultMemoCalendarId,
+            )
             loaded = true
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -172,7 +221,7 @@ fun ProfileScreen(navController: NavController) {
             TopAppBar(
                 title = { Text(stringResource(R.string.profile_title)) },
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    IconButton(onClick = { unsavedChangesGuard.requestLeave { navController.popBackStack() } }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 },
@@ -399,6 +448,7 @@ fun ProfileScreen(navController: NavController) {
                                 preferencesRepository.setTimeFormat(saved.time_format)
                                 preferencesRepository.setWeekStart(saved.week_start)
                                 preferencesRepository.setDisplayName(saved.display_name)
+                                savedProfileValues = profileValues
                                 success = true
                                 if (AppLanguage.set(context, language)) {
                                     (context as? Activity)?.recreate()

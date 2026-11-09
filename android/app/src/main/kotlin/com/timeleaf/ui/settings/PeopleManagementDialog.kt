@@ -21,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import com.timeleaf.R
 import com.timeleaf.data.network.*
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import kotlinx.coroutines.launch
 import com.timeleaf.data.repository.toApiError
 import retrofit2.HttpException
@@ -90,6 +91,7 @@ private data class ManagementRename(val title: String, val value: String, val li
 @Composable
 fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((String) -> Unit)? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val deps = remember(context) { context.uiDeps() }
     val api = deps.api()
     val scope = rememberCoroutineScope()
@@ -110,6 +112,9 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
     var calendarName by remember { mutableStateOf("") }
     var calendarOwner by remember { mutableStateOf("") }
     var calendarVisibility by remember { mutableStateOf("full") }
+    var calendarOwnerBaseline by remember { mutableStateOf("") }
+    var calendarVisibilityBaseline by remember { mutableStateOf("full") }
+    var managementBaselineReady by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var success by remember { mutableStateOf<String?>(null) }
@@ -118,6 +123,27 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
     var confirmation by remember { mutableStateOf<ManagementConfirmation?>(null) }
     var rename by remember { mutableStateOf<ManagementRename?>(null) }
     var renameDraft by remember { mutableStateOf("") }
+    val isDirty = personName.isNotBlank() || groupName.isNotBlank() || inviteUsername.isNotBlank() ||
+        username.isNotBlank() || password.isNotBlank() || calendarName.isNotBlank() ||
+        calendarOwner != calendarOwnerBaseline || calendarVisibility != calendarVisibilityBaseline ||
+        (rename != null && renameDraft != rename?.value)
+    val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    SideEffect {
+        unsavedChangesGuard.register(isDirty = isDirty, saving = busy && isDirty, discard = {
+            personName = ""
+            groupName = ""
+            inviteUsername = ""
+            username = ""
+            password = ""
+            calendarName = ""
+            calendarOwner = calendarOwnerBaseline
+            calendarVisibility = calendarVisibilityBaseline
+            renameDraft = rename?.value.orEmpty()
+        })
+    }
+    DisposableEffect(unsavedChangesGuard) {
+        onDispose { unsavedChangesGuard.unregister() }
+    }
 
     suspend fun refresh(version: Int) {
         detailsReady = false
@@ -135,6 +161,11 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
         shares = nextDetails.shares; managers = nextDetails.managers; members = nextMembers; calendars = nextCalendars
         val owners = nextPeople.filter { it.can_manage }.map { "person:${it.id}" } + nextGroups.filter { it.accepted_at != null && it.role == "admin" }.map { "group:${it.id}" }
         if (calendarOwner !in owners) calendarOwner = owners.firstOrNull().orEmpty()
+        if (!managementBaselineReady) {
+            calendarOwnerBaseline = calendarOwner
+            calendarVisibilityBaseline = calendarVisibility
+            managementBaselineReady = true
+        }
         detailsReady = true
     }
     fun run(message: String? = null, reconcile: Boolean = true, operation: suspend () -> Unit) {
@@ -162,15 +193,26 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
     val group = groups.firstOrNull { it.id == groupId }
     val selfPersonId = people.firstOrNull { it.user_id == SessionStore.userId(context) }?.id
 
-    Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = requestDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 TopAppBar(title = { Text("People and calendars") }, navigationIcon = {
-                    IconButton(enabled = !busy, onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close management") }
+                    IconButton(enabled = !busy, onClick = requestDismiss) { Icon(Icons.Default.Close, contentDescription = "Close management") }
                 })
                 PrimaryTabRow(selectedTabIndex = tab) {
                     listOf("People", "Groups", "Calendars").forEachIndexed { index, label ->
-                        Tab(selected = tab == index, enabled = !busy, onClick = { tab = index; error = null; success = null }, text = { Text(label) })
+                        Tab(
+                            selected = tab == index,
+                            enabled = !busy,
+                            onClick = {
+                                unsavedChangesGuard.requestLeave {
+                                    tab = index
+                                    error = null
+                                    success = null
+                                }
+                            },
+                            text = { Text(label) },
+                        )
                     }
                 }
                 if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -184,7 +226,11 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
                         0 -> {
                             if (!busy && people.isEmpty()) Text("No people yet")
                             SettingChoice("Person", profileId, people.map { it.id to it.display_name }, !busy) { id ->
-                                profileId = id; shares = emptyList(); run(reconcile = false) {}
+                                unsavedChangesGuard.requestLeave {
+                                    profileId = id
+                                    shares = emptyList()
+                                    run(reconcile = false) {}
+                                }
                             }
                             profile?.takeIf { detailsReady }?.let { person ->
                                 Text(person.display_name, style = MaterialTheme.typography.titleMedium)
@@ -270,7 +316,13 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
                                 }
                             }
                             if (!busy && groups.none { it.accepted_at != null }) Text("No joined groups")
-                            SettingChoice("Group", groupId, groups.filter { it.accepted_at != null }.map { it.id to it.name }, !busy) { id -> groupId = id; members = emptyList(); run(reconcile = false) {} }
+                            SettingChoice("Group", groupId, groups.filter { it.accepted_at != null }.map { it.id to it.name }, !busy) { id ->
+                                unsavedChangesGuard.requestLeave {
+                                    groupId = id
+                                    members = emptyList()
+                                    run(reconcile = false) {}
+                                }
+                            }
                             group?.takeIf { detailsReady }?.let { selected ->
                                 Text(selected.name, style = MaterialTheme.typography.titleMedium)
                                 Text("Your role: ${selected.role} · Joined")
@@ -336,7 +388,9 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
                             if (!busy && calendars.isEmpty()) Text("No calendars")
                             calendars.forEach { calendar ->
                                 ListItem(headlineContent = { Text(calendar.name) }, supportingContent = { Text(if (calendar.group_id != null) "Group calendar" else "Personal calendar") }, trailingContent = {
-                                    if (onOpenCalendar != null) IconButton(enabled = !busy, onClick = { onOpenCalendar(calendar.id) }) {
+                                    if (onOpenCalendar != null) IconButton(enabled = !busy, onClick = {
+                                        unsavedChangesGuard.requestLeave { onOpenCalendar(calendar.id) }
+                                    }) {
                                         Icon(Icons.Default.Edit, contentDescription = "Manage ${calendar.name}")
                                     }
                                 })
@@ -349,7 +403,12 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
                             Button(enabled = !busy && calendarName.isNotBlank() && calendarOwner.isNotBlank(), onClick = {
                                 val owner = calendarOwner
                                 val body = mapOf("name" to calendarName.trim(), (if (owner.startsWith("group:")) "group_id" else "owner_id") to owner.substringAfter(':'), "default_visibility" to calendarVisibility)
-                                run("Calendar created") { api.createCalendar(body).requiredData(); calendarName = "" }
+                                run("Calendar created") {
+                                    api.createCalendar(body).requiredData()
+                                    calendarName = ""
+                                    calendarOwnerBaseline = calendarOwner
+                                    calendarVisibilityBaseline = calendarVisibility
+                                }
                             }) { Text("Create calendar") }
                         }
                     }

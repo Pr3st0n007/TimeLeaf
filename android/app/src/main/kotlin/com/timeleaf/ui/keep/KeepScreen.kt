@@ -39,6 +39,7 @@ import com.timeleaf.domain.model.Memo
 import com.timeleaf.ui.calendar.parseHexColor
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.shared.CompactTopAppBar
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Duration
@@ -60,6 +61,7 @@ fun KeepScreen(
     val calendars by viewModel.calendars.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val currentUserId = remember { SessionStore.userId(context) }
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val fallbackColor = MaterialTheme.colorScheme.primary
 
     var composerText by remember { mutableStateOf("") }
@@ -69,6 +71,19 @@ fun KeepScreen(
     val composerFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var discussionMemo by remember { mutableStateOf<Memo?>(null) }
+
+    SideEffect {
+        if (editingMemo == null) {
+            unsavedChangesGuard.register(
+                isDirty = composerText.isNotBlank(),
+                saving = uiState.isSending,
+                discard = { composerText = "" },
+            )
+        }
+    }
+    DisposableEffect(unsavedChangesGuard) {
+        onDispose { unsavedChangesGuard.unregister() }
+    }
 
     LaunchedEffect(calendars, uiState.selectedCalendarId) {
         val selectionUnavailable = uiState.selectedCalendarId != null && calendars.none { it.id == uiState.selectedCalendarId }
@@ -219,7 +234,19 @@ fun KeepScreen(
     val memoToEdit = editingMemo
     if (memoToEdit != null) {
         var editText by remember(memoToEdit.id) { mutableStateOf(memoToEdit.body) }
-        ModalBottomSheet(onDismissRequest = { editingMemo = null }) {
+        var savingEdit by remember(memoToEdit.id) { mutableStateOf(false) }
+        val requestEditDismiss = { unsavedChangesGuard.requestLeave { editingMemo = null } }
+        SideEffect {
+            unsavedChangesGuard.register(
+                isDirty = editText != memoToEdit.body,
+                saving = savingEdit || uiState.isUpdating,
+                discard = { editText = memoToEdit.body },
+            )
+        }
+        DisposableEffect(unsavedChangesGuard, memoToEdit.id) {
+            onDispose { unsavedChangesGuard.unregister() }
+        }
+        ModalBottomSheet(onDismissRequest = requestEditDismiss) {
             Column(
                 modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 8.dp),
@@ -235,12 +262,15 @@ fun KeepScreen(
                     maxLines = 8,
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { editingMemo = null }) { Text("Cancel") }
+                    TextButton(onClick = requestEditDismiss) { Text("Cancel") }
                     TextButton(
-                        enabled = editText.isNotBlank(),
+                        enabled = editText.isNotBlank() && !savingEdit && !uiState.isUpdating,
                         onClick = {
-                            viewModel.updateMemo(memoToEdit.id, editText)
-                            editingMemo = null
+                            savingEdit = true
+                            viewModel.updateMemo(memoToEdit.id, editText) { saved ->
+                                savingEdit = false
+                                if (saved) editingMemo = null
+                            }
                         },
                     ) { Text("Save") }
                 }
@@ -422,11 +452,21 @@ internal fun MemoDiscussionSheet(
 ) {
     var commentText by remember(state.memoId) { mutableStateOf("") }
     var showReactionMenu by remember { mutableStateOf(false) }
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    SideEffect {
+        unsavedChangesGuard.register(isDirty = commentText.isNotBlank(), saving = state.isSending, discard = {
+            commentText = ""
+        })
+    }
+    DisposableEffect(unsavedChangesGuard, state.memoId) {
+        onDispose { unsavedChangesGuard.unregister() }
+    }
     val reactionChoices = listOf("👍", "❤️", "😂", "🎉", "🤔", "👏")
     val visibleReactions = state.reactions.map { it.emoji }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
