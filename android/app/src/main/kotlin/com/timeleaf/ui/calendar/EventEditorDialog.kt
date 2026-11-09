@@ -249,32 +249,41 @@ fun EventEditorDialog(
     val timeFmt = remember(prefs.timeFormat, locale) { DateTimeFormats.time(prefs, locale) }
     val use24HourPicker = remember(prefs.timeFormat, locale) { DateTimeFormats.is24Hour(prefs, locale) }
 
-    val initialStartDate: LocalDate
-    val initialStartTime: LocalTime
-    val initialEndDate: LocalDate
-    val initialEndTime: LocalTime
-    if (existingEvent != null) {
+    val initialSchedule = if (existingEvent != null) {
         val eventZone = if (existingEvent.allDay) java.time.ZoneOffset.UTC else zone
         val startZdt = existingEvent.startAt.atZone(eventZone)
         val endZdt = existingEvent.endAt.atZone(eventZone)
-        initialStartDate = startZdt.toLocalDate()
-        initialStartTime = startZdt.toLocalTime().withSecond(0).withNano(0)
-        initialEndDate = if (existingEvent.allDay) endZdt.toLocalDate().minusDays(1) else endZdt.toLocalDate()
-        initialEndTime = endZdt.toLocalTime().withSecond(0).withNano(0)
+        val startDate = startZdt.toLocalDate()
+        val startTime = startZdt.toLocalTime().withSecond(0).withNano(0)
+        val endDate = if (existingEvent.allDay) endZdt.toLocalDate().minusDays(1) else endZdt.toLocalDate()
+        val endTime = endZdt.toLocalTime().withSecond(0).withNano(0)
+        if (existingEvent.allDay) {
+            EventScheduleDraft(
+                startDate = startDate,
+                startTime = startTime,
+                endDate = endDate,
+                endTime = endTime,
+                allDay = true,
+                startInstant = existingEvent.startAt,
+                endInstant = existingEvent.endAt,
+            )
+        } else {
+            EventScheduleDraft.timed(startDate, startTime, endDate, endTime, existingEvent.startAt, existingEvent.endAt)
+        }
     } else {
-        initialStartDate = initialDate
-        initialStartTime = prefilledStart ?: LocalTime.of(12, 0)
-        initialEndDate = initialDate
-        initialEndTime = prefilledEnd ?: LocalTime.of(13, 0)
+        EventScheduleDraft.newTimed(
+            initialDate,
+            prefilledStart ?: LocalTime.of(12, 0),
+            initialDate,
+            prefilledEnd ?: LocalTime.of(13, 0),
+            zone,
+        )
     }
     val formState by rememberSaveable(existingEvent?.id, stateSaver = EventEditorDraftState.Saver) {
         mutableStateOf(
             createEventEditorDraftState(
                 existingEvent = existingEvent,
-                initialStartDate = initialStartDate,
-                initialStartTime = initialStartTime,
-                initialEndDate = initialEndDate,
-                initialEndTime = initialEndTime,
+                initialSchedule = initialSchedule,
                 sharedDraft = sharedDraft,
             ),
         )
@@ -364,15 +373,17 @@ fun EventEditorDialog(
     var location by formState.location
     var url by formState.url
     var description by formState.description
-    var allDay by formState.allDay
+    var schedule by formState.schedule
+    var rangeInvalidNotice by formState.rangeInvalidNotice
     var pinned by formState.pinned
     var reminderOffsets by formState.reminderOffsets
     var useCustomColor by formState.useCustomColor
     var labelColor by formState.labelColor
-    var startDate by formState.startDate
-    var startTime by formState.startTime
-    var endDate by formState.endDate
-    var endTime by formState.endTime
+    val startDate = schedule.startDate
+    val startTime = schedule.startTime
+    val endDate = schedule.endDate
+    val endTime = schedule.endTime
+    val allDay = schedule.allDay
     LaunchedEffect(visible, sharedDraft?.title, sharedDraft?.description) {
         if (visible && !isEdit && sharedDraft != null) {
             title = sharedDraft.title
@@ -381,9 +392,8 @@ fun EventEditorDialog(
     }
     LaunchedEffect(visible) {
         if (visible && !isEdit && sharedDraft != null && !sharedDraft.eventFormInitialized) {
-            startDate = sharedDraft.eventDate ?: initialDate
-            endDate = startDate
-            sharedDraft.eventDate = startDate
+            schedule = schedule.selectStartDate(sharedDraft.eventDate ?: initialDate, zone)
+            sharedDraft.eventDate = schedule.startDate
             sharedDraft.eventFormInitialized = true
         }
     }
@@ -557,10 +567,8 @@ fun EventEditorDialog(
     suspend fun runSave(scopeSelection: EventEditScope?) {
         val normalizedUrl = normalizeEventUrl(url)
         val cal = selectedCalendar ?: return
-        val start = if (allDay) startDate.atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
-        else startDate.atTime(startTime).atZone(zone).toInstant()
-        val end = if (allDay) endDate.plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
-        else endDate.atTime(endTime).atZone(zone).toInstant()
+        val start = schedule.startInstant
+        val end = schedule.endInstant
 
         if (!end.isAfter(start)) {
             throw IllegalStateException(resources.getString(R.string.event_editor_end_before_start))
@@ -724,7 +732,8 @@ fun EventEditorDialog(
                 sharedDraft?.title = it
             },
             saveEnabled = !saving && !deleting && !duplicating && !restoring && !uploadingAttachments &&
-                (isEdit || (participantsLoaded && inviteesLoaded)) && title.isNotBlank() && selectedCalendar != null,
+                (isEdit || (participantsLoaded && inviteesLoaded)) && title.isNotBlank() &&
+                selectedCalendar != null && schedule.isValid,
             busy = saving || deleting || duplicating || restoring || uploadingAttachments,
             saveLabel = when {
                 uploadingAttachments -> stringResource(R.string.event_editor_uploading_files)
@@ -789,14 +798,54 @@ fun EventEditorDialog(
             }
             HorizontalDivider()
             EventComposerSchedule(
-                allDay = allDay, onAllDayChange = { allDay = it },
+                allDay = allDay,
+                onAllDayChange = { enabled ->
+                    val updated = schedule.selectAllDay(enabled, zone)
+                    if (updated == null) {
+                        rangeInvalidNotice = true
+                    } else {
+                        schedule = updated
+                        rangeInvalidNotice = !updated.isValid
+                    }
+                },
                 startDate = startDate.format(dateFmt), startTime = startTime.format(timeFmt),
                 endDate = endDate.format(dateFmt), endTime = endTime.format(timeFmt),
-                onStartDate = { showDate(startDate) { startDate = it } },
-                onStartTime = { showTime(startTime) { startTime = it } },
-                onEndDate = { showDate(endDate) { endDate = it } },
-                onEndTime = { showTime(endTime) { endTime = it } },
+                onStartDate = {
+                    showDate(startDate) { date ->
+                        schedule = schedule.selectStartDate(date, zone)
+                        rangeInvalidNotice = !schedule.isValid
+                    }
+                },
+                onStartTime = {
+                    showTime(startTime) { time ->
+                        schedule = schedule.selectStartTime(time, zone)
+                        rangeInvalidNotice = !schedule.isValid
+                    }
+                },
+                onEndDate = {
+                    showDate(endDate) { date ->
+                        val updated = schedule.selectEndDate(date, zone)
+                        if (updated == null) rangeInvalidNotice = true
+                        else {
+                            schedule = updated
+                            rangeInvalidNotice = !updated.isValid
+                        }
+                    }
+                },
+                onEndTime = {
+                    showTime(endTime) { time ->
+                        val updated = schedule.selectEndTime(time, zone)
+                        if (updated == null) rangeInvalidNotice = true
+                        else {
+                            schedule = updated
+                            rangeInvalidNotice = !updated.isValid
+                        }
+                    }
+                },
             )
+            if (rangeInvalidNotice || !schedule.isValid) {
+                Text(stringResource(R.string.event_editor_end_before_start), color = MaterialTheme.colorScheme.error)
+            }
             HorizontalDivider()
             EventComposerDisclosure(
                 icon = Icons.Default.People,

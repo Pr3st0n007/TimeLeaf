@@ -8,8 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import com.timeleaf.domain.model.Event
 import com.timeleaf.util.RecurrenceRule
+import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneOffset
 
 @Stable
@@ -18,7 +18,8 @@ internal class EventEditorDraftState {
     val location = mutableStateOf("")
     val url = mutableStateOf("")
     val description = mutableStateOf("")
-    val allDay = mutableStateOf(false)
+    val schedule = mutableStateOf(EventScheduleDraft.allDay(LocalDate.now(), LocalDate.now()))
+    val rangeInvalidNotice = mutableStateOf(false)
     val pinned = mutableStateOf(false)
     val reminderOffsets = mutableStateOf<Set<Int>>(emptySet())
     val useCustomColor = mutableStateOf(false)
@@ -29,10 +30,6 @@ internal class EventEditorDraftState {
     val participantSelectionTouched = mutableStateOf(false)
     val participantSelectionLoaded = mutableStateOf(false)
     val participantSearch = mutableStateOf("")
-    val startDate = mutableStateOf(LocalDate.now())
-    val startTime = mutableStateOf(LocalTime.NOON)
-    val endDate = mutableStateOf(LocalDate.now())
-    val endTime = mutableStateOf(LocalTime.NOON.plusHours(1))
     val recurrenceMode = mutableStateOf(RecurrenceMode.NONE)
     val recurrenceInterval = mutableStateOf(1)
     val recurrenceEndKind = mutableStateOf(RecurrenceEndKind.NEVER)
@@ -62,7 +59,16 @@ internal class EventEditorDraftState {
                     putString("location", state.location.value)
                     putString("url", state.url.value)
                     putString("description", state.description.value)
-                    putBoolean("allDay", state.allDay.value)
+                    state.schedule.value.let { schedule ->
+                        putString("scheduleStartDate", schedule.startDate.toString())
+                        putString("scheduleStartTime", schedule.startTime.toString())
+                        putString("scheduleEndDate", schedule.endDate.toString())
+                        putString("scheduleEndTime", schedule.endTime.toString())
+                        putBoolean("scheduleAllDay", schedule.allDay)
+                        putString("scheduleStartInstant", schedule.startInstant.toString())
+                        putString("scheduleEndInstant", schedule.endInstant.toString())
+                    }
+                    putBoolean("rangeInvalidNotice", state.rangeInvalidNotice.value)
                     putBoolean("pinned", state.pinned.value)
                     putIntArray("reminderOffsets", state.reminderOffsets.value.toIntArray())
                     putBoolean("useCustomColor", state.useCustomColor.value)
@@ -73,10 +79,6 @@ internal class EventEditorDraftState {
                     putBoolean("participantSelectionTouched", state.participantSelectionTouched.value)
                     putBoolean("participantSelectionLoaded", state.participantSelectionLoaded.value)
                     putString("participantSearch", state.participantSearch.value)
-                    putString("startDate", state.startDate.value.toString())
-                    putString("startTime", state.startTime.value.toString())
-                    putString("endDate", state.endDate.value.toString())
-                    putString("endTime", state.endTime.value.toString())
                     putString("recurrenceMode", state.recurrenceMode.value.name)
                     putInt("recurrenceInterval", state.recurrenceInterval.value)
                     putString("recurrenceEndKind", state.recurrenceEndKind.value.name)
@@ -105,7 +107,6 @@ internal class EventEditorDraftState {
                     location.value = bundle.getString("location").orEmpty()
                     url.value = bundle.getString("url").orEmpty()
                     description.value = bundle.getString("description").orEmpty()
-                    allDay.value = bundle.getBoolean("allDay")
                     pinned.value = bundle.getBoolean("pinned")
                     reminderOffsets.value = bundle.getIntArray("reminderOffsets")?.toSet().orEmpty()
                     useCustomColor.value = bundle.getBoolean("useCustomColor")
@@ -116,10 +117,33 @@ internal class EventEditorDraftState {
                     participantSelectionTouched.value = bundle.getBoolean("participantSelectionTouched")
                     participantSelectionLoaded.value = bundle.getBoolean("participantSelectionLoaded")
                     participantSearch.value = bundle.getString("participantSearch").orEmpty()
-                    startDate.value = bundle.getString("startDate")?.let(LocalDate::parse) ?: startDate.value
-                    startTime.value = bundle.getString("startTime")?.let(LocalTime::parse) ?: startTime.value
-                    endDate.value = bundle.getString("endDate")?.let(LocalDate::parse) ?: endDate.value
-                    endTime.value = bundle.getString("endTime")?.let(LocalTime::parse) ?: endTime.value
+                    val scheduleStartDate = bundle.getString("scheduleStartDate")?.let(LocalDate::parse)
+                    val scheduleEndDate = bundle.getString("scheduleEndDate")?.let(LocalDate::parse)
+                    val scheduleStartTime = bundle.getString("scheduleStartTime")?.let(java.time.LocalTime::parse)
+                    val scheduleEndTime = bundle.getString("scheduleEndTime")?.let(java.time.LocalTime::parse)
+                    val scheduleStartInstant = bundle.getString("scheduleStartInstant")?.let(Instant::parse)
+                    val scheduleEndInstant = bundle.getString("scheduleEndInstant")?.let(Instant::parse)
+                    if (scheduleStartDate != null && scheduleEndDate != null && scheduleStartTime != null &&
+                        scheduleEndTime != null && scheduleStartInstant != null && scheduleEndInstant != null
+                    ) {
+                        schedule.value = if (bundle.getBoolean("scheduleAllDay")) {
+                            EventScheduleDraft(
+                                startDate = scheduleStartDate,
+                                startTime = scheduleStartTime,
+                                endDate = scheduleEndDate,
+                                endTime = scheduleEndTime,
+                                allDay = true,
+                                startInstant = scheduleStartInstant,
+                                endInstant = scheduleEndInstant,
+                            )
+                        } else {
+                            EventScheduleDraft.timed(
+                                scheduleStartDate, scheduleStartTime, scheduleEndDate, scheduleEndTime,
+                                scheduleStartInstant, scheduleEndInstant,
+                            )
+                        }
+                    }
+                    rangeInvalidNotice.value = bundle.getBoolean("rangeInvalidNotice")
                     recurrenceMode.value = bundle.getString("recurrenceMode")?.let(RecurrenceMode::valueOf) ?: RecurrenceMode.NONE
                     recurrenceInterval.value = bundle.getInt("recurrenceInterval", 1)
                     recurrenceEndKind.value = bundle.getString("recurrenceEndKind")?.let(RecurrenceEndKind::valueOf)
@@ -152,10 +176,7 @@ internal class EventEditorDraftState {
 
 internal fun createEventEditorDraftState(
     existingEvent: Event?,
-    initialStartDate: LocalDate,
-    initialStartTime: LocalTime,
-    initialEndDate: LocalDate,
-    initialEndTime: LocalTime,
+    initialSchedule: EventScheduleDraft,
     sharedDraft: CreationDraftState?,
 ): EventEditorDraftState {
     val parsedRecurrence = RecurrenceRule.parseOrNull(existingEvent?.recurrenceRule)
@@ -166,17 +187,14 @@ internal fun createEventEditorDraftState(
         location.value = existingEvent?.location.orEmpty()
         url.value = existingEvent?.url.orEmpty()
         description.value = existingEvent?.description ?: sharedDraft?.description.orEmpty()
-        allDay.value = existingEvent?.allDay ?: false
+        schedule.value = initialSchedule
+        rangeInvalidNotice.value = !initialSchedule.isValid
         pinned.value = existingEvent?.pinned ?: false
         reminderOffsets.value = existingEvent?.reminderOffsets?.toSet().orEmpty()
         useCustomColor.value = existingEvent?.labelColor != null
         labelColor.value = existingEvent?.labelColor ?: EVENT_LABEL_COLORS.first()
         selectedCalendarId.value = existingEvent?.calendarId ?: sharedDraft?.calendarId
         participantSelectionTouched.value = existingEvent != null
-        startDate.value = initialStartDate
-        startTime.value = initialStartTime
-        endDate.value = initialEndDate
-        endTime.value = initialEndTime
         recurrenceMode.value = when (parsedRecurrence?.frequency) {
             RecurrenceRule.Frequency.DAILY -> RecurrenceMode.DAILY
             RecurrenceRule.Frequency.WEEKLY -> RecurrenceMode.WEEKLY
@@ -193,8 +211,8 @@ internal fun createEventEditorDraftState(
         recurrenceUntilDate.value = parsedRecurrence?.until?.atZone(ZoneOffset.UTC)?.toLocalDate()
         recurrenceCount.value = parsedRecurrence?.count ?: 10
         weeklyDays.value = parsedRecurrence?.byDay?.ifEmpty {
-            listOf(RecurrenceRule.Weekday.fromJava(initialStartDate.dayOfWeek))
-        } ?: listOf(RecurrenceRule.Weekday.fromJava(initialStartDate.dayOfWeek))
+            listOf(RecurrenceRule.Weekday.fromJava(initialSchedule.startDate.dayOfWeek))
+        } ?: listOf(RecurrenceRule.Weekday.fromJava(initialSchedule.startDate.dayOfWeek))
         locationVisible.value = !existingEvent?.location.isNullOrBlank()
         urlVisible.value = !existingEvent?.url.isNullOrBlank()
         descriptionVisible.value = !existingEvent?.description.isNullOrBlank()

@@ -447,7 +447,7 @@ class DesignRenderingTest {
     }
 
     @Test
-    fun eventEditorRetainsCreateValidationAndPrefilledTimes() {
+    fun eventEditorCorrectsInvalidCreatePrefillAndKeepsSaveValidation() {
         mockEventEditorDependencies()
         content(dark = false, fontScale = 1f) {
             EventEditorDialog(LocalDate.of(2026, 10, 21), onDismiss = {}, onSaved = {},
@@ -461,13 +461,33 @@ class DesignRenderingTest {
         }
         compose.onNode(hasContentDescription("Start time:", substring = true)).assertExists()
         compose.onNode(hasContentDescription("End time:", substring = true)).assertExists()
-        compose.onNodeWithText("Save").assertIsEnabled().performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Failed to create event: End must be after start").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("Failed to create event: End must be after start").assertIsDisplayed()
-        compose.onNodeWithText("Schedule validation").assertExists()
+        compose.onNodeWithText("1:00 PM").assertIsDisplayed()
+        compose.onNodeWithText("2:00 PM").assertIsDisplayed()
         compose.onNodeWithText("Save").assertIsEnabled()
+    }
+
+    @Test
+    fun eventEditorShowsAndBlocksInvalidStoredRange() {
+        mockEventEditorDependencies()
+        val start = Instant.parse("2026-10-21T16:30:00Z")
+        val event = Event(
+            id = "invalid-range", calendarId = "family", createdBy = "alex", title = "Existing invalid event",
+            description = null, startAt = start, endAt = Instant.parse("2026-10-21T13:00:00Z"),
+            allDay = false, location = null, url = null, recurrenceRule = "FREQ=WEEKLY;BYDAY=WE",
+            pinned = false, status = EventStatus.CONFIRMED, version = 3, syncedAt = start, isDirty = false,
+            canEdit = true,
+        )
+        content(dark = false, fontScale = 1f) {
+            EventEditorDialog(LocalDate.of(2026, 10, 21), onDismiss = {}, onSaved = {}, existingEvent = event)
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+
+        compose.onNodeWithText("End must be after start").assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("1:00 PM").assertIsDisplayed()
     }
 
     @Test
@@ -584,6 +604,36 @@ class DesignRenderingTest {
 
         compose.onNodeWithText("Unsaved rotation edit").assertExists()
         compose.onNodeWithText("Saved description").assertExists()
+    }
+
+    @Test
+    fun eventEditorAllDaySwitchRestoresHiddenTimes() {
+        mockEventEditorDependencies()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                TimeLeafTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        EventEditorDialog(
+                            initialDate = LocalDate.of(2026, 10, 21),
+                            onDismiss = {},
+                            onSaved = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithContentDescription("All-day").performClick()
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithContentDescription("All-day").assertIsOn().performClick()
+        compose.onNodeWithContentDescription("Start time: 12:00 PM").assertIsDisplayed()
+        compose.onNodeWithContentDescription("End time: 1:00 PM").assertIsDisplayed()
     }
 
     @Test
