@@ -154,6 +154,8 @@ import com.timeleaf.ui.appContentModifier
 import com.timeleaf.ui.shared.CompactTopAppBar
 import com.timeleaf.ui.auth.LoginScreen
 import com.timeleaf.ui.calendar.DayView
+import com.timeleaf.ui.calendar.DayEventsSheet
+import com.timeleaf.ui.calendar.formatDayEventAttendeeSummary
 import com.timeleaf.ui.calendar.MonthView
 import com.timeleaf.ui.calendar.WeekView
 import com.timeleaf.ui.calendar.CalendarFilterRow
@@ -263,6 +265,7 @@ class DesignRenderingTest {
             false, null, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)
         val displayedEvent = mutableStateOf(event)
         val displayedCalendarColor = mutableStateOf("#00FF00")
+        val displayedAttendeeSummary = mutableStateOf<String?>("Alex · Emma (optional)")
 
         compose.setContent {
             MaterialTheme {
@@ -273,6 +276,7 @@ class DesignRenderingTest {
                     calendarsById = mapOf("color-calendar" to calendar.copy(color = displayedCalendarColor.value)),
                     fallbackColor = androidx.compose.ui.graphics.Color.Blue,
                     onEventClick = {},
+                    attendeeSummaries = displayedAttendeeSummary.value?.let { mapOf(event.id to it) }.orEmpty(),
                 )
             }
         }
@@ -283,12 +287,137 @@ class DesignRenderingTest {
 
         render("#FF0000", "#00FF00")
         assertEquals(0xFFFF0000.toInt(), renderedAccentPixel())
+        compose.onNodeWithText("Alex · Emma (optional)").assertIsDisplayed()
+        compose.runOnIdle { displayedAttendeeSummary.value = null }
+        compose.onAllNodesWithText("Alex · Emma (optional)").assertCountEquals(0)
+        compose.onAllNodesWithText("Family").assertCountEquals(0)
 
         render(null, "#00FF00")
         assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
 
         render(null, "invalid")
         assertEquals(0xFF0000FF.toInt(), renderedAccentPixel())
+    }
+
+    @Test
+    fun dayEventAttendeeSummaryShowsNamesAndOptionalityWithoutResponseStatus() {
+        val attendees = listOf(
+            EventAttendeeDto("required", "event", "alex", "accepted", "Alex", false),
+            EventAttendeeDto("optional", "event", "emma", "declined", "Emma", true),
+            EventAttendeeDto("hidden-name", "event", "unknown", "pending", " ", true),
+        )
+
+        assertEquals("Alex · Emma (optional)", formatDayEventAttendeeSummary(attendees, " (optional)"))
+        assertEquals("Alex", formatDayEventAttendeeSummary(attendees.take(1), " (optional)"))
+        assertEquals(null, formatDayEventAttendeeSummary(emptyList(), " (optional)"))
+    }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test
+    fun monthDayEventsSheetRendersAttendeeSummary() {
+        val date = LocalDate.of(2026, 10, 17)
+        val start = Instant.parse("2026-10-17T10:00:00Z")
+        val event = Event(
+            id = "sheet-event", calendarId = "calendar", createdBy = "alex", title = "Sheet event",
+            description = null, startAt = start, endAt = start.plusSeconds(3600), allDay = false,
+            location = null, recurrenceRule = null, status = EventStatus.CONFIRMED,
+            version = 1, syncedAt = null, isDirty = false,
+        )
+        val displayedAttendeeSummary = mutableStateOf<String?>("Alex · Emma (optional)")
+        val calendar = CalendarEntity("calendar", "alex", "Family", "#00FF00", null,
+            false, null, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)
+
+        compose.setContent {
+            MaterialTheme {
+                DayEventsSheet(
+                    date = date,
+                    events = listOf(event),
+                    tasks = emptyList(),
+                    calendarsById = mapOf(calendar.id to calendar),
+                    fallbackColor = androidx.compose.ui.graphics.Color.Blue,
+                    attendeeSummaries = displayedAttendeeSummary.value?.let { mapOf(event.id to it) }.orEmpty(),
+                    onDismiss = {},
+                    onEventClick = {},
+                    onEditEvent = {},
+                    onTaskClick = {},
+                    onAddEvent = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Alex · Emma (optional)").assertIsDisplayed()
+        compose.runOnIdle { displayedAttendeeSummary.value = null }
+        compose.onAllNodesWithText("Alex · Emma (optional)").assertCountEquals(0)
+        compose.onAllNodesWithText("Family").assertCountEquals(0)
+    }
+
+    @Test
+    fun dayEventAttendeeLayout360Light() = dayEventAttendeeLayout(false, 360, 800, 1f)
+
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    @Test
+    fun dayEventAttendeeLayout360Dark() = dayEventAttendeeLayout(true, 360, 800, 1f)
+
+    @Test
+    fun dayEventAttendeeLayout360LightLargeText() = dayEventAttendeeLayout(false, 360, 800, 1.3f)
+
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    @Test
+    fun dayEventAttendeeLayout360DarkLargeText() = dayEventAttendeeLayout(true, 360, 800, 1.3f)
+
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    @Test
+    fun dayEventAttendeeLayout480Light() = dayEventAttendeeLayout(false, 480, 900, 1f)
+
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    @Test
+    fun dayEventAttendeeLayout480Dark() = dayEventAttendeeLayout(true, 480, 900, 1f)
+
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    @Test
+    fun dayEventAttendeeLayout480LightLargeText() = dayEventAttendeeLayout(false, 480, 900, 1.3f)
+
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    @Test
+    fun dayEventAttendeeLayout480DarkLargeText() = dayEventAttendeeLayout(true, 480, 900, 1.3f)
+
+    private fun dayEventAttendeeLayout(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val date = LocalDate.of(2026, 10, 17)
+        val start = Instant.parse("2026-10-17T10:00:00Z")
+        val summary = "Alexandria With An Exceptionally Long Family Name · " +
+            "Emmanuel With Another Exceptionally Long Name (optional)"
+        val event = Event(
+            id = "long-attendee-event", calendarId = "calendar", createdBy = "alex", title = "Planning",
+            description = null, startAt = start, endAt = start.plusSeconds(3600), allDay = false,
+            location = "Conference room with an unusually long location name", recurrenceRule = null,
+            canEdit = true, status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false,
+        )
+        val calendar = CalendarEntity("calendar", "alex", "Family", "#00FF00", null,
+            false, null, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)
+
+        content(dark, fontScale) {
+            DayView(
+                currentDate = date,
+                events = listOf(event),
+                tasks = emptyList(),
+                calendarsById = mapOf(calendar.id to calendar),
+                fallbackColor = androidx.compose.ui.graphics.Color.Blue,
+                onEventClick = {},
+                onEditEvent = {},
+                attendeeSummaries = mapOf(event.id to summary),
+            )
+        }
+
+        val title = compose.onNodeWithText("Planning", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val attendeeLine = compose.onNodeWithText(summary, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val location = compose.onNodeWithText(event.location!!, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val edit = compose.onNodeWithContentDescription("Edit event").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Attendee names wrap below the title", attendeeLine.top >= title.bottom)
+        assertTrue("Location follows the complete attendee line", location.top >= attendeeLine.bottom)
+        assertTrue("Attendee text stays clear of the edit action", attendeeLine.right <= edit.left)
+        assertTrue("Location stays clear of the edit action", location.right <= edit.left)
+        assertTrue("Long attendee names use multiple lines", attendeeLine.height > 28f)
+        screenshot("day-event-attendees", dark, width, height, fontScale)
     }
 
     private fun renderedAccentPixel(): Int {

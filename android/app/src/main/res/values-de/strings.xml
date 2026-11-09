@@ -825,6 +825,7 @@
     <string name="event_editor_participant_remove_failed">Teilnehmende Person konnte nicht entfernt werden: %1$s</string>
     <string name="event_editor_participant_optional_failed">Teilnehmende Person konnte nicht aktualisiert werden: %1$s</string>
     <string name="event_participant">Teilnehmende Person</string>
+    <string name="calendar_attendee_optional_suffix"> (optional)</string>
     <string name="event_optional">Optional</string>
     <string name="event_required">Erforderlich</string>
     <string name="event_invite_search">Personen zum Einladen suchen</string>
