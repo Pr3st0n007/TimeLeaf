@@ -825,6 +825,7 @@
     <string name="event_editor_participant_remove_failed">Could not remove attendee: %1$s</string>
     <string name="event_editor_participant_optional_failed">Could not update attendee: %1$s</string>
     <string name="event_participant">Attendee</string>
+    <string name="calendar_attendee_optional_suffix"> (optional)</string>
     <string name="event_optional">Optional</string>
     <string name="event_required">Required</string>
     <string name="event_invite_search">Search people to invite</string>

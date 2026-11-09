@@ -49,6 +49,7 @@ import androidx.navigation.NavController
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.EventDeleteResult
@@ -66,6 +67,9 @@ import com.timeleaf.R
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -175,6 +179,46 @@ fun CalendarScreen(
     // Apply the user's calendar filter for display.
     val events = remember(allEvents, hiddenCalendarIds, selectedPeople, personEvents) {
         calendarEvents(allEvents, personEvents, selectedPeople, hiddenCalendarIds)
+    }
+    val attendeeEventIds = remember(events, viewMode, selectedDate, daySheetDate, zone) {
+        buildList {
+            if (viewMode == ViewMode.DAY) addAll(events.filter { it.occursOn(selectedDate, zone) })
+            daySheetDate?.let { date -> addAll(events.filter { it.occursOn(date, zone) }) }
+        }.map { it.id }.distinct()
+    }
+    var attendeeRosters by remember { mutableStateOf<Map<String, EventAttendeeLoad>>(emptyMap()) }
+    val optionalAttendeeSuffix = stringResource(R.string.calendar_attendee_optional_suffix)
+    LaunchedEffect(attendeeEventIds, refreshTick) {
+        attendeeRosters = emptyMap()
+        if (attendeeEventIds.isEmpty()) return@LaunchedEffect
+
+        val loadedRosters = mutableMapOf<String, EventAttendeeLoad>()
+        for (batch in attendeeEventIds.chunked(4)) {
+            val batchResults = coroutineScope {
+                batch.map { eventId ->
+                    async {
+                        val result = try {
+                            val response = deps.api().getEventAttendees(eventId)
+                            response.error?.let { throw ApiFailureException(it.code) }
+                            EventAttendeeLoad.Loaded(checkNotNull(response.data))
+                        } catch (failure: CancellationException) {
+                            throw failure
+                        } catch (_: Exception) {
+                            EventAttendeeLoad.Failed
+                        }
+                        eventId to result
+                    }
+                }.awaitAll()
+            }
+            loadedRosters.putAll(batchResults)
+        }
+        attendeeRosters = loadedRosters
+    }
+    val attendeeSummaries = remember(attendeeRosters, optionalAttendeeSuffix) {
+        attendeeRosters.mapNotNull { (eventId, load) ->
+            val attendees = (load as? EventAttendeeLoad.Loaded)?.attendees ?: return@mapNotNull null
+            formatDayEventAttendeeSummary(attendees, optionalAttendeeSuffix)?.let { eventId to it }
+        }.toMap()
     }
     LaunchedEffect(refreshTick) {
         try {
@@ -505,6 +549,7 @@ fun CalendarScreen(
                         } else navController.navigate(eventDetailRoute(event.id))
                     },
                     onTaskClick = { editingTask = it },
+                    attendeeSummaries = attendeeSummaries,
                 )
             }
         }
@@ -531,6 +576,7 @@ fun CalendarScreen(
             tasks = tasks.filter { it.dueDate == sheetDate },
             calendarsById = calendarsById,
             fallbackColor = fallbackColor,
+            attendeeSummaries = attendeeSummaries,
             onDismiss = { daySheetDate = null },
             onEventClick = { event ->
                 daySheetDate = null
@@ -1239,12 +1285,13 @@ private fun MonthDayCell(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DayEventsSheet(
+internal fun DayEventsSheet(
     date: LocalDate,
     events: List<Event>,
     tasks: List<Task>,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
+    attendeeSummaries: Map<String, String>,
     onDismiss: () -> Unit,
     onEventClick: (Event) -> Unit,
     onEditEvent: (Event) -> Unit,
@@ -1301,7 +1348,7 @@ private fun DayEventsSheet(
                                 calendarsById[event.calendarId]?.color,
                                 fallbackColor,
                             ),
-                            calendarName = calendarsById[event.calendarId]?.name,
+                            attendeeSummary = attendeeSummaries[event.id],
                             onClick = { onEventClick(event) },
                             onEdit = if (event.canEdit) ({ onEditEvent(event) }) else null,
                         )
@@ -1373,6 +1420,7 @@ fun DayView(
     onEventClick: (Event) -> Unit,
     onEditEvent: ((Event) -> Unit)? = null,
     onTaskClick: (Task) -> Unit = {},
+    attendeeSummaries: Map<String, String> = emptyMap(),
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     val dayEvents = events.filter { it.occursOn(currentDate, zone) }
@@ -1402,7 +1450,7 @@ fun DayView(
                 EventCard(
                     event = event,
                     accentColor = color,
-                    calendarName = calendarsById[event.calendarId]?.name,
+                    attendeeSummary = attendeeSummaries[event.id],
                     onClick = { onEventClick(event) },
                     onEdit = if (event.canEdit) onEditEvent?.let { edit -> { edit(event) } } else null,
                 )
@@ -1447,7 +1495,7 @@ private fun CalendarTaskCard(task: Task, onClick: () -> Unit) {
 fun EventCard(
     event: Event,
     accentColor: Color,
-    calendarName: String?,
+    attendeeSummary: String?,
     onClick: () -> Unit = {},
     onEdit: (() -> Unit)? = null,
 ) {
@@ -1495,7 +1543,7 @@ fun EventCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                calendarName?.let {
+                attendeeSummary?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.labelSmall,
@@ -1530,6 +1578,19 @@ fun EventCard(
             }
         }
     }
+}
+
+internal fun formatDayEventAttendeeSummary(
+    attendees: List<EventAttendeeDto>,
+    optionalSuffix: String,
+): String? = attendees.mapNotNull { attendee ->
+    val name = attendee.display_name?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+    if (attendee.is_optional) "$name$optionalSuffix" else name
+}.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+
+private sealed interface EventAttendeeLoad {
+    data class Loaded(val attendees: List<EventAttendeeDto>) : EventAttendeeLoad
+    data object Failed : EventAttendeeLoad
 }
 
 internal fun eventTimeLabel(event: Event, zone: ZoneId, allDayLabel: String): String =

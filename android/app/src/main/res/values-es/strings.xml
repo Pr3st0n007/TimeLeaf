@@ -825,6 +825,7 @@
     <string name="event_editor_participant_remove_failed">No se pudo quitar al asistente: %1$s</string>
     <string name="event_editor_participant_optional_failed">No se pudo actualizar al asistente: %1$s</string>
     <string name="event_participant">Asistente</string>
+    <string name="calendar_attendee_optional_suffix"> (opcional)</string>
     <string name="event_optional">Opcional</string>
     <string name="event_required">Obligatorio</string>
     <string name="event_invite_search">Buscar personas para invitar</string>
