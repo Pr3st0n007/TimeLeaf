@@ -124,6 +124,7 @@ import com.timeleaf.ui.calendar.EventComposer
 import com.timeleaf.ui.calendar.CalendarViewMenu
 import com.timeleaf.ui.calendar.CreationDraftState
 import com.timeleaf.ui.calendar.CreationEntryType
+import com.timeleaf.ui.calendar.EventTaskCreationDialog
 import com.timeleaf.ui.calendar.CreationTypeSelector
 import com.timeleaf.ui.calendar.EventComposerRow
 import com.timeleaf.ui.calendar.EventComposerSchedule
@@ -569,6 +570,58 @@ class DesignRenderingTest {
         taskWithoutDueDate.switchToEvent(selectedDay, null)
         assertEquals(selectedDay, taskWithoutDueDate.eventDate)
         assertEquals(null, taskWithoutDueDate.taskDueDate)
+    }
+
+    @Test
+    fun eventTaskCreationSwitchKeepsDraftsInOneDialog() {
+        val deps = mockEventEditorDependencies()
+        every { deps.subtaskRepository() } returns mockk(relaxed = true)
+        content(dark = false, fontScale = 1f) {
+            EventTaskCreationDialog(
+                initialDate = LocalDate.of(2026, 11, 12),
+                initialType = CreationEntryType.EVENT,
+                onDismiss = {},
+                onEventSaved = {},
+                onTaskSave = { _, _, _, _, _, _, _, _, _, _ -> },
+            )
+        }
+
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onAllNodes(isDialog()).assertCountEquals(1)
+        compose.onNodeWithText("Title").performTextInput("Shared title")
+        compose.onNodeWithText("Description").performClick()
+        compose.onNodeWithText("Description").performTextInput("Shared description")
+        compose.onNodeWithText("Location").performClick()
+        compose.onNodeWithText("Location").performTextInput("Studio")
+
+        compose.onNodeWithText("Task").performClick()
+        compose.onAllNodes(isDialog()).assertCountEquals(1)
+        compose.onNodeWithText("Shared title").assertIsDisplayed()
+        compose.onNodeWithText("Shared description").assertIsDisplayed()
+        compose.onNodeWithText("Priority").performScrollTo().performClick()
+        compose.onNodeWithText("High").performClick()
+
+        val taskCloseLeft = compose.onNodeWithContentDescription("Close event editor")
+            .fetchSemanticsNode().boundsInRoot.left
+        val taskTitleLeft = compose.onNodeWithText("New task").fetchSemanticsNode().boundsInRoot.left
+        val taskSaveLeft = compose.onNodeWithText("Create").fetchSemanticsNode().boundsInRoot.left
+        assertTrue(taskCloseLeft < taskTitleLeft && taskTitleLeft < taskSaveLeft)
+        compose.onAllNodesWithText("Cancel").assertCountEquals(0)
+
+        compose.onNodeWithText("Event").performClick()
+        compose.onAllNodes(isDialog()).assertCountEquals(1)
+        compose.onNodeWithText("Shared title").assertIsDisplayed()
+        compose.onNodeWithText("Shared description").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Studio").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("Task").performClick()
+        compose.onAllNodes(isDialog()).assertCountEquals(1)
+        compose.onNodeWithText("High").assertIsDisplayed()
+        compose.onNodeWithText("Shared title").assertIsDisplayed()
+        compose.onNodeWithText("Shared description").assertIsDisplayed()
     }
 
     @Test

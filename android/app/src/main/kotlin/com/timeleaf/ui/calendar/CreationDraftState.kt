@@ -8,6 +8,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import java.time.LocalDate
 
 @Stable
@@ -82,6 +85,27 @@ class CreationDraftState internal constructor(
     }
 }
 
+@Composable
+internal fun EditorDialogHost(
+    visible: Boolean,
+    embeddedInDialog: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (visible) {
+        if (embeddedInDialog) {
+            content()
+        } else {
+            Dialog(
+                onDismissRequest = onDismissRequest,
+                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+            ) {
+                content()
+            }
+        }
+    }
+}
+
 internal typealias TaskCreationCallback = (
     String,
     String?,
@@ -109,26 +133,34 @@ internal fun EventTaskCreationDialog(
     var activeType by rememberSaveable(initialType) {
         mutableStateOf(initialType)
     }
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
 
-    EventEditorDialog(
-        initialDate = draft.eventDate ?: initialDate,
-        onDismiss = onDismiss,
-        onSaved = onEventSaved,
-        visible = activeType == CreationEntryType.EVENT,
-        sharedDraft = draft,
-        onSwitchToTask = { eventDate ->
-            draft.switchToTask(eventDate)
-            activeType = CreationEntryType.TASK
-        },
-    )
-    com.timeleaf.ui.tasks.TaskEditorDialog(
-        onDismiss = onDismiss,
-        onSave = onTaskSave,
-        visible = activeType == CreationEntryType.TASK,
-        sharedDraft = draft,
-        onSwitchToEvent = { dueDate ->
-            draft.switchToEvent(LocalDate.now(), dueDate)
-            activeType = CreationEntryType.EVENT
-        },
-    )
+    Dialog(
+        onDismissRequest = { unsavedChangesGuard.requestLeave(onDismiss) },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        EventEditorDialog(
+            initialDate = draft.eventDate ?: initialDate,
+            onDismiss = onDismiss,
+            onSaved = onEventSaved,
+            visible = activeType == CreationEntryType.EVENT,
+            embeddedInDialog = true,
+            sharedDraft = draft,
+            onSwitchToTask = { eventDate ->
+                draft.switchToTask(eventDate)
+                activeType = CreationEntryType.TASK
+            },
+        )
+        com.timeleaf.ui.tasks.TaskEditorDialog(
+            onDismiss = onDismiss,
+            onSave = onTaskSave,
+            visible = activeType == CreationEntryType.TASK,
+            embeddedInDialog = true,
+            sharedDraft = draft,
+            onSwitchToEvent = { dueDate ->
+                draft.switchToEvent(LocalDate.now(), dueDate)
+                activeType = CreationEntryType.EVENT
+            },
+        )
+    }
 }

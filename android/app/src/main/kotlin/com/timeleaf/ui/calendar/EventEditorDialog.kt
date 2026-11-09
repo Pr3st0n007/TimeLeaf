@@ -232,6 +232,7 @@ fun EventEditorDialog(
     initialStartTime: LocalTime? = null,
     initialEndTime: LocalTime? = null,
     visible: Boolean = true,
+    embeddedInDialog: Boolean = false,
     sharedDraft: CreationDraftState? = null,
     onSwitchToTask: ((LocalDate) -> Unit)? = null,
 ) {
@@ -772,10 +773,7 @@ fun EventEditorDialog(
         refreshEventWindow(restored.calendar_id, windowStart, windowEnd)
     }
 
-    if (visible) Dialog(
-        onDismissRequest = requestDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
+    EditorDialogHost(visible, embeddedInDialog, requestDismiss) {
         EventComposer(
             isEdit = isEdit,
             title = title,
