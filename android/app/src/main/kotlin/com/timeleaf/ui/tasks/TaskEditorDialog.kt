@@ -34,6 +34,7 @@ import com.timeleaf.R
 import com.timeleaf.ui.calendar.CreationDraftState
 import com.timeleaf.ui.calendar.CreationEntryType
 import com.timeleaf.ui.calendar.CreationTypeSelector
+import com.timeleaf.ui.calendar.EditorDialogHost
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.data.db.entity.SubtaskEntity
 import com.timeleaf.data.network.CalendarDto
@@ -74,6 +75,7 @@ fun TaskEditorDialog(
     onDelete: ((String) -> Unit)? = null,
     existingTask: Task? = null,
     visible: Boolean = true,
+    embeddedInDialog: Boolean = false,
     sharedDraft: CreationDraftState? = null,
     onSwitchToEvent: ((LocalDate?) -> Unit)? = null,
 ) {
@@ -82,7 +84,7 @@ fun TaskEditorDialog(
     val isEdit = existingTask != null
     val noCalendarsWarning = stringResource(R.string.tasks_no_calendars_warning)
     
-    val commentsViewModel: TaskCommentsViewModel = hiltViewModel()
+    val commentsViewModel: TaskCommentsViewModel? = if (isEdit) hiltViewModel() else null
     val subtaskRepository = context.uiDeps().subtaskRepository()
 
     var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
@@ -116,7 +118,7 @@ fun TaskEditorDialog(
     var newSubtaskTitle by remember { mutableStateOf("") }
     
     // STEP 22: Comments state
-    val commentsState = commentsViewModel.state.collectAsState()
+    val commentsState = commentsViewModel?.state?.collectAsState()
     var newCommentBody by remember { mutableStateOf("") }
     var editingCommentId by remember { mutableStateOf<String?>(null) }
     var editingCommentBody by remember { mutableStateOf("") }
@@ -262,7 +264,7 @@ fun TaskEditorDialog(
                 }
             }
             // Load comments
-            commentsViewModel.loadComments(existingTask.id)
+            commentsViewModel?.loadComments(existingTask.id)
         }
     }
 
@@ -276,23 +278,44 @@ fun TaskEditorDialog(
         ).show()
     }
 
-    if (visible) Dialog(
-        onDismissRequest = requestDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
+    EditorDialogHost(visible, embeddedInDialog, requestDismiss) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(if (isEdit) R.string.tasks_edit else R.string.tasks_new),
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    androidx.compose.material3.IconButton(onClick = requestDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.tasks_cancel))
+                if (isEdit) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.tasks_edit),
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        androidx.compose.material3.IconButton(onClick = requestDismiss) {
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.tasks_cancel))
+                        }
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.IconButton(onClick = requestDismiss, enabled = !saving) {
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.event_editor_close))
+                        }
+                        Text(
+                            stringResource(R.string.tasks_new),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        )
+                        TextButton(
+                            onClick = { save("this") },
+                            enabled = selectedCalendar != null && title.isNotBlank() && inviteesLoaded && !inviteesLoading &&
+                                (!repeatEnabled || (dueDate != null && recurrenceValue != null)) && !saving,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(if (saving) R.string.tasks_saving else R.string.tasks_create))
+                        }
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -663,17 +686,17 @@ fun TaskEditorDialog(
                                     style = MaterialTheme.typography.titleSmall
                                 )
 
-                                if (commentsState.value.isLoading) {
+                                if (commentsState?.value?.isLoading == true) {
                                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                 }
-                                commentsState.value.error?.let { error ->
+                                commentsState?.value?.error?.let { error ->
                                     Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                                    TextButton(onClick = { commentsViewModel.loadComments(existingTask.id) }) {
+                                    TextButton(onClick = { commentsViewModel?.loadComments(existingTask.id) }) {
                                         Text(stringResource(R.string.tasks_retry))
                                     }
                                 }
 
-                                commentsState.value.comments.forEach { comment ->
+                                commentsState?.value?.comments.orEmpty().forEach { comment ->
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -696,7 +719,7 @@ fun TaskEditorDialog(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
-                                            if (comment.created_by == commentsState.value.currentUserId) {
+                                            if (comment.created_by == commentsState?.value?.currentUserId) {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     IconButton(
                                                         onClick = {
@@ -709,7 +732,7 @@ fun TaskEditorDialog(
                                                     }
                                                     IconButton(
                                                         onClick = {
-                                                            commentsViewModel.deleteComment(existingTask.id, comment.id)
+                                                            commentsViewModel?.deleteComment(existingTask.id, comment.id)
                                                         },
                                                         modifier = Modifier.size(48.dp)
                                                     ) {
@@ -728,7 +751,7 @@ fun TaskEditorDialog(
                                             )
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Button(onClick = {
-                                                    commentsViewModel.editComment(existingTask.id, comment.id, editingCommentBody)
+                                                    commentsViewModel?.editComment(existingTask.id, comment.id, editingCommentBody)
                                                     editingCommentId = null
                                                     editingCommentBody = ""
                                                 }, enabled = editingCommentBody.isNotBlank(), modifier = Modifier.weight(1f)) {
@@ -755,9 +778,9 @@ fun TaskEditorDialog(
                                     minLines = 2,
                                 )
                                 Button(
-                                    enabled = newCommentBody.isNotBlank() && !commentsState.value.isLoading,
+                                    enabled = newCommentBody.isNotBlank() && commentsState?.value?.isLoading != true,
                                     onClick = {
-                                        commentsViewModel.postComment(existingTask.id, newCommentBody) {
+                                        commentsViewModel?.postComment(existingTask.id, newCommentBody) {
                                             newCommentBody = ""
                                         }
                                     },
@@ -773,31 +796,32 @@ fun TaskEditorDialog(
                 }
 
             }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (isEdit && onDelete != null) {
-                        TextButton(
-                            onClick = { if (recurring) { deleteScopePrompt = true; showScopeDialog = true } else confirmDelete = true },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        ) { Text(stringResource(R.string.tasks_delete_action)) }
+                if (isEdit) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (onDelete != null) {
+                            TextButton(
+                                onClick = { if (recurring) { deleteScopePrompt = true; showScopeDialog = true } else confirmDelete = true },
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            ) { Text(stringResource(R.string.tasks_delete_action)) }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = requestDismiss) { Text(stringResource(R.string.tasks_cancel)) }
+                        Button(
+                            enabled = selectedCalendar != null && title.isNotBlank() && !inviteesLoading &&
+                                (!repeatEnabled || (dueDate != null && recurrenceValue != null)),
+                            onClick = {
+                                if (recurring && status != TaskStatus.DONE) {
+                                    deleteScopePrompt = false
+                                    showScopeDialog = true
+                                } else save("this")
+                            },
+                        ) { Text(stringResource(R.string.tasks_save)) }
                     }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = requestDismiss) { Text(stringResource(R.string.tasks_cancel)) }
-                    Button(
-                        enabled = selectedCalendar != null && title.isNotBlank() &&
-                            (existingTask != null || inviteesLoaded) && !inviteesLoading &&
-                            (!repeatEnabled || (dueDate != null && recurrenceValue != null)),
-                        onClick = {
-                            if (recurring && status != TaskStatus.DONE) {
-                                deleteScopePrompt = false
-                                showScopeDialog = true
-                            } else save("this")
-                        },
-                    ) { Text(stringResource(if (isEdit) R.string.tasks_save else R.string.tasks_create)) }
                 }
             }
         }
