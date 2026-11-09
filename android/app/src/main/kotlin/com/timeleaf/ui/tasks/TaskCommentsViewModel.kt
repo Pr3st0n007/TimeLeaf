@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.TaskCommentDto
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.ui.util.userFacingErrorMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +52,7 @@ class TaskCommentsViewModel @Inject constructor(
             }.onFailure { e ->
                 Log.e(TAG, "loadComments failed", e)
                 _state.value = _state.value.copy(
-                    error = e.message ?: "Failed to load comments",
+                    error = context.userFacingErrorMessage(e),
                     isLoading = false,
                 )
             }
@@ -74,7 +75,7 @@ class TaskCommentsViewModel @Inject constructor(
                 }
             }.onFailure { e ->
                 Log.e(TAG, "postComment failed", e)
-                _state.value = _state.value.copy(error = e.message ?: "Failed to post comment")
+                _state.value = _state.value.copy(error = context.userFacingErrorMessage(e))
             }
         }
     }
@@ -96,7 +97,7 @@ class TaskCommentsViewModel @Inject constructor(
                 }
             }.onFailure { e ->
                 Log.e(TAG, "editComment failed", e)
-                _state.value = _state.value.copy(error = e.message ?: "Failed to edit comment")
+                _state.value = _state.value.copy(error = context.userFacingErrorMessage(e))
             }
         }
     }
@@ -113,7 +114,7 @@ class TaskCommentsViewModel @Inject constructor(
                 )
             }.onFailure { e ->
                 Log.e(TAG, "deleteComment failed", e)
-                _state.value = _state.value.copy(error = e.message ?: "Failed to delete comment")
+                _state.value = _state.value.copy(error = context.userFacingErrorMessage(e))
             }
         }
     }

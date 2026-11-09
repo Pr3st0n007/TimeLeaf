@@ -31,6 +31,7 @@ import com.timeleaf.data.network.LoginRequest
 import com.timeleaf.data.network.createApiClient
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.util.apiErrorMessageResource
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
@@ -271,9 +272,8 @@ fun LoginScreen(navController: NavController) {
                                 }
                             } else {
                                 Log.e("LoginScreen", "Login error: ${response.error}")
-                                error = response.error?.let { 
-                                    "${it.message}${it.details?.let { d -> "\nDetails: $d" } ?: ""}"
-                                } ?: loginFailedMessage
+                                error = response.error?.let { context.getString(apiErrorMessageResource(it.code)) }
+                                    ?: loginFailedMessage
                             }
                         } catch (httpError: HttpException) {
                             Log.e("LoginScreen", "HttpException: ${httpError.code()} - ${httpError.message()}")

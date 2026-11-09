@@ -1,5 +1,6 @@
 package com.timeleaf.ui.keep
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.timeleaf.data.db.dao.CalendarDao
@@ -9,7 +10,9 @@ import com.timeleaf.domain.model.Memo
 import com.timeleaf.domain.model.MemoComment
 import com.timeleaf.domain.model.MemoReaction
 import com.timeleaf.data.repository.MemoInteractionsRepository
+import com.timeleaf.ui.util.userFacingErrorMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -42,6 +45,7 @@ data class MemoDiscussionState(
 
 @HiltViewModel
 class KeepViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val memosRepository: MemosRepository,
     private val interactionsRepository: MemoInteractionsRepository,
     calendarDao: CalendarDao,
@@ -91,7 +95,7 @@ class KeepViewModel @Inject constructor(
             }.onFailure { e ->
                 _ui.value = _ui.value.copy(
                     isLoading = false,
-                    error = e.message ?: "Failed to load memos",
+                    error = context.userFacingErrorMessage(e),
                 )
             }
         }
@@ -114,7 +118,7 @@ class KeepViewModel @Inject constructor(
             }.onFailure { e ->
                 _ui.value = _ui.value.copy(
                     isSending = false,
-                    error = e.message ?: "Failed to add memo",
+                    error = context.userFacingErrorMessage(e),
                 )
             }
         }
@@ -134,7 +138,7 @@ class KeepViewModel @Inject constructor(
                 )
                 onComplete(true)
             }.onFailure { e ->
-                _ui.value = _ui.value.copy(isUpdating = false, error = e.message ?: "Failed to update memo")
+                _ui.value = _ui.value.copy(isUpdating = false, error = context.userFacingErrorMessage(e))
                 onComplete(false)
             }
         }
@@ -147,7 +151,7 @@ class KeepViewModel @Inject constructor(
             }.onSuccess {
                 _ui.value = _ui.value.copy(memos = _ui.value.memos.filterNot { it.id == id })
             }.onFailure { e ->
-                _ui.value = _ui.value.copy(error = e.message ?: "Failed to delete memo")
+                _ui.value = _ui.value.copy(error = context.userFacingErrorMessage(e))
             }
         }
     }
@@ -181,7 +185,7 @@ class KeepViewModel @Inject constructor(
                 if (_discussion.value.memoId == memoId) {
                     _discussion.value = _discussion.value.copy(
                         isLoading = false,
-                        error = error.message ?: "Failed to load discussion",
+                        error = context.userFacingErrorMessage(error),
                     )
                 }
             }
@@ -213,7 +217,7 @@ class KeepViewModel @Inject constructor(
                 if (_discussion.value.memoId == memoId) {
                     _discussion.value = _discussion.value.copy(
                         isSending = false,
-                        error = error.message ?: "Failed to add comment",
+                        error = context.userFacingErrorMessage(error),
                     )
                 }
             }
@@ -243,7 +247,7 @@ class KeepViewModel @Inject constructor(
                 if (_discussion.value.memoId == memoId) {
                     _discussion.value = _discussion.value.copy(
                         reactionsInProgress = _discussion.value.reactionsInProgress - emoji,
-                        error = error.message ?: "Failed to update reaction",
+                        error = context.userFacingErrorMessage(error),
                     )
                 }
             }

@@ -48,6 +48,7 @@ import androidx.navigation.NavController
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.EventDeleteResult
 import com.timeleaf.domain.model.Event
@@ -58,6 +59,8 @@ import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.eventDetailRoute
 import com.timeleaf.ui.event.EVENT_DELETE_MESSAGE_KEY
 import com.timeleaf.ui.tasks.TaskEditorDialog
+import com.timeleaf.ui.util.apiErrorMessageResource
+import com.timeleaf.ui.util.userFacingErrorMessage
 import com.timeleaf.R
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.CancellationException
@@ -173,7 +176,7 @@ fun CalendarScreen(
     LaunchedEffect(refreshTick) {
         try {
             val peopleResponse = deps.api().getPeople()
-            check(peopleResponse.error == null) { peopleResponse.error?.message.orEmpty() }
+            peopleResponse.error?.let { throw ApiFailureException(it.code) }
             people = peopleResponse.data.orEmpty()
             val availablePeople = people.mapTo(mutableSetOf()) { it.id }
             val availableSelection = selectedPeople.intersect(availablePeople)
@@ -185,7 +188,7 @@ fun CalendarScreen(
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
-            peopleError = failure.message ?: "Could not load people"
+            peopleError = context.userFacingErrorMessage(failure)
         }
     }
     LaunchedEffect(window, refreshTick, selectedPeople, allEvents) {
@@ -200,7 +203,7 @@ fun CalendarScreen(
             throw failure
         } catch (failure: Exception) {
             personEvents = emptyList()
-            peopleError = failure.message ?: "Could not load people"
+            peopleError = context.userFacingErrorMessage(failure)
         }
     }
     val selectedPersonIds = selectedPeople.takeIf { it.isNotEmpty() }
@@ -320,7 +323,7 @@ fun CalendarScreen(
                 },
                 containerColor = MaterialTheme.colorScheme.primary
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Create event")
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.calendar_create_event))
             }
         }
     ) { paddingValues ->
@@ -1017,13 +1020,13 @@ internal fun CalendarTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onToday, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.Today, contentDescription = "Today")
+                Icon(Icons.Default.Today, contentDescription = stringResource(R.string.calendar_today))
             }
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .clickable(onClickLabel = "Choose month and year", role = Role.Button, onClick = onChooseMonthYear)
+                    .clickable(onClickLabel = stringResource(R.string.calendar_choose_month_year), role = Role.Button, onClick = onChooseMonthYear)
                     .semantics { contentDescription = fullDate },
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -1038,7 +1041,7 @@ internal fun CalendarTopBar(
                 val subtitleCandidates = when (viewMode) {
                     ViewMode.MONTH -> listOf(selectedDate.format(DateTimeFormatter.ofPattern("yyyy", locale)))
                     ViewMode.WEEK -> listOf(
-                        "Week ${selectedDate.format(DateTimeFormatter.ofPattern("w · yyyy", locale))}",
+                        stringResource(R.string.calendar_week_subtitle, selectedDate.format(DateTimeFormatter.ofPattern("w · yyyy", locale))),
                         selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
                         selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(locale)),
                     )
@@ -1056,14 +1059,14 @@ internal fun CalendarTopBar(
                 }
             }
             IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.ChevronLeft, contentDescription = "Previous")
+                Icon(Icons.Default.ChevronLeft, contentDescription = stringResource(R.string.calendar_previous))
             }
             IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.ChevronRight, contentDescription = "Next")
+                Icon(Icons.Default.ChevronRight, contentDescription = stringResource(R.string.calendar_next))
             }
             CalendarViewMenu(viewMode = viewMode, onViewModeChange = onViewModeChange)
             IconButton(onClick = onSearch, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.Search, contentDescription = "Search events")
+                Icon(Icons.Default.Search, contentDescription = stringResource(R.string.calendar_search_events))
             }
         }
     }
@@ -1072,14 +1075,18 @@ internal fun CalendarTopBar(
 @Composable
 internal fun CalendarViewMenu(viewMode: ViewMode, onViewModeChange: (ViewMode) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = stringResource(R.string.calendar_view_selected)
     Box {
         IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.CalendarViewMonth, contentDescription = "Calendar view: ${viewMode.name.lowercase()}")
+            Icon(
+                Icons.Default.CalendarViewMonth,
+                contentDescription = stringResource(R.string.calendar_view_menu_description, stringResource(viewMode.labelRes())),
+            )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             ViewMode.entries.forEach { mode ->
                 DropdownMenuItem(
-                    text = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                    text = { Text(stringResource(mode.labelRes())) },
                     leadingIcon = {
                         Icon(
                             when (mode) {
@@ -1091,7 +1098,7 @@ internal fun CalendarViewMenu(viewMode: ViewMode, onViewModeChange: (ViewMode) -
                         )
                     },
                     trailingIcon = {
-                        if (mode == viewMode) Icon(Icons.Default.Check, contentDescription = "Selected")
+                        if (mode == viewMode) Icon(Icons.Default.Check, contentDescription = selectedLabel)
                     },
                     modifier = Modifier.semantics { this.selected = mode == viewMode },
                     onClick = {
@@ -1251,10 +1258,10 @@ private fun DayEventsSheet(
                     )
                 }
                 FilledIconButton(onClick = onAddEvent) {
-                    Icon(Icons.Default.Add, contentDescription = "Add event on this day")
+                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.calendar_add_event_on_day))
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Close day agenda")
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.calendar_close_day_agenda))
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -1411,7 +1418,7 @@ private fun CalendarTaskCard(task: Task, onClick: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(task.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("Task due today", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.calendar_task_due_today), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -1496,7 +1503,7 @@ fun EventCard(
                 IconButton(onClick = onEdit) {
                     Icon(
                         Icons.Default.Edit,
-                        contentDescription = "Edit event",
+                        contentDescription = stringResource(R.string.calendar_edit_event),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -1511,6 +1518,12 @@ internal fun eventTimeLabel(event: Event, zone: ZoneId, allDayLabel: String): St
 
 enum class ViewMode {
     MONTH, WEEK, DAY
+}
+
+private fun ViewMode.labelRes(): Int = when (this) {
+    ViewMode.MONTH -> R.string.calendar_view_month
+    ViewMode.WEEK -> R.string.calendar_view_week
+    ViewMode.DAY -> R.string.calendar_view_day
 }
 
 /**
@@ -1552,13 +1565,13 @@ private fun EventSearchDialog(
                 deps.api().searchEvents(query = trimmed, limit = 30)
             }
             if (response.error != null) {
-                searchError = response.error.message
+                searchError = context.getString(apiErrorMessageResource(response.error.code))
                 results = emptyList()
             } else {
                 results = response.data.orEmpty()
             }
         } catch (e: Exception) {
-            searchError = e.message ?: "Search failed"
+            searchError = context.userFacingErrorMessage(e)
             results = emptyList()
         } finally {
             searching = false
@@ -1581,18 +1594,18 @@ private fun EventSearchDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close search")
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.calendar_close_search))
                     }
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Search events…") },
+                        placeholder = { Text(stringResource(R.string.calendar_search_placeholder)) },
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
                                 IconButton(onClick = { query = "" }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                                    Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.calendar_clear_search))
                                 }
                             }
                         },

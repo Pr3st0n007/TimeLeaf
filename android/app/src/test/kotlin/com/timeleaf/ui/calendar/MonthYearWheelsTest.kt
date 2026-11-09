@@ -21,6 +21,8 @@ class MonthYearWheelsTest {
             initialDate = LocalDate.of(2026, 1, 31),
             currentYear = 2026,
             locale = Locale.US,
+            monthContentDescription = "Month",
+            yearContentDescription = "Year",
             onChange = { _, _ -> },
         )
         assertTrue(picker.monthPicker.wrapSelectorWheel)

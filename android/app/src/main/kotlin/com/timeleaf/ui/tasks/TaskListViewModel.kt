@@ -2,6 +2,7 @@ package com.timeleaf.ui.tasks
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.timeleaf.R
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.TaskRepository
@@ -11,6 +12,7 @@ import com.timeleaf.data.sync.TaskConflictEvent
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
+import com.timeleaf.ui.util.userFacingErrorResource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -83,7 +85,7 @@ data class TaskListUiState(
     val calendars: List<TaskCalendarOption> = emptyList(),
     val query: String = "",
     val isLoading: Boolean = true,
-    val error: String? = null,
+    val error: Int? = null,
 ) {
     val hasActiveFilters: Boolean
         get() = filter != setOf(TaskStatus.OPEN) || dueDateFilter != TaskDueDateFilter.ALL ||
@@ -115,7 +117,7 @@ class TaskListViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val rawQuery = MutableStateFlow("")
     private val isLoading = MutableStateFlow(true)
-    private val error = MutableStateFlow<String?>(null)
+    private val error = MutableStateFlow<Int?>(null)
 
     private val _pendingConflict = MutableStateFlow<TaskConflictEvent?>(null)
     val pendingConflict: StateFlow<TaskConflictEvent?> = _pendingConflict
@@ -138,7 +140,7 @@ class TaskListViewModel @Inject constructor(
                         .onEach { isLoading.value = false }
                 )
             }.catch { e ->
-                error.value = e.message ?: "Failed to load tasks"
+                error.value = userFacingErrorResource(e)
                 isLoading.value = false
                 emit(emptyList())
             }
@@ -148,7 +150,7 @@ class TaskListViewModel @Inject constructor(
     private val dueDateFilterAndLoading = combine(dueDateFilter, customRange, isLoading, ::Triple)
     private val scopeFilters = combine(priorityFilter, calendarFilter, calendars, ::Triple)
     private val visibleError = combine(error, conflictEventBus.taskAssignmentErrors) { failure, assignments ->
-        failure ?: assignments.values.firstOrNull()
+        failure ?: if (assignments.isNotEmpty()) R.string.common_error_generic else null
     }
 
     val uiState: StateFlow<TaskListUiState> = combine(
@@ -200,7 +202,7 @@ class TaskListViewModel @Inject constructor(
             runCatching {
                 withContext(Dispatchers.IO) { syncRepository.pullTasks(updatedAfter = null) }
             }.onFailure { e ->
-                error.value = e.message ?: "Failed to load tasks"
+                error.value = userFacingErrorResource(e)
             }
             isLoading.value = false
         }
@@ -283,7 +285,7 @@ class TaskListViewModel @Inject constructor(
                     syncRepository.pullTasks()
                 }
             }.onFailure { e ->
-                error.value = e.message ?: "Failed to update task"
+                error.value = userFacingErrorResource(e)
             }
         }
     }
@@ -317,7 +319,7 @@ class TaskListViewModel @Inject constructor(
                     )
                 }
             }.onFailure { e ->
-                error.value = e.message ?: "Failed to create task"
+                error.value = userFacingErrorResource(e)
             }
         }
     }
@@ -356,7 +358,7 @@ class TaskListViewModel @Inject constructor(
                     syncRepository.pullTasks()
                 }
             }.onFailure { e ->
-                error.value = e.message ?: "Failed to update task"
+                error.value = userFacingErrorResource(e)
             }
         }
     }
@@ -366,7 +368,7 @@ class TaskListViewModel @Inject constructor(
             runCatching {
                 withContext(Dispatchers.IO) { taskRepository.deleteTask(id, scope, occurrenceDueDate) }
             }.onFailure { e ->
-                error.value = e.message ?: "Failed to delete task"
+                error.value = userFacingErrorResource(e)
             }
         }
     }

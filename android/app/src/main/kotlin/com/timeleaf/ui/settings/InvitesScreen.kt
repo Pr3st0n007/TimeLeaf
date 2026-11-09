@@ -21,6 +21,7 @@ import com.timeleaf.data.network.PendingInviteDto
 import com.timeleaf.data.repository.InviteRespondResult
 import com.timeleaf.data.repository.InvitesListResult
 import com.timeleaf.data.repository.InvitesRepository
+import com.timeleaf.ui.util.apiErrorMessageResource
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -54,7 +55,7 @@ fun InvitesScreen(onDone: () -> Unit) {
                 invites = r.invites
                 error = null
             }
-            is InvitesListResult.Failure -> error = r.message
+            is InvitesListResult.Failure -> error = ctx.getString(apiErrorMessageResource(r.code))
         }
         loading = false
     }
@@ -87,7 +88,7 @@ fun InvitesScreen(onDone: () -> Unit) {
                         onAccept = {
                             scope.launch {
                                 val r = repository.respond(invite.calendar_id, invite.id, accept = true)
-                                if (r is InviteRespondResult.Failure) error = r.message
+                                if (r is InviteRespondResult.Failure) error = ctx.getString(apiErrorMessageResource(r.code))
                                 reload()
                                 if (invites.isEmpty()) onDone()
                             }
@@ -95,7 +96,7 @@ fun InvitesScreen(onDone: () -> Unit) {
                         onDecline = {
                             scope.launch {
                                 val r = repository.respond(invite.calendar_id, invite.id, accept = false)
-                                if (r is InviteRespondResult.Failure) error = r.message
+                                if (r is InviteRespondResult.Failure) error = ctx.getString(apiErrorMessageResource(r.code))
                                 reload()
                                 if (invites.isEmpty()) onDone()
                             }

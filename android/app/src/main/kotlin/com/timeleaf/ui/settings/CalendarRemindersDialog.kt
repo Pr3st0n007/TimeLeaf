@@ -16,9 +16,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.timeleaf.R
 import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.ReminderSubscriptionDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.ui.util.userFacingErrorResource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +33,7 @@ data class ReminderSettingsState(
     val loading: Boolean = true,
     val loaded: Boolean = false,
     val saving: Boolean = false,
-    val error: Boolean = false,
+    val error: Int? = null,
     val defaultEnabled: Boolean = false,
     val personalEnabled: Boolean = false,
     val mode: String = "inherit",
@@ -45,7 +47,7 @@ class ReminderSettingsViewModel @Inject constructor(private val api: TimeLeafApi
     private val mutableState = MutableStateFlow(ReminderSettingsState())
     val state = mutableState.asStateFlow()
 
-    fun change(value: ReminderSettingsState) { mutableState.value = value.copy(error = false) }
+    fun change(value: ReminderSettingsState) { mutableState.value = value.copy(error = null) }
 
     fun load(calendarId: String?, eventId: String?) {
         viewModelScope.launch {
@@ -63,7 +65,9 @@ class ReminderSettingsViewModel @Inject constructor(private val api: TimeLeafApi
                         days = (settings.defaults.days_before ?: 1).toString(), time = settings.defaults.time_of_day,
                         repeatMinutes = settings.defaults.repeat_minutes)
                 }
-            } catch (_: Exception) { mutableState.update { it.copy(loading = false, error = true) } }
+            } catch (failure: Exception) {
+                mutableState.update { it.copy(loading = false, error = userFacingErrorResource(failure)) }
+            }
         }
     }
 
@@ -71,7 +75,7 @@ class ReminderSettingsViewModel @Inject constructor(private val api: TimeLeafApi
         val value = mutableState.value
         if (value.saving || !value.loaded) return
         viewModelScope.launch {
-            mutableState.update { it.copy(saving = true, error = false) }
+            mutableState.update { it.copy(saving = true, error = null) }
             try {
                 val body = mapOf<String, Any?>("days_before" to value.days.toInt(), "time_of_day" to value.time,
                     "repeat_minutes" to value.repeatMinutes)
@@ -84,13 +88,15 @@ class ReminderSettingsViewModel @Inject constructor(private val api: TimeLeafApi
                     requireData(api.subscribeCalendarReminders(calendarId, ReminderSubscriptionDto(value.personalEnabled, timezone)))
                 }
                 onDone()
-            } catch (_: Exception) { mutableState.update { it.copy(error = true) } }
+            } catch (failure: Exception) {
+                mutableState.update { it.copy(error = userFacingErrorResource(failure)) }
+            }
             finally { mutableState.update { it.copy(saving = false) } }
         }
     }
 
     private fun <T> requireData(response: ApiResponse<T>): T {
-        check(response.error == null) { response.error?.message ?: "Request failed" }
+        response.error?.let { throw ApiFailureException(it.code) }
         return checkNotNull(response.data)
     }
 }
@@ -102,10 +108,10 @@ fun CalendarRemindersDialog(calendarId: String? = null, eventId: String? = null,
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     var baseline by remember(calendarId, eventId) { mutableStateOf<ReminderSettingsState?>(null) }
     LaunchedEffect(state.loaded, calendarId, eventId) {
-        if (state.loaded && baseline == null) baseline = state.copy(saving = false, error = false)
+        if (state.loaded && baseline == null) baseline = state.copy(saving = false, error = null)
     }
     LaunchedEffect(calendarId, eventId) { viewModel.load(calendarId, eventId) }
-    val isDirty = baseline != null && state.copy(loading = false, saving = false, error = false) != baseline
+    val isDirty = baseline != null && state.copy(loading = false, saving = false, error = null) != baseline
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
         unsavedChangesGuard.register(isDirty = isDirty, saving = state.saving, discard = {
@@ -153,7 +159,7 @@ fun CalendarRemindersDialog(calendarId: String? = null, eventId: String? = null,
                         Text(stringResource(R.string.reminder_personal_enabled), Modifier.weight(1f))
                         Switch(checked = state.personalEnabled, onCheckedChange = { viewModel.change(state.copy(personalEnabled = it)) }, enabled = !state.saving)
                     }
-                    if (state.error) Text(stringResource(R.string.reminder_error), color = MaterialTheme.colorScheme.error)
+                    state.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
                 }
             }
         },

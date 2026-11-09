@@ -37,12 +37,14 @@ import com.timeleaf.ui.calendar.CreationTypeSelector
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.data.db.entity.SubtaskEntity
 import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.SubtaskRepository
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.util.userFacingErrorMessage
 import com.timeleaf.util.RecurrenceRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -198,7 +200,7 @@ fun TaskEditorDialog(
                     loadError = noCalendarsWarning
                 }
             } catch (e: Exception) {
-                loadError = "Failed to load calendars: ${e.message ?: "unknown error"}"
+                loadError = context.userFacingErrorMessage(e)
             }
         }
     }
@@ -223,7 +225,7 @@ fun TaskEditorDialog(
                     val response = withContext(Dispatchers.IO) {
                         context.uiDeps().api().getEventInvitees(calendarId)
                     }
-                    check(response.error == null) { response.error?.message.orEmpty() }
+                    response.error?.let { throw ApiFailureException(it.code) }
                     val invitees = response.data.orEmpty()
                     people = invitees
                     val eligibleIds = invitees.mapTo(mutableSetOf()) { it.id }
@@ -240,7 +242,7 @@ fun TaskEditorDialog(
                     inviteesLoaded = true
                 }.onFailure { failure ->
                     if (failure is kotlinx.coroutines.CancellationException) throw failure
-                    inviteesError = failure.message ?: "Unable to load calendar members"
+                    inviteesError = context.userFacingErrorMessage(failure)
                     people = emptyList()
                 }
         } ?: run {
@@ -353,7 +355,7 @@ fun TaskEditorDialog(
 
                 item {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    Text("Organization", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.tasks_section_organization), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 }
 
                 item {
@@ -451,7 +453,7 @@ fun TaskEditorDialog(
 
                 item {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    Text("Schedule", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.tasks_section_schedule), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 }
 
                 item {
@@ -485,11 +487,11 @@ fun TaskEditorDialog(
                                 assignmentTouched = true
                                 selectedAssigneeIds = people.map { it.id }
                             }) {
-                                Text(if (selectedCalendar?.group_id != null) "Add all current group members" else "Add all calendar members")
+                                Text(stringResource(if (selectedCalendar?.group_id != null) R.string.tasks_add_all_group_members else R.string.tasks_add_all_calendar_members))
                             }
                             assignmentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                             inviteesError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                            if (inviteesLoading) Text("Loading people...", style = MaterialTheme.typography.bodySmall)
+                            if (inviteesLoading) Text(stringResource(R.string.tasks_loading_people), style = MaterialTheme.typography.bodySmall)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -544,7 +546,7 @@ fun TaskEditorDialog(
                             Text(stringResource(R.string.tasks_field_repeat), style = MaterialTheme.typography.labelMedium)
                             Switch(
                                 checked = repeatEnabled,
-                                modifier = Modifier.semantics { contentDescription = "Repeat task" },
+                                modifier = Modifier.semantics { contentDescription = context.getString(R.string.tasks_repeat_description) },
                                 onCheckedChange = {
                                     repeatEnabled = it
                                     if (it && dueDate == null) dueDate = LocalDate.now()
@@ -606,7 +608,7 @@ fun TaskEditorDialog(
                                             },
                                             modifier = Modifier.size(48.dp)
                                         ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete subtask: ${subtask.title}", modifier = Modifier.size(20.dp))
+                                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.task_editor_delete_subtask, subtask.title), modifier = Modifier.size(20.dp))
                                         }
                                     }
                                 }
@@ -667,7 +669,7 @@ fun TaskEditorDialog(
                                 commentsState.value.error?.let { error ->
                                     Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                                     TextButton(onClick = { commentsViewModel.loadComments(existingTask.id) }) {
-                                        Text("Retry")
+                                        Text(stringResource(R.string.tasks_retry))
                                     }
                                 }
 
@@ -703,7 +705,7 @@ fun TaskEditorDialog(
                                                         },
                                                         modifier = Modifier.size(48.dp)
                                                     ) {
-                                                        Icon(Icons.Default.Edit, contentDescription = "Edit comment", modifier = Modifier.size(20.dp))
+                                                        Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.tasks_edit_comment), modifier = Modifier.size(20.dp))
                                                     }
                                                     IconButton(
                                                         onClick = {
@@ -711,7 +713,7 @@ fun TaskEditorDialog(
                                                         },
                                                         modifier = Modifier.size(48.dp)
                                                     ) {
-                                                        Icon(Icons.Default.Delete, contentDescription = "Delete comment", modifier = Modifier.size(20.dp))
+                                                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.tasks_delete_comment), modifier = Modifier.size(20.dp))
                                                     }
                                                 }
                                             }
@@ -828,13 +830,13 @@ fun TaskEditorDialog(
     if (showScopeDialog) {
         AlertDialog(
             onDismissRequest = { showScopeDialog = false },
-            title = { Text(if (deleteScopePrompt) "Delete recurring task" else "Edit recurring task") },
+            title = { Text(stringResource(if (deleteScopePrompt) R.string.tasks_delete_recurring_title else R.string.tasks_edit_recurring_title)) },
             text = {
                 Column {
                     listOf(
-                        "this" to "Just this task",
-                        "this_and_future" to "This and future tasks",
-                        "all" to "All tasks in the series",
+                        "this" to stringResource(R.string.tasks_scope_this),
+                        "this_and_future" to stringResource(R.string.tasks_scope_this_and_future),
+                        "all" to stringResource(R.string.tasks_scope_all),
                     ).forEach { (editScope, label) ->
                         TextButton(onClick = {
                             showScopeDialog = false
@@ -921,6 +923,7 @@ internal fun TaskRecurrenceFields(
     }
     val summary = recurrenceRule?.let {
         summarizeTaskRecurrence(
+            resources = context.resources,
             frequency = frequency,
             interval = interval ?: 1,
             weekdays = weekdays.toList(),
@@ -938,7 +941,7 @@ internal fun TaskRecurrenceFields(
 
     if (isUnsupportedRule) {
         Text(
-            "This recurrence format can’t be edited here. Turn repetition off to remove it.",
+            stringResource(R.string.tasks_recurrence_unsupported),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -948,10 +951,10 @@ internal fun TaskRecurrenceFields(
             onExpandedChange = { frequencyMenuOpen = !frequencyMenuOpen },
         ) {
             OutlinedTextField(
-                value = frequency.label,
+                value = stringResource(frequency.labelRes),
                 onValueChange = {},
                 readOnly = true,
-                label = { Text("Recurrence") },
+                label = { Text(stringResource(R.string.tasks_field_repeat)) },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = frequencyMenuOpen) },
                 modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
             )
@@ -961,7 +964,7 @@ internal fun TaskRecurrenceFields(
             ) {
                 TaskRecurrenceFrequency.entries.forEach { option ->
                     DropdownMenuItem(
-                        text = { Text(option.label) },
+                        text = { Text(stringResource(option.labelRes)) },
                         onClick = {
                             frequency = option
                             hasEditedRecurrence = true
@@ -980,7 +983,7 @@ internal fun TaskRecurrenceFields(
                     hasEditedRecurrence = true
                 }
             },
-            label = { Text("Repeat every N ${frequency.unit}") },
+            label = { Text(stringResource(R.string.tasks_recurrence_interval_label, stringResource(frequency.unitRes))) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
             isError = interval == null,
@@ -988,7 +991,7 @@ internal fun TaskRecurrenceFields(
         )
 
         if (frequency == TaskRecurrenceFrequency.WEEKLY) {
-            Text("Repeat on", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.event_editor_repeat_on), style = MaterialTheme.typography.labelMedium)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1019,6 +1022,7 @@ internal fun TaskRecurrenceFields(
         if (frequency == TaskRecurrenceFrequency.MONTHLY || frequency == TaskRecurrenceFrequency.YEARLY) {
             Text(
                 text = summarizeTaskRecurrence(
+                    resources = context.resources,
                     frequency = frequency,
                     interval = interval ?: 1,
                     weekdays = weekdays.toList(),
@@ -1032,7 +1036,7 @@ internal fun TaskRecurrenceFields(
             )
         }
 
-        Text("Ends", style = MaterialTheme.typography.labelMedium)
+        Text(stringResource(R.string.event_editor_ends), style = MaterialTheme.typography.labelMedium)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1044,7 +1048,7 @@ internal fun TaskRecurrenceFields(
                         endKind = option
                         hasEditedRecurrence = true
                     },
-                    label = { Text(option.label) },
+                    label = { Text(stringResource(option.labelRes)) },
                 )
             }
         }
@@ -1073,7 +1077,7 @@ internal fun TaskRecurrenceFields(
                 ) {
                     Text(
                         untilDate?.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy"))
-                            ?: "Select end date",
+                            ?: stringResource(R.string.tasks_recurrence_select_end_date),
                     )
                 }
             }
@@ -1086,7 +1090,7 @@ internal fun TaskRecurrenceFields(
                             hasEditedRecurrence = true
                         }
                     },
-                    label = { Text("Occurrences") },
+                    label = { Text(stringResource(R.string.event_editor_occurrences)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     isError = count == null,
@@ -1105,11 +1109,11 @@ internal fun TaskRecurrenceFields(
     }
 }
 
-private enum class TaskRecurrenceFrequency(val label: String, val unit: String) {
-    DAILY("Daily", "day(s)"),
-    WEEKLY("Weekly", "week(s)"),
-    MONTHLY("Monthly", "month(s)"),
-    YEARLY("Yearly", "year(s)");
+private enum class TaskRecurrenceFrequency(val labelRes: Int, val unitRes: Int) {
+    DAILY(R.string.event_recurrence_daily, R.string.tasks_recurrence_days),
+    WEEKLY(R.string.event_recurrence_weekly, R.string.tasks_recurrence_weeks),
+    MONTHLY(R.string.event_recurrence_monthly, R.string.tasks_recurrence_months),
+    YEARLY(R.string.event_recurrence_yearly, R.string.tasks_recurrence_years);
 
     companion object {
         fun from(frequency: RecurrenceRule.Frequency?): TaskRecurrenceFrequency = when (frequency) {
@@ -1122,10 +1126,10 @@ private enum class TaskRecurrenceFrequency(val label: String, val unit: String) 
     }
 }
 
-private enum class TaskRecurrenceEnd(val label: String) {
-    NEVER("Never"),
-    ON("On"),
-    AFTER("After"),
+private enum class TaskRecurrenceEnd(val labelRes: Int) {
+    NEVER(R.string.event_editor_ends_never),
+    ON(R.string.event_editor_ends_on),
+    AFTER(R.string.event_editor_ends_after),
 }
 
 private fun buildTaskRecurrenceRule(
@@ -1162,6 +1166,7 @@ private fun buildTaskRecurrenceRule(
 }
 
 private fun summarizeTaskRecurrence(
+    resources: android.content.res.Resources,
     frequency: TaskRecurrenceFrequency,
     interval: Int,
     weekdays: List<RecurrenceRule.Weekday>,
@@ -1171,40 +1176,42 @@ private fun summarizeTaskRecurrence(
     count: Int,
 ): String {
     val core = when (frequency) {
-        TaskRecurrenceFrequency.DAILY -> if (interval == 1) "Daily" else "Every $interval days"
+        TaskRecurrenceFrequency.DAILY -> if (interval == 1) resources.getString(R.string.event_recurrence_daily)
+            else resources.getString(R.string.event_recurrence_days, interval)
         TaskRecurrenceFrequency.WEEKLY -> {
             val days = weekdays.ifEmpty {
                 listOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek))
             }.sortedBy { it.ordinal }.joinToString(", ") {
                 it.javaDay.getDisplayName(TextStyle.SHORT, Locale.getDefault())
             }
-            if (interval == 1) "Weekly on $days" else "Every $interval weeks on $days"
+            if (interval == 1) resources.getString(R.string.tasks_recurrence_weekly_on, days)
+            else resources.getString(R.string.tasks_recurrence_every_weeks_on, interval, days)
         }
         TaskRecurrenceFrequency.MONTHLY, TaskRecurrenceFrequency.YEARLY -> {
-            val ordinal = when ((startDate.dayOfMonth + 6) / 7) {
-                1 -> "first"
-                2 -> "second"
-                3 -> "third"
-                4 -> "fourth"
-                else -> "last"
-            }
+            val ordinal = resources.getString(when ((startDate.dayOfMonth + 6) / 7) {
+                1 -> R.string.tasks_recurrence_first
+                2 -> R.string.tasks_recurrence_second
+                3 -> R.string.tasks_recurrence_third
+                4 -> R.string.tasks_recurrence_fourth
+                else -> R.string.tasks_recurrence_last
+            })
             val weekday = startDate.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
             if (frequency == TaskRecurrenceFrequency.MONTHLY) {
-                if (interval == 1) "Monthly on the $ordinal $weekday"
-                else "Every $interval months on the $ordinal $weekday"
+                if (interval == 1) resources.getString(R.string.tasks_recurrence_monthly_on, ordinal, weekday)
+                else resources.getString(R.string.tasks_recurrence_every_months_on, interval, ordinal, weekday)
             } else {
                 val month = startDate.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
-                if (interval == 1) "Yearly on the $ordinal $weekday of $month"
-                else "Every $interval years on the $ordinal $weekday of $month"
+                if (interval == 1) resources.getString(R.string.tasks_recurrence_yearly_on, ordinal, weekday, month)
+                else resources.getString(R.string.tasks_recurrence_every_years_on, interval, ordinal, weekday, month)
             }
         }
     }
     val suffix = when (endKind) {
         TaskRecurrenceEnd.NEVER -> ""
         TaskRecurrenceEnd.ON -> untilDate?.let {
-            ", until ${it.format(DateTimeFormatter.ofPattern("d. MMM yyyy", Locale.getDefault()))}"
+            ", " + resources.getString(R.string.tasks_recurrence_until, it.format(DateTimeFormatter.ofPattern("d. MMM yyyy", Locale.getDefault())))
         } ?: ""
-        TaskRecurrenceEnd.AFTER -> ", $count time${if (count == 1) "" else "s"}"
+        TaskRecurrenceEnd.AFTER -> ", " + resources.getQuantityString(R.plurals.tasks_recurrence_times, count, count)
     }
     return core + suffix
 }

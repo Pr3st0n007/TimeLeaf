@@ -121,6 +121,7 @@ import com.timeleaf.data.repository.EventRepository
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.ui.calendar.EventComposer
+import com.timeleaf.ui.calendar.CalendarViewMenu
 import com.timeleaf.ui.calendar.CreationDraftState
 import com.timeleaf.ui.calendar.CreationEntryType
 import com.timeleaf.ui.calendar.CreationTypeSelector
@@ -694,11 +695,11 @@ class DesignRenderingTest {
         compose.onNodeWithText("Delete event").performScrollTo().performClick()
         compose.onNodeWithText("Delete").performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Failed to delete event: Event cannot be deleted")
+            compose.onAllNodesWithText("Failed to delete event: Something went wrong")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Delete event").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Failed to delete event: Event cannot be deleted").assertIsDisplayed()
+        compose.onNodeWithText("Failed to delete event: Something went wrong").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(0, saved)
             assertEquals(false, deleted)
@@ -785,6 +786,35 @@ class DesignRenderingTest {
 
         compose.onNodeWithText("Event").performClick()
         compose.runOnIdle { assertEquals(CreationEntryType.EVENT, selectedType) }
+    }
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h800dp-mdpi")
+    fun calendarViewMenuUsesGermanLabelsAndAccessibilityText() {
+        var viewMode by mutableStateOf(ViewMode.MONTH)
+        content(dark = false, fontScale = 1f) {
+            CalendarViewMenu(viewMode) { viewMode = it }
+        }
+
+        compose.onNodeWithContentDescription("Kalenderansicht: Monat").performClick()
+        compose.onNodeWithText("Monat").assertIsSelected()
+        compose.onNodeWithText("Woche").performClick()
+        compose.runOnIdle { assertEquals(ViewMode.WEEK, viewMode) }
+        compose.onNodeWithText("Tag").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "es-rES-w360dp-h800dp-mdpi")
+    fun calendarViewMenuUsesSpanishLabelsAndAccessibilityText() {
+        var viewMode by mutableStateOf(ViewMode.DAY)
+        content(dark = false, fontScale = 1f) {
+            CalendarViewMenu(viewMode) { viewMode = it }
+        }
+
+        compose.onNodeWithContentDescription("Vista del calendario: Día").performClick()
+        compose.onNodeWithText("Mes").assertIsDisplayed()
+        compose.onNodeWithText("Semana").assertIsDisplayed()
+        compose.onNodeWithText("Día").assertIsSelected()
     }
 
     @Test
@@ -1128,6 +1158,13 @@ class DesignRenderingTest {
         var mode by mutableStateOf(ViewMode.MONTH)
         val clicks = mutableListOf<String>()
         val locale = compose.activity.resources.configuration.locales[0]
+        fun viewModeLabel(mode: ViewMode) = compose.activity.getString(
+            when (mode) {
+                ViewMode.MONTH -> R.string.calendar_view_month
+                ViewMode.WEEK -> R.string.calendar_view_week
+                ViewMode.DAY -> R.string.calendar_view_day
+            },
+        )
         lateinit var measurer: TextMeasurer
         lateinit var titleStyle: TextStyle
         content(dark, fontScale) {
@@ -1198,11 +1235,13 @@ class DesignRenderingTest {
                         bounds.top >= pickerBounds.top && bounds.bottom <= pickerBounds.bottom)
             }
             val targets = listOf(
-                compose.onNodeWithContentDescription("Today"), picker,
-                compose.onNodeWithContentDescription("Previous"),
-                compose.onNodeWithContentDescription("Next"),
-                compose.onNodeWithContentDescription("Calendar view: ${mode.name.lowercase()}"),
-                compose.onNodeWithContentDescription("Search events"),
+                compose.onNodeWithContentDescription(compose.activity.getString(R.string.calendar_today)), picker,
+                compose.onNodeWithContentDescription(compose.activity.getString(R.string.calendar_previous)),
+                compose.onNodeWithContentDescription(compose.activity.getString(R.string.calendar_next)),
+                compose.onNodeWithContentDescription(
+                    compose.activity.getString(R.string.calendar_view_menu_description, viewModeLabel(mode)),
+                ),
+                compose.onNodeWithContentDescription(compose.activity.getString(R.string.calendar_search_events)),
             )
             var previousRight = header.left
             targets.forEach { target ->
@@ -1226,7 +1265,12 @@ class DesignRenderingTest {
             compose.onNode(
                 hasAnyAncestor(hasTestTag("calendar-header")) and hasContentDescription(fullDate),
             ).performClick()
-            for (description in listOf("Today", "Previous", "Next", "Search events")) {
+            for (description in listOf(
+                R.string.calendar_today,
+                R.string.calendar_previous,
+                R.string.calendar_next,
+                R.string.calendar_search_events,
+            ).map(compose.activity::getString)) {
                 compose.onNodeWithContentDescription(description).performClick()
             }
             compose.runOnIdle {
@@ -1236,8 +1280,10 @@ class DesignRenderingTest {
             }
             screenshot("calendar-header-${locale.language}-$month-month", dark, width, height, fontScale)
             for (nextMode in listOf(ViewMode.WEEK, ViewMode.DAY, ViewMode.MONTH)) {
-                compose.onNodeWithContentDescription("Calendar view: ${mode.name.lowercase()}").performClick()
-                compose.onNodeWithText(nextMode.name.lowercase().replaceFirstChar { it.uppercase() })
+                compose.onNodeWithContentDescription(
+                    compose.activity.getString(R.string.calendar_view_menu_description, viewModeLabel(mode)),
+                ).performClick()
+                compose.onNodeWithText(viewModeLabel(nextMode))
                     .assertIsDisplayed().performClick()
                 compose.runOnIdle { assertEquals(nextMode, mode) }
                 assertSingleRow()
@@ -1985,17 +2031,29 @@ class DesignRenderingTest {
             CalendarViewMenu(mode, onViewModeChange = { mode = it })
         }
         compose.onNodeWithText("Month").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Calendar view: month").performClick()
+        val monthDescription = compose.activity.getString(
+            R.string.calendar_view_menu_description,
+            compose.activity.getString(R.string.calendar_view_month),
+        )
+        compose.onNodeWithContentDescription(monthDescription).performClick()
         compose.onNodeWithText("Month").assertIsSelected()
         compose.onNodeWithText("Week").performClick()
         compose.onNodeWithText("Week").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Calendar view: week").performClick()
+        val weekDescription = compose.activity.getString(
+            R.string.calendar_view_menu_description,
+            compose.activity.getString(R.string.calendar_view_week),
+        )
+        compose.onNodeWithContentDescription(weekDescription).performClick()
         compose.onNodeWithText("Week").assertIsSelected()
         compose.onNodeWithText("Day").performClick()
-        compose.onNodeWithContentDescription("Calendar view: day").performClick()
+        val dayDescription = compose.activity.getString(
+            R.string.calendar_view_menu_description,
+            compose.activity.getString(R.string.calendar_view_day),
+        )
+        compose.onNodeWithContentDescription(dayDescription).performClick()
         compose.onNodeWithText("Day").assertIsSelected()
         compose.onNodeWithText("Month").performClick()
-        compose.onNodeWithContentDescription("Calendar view: month").assertIsDisplayed()
+        compose.onNodeWithContentDescription(monthDescription).assertIsDisplayed()
         compose.onNodeWithText("Month").assertDoesNotExist()
     }
 

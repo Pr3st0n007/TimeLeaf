@@ -2,6 +2,7 @@ package com.timeleaf.ui.notifications
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.timeleaf.ui.util.userFacingErrorResource
 import com.timeleaf.data.repository.Notification
 import com.timeleaf.data.repository.NotificationRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -16,7 +17,7 @@ import java.time.Instant
 data class NotificationsUiState(
     val items: List<Notification> = emptyList(),
     val isRefreshing: Boolean = false,
-    val errorMessage: String? = null,
+    val errorResource: Int? = null,
     val actionPending: Boolean = false,
 )
 
@@ -40,9 +41,9 @@ class NotificationsViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch {
-            _ui.value = _ui.value.copy(isRefreshing = true, errorMessage = null)
+            _ui.value = _ui.value.copy(isRefreshing = true, errorResource = null)
             runCatching { repository.sync() }
-                .onFailure { _ui.value = _ui.value.copy(errorMessage = it.message) }
+                .onFailure { _ui.value = _ui.value.copy(errorResource = userFacingErrorResource(it)) }
             _ui.value = _ui.value.copy(isRefreshing = false)
         }
     }
@@ -58,11 +59,11 @@ class NotificationsViewModel @Inject constructor(
     fun reminderAction(id: String, minutes: Long? = null) {
         if (_ui.value.actionPending) return
         viewModelScope.launch {
-            _ui.value = _ui.value.copy(actionPending = true, errorMessage = null)
+            _ui.value = _ui.value.copy(actionPending = true, errorResource = null)
             runCatching {
                 if (minutes == null) repository.confirm(id)
                 else repository.snooze(id, Instant.now().plusSeconds(minutes * 60))
-            }.onFailure { _ui.value = _ui.value.copy(errorMessage = it.message ?: "Request failed") }
+            }.onFailure { _ui.value = _ui.value.copy(errorResource = userFacingErrorResource(it)) }
             _ui.value = _ui.value.copy(actionPending = false)
         }
     }

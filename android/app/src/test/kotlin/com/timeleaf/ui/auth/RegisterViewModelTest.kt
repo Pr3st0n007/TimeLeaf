@@ -207,6 +207,6 @@ class RegisterViewModelTest {
         )
 
         assertTrue(result is RegisterUiState.Error)
-        assertEquals("Invalid input", (result as RegisterUiState.Error).message)
+        assertEquals(RegisterViewModel.ERROR_GENERIC, (result as RegisterUiState.Error).message)
     }
 }

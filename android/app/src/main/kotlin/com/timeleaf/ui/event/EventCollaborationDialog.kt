@@ -20,6 +20,7 @@ import com.timeleaf.data.network.*
 import com.timeleaf.ui.settings.SettingChoice
 import com.timeleaf.ui.settings.requiredData
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.util.userFacingErrorMessage
 import kotlinx.coroutines.launch
 import com.timeleaf.data.repository.toApiError
 import retrofit2.HttpException
@@ -64,9 +65,9 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: HttpException) {
                 if (failure.code() == 403 || failure.code() == 404) { loaded = false; event = null }
-                error = failure.toApiError().message
+                error = context.userFacingErrorMessage(failure)
             }
-            catch (failure: Exception) { error = context.getString(R.string.event_collaboration_error) }
+            catch (failure: Exception) { error = context.userFacingErrorMessage(failure) }
             finally { busy = false }
         }
     }
