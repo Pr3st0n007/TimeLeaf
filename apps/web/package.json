@@ -25,6 +25,7 @@
     "luxon": "^3.7.2",
     "next": "^15.0.0",
     "react": "^19.0.0",
+    "react-colorful": "^5.8.1",
     "react-dom": "^19.0.0",
     "react-hook-form": "^7.0.0",
     "rrule": "^2.8.0",

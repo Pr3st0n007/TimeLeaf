@@ -7,6 +7,7 @@ import { CalendarAdminSheet } from './CalendarAdminSheet';
 import { InviteInbox } from '../members/InviteInbox';
 import { useCalendarVisibilityStore } from "@/store/calendar-visibility.store";
 import { useI18n } from '@/lib/useI18n';
+import { colorForDisplay } from '@/lib/colors';
 
 interface Calendar {
   id: string;
@@ -64,7 +65,7 @@ export function CalendarSidebar() {
                   <span
                     className="w-3 h-3 rounded-full shrink-0 border"
                     style={{
-                      backgroundColor: isVisible(cal.id) ? cal.color : 'transparent',
+                      backgroundColor: isVisible(cal.id) ? colorForDisplay(cal.color) : 'transparent',
                       borderColor: cal.color,
                     }}
                   />

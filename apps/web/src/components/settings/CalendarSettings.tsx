@@ -7,6 +7,8 @@ import { CalendarAdminSheet } from '@/components/calendar/CalendarAdminSheet';
 import { useI18n } from '@/lib/useI18n';
 import type { Group, Person, Visibility } from '@timeleaf/shared';
 import { visibilityLabels } from './PeopleSettings';
+import { ColorPicker } from '@/components/shared/ColorPicker';
+import { colorForDisplay } from '@/lib/colors';
 
 interface Calendar {
   id: string;
@@ -72,7 +74,7 @@ export function CalendarSettings() {
       <ul className="space-y-3 mb-6">
         {calendars.map((cal) => (
           <li key={cal.id} className="flex items-center gap-3 py-2 border-b border-gray-100">
-            <span className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: cal.color }} />
+            <span className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: colorForDisplay(cal.color) }} />
             <div className="flex-1 min-w-0">
               <div className="text-sm text-gray-800 truncate">{cal.name}</div>
               <div className="text-xs text-gray-500">
@@ -131,13 +133,7 @@ export function CalendarSettings() {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">{tr('calendarAdmin.color')}</label>
-            <input
-              type="color"
-              value={newColor}
-              onChange={(e) => setNewColor(e.target.value)}
-              className="h-8 w-20 cursor-pointer border border-gray-300 rounded"
-            />
+            <ColorPicker value={newColor} onChange={setNewColor} label={tr('calendarAdmin.color')} />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1 text-xs text-gray-600">

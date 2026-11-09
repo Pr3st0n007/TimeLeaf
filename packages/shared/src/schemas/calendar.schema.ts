@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { VisibilitySchema } from './people.schema.js';
+import { HexColorSchema } from './color.schema.js';
 
 const DurationMinutesSchema = z.number().int().min(1).max(1440);
 const StartHourSchema = z.number().int().min(0).max(23);
@@ -12,6 +13,7 @@ export const CalendarSchema = z.object({
   group_id: z.string().uuid().nullable().default(null),
   default_visibility: VisibilitySchema.default('full'),
   name: z.string().min(1).max(120),
+  // Keep reads tolerant of legacy stored values; create/update inputs are strict below.
   color: z.string().max(16).default('#2E6F40'),
   description: z.string().nullable(),
   is_default: z.boolean().default(false),
@@ -29,7 +31,7 @@ export const CreateCalendarSchema = z.object({
   group_id: z.string().uuid().optional(),
   default_visibility: VisibilitySchema.optional(),
   name: z.string().min(1).max(120),
-  color: z.string().max(16).optional().default('#2E6F40'),
+  color: HexColorSchema.optional().default('#2E6F40'),
   description: z.string().optional().nullable(),
   is_default: z.boolean().optional().default(false),
   default_event_duration_minutes: DurationMinutesSchema.optional(),
@@ -41,7 +43,7 @@ export const CreateCalendarSchema = z.object({
 export const UpdateCalendarSchema = z.object({
   default_visibility: VisibilitySchema.optional(),
   name: z.string().min(1).max(120).optional(),
-  color: z.string().max(16).optional(),
+  color: HexColorSchema.optional(),
   description: z.string().nullable().optional(),
   default_event_duration_minutes: DurationMinutesSchema.optional(),
   default_event_start_hour: StartHourSchema.optional(),

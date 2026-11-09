@@ -71,7 +71,7 @@ describe('Events', () => {
         title: 'Color Event',
         start_at: '2025-06-02T10:00:00Z',
         end_at: '2025-06-02T11:00:00Z',
-        label_color: '#FF6B6B',
+        label_color: '#FF000080',
         url: 'https://example.com/meeting',
       },
     });
@@ -81,7 +81,7 @@ describe('Events', () => {
     expect(createdEvent.can_edit).toBe(true);
     expect(createdEvent.can_manage_permissions).toBe(true);
     expect(createdEvent.private_note).toBe('');
-    expect(createdEvent.label_color).toBe('#FF6B6B');
+    expect(createdEvent.label_color).toBe('#FF000080');
     expect(createdEvent.url).toBe('https://example.com/meeting');
 
     const update = await app.inject({
@@ -89,7 +89,7 @@ describe('Events', () => {
       url: `/api/v1/events/${createdEvent.id}`,
       headers: { authorization: `Bearer ${token}` },
       payload: {
-        label_color: '#1188EE',
+        label_color: '#00FF0000',
         url: 'https://example.com/updated',
         version: createdEvent.version,
       },
@@ -98,7 +98,7 @@ describe('Events', () => {
     const updatedEvent = JSON.parse(update.body).data;
     expect(updatedEvent.visibility).toBe('full');
     expect(updatedEvent.can_edit).toBe(true);
-    expect(updatedEvent.label_color).toBe('#1188EE');
+    expect(updatedEvent.label_color).toBe('#00FF0000');
     expect(updatedEvent.url).toBe('https://example.com/updated');
   });
 

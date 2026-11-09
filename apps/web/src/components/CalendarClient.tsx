@@ -30,6 +30,7 @@ import { getFullCalendarFormats } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
 import { useCalendarVisibilityStore } from "@/store/calendar-visibility.store";
 import { useI18n } from '@/lib/useI18n';
+import { colorForDisplay } from '@/lib/colors';
 
 interface CalendarFC {
   id: string;
@@ -74,7 +75,7 @@ interface PendingEventMutation {
 
 function getReadableTextColor(color: string): string {
   const hex = color.trim().replace('#', '');
-  if (!/^[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(hex)) {
+  if (!/^(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(hex)) {
     return '#ffffff';
   }
 
@@ -82,9 +83,10 @@ function getReadableTextColor(color: string): string {
     ? hex.split('').map((ch) => `${ch}${ch}`).join('')
     : hex;
 
-  const r = parseInt(normalized.slice(0, 2), 16);
-  const g = parseInt(normalized.slice(2, 4), 16);
-  const b = parseInt(normalized.slice(4, 6), 16);
+  const rgb = normalized.length === 8 ? normalized.slice(0, 6) : normalized;
+  const r = parseInt(rgb.slice(0, 2), 16);
+  const g = parseInt(rgb.slice(2, 4), 16);
+  const b = parseInt(rgb.slice(4, 6), 16);
   const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
 
   return luminance > 160 ? '#111827' : '#ffffff';
@@ -140,7 +142,7 @@ export function CalendarClient() {
   });
 
   const calendars = calendarsRes?.data ?? [];
-  const calendarColorMap = Object.fromEntries(calendars.map((c) => [c.id, c.color]));
+  const calendarColorMap = Object.fromEntries(calendars.map((c) => [c.id, colorForDisplay(c.color)]));
   const isCalendarVisible = useCallback((calendarId: string) => visibility[calendarId] !== false, [visibility]);
   const preferredCalendar = calendars.find((calendar) => calendar.id === user?.default_event_calendar_id)
     ?? calendars.find((calendar) => isCalendarVisible(calendar.id))
@@ -216,7 +218,7 @@ export function CalendarClient() {
     .filter((event) => selectedPeople.length > 0 || isCalendarVisible(event.calendar_id))
     .map((e) => {
     const color = calendarColorMap[(e as Event & { _calendarId: string })._calendarId ?? e.calendar_id] ?? '#2E6F40';
-    const eventColor = e.label_color ?? color;
+    const eventColor = colorForDisplay(e.label_color, color);
     const startStr = typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString();
     const endStr = typeof e.end_at === 'string' ? e.end_at : (e.end_at as Date).toISOString();
     const span = calendarDateSpan(startStr, endStr, e.all_day ? 'UTC' : displayTz);

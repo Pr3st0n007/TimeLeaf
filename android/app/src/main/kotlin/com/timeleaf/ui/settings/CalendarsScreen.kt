@@ -30,6 +30,7 @@ import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
 import com.timeleaf.ui.shared.CalendarColorPicker
+import com.timeleaf.ui.shared.parseCalendarColorOrNull
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.shared.isValidCalendarColor
 import com.timeleaf.ui.util.apiErrorMessageResource
@@ -358,8 +359,7 @@ private fun CalendarRow(
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val color = runCatching { Color(android.graphics.Color.parseColor(calendar.color)) }
-        .getOrDefault(MaterialTheme.colorScheme.primary)
+    val color = parseCalendarColorOrNull(calendar.color) ?: MaterialTheme.colorScheme.primary
     Surface(
         onClick = onClick,
         color = MaterialTheme.colorScheme.surface,

@@ -29,9 +29,10 @@ describe('Calendars', () => {
     const create = await app.inject({
       method: 'POST', url: '/api/v1/calendars',
       headers: { authorization: `Bearer ${token}` },
-      payload: { name: 'My Calendar', color: '#FF0000' },
+      payload: { name: 'My Calendar', color: '#FF000080' },
     });
     expect(create.statusCode).toBe(201);
+    expect(create.json().data.color).toBe('#FF000080');
 
     const list = await app.inject({
       method: 'GET', url: '/api/v1/calendars',

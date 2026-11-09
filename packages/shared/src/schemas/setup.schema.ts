@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CreateUserSchema } from './user.schema.js';
+import { HexColorSchema } from './color.schema.js';
 
 export const SetupStatusSchema = z.object({
   needs_setup: z.boolean(),
@@ -7,10 +8,7 @@ export const SetupStatusSchema = z.object({
 });
 
 export const BootstrapSetupSchema = CreateUserSchema.extend({
-  calendar_color: z
-    .string()
-    .regex(/^#[0-9A-Fa-f]{6}$/)
-    .default('#2E6F40'),
+  calendar_color: HexColorSchema.default('#2E6F40'),
   allow_self_registration: z.boolean().default(false),
 });
 

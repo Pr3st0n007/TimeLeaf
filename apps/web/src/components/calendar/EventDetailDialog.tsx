@@ -10,6 +10,7 @@ import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import { usePreferences } from '@/lib/usePreferences';
 import { formatDate, formatDateTime } from '@/lib/formatting';
+import { colorForDisplay } from '@/lib/colors';
 import { EventAccessPanel } from './EventAccessPanel';
 import { EventCalendarReminder } from './CalendarReminderSettings';
 import type { Person } from '@timeleaf/shared';
@@ -225,7 +226,8 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
     createCommentMut.mutate(body);
   }
 
-  const eventColor = event.label_color ?? calendar?.color ?? '#2E6F40';
+  const calendarColor = colorForDisplay(calendar?.color);
+  const eventColor = colorForDisplay(event.label_color, calendarColor);
   const whenLabel = event.all_day
     ? `${formatDate(event.start_at, { ...fmtOpts, tz: 'UTC' })} – ${formatDate(new Date(new Date(event.end_at).getTime() - 1), { ...fmtOpts, tz: 'UTC' })} (all day)`
     : `${formatDateTime(event.start_at, fmtOpts)} – ${formatDateTime(event.end_at, fmtOpts)}`;
@@ -333,7 +335,7 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
                   {calendar && (
                     <span
                       className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: calendar.color }}
+                      style={{ backgroundColor: colorForDisplay(calendar.color) }}
                       aria-hidden="true"
                     />
                   )}
