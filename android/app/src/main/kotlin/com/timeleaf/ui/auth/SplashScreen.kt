@@ -29,6 +29,7 @@ import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.util.apiErrorMessageResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
@@ -53,7 +54,8 @@ fun SplashScreen(navController: NavController) {
                 SessionStore.setIsAdmin(context, user.is_admin)
                 null
             } else {
-                resp.error?.message ?: context.getString(R.string.splash_session_expired)
+                resp.error?.let { context.getString(apiErrorMessageResource(it.code)) }
+                    ?: context.getString(R.string.splash_session_expired)
             }
         } catch (e: HttpException) {
             if (e.code() == 401) {
@@ -68,7 +70,7 @@ fun SplashScreen(navController: NavController) {
                 context.getString(R.string.splash_session_expired)
             }
         } catch (e: Exception) {
-            context.getString(R.string.splash_unexpected_error, e.message ?: e::class.simpleName.orEmpty())
+            context.getString(R.string.common_error_generic)
         }
 
         if (sessionError == null || SessionStore.hasSession(context)) {

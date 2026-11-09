@@ -1,6 +1,7 @@
 package com.timeleaf.ui.tasks
 
 import com.google.common.truth.Truth.assertThat
+import com.timeleaf.R
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.TaskRepository
@@ -236,7 +237,7 @@ class TaskListViewModelTest {
         val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
         advanceUntilIdle()
 
-        assertThat(vm.uiState.value.error).isEqualTo("boom")
+        assertThat(vm.uiState.value.error).isEqualTo(R.string.common_error_generic)
     }
 
     @Test

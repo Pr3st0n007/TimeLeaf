@@ -20,7 +20,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
+import com.timeleaf.R
 import java.time.LocalDate
 import java.time.Month
 import java.time.Year
@@ -40,10 +42,12 @@ internal fun MonthYearPickerDialog(
     var wheels by remember { mutableStateOf<MonthYearWheels?>(null) }
     val locale = LocalConfiguration.current.locales[0]
     val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
+    val monthLabel = stringResource(R.string.month_year_picker_month)
+    val yearLabel = stringResource(R.string.month_year_picker_year)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Choose month and year") },
+        title = { Text(stringResource(R.string.month_year_picker_title)) },
         text = {
             AndroidView(
                 modifier = Modifier.fillMaxWidth(),
@@ -53,6 +57,8 @@ internal fun MonthYearPickerDialog(
                         initialDate = YearMonth.of(year, month).atDay(1),
                         currentYear = currentYear,
                         locale = locale,
+                        monthContentDescription = monthLabel,
+                        yearContentDescription = yearLabel,
                         onChange = { selectedMonth, selectedYear ->
                             month = selectedMonth
                             year = selectedYear
@@ -69,10 +75,10 @@ internal fun MonthYearPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = { wheels?.selectedDate(initialDate)?.let(onConfirm) }) {
-                Text("Go")
+                Text(stringResource(R.string.month_year_picker_go))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.event_cancel)) } },
     )
 }
 
@@ -81,6 +87,8 @@ internal class MonthYearWheels(
     initialDate: LocalDate,
     currentYear: Int,
     locale: Locale,
+    monthContentDescription: String,
+    yearContentDescription: String,
     onChange: (Int, Int) -> Unit,
 ) : LinearLayout(context) {
     val monthPicker = NumberPicker(context).apply {
@@ -90,14 +98,14 @@ internal class MonthYearWheels(
         value = initialDate.monthValue
         wrapSelectorWheel = true
         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        contentDescription = "Month"
+        contentDescription = monthContentDescription
     }
     val yearPicker = NumberPicker(context).apply {
         minValue = currentYear - 100
         maxValue = currentYear + 100
         value = initialDate.year
         wrapSelectorWheel = false
-        contentDescription = "Year"
+        contentDescription = yearContentDescription
     }
 
     init {

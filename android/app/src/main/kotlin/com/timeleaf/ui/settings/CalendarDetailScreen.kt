@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,7 @@ import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
 import com.timeleaf.ui.shared.CalendarColorPicker
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.shared.isValidCalendarColor
+import com.timeleaf.ui.util.apiErrorMessageResource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,7 +66,7 @@ data class CalendarDetailUiState(
     val members: List<CalendarMemberDto> = emptyList(),
     val currentUserRole: String? = null,
     val loading: Boolean = true,
-    val error: String? = null,
+    val errorCode: String? = null,
     val showInviteDialog: Boolean = false,
     val showEditDialog: Boolean = false,
 )
@@ -90,7 +92,7 @@ class CalendarDetailViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null) }
+            _state.update { it.copy(loading = true, errorCode = null) }
             // Best-effort fetch of current user id for role inference.
             if (currentUserId == null) {
                 try {
@@ -108,7 +110,7 @@ class CalendarDetailViewModel @Inject constructor(
                     )
                 }
                 is MembersResult.Failure -> _state.update {
-                    it.copy(loading = false, error = r.message)
+                    it.copy(loading = false, errorCode = r.code)
                 }
             }
         }
@@ -127,7 +129,7 @@ class CalendarDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val result = membersRepository.updateRole(calendarId, memberId, role, _state.value.calendar?.group_id)
             if (result is MemberMutationResult.Failure) {
-                _state.update { it.copy(error = result.message) }
+                _state.update { it.copy(errorCode = result.code) }
             }
             if (result !is MemberMutationResult.Failure) refresh()
         }
@@ -137,7 +139,7 @@ class CalendarDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val result = membersRepository.removeMember(calendarId, memberId, _state.value.calendar?.group_id)
             if (result is MemberMutationResult.Failure) {
-                _state.update { it.copy(error = result.message) }
+                _state.update { it.copy(errorCode = result.code) }
             }
             if (result !is MemberMutationResult.Failure) refresh()
         }
@@ -191,7 +193,7 @@ class CalendarDetailViewModel @Inject constructor(
             val groupId = _state.value.calendar?.group_id
             val result = if (groupId != null) membersRepository.removeMember(calendarId, myMember.id, groupId)
             else membersRepository.leaveCalendar(calendarId)
-            if (result is MemberMutationResult.Failure) _state.update { it.copy(error = result.message) }
+            if (result is MemberMutationResult.Failure) _state.update { it.copy(errorCode = result.code) }
             else onDone()
         }
     }
@@ -199,7 +201,7 @@ class CalendarDetailViewModel @Inject constructor(
     fun deleteCalendar(onDone: () -> Unit) {
         viewModelScope.launch {
             val result = membersRepository.deleteCalendar(calendarId)
-            if (result is MemberMutationResult.Failure) _state.update { it.copy(error = result.message) }
+            if (result is MemberMutationResult.Failure) _state.update { it.copy(errorCode = result.code) }
             else onDone()
         }
     }
@@ -241,6 +243,7 @@ fun inferCurrentUserRole(
 @Composable
 fun CalendarDetailScreen(navController: NavController) {
     val vm: CalendarDetailViewModel = hiltViewModel()
+    val context = LocalContext.current
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val state by vm.state.collectAsState()
     val cal = state.calendar
@@ -313,19 +316,20 @@ fun CalendarDetailScreen(navController: NavController) {
             if (cal == null) {
                 Column(Modifier.padding(20.dp)) {
                     Text(
-                        state.error ?: stringResource(R.string.common_error_generic),
+                        state.errorCode?.let { context.getString(apiErrorMessageResource(it)) }
+                            ?: stringResource(R.string.common_error_generic),
                         color = MaterialTheme.colorScheme.error,
                     )
-                    TextButton(onClick = vm::refresh) { Text("Retry") }
+                    TextButton(onClick = vm::refresh) { Text(stringResource(R.string.keep_retry)) }
                 }
                 return@Column
             }
 
             LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
             item {
-            state.error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
-                TextButton(onClick = vm::refresh) { Text("Retry") }
+            state.errorCode?.let {
+                Text(context.getString(apiErrorMessageResource(it)), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
+                TextButton(onClick = vm::refresh) { Text(stringResource(R.string.keep_retry)) }
             }
             Surface(
                 modifier = Modifier
@@ -550,6 +554,7 @@ private fun InviteDialog(
     onSubmit: (String, (InviteSendResult) -> Unit) -> Unit,
     validateUsername: (String) -> Boolean,
 ) {
+    val context = LocalContext.current
     var username by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
@@ -603,7 +608,7 @@ private fun InviteDialog(
                             is InviteSendResult.Failure -> error = when (result.code) {
                                 "RESOURCE_NOT_FOUND" -> userNotFound
                                 "CONFLICT" -> alreadyMember
-                                else -> result.message
+                                else -> context.getString(apiErrorMessageResource(result.code))
                             }
                         }
                     }
@@ -626,6 +631,7 @@ private fun EditCalendarDialog(
     onDismiss: () -> Unit,
     onSubmit: (CalendarEditDraft, (CalendarUpdateResult) -> Unit) -> Unit,
 ) {
+    val context = LocalContext.current
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     var name by remember { mutableStateOf(calendar.name) }
     val initialColor = remember(calendar.id) { calendar.color.ifBlank { CALENDAR_COLOR_PRESETS.first() } }
@@ -762,7 +768,9 @@ private fun EditCalendarDialog(
                     saving = true
                     onSubmit(draft) { result ->
                         saving = false
-                        if (result is CalendarUpdateResult.Failure) error = result.message
+                        if (result is CalendarUpdateResult.Failure) {
+                            error = context.getString(apiErrorMessageResource(result.code))
+                        }
                     }
                 },
                 enabled = !saving,

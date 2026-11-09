@@ -30,6 +30,8 @@ class MonthYearPickerTest {
         initialDate = date,
         currentYear = 2026,
         locale = Locale.US,
+        monthContentDescription = "Month",
+        yearContentDescription = "Year",
         onChange = { _, _ -> },
     )
 

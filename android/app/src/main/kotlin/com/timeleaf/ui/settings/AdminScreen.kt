@@ -38,6 +38,7 @@ import com.timeleaf.data.network.AdminUserDto
 import com.timeleaf.data.repository.toApiError
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.ui.util.userFacingErrorMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,8 +69,8 @@ fun AdminScreen(navController: NavController) {
     var deleteTarget by remember { mutableStateOf<AdminUserDto?>(null) }
 
     fun describe(failure: Exception): String = when (failure) {
-        is HttpException -> if (failure.code() == 403) context.getString(R.string.admin_forbidden) else failure.toApiError().message
-        else -> failure.message ?: context.getString(R.string.common_unknown_error)
+        is HttpException -> if (failure.code() == 403) context.getString(R.string.admin_forbidden) else context.userFacingErrorMessage(failure)
+        else -> context.userFacingErrorMessage(failure)
     }
 
     suspend fun load() {

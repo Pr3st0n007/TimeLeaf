@@ -65,7 +65,7 @@ fun NotificationsScreen(navController: NavController) {
             )
         }
     ) { paddingValues ->
-        if (notifications.isEmpty() && state.errorMessage == null) {
+        if (notifications.isEmpty() && state.errorResource == null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -100,9 +100,9 @@ fun NotificationsScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 if (state.isRefreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                if (state.errorMessage != null) item {
+                if (state.errorResource != null) item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                        Text(stringResource(R.string.reminder_error), color = MaterialTheme.colorScheme.error)
+                        state.errorResource?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
                         TextButton(onClick = viewModel::refresh, enabled = !state.isRefreshing) {
                             Icon(Icons.Default.Refresh, contentDescription = null)
                             Spacer(Modifier.width(8.dp))

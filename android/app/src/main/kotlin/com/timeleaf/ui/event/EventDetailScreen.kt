@@ -103,6 +103,7 @@ import com.timeleaf.ui.settings.CalendarRemindersDialog
 import com.timeleaf.ui.calendar.EventEditorDialog
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.util.userFacingErrorMessage
 import com.timeleaf.util.RecurrenceRule
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
@@ -242,7 +243,7 @@ fun EventDetailScreen(
                 scope.launch {
                     try { viewModel.removeAttachment(attachment) }
                     catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { snackbar.showSnackbar(filesError) }
+                    catch (failure: Exception) { snackbar.showSnackbar(context.userFacingErrorMessage(failure)) }
                 }
             }) { Text(stringResource(R.string.event_file_delete), color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleteAttachment = null }) { Text(stringResource(R.string.event_cancel)) } },

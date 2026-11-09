@@ -27,6 +27,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.domain.model.Memo
+import com.timeleaf.R
 import com.timeleaf.ui.calendar.parseHexColor
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.shared.CompactTopAppBar
@@ -103,14 +106,14 @@ fun KeepScreen(
     Scaffold(
         topBar = {
             CompactTopAppBar(
-                title = { Text("Keep", style = MaterialTheme.typography.titleLarge) },
+                title = { Text(stringResource(R.string.keep_title), style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     IconButton(
                         onClick = viewModel::refresh,
                         enabled = !uiState.isLoading && uiState.selectedCalendarId != null,
                         modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh memos")
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.keep_refresh_memos))
                     }
                 }
             )
@@ -162,7 +165,7 @@ fun KeepScreen(
                         )
                     }
                     Text(
-                        "${uiState.memos.size} ${if (uiState.memos.size == 1) "memo" else "memos"}",
+                        pluralStringResource(R.plurals.keep_memo_count, uiState.memos.size, uiState.memos.size),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -175,7 +178,7 @@ fun KeepScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(err, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = viewModel::refresh, enabled = !uiState.isLoading) { Text("Retry") }
+                    TextButton(onClick = viewModel::refresh, enabled = !uiState.isLoading) { Text(stringResource(R.string.keep_retry)) }
                 }
             }
 
@@ -195,7 +198,7 @@ fun KeepScreen(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                if (calendars.isEmpty()) "No calendars available" else "No memos yet",
+                                stringResource(if (calendars.isEmpty()) R.string.keep_no_calendars else R.string.keep_no_memos),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -203,7 +206,7 @@ fun KeepScreen(
                                 TextButton(onClick = {
                                     composerFocus.requestFocus()
                                     keyboard?.show()
-                                }) { Text("New memo") }
+                                }) { Text(stringResource(R.string.keep_new_memo)) }
                             }
                         }
                     }
@@ -252,17 +255,17 @@ fun KeepScreen(
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Edit memo", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.keep_edit_memo), style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(
                     value = editText,
-                    label = { Text("Memo") },
+                    label = { Text(stringResource(R.string.keep_memo_label)) },
                     onValueChange = { input -> editText = input.take(MEMO_MAX_LENGTH) },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 8,
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = requestEditDismiss) { Text("Cancel") }
+                    TextButton(onClick = requestEditDismiss) { Text(stringResource(R.string.event_cancel)) }
                     TextButton(
                         enabled = editText.isNotBlank() && !savingEdit && !uiState.isUpdating,
                         onClick = {
@@ -272,7 +275,7 @@ fun KeepScreen(
                                 if (saved) editingMemo = null
                             }
                         },
-                    ) { Text("Save") }
+                    ) { Text(stringResource(R.string.event_save)) }
                 }
             }
         }
@@ -282,8 +285,8 @@ fun KeepScreen(
     if (memoToDelete != null) {
         AlertDialog(
             onDismissRequest = { deletingMemo = null },
-            title = { Text("Delete memo?") },
-            text = { Text("This memo will be removed for everyone with access.") },
+            title = { Text(stringResource(R.string.keep_delete_memo_title)) },
+            text = { Text(stringResource(R.string.keep_delete_memo_body)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -293,10 +296,10 @@ fun KeepScreen(
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
-                ) { Text("Delete") }
+                ) { Text(stringResource(R.string.keep_delete_memo)) }
             },
             dismissButton = {
-                TextButton(onClick = { deletingMemo = null }) { Text("Cancel") }
+                TextButton(onClick = { deletingMemo = null }) { Text(stringResource(R.string.event_cancel)) }
             },
         )
     }
@@ -338,7 +341,7 @@ internal fun MemoComposer(
             OutlinedTextField(
                 value = text,
                 onValueChange = { input -> onTextChange(input.take(MEMO_MAX_LENGTH)) },
-                placeholder = { Text("Add a memo…") },
+                placeholder = { Text(stringResource(R.string.keep_add_memo)) },
                 supportingText = {
                     if (text.isNotEmpty()) Text("${text.length} / $MEMO_MAX_LENGTH")
                 },
@@ -357,7 +360,7 @@ internal fun MemoComposer(
                 if (isSending) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Add memo")
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.keep_add_memo_action))
                 }
             }
         }
@@ -408,17 +411,17 @@ internal fun MemoCard(
                             IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
                                 Icon(
                                     Icons.Default.MoreVert,
-                                    contentDescription = "Memo actions",
+                                    contentDescription = stringResource(R.string.keep_memo_actions),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("Edit") },
+                                    text = { Text(stringResource(R.string.keep_edit_action)) },
                                     onClick = { menuOpen = false; onEdit() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Delete") },
+                                    text = { Text(stringResource(R.string.keep_delete_memo)) },
                                     onClick = { menuOpen = false; onDelete() },
                                 )
                             }
@@ -433,7 +436,7 @@ internal fun MemoCard(
                 ) {
                     Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("${memo.commentsCount} ${if (memo.commentsCount == 1) "comment" else "comments"}")
+                    Text(pluralStringResource(R.plurals.keep_comment_count, memo.commentsCount, memo.commentsCount))
                 }
             }
         }
@@ -476,7 +479,7 @@ internal fun MemoDiscussionSheet(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("Discussion", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.keep_discussion), style = MaterialTheme.typography.titleLarge)
                 Text(
                     text = memo.body,
                     style = MaterialTheme.typography.bodySmall,
@@ -508,7 +511,7 @@ internal fun MemoDiscussionSheet(
                             onClick = { showReactionMenu = true },
                             modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "Add reaction")
+                            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.keep_add_reaction))
                         }
                         DropdownMenu(
                             expanded = showReactionMenu,
@@ -539,7 +542,7 @@ internal fun MemoDiscussionSheet(
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onRetry) { Text("Retry") }
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.keep_retry)) }
                 }
             }
             if (state.isLoading) {
@@ -601,7 +604,7 @@ internal fun MemoDiscussionSheet(
                 OutlinedTextField(
                     value = commentText,
                     onValueChange = { commentText = it.take(4000) },
-                    placeholder = { Text("Add a comment…") },
+                    placeholder = { Text(stringResource(R.string.keep_add_comment)) },
                     modifier = Modifier.weight(1f),
                     minLines = 1,
                     maxLines = 4,
@@ -620,7 +623,7 @@ internal fun MemoDiscussionSheet(
                             strokeWidth = 2.dp,
                         )
                     } else {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Post comment")
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.keep_post_comment))
                     }
                 }
             }

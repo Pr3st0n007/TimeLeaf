@@ -39,6 +39,8 @@ import com.timeleaf.ui.auth.BiometricAvailability
 import com.timeleaf.ui.shared.DateTimeFormats
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.util.apiErrorMessageResource
+import com.timeleaf.ui.util.userFacingErrorMessage
 import com.timeleaf.util.AppLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -200,8 +202,7 @@ fun ProfileScreen(navController: NavController) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            error = if (failure is HttpException) failure.toApiError().message
-            else failure.message ?: context.getString(R.string.profile_load_failed)
+            error = context.userFacingErrorMessage(failure)
         } finally {
             loading = false
         }
@@ -287,7 +288,7 @@ fun ProfileScreen(navController: NavController) {
                     }
                     when (val status = avatarStatus) {
                         AvatarStatus.Uploading -> Text(stringResource(R.string.profile_avatar_uploading), style = MaterialTheme.typography.bodySmall)
-                        is AvatarStatus.Failed -> Text(status.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                is AvatarStatus.Failed -> Text(stringResource(R.string.common_error_generic), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         AvatarStatus.Idle -> Unit
                     }
                 }
@@ -454,13 +455,13 @@ fun ProfileScreen(navController: NavController) {
                                     (context as? Activity)?.recreate()
                                 }
                             } else {
-                                error = resp.error?.message ?: context.getString(R.string.common_unknown_error)
+                                error = resp.error?.let { context.getString(apiErrorMessageResource(it.code)) }
+                                    ?: context.getString(R.string.common_error_generic)
                             }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            error = if (failure is HttpException) failure.toApiError().message
-                            else failure.message ?: context.getString(R.string.profile_update_failed)
+                            error = context.userFacingErrorMessage(failure)
                         } finally {
                             saving = false
                         }

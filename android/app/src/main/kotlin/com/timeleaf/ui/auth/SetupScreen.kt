@@ -39,6 +39,8 @@ import com.timeleaf.data.network.createApiClient
 import com.timeleaf.data.repository.toApiError
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.util.apiErrorMessageResource
+import com.timeleaf.ui.util.userFacingErrorMessage
 import com.timeleaf.util.AppLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -102,7 +104,8 @@ fun SetupScreen(navController: NavController) {
                 }
                 val auth = response.data
                 if (auth == null) {
-                    error = response.error?.message ?: context.getString(R.string.setup_failed)
+                    error = response.error?.let { context.getString(apiErrorMessageResource(it.code)) }
+                        ?: context.getString(R.string.setup_failed)
                     return@launch
                 }
                 val deps = context.uiDeps()
@@ -128,12 +131,12 @@ fun SetupScreen(navController: NavController) {
             } catch (http: HttpException) {
                 error = when (http.code()) {
                     409 -> context.getString(R.string.setup_already_done)
-                    else -> http.toApiError().message
+                    else -> context.userFacingErrorMessage(http)
                 }
             } catch (io: IOException) {
                 error = context.getString(R.string.splash_backend_unreachable)
             } catch (failure: Exception) {
-                error = failure.message ?: context.getString(R.string.setup_failed)
+                error = context.userFacingErrorMessage(failure)
             } finally {
                 loading = false
             }

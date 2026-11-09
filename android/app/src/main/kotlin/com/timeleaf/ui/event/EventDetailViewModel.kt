@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.repository.CommentsRepository
 import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.data.network.EventAttachmentDto
@@ -349,7 +350,7 @@ class EventDetailViewModel @Inject constructor(
         _deletingAttachment.value = attachment.id
         try {
             val response = api.deleteEventAttachment(eventId, attachment.id)
-            check(response.error == null) { response.error?.message.orEmpty() }
+            response.error?.let { throw ApiFailureException(it.code) }
             _attachments.value = _attachments.value.filterNot { it.id == attachment.id }
         } finally {
             _deletingAttachment.value = null

@@ -35,8 +35,11 @@ import androidx.compose.ui.window.Dialog
 import android.content.res.Resources
 import com.timeleaf.R
 import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.RestoreOccurrencesRequest
+import com.timeleaf.ui.util.apiErrorMessageResource
+import com.timeleaf.ui.util.userFacingErrorResource
 import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.shared.DateTimeFormats
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
@@ -318,7 +321,7 @@ fun EventEditorDialog(
         try {
             if (existingEvent != null) {
                 val attendeeResponse = context.uiDeps().api().getEventAttendees(existingEvent.id)
-                check(attendeeResponse.error == null) { attendeeResponse.error?.message.orEmpty() }
+                attendeeResponse.error?.let { throw ApiFailureException(it.code) }
                 val attendees = attendeeResponse.data.orEmpty()
                 participantNames = attendees.mapNotNull { attendee -> attendee.display_name?.let { attendee.user_id to it } }.toMap()
                 val selected = attendees.mapTo(mutableSetOf()) { it.user_id }
@@ -331,7 +334,7 @@ fun EventEditorDialog(
             }
             participantsLoaded = true
         } catch (failure: Exception) {
-            participantError = failure.message
+            participantError = resources.getString(userFacingErrorResource(failure))
         } finally {
             loadingParticipants = false
         }
@@ -345,7 +348,7 @@ fun EventEditorDialog(
         loadingInvitees = true
         try {
             val response = context.uiDeps().api().getEventInvitees(calendar.id)
-            check(response.error == null) { response.error?.message.orEmpty() }
+            response.error?.let { throw ApiFailureException(it.code) }
             loadedInvitees = response.data.orEmpty()
             invitees = loadedInvitees
             if (existingEvent == null) {
@@ -365,7 +368,7 @@ fun EventEditorDialog(
             inviteesLoaded = true
         } catch (failure: Exception) {
             if (failure is kotlinx.coroutines.CancellationException) throw failure
-            participantError = failure.message
+            participantError = resources.getString(userFacingErrorResource(failure))
         }
         finally { loadingInvitees = false }
     }
@@ -526,7 +529,13 @@ fun EventEditorDialog(
             )
             val res = context.uiDeps().api().uploadEventAttachment(eventId, part)
             if (res.error != null) {
-                throw IllegalStateException(resources.getString(R.string.event_editor_attachment_upload_failed, fileName, res.error.message))
+                throw IllegalStateException(
+                    resources.getString(
+                        R.string.event_editor_attachment_upload_failed,
+                        fileName,
+                        resources.getString(apiErrorMessageResource(res.error.code)),
+                    ),
+                )
             }
         }
     }
@@ -557,7 +566,10 @@ fun EventEditorDialog(
                 loadError = resources.getString(R.string.tasks_no_calendars_warning)
             }
         } catch (e: Exception) {
-            loadError = resources.getString(R.string.event_editor_calendars_load_error, e.message ?: resources.getString(R.string.common_unknown_error))
+            loadError = resources.getString(
+                R.string.event_editor_calendars_load_error,
+                resources.getString(userFacingErrorResource(e)),
+            )
         }
     }
     LaunchedEffect(visible, calendars, sharedDraft?.calendarId) {
@@ -677,13 +689,13 @@ fun EventEditorDialog(
                     val response = withContext(Dispatchers.IO) {
                         api.inviteEventPerson(updatedEventId, mapOf("user_id" to personId))
                     }
-                    check(response.error == null) { response.error?.message ?: resources.getString(R.string.event_editor_participant_add_failed) }
+                    response.error?.let { throw ApiFailureException(it.code) }
                 }
                 for (personId in originalParticipantIds - participantIds) {
                     val response = withContext(Dispatchers.IO) {
                         api.removeEventPerson(updatedEventId, personId)
                     }
-                    check(response.error == null) { response.error?.message ?: resources.getString(R.string.event_editor_participant_remove_failed) }
+                    response.error?.let { throw ApiFailureException(it.code) }
                 }
                 val attendeeConfigurationChanged = optionalityChanged || participantsChanged
                 if (attendeeConfigurationChanged) {
@@ -691,7 +703,7 @@ fun EventEditorDialog(
                         val response = withContext(Dispatchers.IO) {
                             api.respondEvent(updatedEventId, personId, mapOf("is_optional" to (personId in optionalParticipantIds)))
                         }
-                        check(response.error == null) { response.error?.message ?: resources.getString(R.string.event_editor_participant_optional_failed) }
+                        response.error?.let { throw ApiFailureException(it.code) }
                     }
                 }
             }
@@ -731,7 +743,10 @@ fun EventEditorDialog(
     suspend fun runDuplicate() {
         val existing = existingEvent ?: return
         val response = withContext(Dispatchers.IO) { context.uiDeps().api().duplicateEvent(existing.id) }
-        val created = response.data ?: throw IllegalStateException(response.error?.message ?: resources.getString(R.string.common_unknown_error))
+        val created = response.data ?: run {
+            response.error?.let { throw ApiFailureException(it.code) }
+            throw IllegalStateException(resources.getString(R.string.common_error_generic))
+        }
         refreshEventWindow(created.calendar_id, Instant.parse(created.start_at), Instant.parse(created.end_at))
     }
 
@@ -741,7 +756,10 @@ fun EventEditorDialog(
         val response = withContext(Dispatchers.IO) {
             context.uiDeps().api().restoreEventOccurrences(seriesId, RestoreOccurrencesRequest(from?.toString(), to?.toString()))
         }
-        val restored = response.data ?: throw IllegalStateException(response.error?.message ?: resources.getString(R.string.common_unknown_error))
+        val restored = response.data ?: run {
+            response.error?.let { throw ApiFailureException(it.code) }
+            throw IllegalStateException(resources.getString(R.string.common_error_generic))
+        }
         val windowStart = from ?: Instant.parse(restored.start_at)
         val windowEnd = to ?: (from ?: Instant.parse(restored.start_at)).plusSeconds(365L * 86_400)
         refreshEventWindow(restored.calendar_id, windowStart, windowEnd)
@@ -784,7 +802,7 @@ fun EventEditorDialog(
                     } catch (e: Exception) {
                         saveError = resources.getString(
                             if (isEdit) R.string.event_editor_update_failed else R.string.event_editor_create_failed,
-                            e.message ?: resources.getString(R.string.common_unknown_error),
+                            resources.getString(userFacingErrorResource(e)),
                         )
                     } finally {
                         saving = false
@@ -1315,7 +1333,7 @@ fun EventEditorDialog(
                                     actionNotice = resources.getString(R.string.event_editor_duplicated)
                                     onSaved()
                                 } catch (e: Exception) {
-                                    saveError = resources.getString(R.string.event_editor_duplicate_failed, e.message ?: resources.getString(R.string.common_unknown_error))
+                                    saveError = resources.getString(R.string.event_editor_duplicate_failed, resources.getString(userFacingErrorResource(e)))
                                 } finally {
                                     duplicating = false
                                 }
@@ -1379,7 +1397,7 @@ fun EventEditorDialog(
                                 }
                                 onDeleted?.invoke(result) ?: onSaved()
                             } catch (e: Exception) {
-                                saveError = resources.getString(R.string.event_editor_delete_failed, e.message ?: resources.getString(R.string.common_unknown_error))
+                                saveError = resources.getString(R.string.event_editor_delete_failed, resources.getString(userFacingErrorResource(e)))
                             } finally {
                                 deleting = false
                             }
@@ -1415,7 +1433,7 @@ fun EventEditorDialog(
                         actionNotice = resources.getString(R.string.event_editor_restored)
                         onSaved()
                     } catch (e: Exception) {
-                        saveError = resources.getString(R.string.event_editor_restore_failed, e.message ?: resources.getString(R.string.common_unknown_error))
+                        saveError = resources.getString(R.string.event_editor_restore_failed, resources.getString(userFacingErrorResource(e)))
                     } finally {
                         restoring = false
                     }
@@ -1442,7 +1460,7 @@ fun EventEditorDialog(
                                 runSave(selectedScope)
                                 onSaved()
                             } catch (e: Exception) {
-                                saveError = resources.getString(R.string.event_editor_update_failed, e.message ?: resources.getString(R.string.common_unknown_error))
+                                saveError = resources.getString(R.string.event_editor_update_failed, resources.getString(userFacingErrorResource(e)))
                             } finally {
                                 saving = false
                                 uploadingAttachments = false
@@ -1457,7 +1475,7 @@ fun EventEditorDialog(
                                 val result = runDelete(selectedScope)
                                 onDeleted?.invoke(result) ?: onSaved()
                             } catch (e: Exception) {
-                                saveError = resources.getString(R.string.event_editor_delete_failed, e.message ?: resources.getString(R.string.common_unknown_error))
+                                saveError = resources.getString(R.string.event_editor_delete_failed, resources.getString(userFacingErrorResource(e)))
                             } finally {
                                 deleting = false
                             }

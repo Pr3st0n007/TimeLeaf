@@ -92,7 +92,14 @@ class RegisterViewModel @Inject constructor(
                 )
                 RegisterUiState.Success
             } else {
-                RegisterUiState.Error(response.error?.message ?: "Registration failed")
+                RegisterUiState.Error(
+                    when (response.error?.code) {
+                        "CONFLICT" -> ERROR_USERNAME_TAKEN
+                        "VALIDATION_ERROR" -> ERROR_VALIDATION_GENERIC
+                        "FORBIDDEN" -> ERROR_REGISTRATION_DISABLED
+                        else -> ERROR_GENERIC
+                    },
+                )
             }
         } catch (e: HttpException) {
             mapHttpError(e)

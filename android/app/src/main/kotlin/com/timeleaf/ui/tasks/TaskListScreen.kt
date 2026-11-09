@@ -169,7 +169,7 @@ fun TaskBoardScreen(
 
             uiState.error?.let { err ->
                 Text(
-                    err,
+                    stringResource(err),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(16.dp),
                 )

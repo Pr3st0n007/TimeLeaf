@@ -32,6 +32,8 @@ import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
 import com.timeleaf.ui.shared.CalendarColorPicker
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.shared.isValidCalendarColor
+import com.timeleaf.ui.util.apiErrorMessageResource
+import com.timeleaf.ui.util.userFacingErrorResource
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.network.CalendarDto
@@ -56,7 +58,7 @@ data class CalendarsUiState(
     val calendars: List<CalendarDto> = emptyList(),
     val pendingInvites: List<PendingInviteDto> = emptyList(),
     val loading: Boolean = true,
-    val error: String? = null,
+    val error: Int? = null,
 )
 
 @HiltViewModel
@@ -104,10 +106,10 @@ class CalendarsViewModel @Inject constructor(
                     calendars = merged,
                     pendingInvites = invites,
                     loading = false,
-                    error = calsResp.error?.message,
+                    error = calsResp.error?.let { apiErrorMessageResource(it.code) },
                 )
             } catch (t: Throwable) {
-                _state.update { it.copy(loading = false, error = t.message) }
+                _state.update { it.copy(loading = false, error = userFacingErrorResource(t)) }
             }
         }
     }
@@ -116,16 +118,16 @@ class CalendarsViewModel @Inject constructor(
         name: String,
         description: String?,
         color: String = CALENDAR_COLOR_PRESETS.first(),
-        onResult: (String?) -> Unit,
+        onResult: (Int?) -> Unit,
     ) {
         val trimmedName = name.trim()
         if (trimmedName.isBlank()) {
-            onResult("Name is required")
+            onResult(R.string.edit_dialog_name_required)
             return
         }
         val normalizedColor = color.trim().uppercase()
         if (!isValidCalendarColor(normalizedColor)) {
-            onResult("Invalid color")
+            onResult(R.string.calendar_color_invalid)
             return
         }
 
@@ -141,14 +143,14 @@ class CalendarsViewModel @Inject constructor(
                 refresh()
                 onResult(null)
             } catch (t: Throwable) {
-                onResult(t.message ?: "Could not create calendar")
+                onResult(userFacingErrorResource(t))
             }
         }
     }
 
     fun deleteCalendar(
         calendarId: String,
-        onResult: (String?) -> Unit,
+        onResult: (Int?) -> Unit,
     ) {
         viewModelScope.launch {
             try {
@@ -156,7 +158,7 @@ class CalendarsViewModel @Inject constructor(
                 refresh()
                 onResult(null)
             } catch (t: Throwable) {
-                onResult(t.message ?: "Could not delete calendar")
+                onResult(userFacingErrorResource(t))
             }
         }
     }
@@ -192,7 +194,7 @@ fun CalendarsScreen(navController: NavController) {
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
                 actions = {
-                    IconButton(onClick = { showPeople = true }) { Icon(Icons.Default.People, contentDescription = "People and groups") }
+                    IconButton(onClick = { showPeople = true }) { Icon(Icons.Default.People, contentDescription = stringResource(R.string.people_management_title)) }
                     IconButton(onClick = { showCreateDialog = true }) {
                         Icon(
                             Icons.Default.Add,
@@ -268,11 +270,13 @@ fun CalendarsScreen(navController: NavController) {
                     if (state.error != null) {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                                state.error?.let {
+                                    Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                                }
                                 TextButton(onClick = { vm.refresh() }) {
                                     Icon(Icons.Default.Refresh, contentDescription = null)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Retry")
+                                    Text(stringResource(R.string.keep_retry))
                                 }
                             }
                         }
@@ -431,14 +435,14 @@ private fun CalendarRow(
 @Composable
 private fun CreateCalendarDialog(
     onDismiss: () -> Unit,
-    onSubmit: (String, String?, String, (String?) -> Unit) -> Unit,
+    onSubmit: (String, String?, String, (Int?) -> Unit) -> Unit,
 ) {
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var color by remember { mutableStateOf(CALENDAR_COLOR_PRESETS.first()) }
     var submitting by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<Int?>(null) }
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
         unsavedChangesGuard.register(
@@ -493,7 +497,7 @@ private fun CreateCalendarDialog(
                 error?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = it,
+                        text = stringResource(it),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -501,12 +505,12 @@ private fun CreateCalendarDialog(
             }
         },
         confirmButton = {
-            val nameRequiredMessage = stringResource(R.string.edit_dialog_name_required)
+            val nameRequiredError = R.string.edit_dialog_name_required
             Button(
                 enabled = !submitting && isValidCalendarColor(color),
                 onClick = {
                     if (name.isBlank()) {
-                        error = nameRequiredMessage
+                        error = nameRequiredError
                         return@Button
                     }
                     submitting = true
@@ -534,10 +538,10 @@ private fun CreateCalendarDialog(
 private fun DeleteCalendarDialog(
     calendar: CalendarDto,
     onDismiss: () -> Unit,
-    onConfirm: ((String?) -> Unit) -> Unit,
+    onConfirm: ((Int?) -> Unit) -> Unit,
 ) {
     var deleting by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<Int?>(null) }
 
     AlertDialog(
         onDismissRequest = { if (!deleting) onDismiss() },
@@ -548,7 +552,7 @@ private fun DeleteCalendarDialog(
                 error?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = it,
+                        text = stringResource(it),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
