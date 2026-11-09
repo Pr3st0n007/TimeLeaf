@@ -64,6 +64,10 @@ import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.widgets.QuickAddWidget
 import com.timeleaf.util.AppLanguage
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import javax.inject.Inject
 
 sealed class Screen(val route: String) {
@@ -101,6 +105,9 @@ internal fun Modifier.appContentModifier(
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
+    private val deepLinkRequests = Channel<Intent>(Channel.BUFFERED)
+    private val deepLinkRequestFlow = deepLinkRequests.receiveAsFlow()
+
     // d-d2 app-level integrations. All Hilt singletons; safe to inject here.
     @Inject lateinit var pushRegistration: PushRegistration
     @Inject lateinit var biometricLockController: BiometricLockController
@@ -115,6 +122,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         // Forward QuickAdd / reminder intent extras onto the in-app buses.
         handleAppIntent(intent)
+        intent?.let(deepLinkRequests::trySend)
         
         // Ensure periodic sync is scheduled if the user is logged in.
         if (SessionStore.hasSession(this)) {
@@ -153,9 +161,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // Bridge so onNewIntent can reach the active NavController for URI deep links.
-    private var currentNavController: NavController? = null
-
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun AppContent(
@@ -167,12 +172,7 @@ class MainActivity : FragmentActivity() {
             if (SessionStore.hasSession(context)) Screen.Splash.route else Screen.Login.route
         }
         val navController = rememberNavController()
-        SideEffect { currentNavController = navController }
-
-        // Handle URI deep links delivered through the launch intent.
-        LaunchedEffect(intent) {
-            handleDeepLink(intent, navController)
-        }
+        DeepLinkRequestEffect(navController, deepLinkRequestFlow, ::handleDeepLink)
 
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
@@ -276,7 +276,7 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAppIntent(intent)
-        handleDeepLink(intent, currentNavController)
+        deepLinkRequests.trySend(intent)
     }
 
     override fun onStart() {
@@ -348,6 +348,22 @@ class MainActivity : FragmentActivity() {
     companion object {
         /** Intent extra used by reminder PendingIntents to deep-link to an event. */
         const val EXTRA_EVENT_ID = "event_id"
+    }
+}
+
+@Composable
+internal fun DeepLinkRequestEffect(
+    navController: NavController,
+    requests: Flow<Intent>,
+    handleRequest: (Intent, NavController) -> Unit,
+) {
+    LaunchedEffect(navController, requests) {
+        requests.collect { request ->
+            navController.currentBackStackEntryFlow.first {
+                it.destination.route != Screen.Splash.route
+            }
+            handleRequest(request, navController)
+        }
     }
 }
 
