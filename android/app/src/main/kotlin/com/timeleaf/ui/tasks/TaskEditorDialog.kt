@@ -34,6 +34,7 @@ import com.timeleaf.R
 import com.timeleaf.ui.calendar.CreationDraftState
 import com.timeleaf.ui.calendar.CreationEntryType
 import com.timeleaf.ui.calendar.CreationTypeSelector
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.data.db.entity.SubtaskEntity
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.PersonDto
@@ -123,7 +124,27 @@ fun TaskEditorDialog(
     var recurrenceValue by remember { mutableStateOf(existingTask?.recurrenceRule) }
     var showScopeDialog by remember { mutableStateOf(false) }
     var deleteScopePrompt by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     val recurring = existingTask?.let { it.recurrenceRule != null || it.parentTaskId != null } == true
+
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    val isDirty = if (existingTask != null) {
+        title != existingTask.title || description != existingTask.description.orEmpty() ||
+            priority != existingTask.priority || status != existingTask.status || dueDate != existingTask.dueDate ||
+            selectedAssigneeIds != (existingTask.assigneeIds.ifEmpty { listOfNotNull(existingTask.assignedTo) }) ||
+            selectedCalendar?.id != existingTask.calendarId ||
+            (if (repeatEnabled) recurrenceValue else null) != existingTask.recurrenceRule
+    } else {
+        title.isNotBlank() || description.isNotBlank() || dueDate != null ||
+                assignmentTouched || (repeatEnabled && recurrenceValue != null)
+    }
+    val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    SideEffect {
+        if (visible) unsavedChangesGuard.register(isDirty, saving, onDismiss)
+    }
+    DisposableEffect(unsavedChangesGuard, existingTask?.id, visible) {
+        onDispose { if (visible) unsavedChangesGuard.unregister() }
+    }
 
     LaunchedEffect(visible, sharedDraft?.title, sharedDraft?.description) {
         if (visible && !isEdit && sharedDraft != null) {
@@ -145,6 +166,7 @@ fun TaskEditorDialog(
     fun save(editScope: String) {
         if (status == TaskStatus.DONE && existingTask?.canComplete == false && existingTask.status != TaskStatus.DONE) return
         val requiredCalendarId = selectedCalendar?.id ?: return
+        saving = true
         onSave(
             title.trim(), description.ifBlank { null }, priority, status, dueDate,
             selectedAssigneeIds, if (inviteesLoaded) null else existingTask?.assigneeGroupId, requiredCalendarId,
@@ -253,7 +275,7 @@ fun TaskEditorDialog(
     }
 
     if (visible) Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -267,7 +289,7 @@ fun TaskEditorDialog(
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.IconButton(onClick = onDismiss) {
+                    androidx.compose.material3.IconButton(onClick = requestDismiss) {
                         Icon(Icons.Default.Close, contentDescription = stringResource(R.string.tasks_cancel))
                     }
                 }
@@ -762,7 +784,7 @@ fun TaskEditorDialog(
                         ) { Text(stringResource(R.string.tasks_delete_action)) }
                     }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.tasks_cancel)) }
+                    TextButton(onClick = requestDismiss) { Text(stringResource(R.string.tasks_cancel)) }
                     Button(
                         enabled = selectedCalendar != null && title.isNotBlank() &&
                             (existingTask != null || inviteesLoaded) && !inviteesLoading &&

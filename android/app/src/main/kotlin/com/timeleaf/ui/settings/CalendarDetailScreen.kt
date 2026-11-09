@@ -40,6 +40,7 @@ import com.timeleaf.data.repository.MemberMutationResult
 import com.timeleaf.data.repository.MembersResult
 import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
 import com.timeleaf.ui.shared.CalendarColorPicker
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.shared.isValidCalendarColor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -240,6 +241,7 @@ fun inferCurrentUserRole(
 @Composable
 fun CalendarDetailScreen(navController: NavController) {
     val vm: CalendarDetailViewModel = hiltViewModel()
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val state by vm.state.collectAsState()
     val cal = state.calendar
     val isOwner = state.currentUserRole == "owner"
@@ -264,7 +266,7 @@ fun CalendarDetailScreen(navController: NavController) {
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    IconButton(onClick = { unsavedChangesGuard.requestLeave { navController.popBackStack() } }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 },
@@ -551,12 +553,20 @@ private fun InviteDialog(
     var username by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    SideEffect {
+        unsavedChangesGuard.register(isDirty = username.isNotBlank(), saving = sending, discard = { username = "" })
+    }
+    DisposableEffect(unsavedChangesGuard) {
+        onDispose { unsavedChangesGuard.unregister() }
+    }
     val invalidUsername = stringResource(R.string.invite_dialog_username_invalid)
     val userNotFound = stringResource(R.string.invite_dialog_user_not_found)
     val alreadyMember = stringResource(R.string.invite_dialog_already_member)
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
@@ -603,7 +613,7 @@ private fun InviteDialog(
             ) { Text(stringResource(R.string.invite_dialog_send)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = requestDismiss, enabled = !sending) {
                 Text(stringResource(R.string.invite_dialog_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -616,8 +626,10 @@ private fun EditCalendarDialog(
     onDismiss: () -> Unit,
     onSubmit: (CalendarEditDraft, (CalendarUpdateResult) -> Unit) -> Unit,
 ) {
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     var name by remember { mutableStateOf(calendar.name) }
-    var color by remember { mutableStateOf(calendar.color.ifBlank { CALENDAR_COLOR_PRESETS.first() }) }
+    val initialColor = remember(calendar.id) { calendar.color.ifBlank { CALENDAR_COLOR_PRESETS.first() } }
+    var color by remember { mutableStateOf(initialColor) }
     var description by remember { mutableStateOf(calendar.description ?: "") }
     var duration by remember { mutableStateOf((calendar.default_event_duration_minutes ?: 60).toString()) }
     var startHour by remember { mutableStateOf((calendar.default_event_start_hour ?: 12).toString()) }
@@ -625,9 +637,35 @@ private fun EditCalendarDialog(
     var eventAssignment by remember { mutableStateOf(calendar.default_event_assignment ?: if (calendar.personal_user_id != null) "creator" else "all") }
     var taskAssignment by remember { mutableStateOf(calendar.default_task_assignment ?: if (calendar.personal_user_id != null) "creator" else "all") }
     var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val originalDescription = calendar.description.orEmpty()
+    val originalDuration = (calendar.default_event_duration_minutes ?: 60).toString()
+    val originalStartHour = (calendar.default_event_start_hour ?: 12).toString()
+    val originalVisibility = calendar.default_visibility ?: "full"
+    val originalEventAssignment = calendar.default_event_assignment ?: if (calendar.personal_user_id != null) "creator" else "all"
+    val originalTaskAssignment = calendar.default_task_assignment ?: if (calendar.personal_user_id != null) "creator" else "all"
+    val isDirty = name != calendar.name || color != initialColor || description != originalDescription ||
+        duration != originalDuration || startHour != originalStartHour || visibility != originalVisibility ||
+        eventAssignment != originalEventAssignment || taskAssignment != originalTaskAssignment
+    val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    SideEffect {
+        unsavedChangesGuard.register(isDirty = isDirty, saving = saving, discard = {
+            name = calendar.name
+            color = initialColor
+            description = originalDescription
+            duration = originalDuration
+            startHour = originalStartHour
+            visibility = originalVisibility
+            eventAssignment = originalEventAssignment
+            taskAssignment = originalTaskAssignment
+        })
+    }
+    DisposableEffect(unsavedChangesGuard, calendar.id) {
+        onDispose { unsavedChangesGuard.unregister() }
+    }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
@@ -721,15 +759,18 @@ private fun EditCalendarDialog(
                         defaultEventAssignment = eventAssignment,
                         defaultTaskAssignment = taskAssignment,
                     )
+                    saving = true
                     onSubmit(draft) { result ->
+                        saving = false
                         if (result is CalendarUpdateResult.Failure) error = result.message
                     }
                 },
+                enabled = !saving,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) { Text(stringResource(R.string.edit_dialog_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = requestDismiss, enabled = !saving) {
                 Text(stringResource(R.string.edit_dialog_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },

@@ -39,6 +39,7 @@ import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.RestoreOccurrencesRequest
 import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.shared.DateTimeFormats
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.data.repository.EventDraft
 import com.timeleaf.data.repository.EventDeleteResult
 import com.timeleaf.domain.model.Event
@@ -469,6 +470,32 @@ fun EventEditorDialog(
     var saveError by formState.saveError
     var confirmDelete by formState.confirmDelete
     var scopeDialog by formState.scopeDialog
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    val isDirty = title != existingEvent?.title.orEmpty() ||
+        location != existingEvent?.location.orEmpty() ||
+        url != existingEvent?.url.orEmpty() ||
+        description != existingEvent?.description.orEmpty() ||
+        schedule != initialSchedule ||
+        pinned != (existingEvent?.pinned ?: false) ||
+        reminderOffsets != existingEvent?.reminderOffsets?.toSet().orEmpty() ||
+        (useCustomColor && labelColor != existingEvent?.labelColor) ||
+        selectedCalendarId != null && existingEvent != null && selectedCalendarId != existingEvent.calendarId ||
+        participantIds != existingEvent?.participantIds?.toSet().orEmpty() && (existingEvent != null || participantSelectionTouched) ||
+        recurrenceRule != existingEvent?.recurrenceRule ||
+        queuedAttachmentUris.isNotEmpty()
+    val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    SideEffect {
+        if (visible) {
+            unsavedChangesGuard.register(
+                isDirty = isDirty,
+                saving = saving || deleting || duplicating || restoring || uploadingAttachments,
+                discard = onDismiss,
+            )
+        }
+    }
+    DisposableEffect(unsavedChangesGuard, existingEvent?.id, visible) {
+        onDispose { if (visible) unsavedChangesGuard.unregister() }
+    }
 
     fun displayNameFor(uri: Uri): String {
         return runCatching {
@@ -721,7 +748,7 @@ fun EventEditorDialog(
     }
 
     if (visible) Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         EventComposer(
@@ -741,7 +768,7 @@ fun EventEditorDialog(
                 else -> stringResource(R.string.event_save)
             },
             error = saveError,
-            onDismiss = onDismiss,
+            onDismiss = requestDismiss,
             onSwitchToTask = onSwitchToTask?.let { switch -> { switch(startDate) } },
             onSave = save@{
                 if (isRecurringEdit) {

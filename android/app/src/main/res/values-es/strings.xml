@@ -167,6 +167,12 @@
     <string name="profile_updated">Perfil guardado.</string>
     <string name="profile_reload">Recargar</string>
     <string name="profile_save">Guardar cambios</string>
+    <string name="unsaved_changes_title">¿Descartar los cambios sin guardar?</string>
+    <string name="unsaved_changes_body">Tus cambios no se han guardado. ¿Quieres salir y descartarlos?</string>
+    <string name="unsaved_changes_continue">Seguir editando</string>
+    <string name="unsaved_changes_discard">Descartar cambios</string>
+    <string name="unsaved_changes_saving_title">Guardando cambios</string>
+    <string name="unsaved_changes_saving_body">Espera a que termine el guardado antes de salir.</string>
     <string name="profile_section_language">Idioma</string>
     <string name="profile_language">Idioma de la app</string>
     <string name="profile_language_hint">Se aplica a este dispositivo y se guarda en tu cuenta para la app web.</string>
