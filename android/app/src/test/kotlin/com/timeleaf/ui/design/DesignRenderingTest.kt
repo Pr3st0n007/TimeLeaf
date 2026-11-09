@@ -518,6 +518,75 @@ class DesignRenderingTest {
     }
 
     @Test
+    fun eventEditorCreateRestoresDraftAfterStateRestoration() {
+        mockEventEditorDependencies()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                TimeLeafTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        EventEditorDialog(
+                            initialDate = LocalDate.of(2026, 10, 21),
+                            onDismiss = {},
+                            onSaved = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Title").performTextInput("Rotation draft")
+        compose.onNodeWithText("URL").performScrollTo().performClick()
+        val url = compose.onNodeWithText("URL")
+        url.performScrollTo().performTextInput("https://example.com/rotation")
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithText("Rotation draft").assertExists()
+        compose.onNodeWithText("https://example.com/rotation").assertExists()
+    }
+
+    @Test
+    fun eventEditorEditRestoresUnsavedChangesAfterStateRestoration() {
+        mockEventEditorDependencies()
+        val start = Instant.parse("2026-10-21T12:00:00Z")
+        val event = Event(
+            id = "rotation-edit", calendarId = "family", createdBy = "alex", title = "Saved title",
+            description = "Saved description", startAt = start, endAt = start.plusSeconds(3600), allDay = false,
+            location = "Saved location", url = null, recurrenceRule = null, pinned = false,
+            status = EventStatus.CONFIRMED, version = 3, syncedAt = start, isDirty = false, canEdit = true,
+        )
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                TimeLeafTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        EventEditorDialog(
+                            initialDate = LocalDate.of(2026, 10, 21),
+                            onDismiss = {},
+                            onSaved = {},
+                            existingEvent = event,
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Saved title").performTextReplacement("Unsaved rotation edit")
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithText("Unsaved rotation edit").assertExists()
+        compose.onNodeWithText("Saved description").assertExists()
+    }
+
+    @Test
     fun eventEditorReportsPendingDeleteSeparatelyFromSave() {
         val deps = mockEventEditorDependencies()
         val repository = mockk<EventRepository>()

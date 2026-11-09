@@ -184,7 +184,9 @@ fun EventDetailScreen(
     var showCollaboration by rememberSaveable { mutableStateOf(false) }
     var showReminderSettings by rememberSaveable { mutableStateOf(false) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
-    var editingEvent by remember { mutableStateOf<Event?>(null) }
+    var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingEventSnapshot by remember { mutableStateOf<Event?>(null) }
+    val editingEvent = editingEventSnapshot ?: event?.takeIf { it.id == editingEventId }
     var downloadingAttachment by remember { mutableStateOf<String?>(null) }
     var deleteAttachment by remember { mutableStateOf<EventAttachmentDto?>(null) }
     fun externalAction(action: () -> Unit) {
@@ -214,11 +216,17 @@ fun EventDetailScreen(
     if (showEditor && editingEvent?.canEdit == true) EventEditorDialog(
         initialDate = editorEventDate ?: LocalDate.now(),
         existingEvent = editingEvent,
-        onDismiss = { showEditor = false; editingEvent = null },
-        onSaved = { showEditor = false; editingEvent = null; viewModel.reload() },
+        onDismiss = { showEditor = false; editingEventId = null; editingEventSnapshot = null },
+        onSaved = {
+            showEditor = false
+            editingEventId = null
+            editingEventSnapshot = null
+            viewModel.reload()
+        },
         onDeleted = { result ->
             showEditor = false
-            editingEvent = null
+            editingEventId = null
+            editingEventSnapshot = null
             val eventDate = editorEventDate ?: LocalDate.now()
             val message = if (result == EventDeleteResult.PENDING_SYNC) eventDeletePending else eventDeleteSuccess
             navigateToCalendarAfterEventDelete(navController, eventDate, message)
@@ -292,11 +300,14 @@ fun EventDetailScreen(
                     }
                 },
                 actions = {
-                    if (event?.canEdit == true) IconButton(onClick = {
-                        editingEvent = event
-                        showEditor = true
-                    }) {
-                        Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.event_edit))
+                    event?.takeIf { it.canEdit }?.let { editableEvent ->
+                        IconButton(onClick = {
+                            editingEventSnapshot = editableEvent
+                            editingEventId = editableEvent.id
+                            showEditor = true
+                        }) {
+                            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.event_edit))
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

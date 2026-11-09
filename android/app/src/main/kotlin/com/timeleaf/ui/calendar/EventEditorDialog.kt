@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +61,7 @@ import java.time.format.TextStyle
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private enum class RecurrenceMode(val labelRes: Int, val frequency: RecurrenceRule.Frequency?) {
+internal enum class RecurrenceMode(val labelRes: Int, val frequency: RecurrenceRule.Frequency?) {
     NONE(R.string.event_editor_repeat_none, null),
     DAILY(R.string.event_recurrence_daily, RecurrenceRule.Frequency.DAILY),
     WEEKLY(R.string.event_recurrence_weekly, RecurrenceRule.Frequency.WEEKLY),
@@ -89,9 +90,9 @@ internal fun parseHexColor(value: String?): Color? = value?.let {
     runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull()
 }
 
-private enum class RecurrenceEndKind { NEVER, ON, AFTER }
+internal enum class RecurrenceEndKind { NEVER, ON, AFTER }
 
-private enum class ScopeDialogMode { SAVE, DELETE }
+internal enum class ScopeDialogMode { SAVE, DELETE }
 
 private fun RecurrenceRule.Frequency.toMode(): RecurrenceMode = when (this) {
     RecurrenceRule.Frequency.DAILY -> RecurrenceMode.DAILY
@@ -248,19 +249,51 @@ fun EventEditorDialog(
     val timeFmt = remember(prefs.timeFormat, locale) { DateTimeFormats.time(prefs, locale) }
     val use24HourPicker = remember(prefs.timeFormat, locale) { DateTimeFormats.is24Hour(prefs, locale) }
 
+    val initialStartDate: LocalDate
+    val initialStartTime: LocalTime
+    val initialEndDate: LocalDate
+    val initialEndTime: LocalTime
+    if (existingEvent != null) {
+        val eventZone = if (existingEvent.allDay) java.time.ZoneOffset.UTC else zone
+        val startZdt = existingEvent.startAt.atZone(eventZone)
+        val endZdt = existingEvent.endAt.atZone(eventZone)
+        initialStartDate = startZdt.toLocalDate()
+        initialStartTime = startZdt.toLocalTime().withSecond(0).withNano(0)
+        initialEndDate = if (existingEvent.allDay) endZdt.toLocalDate().minusDays(1) else endZdt.toLocalDate()
+        initialEndTime = endZdt.toLocalTime().withSecond(0).withNano(0)
+    } else {
+        initialStartDate = initialDate
+        initialStartTime = prefilledStart ?: LocalTime.of(12, 0)
+        initialEndDate = initialDate
+        initialEndTime = prefilledEnd ?: LocalTime.of(13, 0)
+    }
+    val formState by rememberSaveable(existingEvent?.id, stateSaver = EventEditorDraftState.Saver) {
+        mutableStateOf(
+            createEventEditorDraftState(
+                existingEvent = existingEvent,
+                initialStartDate = initialStartDate,
+                initialStartTime = initialStartTime,
+                initialEndDate = initialEndDate,
+                initialEndTime = initialEndTime,
+                sharedDraft = sharedDraft,
+            ),
+        )
+    }
     var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
-    var selectedCalendar by remember { mutableStateOf<CalendarDto?>(null) }
-    var calendarMenuOpen by remember { mutableStateOf(false) }
-    var recurrenceMenuOpen by remember { mutableStateOf(false) }
+    var selectedCalendarId by formState.selectedCalendarId
+    val selectedCalendar = calendars.firstOrNull { it.id == selectedCalendarId }
+    var calendarMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var recurrenceMenuOpen by rememberSaveable { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var invitees by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var currentUserId by remember { mutableStateOf<String?>(null) }
     var participantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var participantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var optionalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var participantIds by formState.participantIds
+    var optionalParticipantIds by formState.optionalParticipantIds
     var assignmentNotice by remember { mutableStateOf<String?>(null) }
-    var participantSelectionTouched by remember { mutableStateOf(existingEvent != null) }
-    var participantSearch by remember { mutableStateOf("") }
+    var participantSelectionTouched by formState.participantSelectionTouched
+    var participantSelectionLoaded by formState.participantSelectionLoaded
+    var participantSearch by formState.participantSearch
     var originalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var originalOptionalParticipantIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var participantsLoaded by remember { mutableStateOf(existingEvent == null) }
@@ -279,11 +312,12 @@ fun EventEditorDialog(
                 val attendees = attendeeResponse.data.orEmpty()
                 participantNames = attendees.mapNotNull { attendee -> attendee.display_name?.let { attendee.user_id to it } }.toMap()
                 val selected = attendees.mapTo(mutableSetOf()) { it.user_id }
-                participantIds = selected
+                if (!participantSelectionLoaded) participantIds = selected
                 originalParticipantIds = selected
                 val optional = attendees.filter { it.is_optional }.mapTo(mutableSetOf()) { it.user_id }
-                optionalParticipantIds = optional
+                if (!participantSelectionLoaded) optionalParticipantIds = optional
                 originalOptionalParticipantIds = optional
+                participantSelectionLoaded = true
             }
             participantsLoaded = true
         } catch (failure: Exception) {
@@ -326,40 +360,19 @@ fun EventEditorDialog(
         finally { loadingInvitees = false }
     }
 
-    // Prefill from the existing event when editing; otherwise start blank.
-    val initialStartDate: LocalDate
-    val initialStartTime: LocalTime
-    val initialEndDate: LocalDate
-    val initialEndTime: LocalTime
-    if (existingEvent != null) {
-        val eventZone = if (existingEvent.allDay) java.time.ZoneOffset.UTC else zone
-        val startZdt = existingEvent.startAt.atZone(eventZone)
-        val endZdt = existingEvent.endAt.atZone(eventZone)
-        initialStartDate = startZdt.toLocalDate()
-        initialStartTime = startZdt.toLocalTime().withSecond(0).withNano(0)
-        // For all-day events the API stores end as exclusive midnight of the next day.
-        initialEndDate = if (existingEvent.allDay) endZdt.toLocalDate().minusDays(1) else endZdt.toLocalDate()
-        initialEndTime = endZdt.toLocalTime().withSecond(0).withNano(0)
-    } else {
-        initialStartDate = initialDate
-        initialStartTime = prefilledStart ?: LocalTime.of(12, 0)
-        initialEndDate = initialDate
-        initialEndTime = prefilledEnd ?: LocalTime.of(13, 0)
-    }
-
-    var title by remember { mutableStateOf(existingEvent?.title ?: sharedDraft?.title.orEmpty()) }
-    var location by remember { mutableStateOf(existingEvent?.location ?: "") }
-    var url by remember { mutableStateOf(existingEvent?.url ?: "") }
-    var description by remember { mutableStateOf(existingEvent?.description ?: sharedDraft?.description.orEmpty()) }
-    var allDay by remember { mutableStateOf(existingEvent?.allDay ?: false) }
-    var pinned by remember { mutableStateOf(existingEvent?.pinned ?: false) }
-    var reminderOffsets by remember { mutableStateOf(existingEvent?.reminderOffsets?.toSet() ?: emptySet()) }
-    var useCustomColor by remember { mutableStateOf(existingEvent?.labelColor != null) }
-    var labelColor by remember { mutableStateOf(existingEvent?.labelColor ?: EVENT_LABEL_COLORS.first()) }
-    var startDate by remember { mutableStateOf(initialStartDate) }
-    var startTime by remember { mutableStateOf(initialStartTime) }
-    var endDate by remember { mutableStateOf(initialEndDate) }
-    var endTime by remember { mutableStateOf(initialEndTime) }
+    var title by formState.title
+    var location by formState.location
+    var url by formState.url
+    var description by formState.description
+    var allDay by formState.allDay
+    var pinned by formState.pinned
+    var reminderOffsets by formState.reminderOffsets
+    var useCustomColor by formState.useCustomColor
+    var labelColor by formState.labelColor
+    var startDate by formState.startDate
+    var startTime by formState.startTime
+    var endDate by formState.endDate
+    var endTime by formState.endTime
     LaunchedEffect(visible, sharedDraft?.title, sharedDraft?.description) {
         if (visible && !isEdit && sharedDraft != null) {
             title = sharedDraft.title
@@ -382,35 +395,12 @@ fun EventEditorDialog(
     }
     val isRecurringEdit = isEdit && (existingEvent.recurrenceRule != null || existingEvent.parentEventId != null)
     val isOverride = isEdit && existingEvent.parentEventId != null
-    var recurrenceMode by remember {
-        mutableStateOf(parsedRecurrence?.frequency?.toMode() ?: RecurrenceMode.NONE)
-    }
-    var recurrenceInterval by remember {
-        mutableStateOf(parsedRecurrence?.interval ?: 1)
-    }
-    var recurrenceEndKind by remember {
-        mutableStateOf(
-            when {
-                parsedRecurrence?.count != null -> RecurrenceEndKind.AFTER
-                parsedRecurrence?.until != null -> RecurrenceEndKind.ON
-                else -> RecurrenceEndKind.NEVER
-            }
-        )
-    }
-    var recurrenceUntilDate by remember {
-        mutableStateOf(parsedRecurrence?.until?.atZone(java.time.ZoneOffset.UTC)?.toLocalDate())
-    }
-    var recurrenceCount by remember { mutableStateOf(parsedRecurrence?.count ?: 10) }
-    val weeklyDays = remember {
-        mutableStateListOf<RecurrenceRule.Weekday>().apply {
-            addAll(
-                parsedRecurrence?.byDay?.ifEmpty {
-                    listOf(RecurrenceRule.Weekday.fromJava(initialStartDate.dayOfWeek))
-                }
-                    ?: listOf(RecurrenceRule.Weekday.fromJava(initialStartDate.dayOfWeek))
-            )
-        }
-    }
+    var recurrenceMode by formState.recurrenceMode
+    var recurrenceInterval by formState.recurrenceInterval
+    var recurrenceEndKind by formState.recurrenceEndKind
+    var recurrenceUntilDate by formState.recurrenceUntilDate
+    var recurrenceCount by formState.recurrenceCount
+    var weeklyDays by formState.weeklyDays
     val recurrenceRule by remember(recurrenceMode, recurrenceInterval, startDate) {
         derivedStateOf {
             buildRecurrenceRule(
@@ -440,35 +430,35 @@ fun EventEditorDialog(
             )
         }
     }
-    val queuedAttachmentUris = remember { mutableStateListOf<Uri>() }
+    var queuedAttachmentUris by formState.queuedAttachmentUris
 
     val pickAttachmentsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val existing = queuedAttachmentUris.toSet()
-        queuedAttachmentUris.addAll(uris.filterNot { it in existing })
+        queuedAttachmentUris = queuedAttachmentUris + uris.filterNot { it in existing }
     }
 
-    var attendeesExpanded by remember { mutableStateOf(false) }
-    var locationVisible by remember { mutableStateOf(!existingEvent?.location.isNullOrBlank()) }
-    var urlVisible by remember { mutableStateOf(!existingEvent?.url.isNullOrBlank()) }
-    var descriptionVisible by remember { mutableStateOf(!existingEvent?.description.isNullOrBlank()) }
-    var recurrenceVisible by remember { mutableStateOf(isRecurringEdit) }
-    var filesVisible by remember { mutableStateOf(false) }
-    var remindersVisible by remember { mutableStateOf(!existingEvent?.reminderOffsets.isNullOrEmpty()) }
-    var colorVisible by remember { mutableStateOf(existingEvent?.labelColor != null) }
+    var attendeesExpanded by formState.attendeesExpanded
+    var locationVisible by formState.locationVisible
+    var urlVisible by formState.urlVisible
+    var descriptionVisible by formState.descriptionVisible
+    var recurrenceVisible by formState.recurrenceVisible
+    var filesVisible by formState.filesVisible
+    var remindersVisible by formState.remindersVisible
+    var colorVisible by formState.colorVisible
 
     var saving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var duplicating by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
-    var showRestoreDialog by remember { mutableStateOf(false) }
-    var actionNotice by remember { mutableStateOf<String?>(null) }
+    var showRestoreDialog by formState.showRestoreDialog
+    var actionNotice by formState.actionNotice
     var uploadingAttachments by remember { mutableStateOf(false) }
-    var saveError by remember { mutableStateOf<String?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var scopeDialog by remember { mutableStateOf<ScopeDialogMode?>(null) }
+    var saveError by formState.saveError
+    var confirmDelete by formState.confirmDelete
+    var scopeDialog by formState.scopeDialog
 
     fun displayNameFor(uri: Uri): String {
         return runCatching {
@@ -511,17 +501,20 @@ fun EventEditorDialog(
             val defaults = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().data }
             currentUserId = defaults?.id
             calendars = list
-            selectedCalendar = if (existingEvent != null) {
-                list.firstOrNull { it.id == existingEvent.calendarId }
-                    ?: list.firstOrNull { it.id == defaults?.default_event_calendar_id }
-                    ?: list.firstOrNull { it.personal_user_id == defaults?.id }
-                    ?: list.firstOrNull { it.is_default }
-                    ?: list.firstOrNull()
-            } else {
-                list.firstOrNull { it.id == defaults?.default_event_calendar_id }
-                    ?: list.firstOrNull { it.personal_user_id == defaults?.id }
-                    ?: list.firstOrNull { it.is_default }
-                    ?: list.firstOrNull()
+            if (selectedCalendarId == null || list.none { it.id == selectedCalendarId }) {
+                val defaultCalendar = if (existingEvent != null) {
+                    list.firstOrNull { it.id == existingEvent.calendarId }
+                        ?: list.firstOrNull { it.id == defaults?.default_event_calendar_id }
+                        ?: list.firstOrNull { it.personal_user_id == defaults?.id }
+                        ?: list.firstOrNull { it.is_default }
+                        ?: list.firstOrNull()
+                } else {
+                    list.firstOrNull { it.id == defaults?.default_event_calendar_id }
+                        ?: list.firstOrNull { it.personal_user_id == defaults?.id }
+                        ?: list.firstOrNull { it.is_default }
+                        ?: list.firstOrNull()
+                }
+                selectedCalendarId = defaultCalendar?.id
             }
             if (list.isEmpty()) {
                 loadError = resources.getString(R.string.tasks_no_calendars_warning)
@@ -535,7 +528,7 @@ fun EventEditorDialog(
             val sharedCalendar = sharedDraft.calendarId?.let { id -> calendars.firstOrNull { it.id == id } }
             if (sharedDraft.calendarId != null && sharedCalendar == null) sharedDraft.calendarFallback = true
             val selected = sharedCalendar ?: selectedCalendar ?: calendars.firstOrNull { it.is_default } ?: calendars.firstOrNull()
-            selectedCalendar = selected
+            selectedCalendarId = selected?.id
             sharedDraft.calendarId = selected?.id
         }
     }
@@ -676,7 +669,7 @@ fun EventEditorDialog(
                 uploadQueuedAttachments(savedEventId)
             }
         }
-        queuedAttachmentUris.clear()
+        queuedAttachmentUris = emptyList()
     }
 
     suspend fun runDelete(scopeSelection: EventEditScope): EventDeleteResult {
@@ -785,7 +778,7 @@ fun EventEditorDialog(
                     ExposedDropdownMenu(expanded = calendarMenuOpen, onDismissRequest = { calendarMenuOpen = false }) {
                         calendars.forEach { cal ->
                             DropdownMenuItem(text = { Text(cal.name) }, onClick = {
-                                selectedCalendar = cal
+                                selectedCalendarId = cal.id
                                 sharedDraft?.calendarId = cal.id
                                 sharedDraft?.calendarFallback = false
                                 calendarMenuOpen = false
@@ -1071,10 +1064,9 @@ fun EventEditorDialog(
                                 selected = weeklyDays.contains(day),
                                 onClick = {
                                     if (weeklyDays.contains(day)) {
-                                        if (weeklyDays.size > 1) weeklyDays.remove(day)
+                                        if (weeklyDays.size > 1) weeklyDays = weeklyDays - day
                                     } else {
-                                        weeklyDays.add(day)
-                                        weeklyDays.sortBy { it.ordinal }
+                                        weeklyDays = (weeklyDays + day).sortedBy { it.ordinal }
                                     }
                                 },
                                 label = {
@@ -1214,7 +1206,7 @@ fun EventEditorDialog(
                                     modifier = Modifier.weight(1f),
                                 )
                                 val removeLabel = stringResource(R.string.event_editor_remove_attachment, displayNameFor(uri))
-                                TextButton(onClick = { queuedAttachmentUris.remove(uri) },
+                                TextButton(onClick = { queuedAttachmentUris = queuedAttachmentUris - uri },
                                     modifier = Modifier.semantics { contentDescription = removeLabel }) {
                                     Text(stringResource(R.string.member_action_remove))
                                 }
