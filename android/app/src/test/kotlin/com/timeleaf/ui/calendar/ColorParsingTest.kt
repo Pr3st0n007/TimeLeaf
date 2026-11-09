@@ -28,4 +28,12 @@ class ColorParsingTest {
         assertEquals(1f, opaqueRed.alpha, 0.001f)
         assertEquals(fallback, parseHexColor("#12", fallback))
     }
+
+    @Test
+    fun `event color wins then calendar color then fallback`() {
+        val fallback = Color.Magenta
+        assertEquals(Color.Red, resolveEventColor("#FF0000", "#00FF00", fallback))
+        assertEquals(Color.Green, resolveEventColor(null, "#00FF00", fallback))
+        assertEquals(fallback, resolveEventColor(null, null, fallback))
+    }
 }

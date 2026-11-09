@@ -30,6 +30,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1295,7 +1296,8 @@ private fun DayEventsSheet(
                     items(events) { event ->
                         EventCard(
                             event = event,
-                            accentColor = parseHexColor(
+                            accentColor = resolveEventColor(
+                                event.labelColor,
                                 calendarsById[event.calendarId]?.color,
                                 fallbackColor,
                             ),
@@ -1392,7 +1394,8 @@ fun DayView(
             }
         } else {
             items(dayEvents) { event ->
-                val color = parseHexColor(
+                val color = resolveEventColor(
+                    event.labelColor,
                     calendarsById[event.calendarId]?.color,
                     fallbackColor,
                 )
@@ -1479,6 +1482,7 @@ fun EventCard(
                 modifier = Modifier
                     .width(4.dp)
                     .height(48.dp)
+                    .testTag("event-accent-${event.id}")
                     .background(
                         accentColor,
                         shape = RoundedCornerShape(2.dp)

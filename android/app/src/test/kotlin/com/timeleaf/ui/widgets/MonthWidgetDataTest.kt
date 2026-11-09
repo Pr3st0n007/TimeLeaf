@@ -48,7 +48,7 @@ class MonthWidgetDataTest {
         Gson().fromJson("""{"id":"event","calendar_id":"calendar","created_by":"self","title":"Private title",
             "start_at":"$start","end_at":"2026-10-17T11:00:00Z","visibility":"$visibility",
             "created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z",
-            "status":"confirmed","label_color":"#ff0000","response_status":"pending"}""", EventDto::class.java)
+            "status":"confirmed","label_color":null,"response_status":"pending"}""", EventDto::class.java)
 
     @Test
     fun `task projection follows widget assignments or calendars and calendar status semantics`() {
@@ -161,7 +161,7 @@ class MonthWidgetDataTest {
 
     @Test
     fun `busy projection cannot expose title color names or invitation status`() {
-        val result = projectMonthWidgetEntries(listOf(event("busy")), people,
+        val result = projectMonthWidgetEntries(listOf(event("busy").copy(label_color = "#ff0000")), people,
             mapOf("event" to listOf(EventAttendeeDto("attendance", "event", "child", "pending"))),
             mapOf("calendar" to "#00ff00")).single()
         assertEquals("Belegt", result.title)
@@ -169,6 +169,46 @@ class MonthWidgetDataTest {
         assertEquals("", result.people)
         assertFalse(result.pending)
         assertTrue(result.busy)
+    }
+
+    @Test
+    fun `full event projection prefers label color and preserves alpha per occurrence`() {
+        val master = event().copy(label_color = "#FF000080")
+        val occurrence = event(start = "2026-10-18T10:00:00Z").copy(
+            id = "occurrence",
+            parent_event_id = "event",
+            label_color = "#0000FF40",
+        )
+        val allDay = event(start = "2026-10-19T00:00:00Z").copy(
+            id = "all-day",
+            all_day = true,
+            label_color = "#00FF00",
+        )
+        val result = projectMonthWidgetEntries(listOf(master, occurrence, allDay), people, emptyMap(),
+            mapOf("calendar" to "#00ff00"))
+
+        assertEquals("#FF000080", result.single { it.id == "event" }.color)
+        assertEquals("#0000FF40", result.single { it.id == "occurrence" }.color)
+        assertEquals("#00FF00", result.single { it.id == "all-day" }.color)
+        assertEquals(0x80FF0000.toInt(), parseCalendarColorInt(result.first().color))
+
+        val fallback = projectMonthWidgetEntries(listOf(event().copy(label_color = null)), people,
+            emptyMap(), mapOf("calendar" to "#00ff00")).single()
+        assertEquals("#00ff00", fallback.color)
+    }
+
+    @Test
+    fun `limited visibility projection never exposes label color`() {
+        for (visibility in listOf("busy", "title")) {
+            val result = projectMonthWidgetEntries(
+                listOf(event(visibility).copy(label_color = "#FF0000")),
+                people,
+                emptyMap(),
+                mapOf("calendar" to "#00ff00"),
+            ).single()
+
+            assertNull(result.color)
+        }
     }
 
     @Test

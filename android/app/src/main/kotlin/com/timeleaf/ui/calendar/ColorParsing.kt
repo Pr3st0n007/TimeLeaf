@@ -21,3 +21,6 @@ internal fun parseHexColor(hex: String?, fallback: Color): Color {
         fallback
     }
 }
+
+internal fun resolveEventColor(labelColor: String?, calendarColor: String?, fallback: Color): Color =
+    parseHexColor(labelColor ?: calendarColor, fallback)

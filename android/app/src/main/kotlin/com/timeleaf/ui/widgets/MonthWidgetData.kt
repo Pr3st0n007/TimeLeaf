@@ -212,7 +212,8 @@ internal fun projectMonthWidgetEntries(
         }.joinToString(" · ") else ""
         MonthWidgetEntry(event.id, if (busy) "Belegt" else event.title,
             Instant.parse(event.start_at).toString(), Instant.parse(event.end_at).toString(), event.all_day,
-            if (busy || event.visibility != "full") null else calendarColors[event.calendar_id], busy, names,
+            if (busy || event.visibility != "full") null
+            else event.label_color ?: calendarColors[event.calendar_id], busy, names,
             !busy && visibleAttendees.isNotEmpty() && visibleAttendees.all { it.response_status == "pending" },
             pinned = !busy && event.pinned)
     }.toList()

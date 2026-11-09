@@ -256,6 +256,42 @@ class MonthWidgetRenderingTest {
         assertTrue("Tall widgets show several agenda rows", tall.findViewById<ListView>(R.id.widget_month_events).height >= 4 * 56)
     }
 
+    @Test
+    fun `custom event color renders on the month dot and selected agenda stripe`() {
+        val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+        val customHex = "#E74C3C"
+        val entry = MonthWidgetEntry("custom-color", "Custom color",
+            day.atTime(6, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            day.atTime(7, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            false, customHex, false, "", false)
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
+            .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry))).commit()
+
+        val model = model()
+        assertEquals(customHex, model.selectedEvents.first { it.id == "custom-color" }.let {
+            "#%06X".format(it.colorInt and 0xFFFFFF)
+        })
+        val root = render(480, "month-custom-event-color")
+        val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+        val dayIndex = model.dayCells.indexOfFirst { it.date == day }
+        val cell = grid.getChildAt(dayIndex / 7)
+            .findViewById<LinearLayout>(R.id.widget_week_row)
+            .getChildAt(dayIndex % 7)
+        val dot = cell.findViewById<ImageView>(R.id.widget_day_dot_1)
+        val list = root.findViewById<ListView>(R.id.widget_month_events)
+        val stripe = list.getChildAt(0).findViewById<ImageView>(R.id.widget_event_color)
+        val expected = 0xFFE74C3C.toInt()
+
+        assertEquals(expected, renderedPixelAtCenter(dot))
+        assertEquals(expected, renderedPixelAtCenter(stripe))
+    }
+
+    private fun renderedPixelAtCenter(view: View): Int {
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        return bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
+    }
+
     private fun render(height: Int, name: String, width: Int = 360): View {
         val host = AppWidgetHostView(context)
         val views = MonthCalendarWidget.createViews(context, widgetId, model(), height)
