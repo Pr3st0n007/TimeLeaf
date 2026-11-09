@@ -8,6 +8,7 @@ import com.timeleaf.data.repository.SubtaskRepository
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.TaskRepository
 import com.timeleaf.data.sync.ForegroundSyncObserver
+import com.timeleaf.data.sync.ConflictEventBus
 import com.timeleaf.domain.usecase.CreateEventUseCase
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -25,6 +26,7 @@ interface UiEntryPoint {
     fun createEvent(): CreateEventUseCase
     fun syncRepository(): SyncRepository
     fun foregroundSync(): ForegroundSyncObserver
+    fun conflictEventBus(): ConflictEventBus
     fun eventRepository(): EventRepository
     fun taskRepository(): TaskRepository
     fun subtaskRepository(): SubtaskRepository

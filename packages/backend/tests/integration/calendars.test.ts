@@ -43,6 +43,46 @@ describe('Calendars', () => {
     expect(body.data.length).toBeGreaterThan(0);
   });
 
+  it('defaults group invitations to Reader and grants event writes only after Editor promotion', async () => {
+    const admin = await createTestUser({ username: 'group_admin' });
+    const reader = await createTestUser({ username: 'group_reader' });
+    const adminToken = await loginAndGetToken(app, admin.username, admin.password);
+    const readerToken = await loginAndGetToken(app, reader.username, reader.password);
+    const adminHeaders = { authorization: `Bearer ${adminToken}` };
+    const readerHeaders = { authorization: `Bearer ${readerToken}` };
+
+    const group = await app.inject({ method: 'POST', url: '/api/v1/groups', headers: adminHeaders, payload: { name: 'Calendar roles' } });
+    const groupId = group.json().data.id as string;
+    const calendar = await app.inject({
+      method: 'POST', url: '/api/v1/calendars', headers: adminHeaders,
+      payload: { group_id: groupId, name: 'Role test', default_event_assignment: 'none', default_task_assignment: 'none' },
+    });
+    const calendarId = calendar.json().data.id as string;
+    const invite = await app.inject({ method: 'POST', url: `/api/v1/groups/${groupId}/members`, headers: adminHeaders, payload: { username: reader.username } });
+    expect(invite.statusCode).toBe(201);
+    expect(invite.json().data.calendar_role).toBe('reader');
+
+    const accepted = await app.inject({ method: 'PATCH', url: `/api/v1/groups/${groupId}/invitation`, headers: readerHeaders, payload: { accept: true } });
+    expect(accepted.statusCode).toBe(200);
+    const readerCalendars = await app.inject({ method: 'GET', url: '/api/v1/calendars', headers: readerHeaders });
+    expect(readerCalendars.json().data.find((item: { id: string }) => item.id === calendarId).role).toBe('reader');
+
+    const eventPayload = { calendar_id: calendarId, title: 'Role gated event', start_at: '2026-01-01T10:00:00Z', end_at: '2026-01-01T11:00:00Z' };
+    const deniedCreate = await app.inject({ method: 'POST', url: '/api/v1/events', headers: readerHeaders, payload: eventPayload });
+    expect(deniedCreate.statusCode).toBe(403);
+
+    const promoted = await app.inject({
+      method: 'PATCH', url: `/api/v1/groups/${groupId}/members/${invite.json().data.id}`,
+      headers: adminHeaders, payload: { calendar_role: 'editor' },
+    });
+    expect(promoted.statusCode).toBe(200);
+    const editorCalendars = await app.inject({ method: 'GET', url: '/api/v1/calendars', headers: readerHeaders });
+    expect(editorCalendars.json().data.find((item: { id: string }) => item.id === calendarId).role).toBe('member');
+
+    const allowedCreate = await app.inject({ method: 'POST', url: '/api/v1/events', headers: readerHeaders, payload: eventPayload });
+    expect(allowedCreate.statusCode).toBe(201);
+  });
+
   it('stores independent default attendee and assignee modes for group calendars', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);

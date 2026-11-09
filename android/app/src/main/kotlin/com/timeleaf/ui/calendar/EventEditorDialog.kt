@@ -225,6 +225,7 @@ private fun recurrenceSummary(
 fun EventEditorDialog(
     initialDate: LocalDate,
     onDismiss: () -> Unit,
+    onPermissionDenied: () -> Unit = onDismiss,
     onSaved: () -> Unit,
     onDeleted: ((EventDeleteResult) -> Unit)? = null,
     existingEvent: Event? = null,
@@ -242,6 +243,11 @@ fun EventEditorDialog(
     val resources = context.resources
     val scope = rememberCoroutineScope()
     val isEdit = existingEvent != null
+    fun handlePermissionDenied(failure: Exception): Boolean {
+        if (!isEdit || failure !is ApiFailureException || failure.errorCode != "FORBIDDEN") return false
+        onPermissionDenied()
+        return true
+    }
     val prefs = LocalUserPreferences.current
     val zone = prefs.displayZone()
     val locale = Locale.getDefault()
@@ -541,7 +547,8 @@ fun EventEditorDialog(
     LaunchedEffect(Unit) {
         try {
             val response = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars() }
-            val list = response.data.orEmpty()
+            val allCalendars = response.data.orEmpty()
+            val list = if (existingEvent == null) allCalendars.filter { it.role != "reader" } else allCalendars
             val defaults = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().data }
             currentUserId = defaults?.id
             calendars = list
@@ -561,7 +568,9 @@ fun EventEditorDialog(
                 selectedCalendarId = defaultCalendar?.id
             }
             if (list.isEmpty()) {
-                loadError = resources.getString(R.string.tasks_no_calendars_warning)
+                loadError = resources.getString(
+                    if (existingEvent == null) R.string.event_editor_no_editable_calendars else R.string.tasks_no_calendars_warning,
+                )
             }
         } catch (e: Exception) {
             loadError = resources.getString(
@@ -798,10 +807,12 @@ fun EventEditorDialog(
                         runSave(null)
                         onSaved()
                     } catch (e: Exception) {
-                        saveError = resources.getString(
-                            if (isEdit) R.string.event_editor_update_failed else R.string.event_editor_create_failed,
-                            resources.getString(userFacingErrorResource(e)),
-                        )
+                        if (!handlePermissionDenied(e)) {
+                            saveError = resources.getString(
+                                if (isEdit) R.string.event_editor_update_failed else R.string.event_editor_create_failed,
+                                resources.getString(userFacingErrorResource(e)),
+                            )
+                        }
                     } finally {
                         saving = false
                         uploadingAttachments = false
@@ -1350,7 +1361,9 @@ fun EventEditorDialog(
                                     actionNotice = resources.getString(R.string.event_editor_duplicated)
                                     onSaved()
                                 } catch (e: Exception) {
-                                    saveError = resources.getString(R.string.event_editor_duplicate_failed, resources.getString(userFacingErrorResource(e)))
+                                    if (!handlePermissionDenied(e)) {
+                                        saveError = resources.getString(R.string.event_editor_duplicate_failed, resources.getString(userFacingErrorResource(e)))
+                                    }
                                 } finally {
                                     duplicating = false
                                 }
@@ -1414,7 +1427,9 @@ fun EventEditorDialog(
                                 }
                                 onDeleted?.invoke(result) ?: onSaved()
                             } catch (e: Exception) {
-                                saveError = resources.getString(R.string.event_editor_delete_failed, resources.getString(userFacingErrorResource(e)))
+                                if (!handlePermissionDenied(e)) {
+                                    saveError = resources.getString(R.string.event_editor_delete_failed, resources.getString(userFacingErrorResource(e)))
+                                }
                             } finally {
                                 deleting = false
                             }
@@ -1450,7 +1465,9 @@ fun EventEditorDialog(
                         actionNotice = resources.getString(R.string.event_editor_restored)
                         onSaved()
                     } catch (e: Exception) {
-                        saveError = resources.getString(R.string.event_editor_restore_failed, resources.getString(userFacingErrorResource(e)))
+                        if (!handlePermissionDenied(e)) {
+                            saveError = resources.getString(R.string.event_editor_restore_failed, resources.getString(userFacingErrorResource(e)))
+                        }
                     } finally {
                         restoring = false
                     }
@@ -1477,7 +1494,9 @@ fun EventEditorDialog(
                                 runSave(selectedScope)
                                 onSaved()
                             } catch (e: Exception) {
-                                saveError = resources.getString(R.string.event_editor_update_failed, resources.getString(userFacingErrorResource(e)))
+                                if (!handlePermissionDenied(e)) {
+                                    saveError = resources.getString(R.string.event_editor_update_failed, resources.getString(userFacingErrorResource(e)))
+                                }
                             } finally {
                                 saving = false
                                 uploadingAttachments = false
@@ -1492,7 +1511,9 @@ fun EventEditorDialog(
                                 val result = runDelete(selectedScope)
                                 onDeleted?.invoke(result) ?: onSaved()
                             } catch (e: Exception) {
-                                saveError = resources.getString(R.string.event_editor_delete_failed, resources.getString(userFacingErrorResource(e)))
+                                if (!handlePermissionDenied(e)) {
+                                    saveError = resources.getString(R.string.event_editor_delete_failed, resources.getString(userFacingErrorResource(e)))
+                                }
                             } finally {
                                 deleting = false
                             }

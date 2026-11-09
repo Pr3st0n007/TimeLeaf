@@ -27,7 +27,7 @@ interface Calendar {
   personal_user_id?: string | null;
   group_id?: string | null;
   default_visibility?: Visibility;
-  role?: 'owner' | 'member';
+  role?: 'owner' | 'member' | 'reader';
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
   default_event_assignment?: 'creator' | 'all' | 'none';
@@ -65,7 +65,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   const [inviteQuery, setInviteQuery] = useState('');
   const [debouncedInviteQuery, setDebouncedInviteQuery] = useState('');
   const [selectedInviteUser, setSelectedInviteUser] = useState<UserSearchItem | null>(null);
-  const [inviteRole, setInviteRole] = useState<'owner' | 'member'>('member');
+  const [inviteRole, setInviteRole] = useState<'owner' | 'member' | 'reader'>('reader');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [highlightedInviteIndex, setHighlightedInviteIndex] = useState(-1);
   const [error, setError] = useState<string | null>(null);
@@ -87,6 +87,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   );
   const isOwner = calendar.role === 'owner' || (currentMember?.role === 'owner' && !!currentMember.accepted_at);
   const isPersonal = calendar.personal_user_id != null;
+  const isGroup = calendar.group_id != null;
   const isPersonalOwner = calendar.personal_user_id === currentUserId;
 
   useEffect(() => {
@@ -160,14 +161,14 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   });
 
   const inviteMut = useMutation({
-    mutationFn: ({ username, role }: { username: string; role: 'owner' | 'member' }) =>
+    mutationFn: ({ username, role }: { username: string; role: 'owner' | 'member' | 'reader' }) =>
       getApiClient().post(`/api/v1/calendars/${calendar.id}/invites`, { username, role }),
     onSuccess: (_data, username) => {
       setSuccess(`Invited @${username.username} as ${username.role}`);
       setInviteQuery('');
       setDebouncedInviteQuery('');
       setSelectedInviteUser(null);
-      setInviteRole('member');
+      setInviteRole('reader');
       setInviteOpen(false);
       refetchMembers();
     },
@@ -190,7 +191,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
   });
 
   const roleMut = useMutation({
-    mutationFn: ({ memberId, role }: { memberId: string; role: 'owner' | 'member' }) =>
+    mutationFn: ({ memberId, role }: { memberId: string; role: 'owner' | 'member' | 'reader' }) =>
       getApiClient().patch(`/api/v1/calendars/${calendar.id}/members/${memberId}`, { role }),
     onSuccess: () => {
       setSuccess('Member role updated');
@@ -355,12 +356,12 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                     {m.email && <p className="text-xs text-gray-500 truncate">{m.email}</p>}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    {m.accepted_at && isOwner && !isPersonal ? (
+                    {m.accepted_at && isOwner && !isPersonal && !isGroup ? (
                       <select
                         value={m.role}
                         disabled={roleMut.isPending}
                         onChange={(e) => {
-                          const nextRole = e.target.value as 'owner' | 'member';
+                          const nextRole = e.target.value as 'owner' | 'member' | 'reader';
                           if (nextRole === m.role) {
                             return;
                           }
@@ -372,6 +373,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                         aria-label={`Set role for @${m.username}`}
                       >
                         <option value="member">{tr('calendarAdmin.member')}</option>
+                        <option value="reader">{tr('calendarAdmin.reader')}</option>
                         <option value="owner">{tr('calendarAdmin.owner')}</option>
                       </select>
                     ) : (
@@ -379,7 +381,7 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                         {m.accepted_at ? m.role : tr('calendarAdmin.invited')}
                       </span>
                     )}
-                    {isOwner && m.role !== 'owner' && (
+                    {isOwner && !isPersonal && !isGroup && m.role !== 'owner' && (
                       <button
                         onClick={() => {
                           if (!window.confirm(tr('calendarAdmin.confirmRemoveMember'))) return;
@@ -500,19 +502,20 @@ export function CalendarAdminSheet({ calendar, onClose, embedded = false }: Prop
                   </div>
                 )}
               </div>
-              <select
+              {!isGroup && <select
                 value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value as 'owner' | 'member')}
+                onChange={(e) => setInviteRole(e.target.value as 'owner' | 'member' | 'reader')}
                 disabled={!isOwner || inviteMut.isPending}
                 className="border border-gray-300 rounded px-2 py-1.5 text-sm bg-white"
                 aria-label={tr('calendarAdmin.inviteRoleAria')}
               >
                 <option value="member">{tr('calendarAdmin.member')}</option>
+                <option value="reader">{tr('calendarAdmin.reader')}</option>
                 {!isPersonal && <option value="owner">{tr('calendarAdmin.owner')}</option>}
-              </select>
+              </select>}
               <button
                 onClick={submitInvite}
-                disabled={!canInvite || inviteMut.isPending || !isOwner}
+                disabled={!canInvite || inviteMut.isPending || !isOwner || isGroup}
                 className="bg-green-600 text-white px-3 py-1.5 rounded text-sm hover:bg-green-700 disabled:opacity-50"
               >
                 {tr('calendarAdmin.invite')}

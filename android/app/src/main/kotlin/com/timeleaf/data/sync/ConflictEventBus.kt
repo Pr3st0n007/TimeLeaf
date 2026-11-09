@@ -21,6 +21,17 @@ class ConflictEventBus @Inject constructor() {
     private val _taskAssignmentErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     val taskAssignmentErrors = _taskAssignmentErrors.asStateFlow()
 
+    private val _eventPermissionErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+    val eventPermissionErrors = _eventPermissionErrors.asStateFlow()
+
+    fun rejectEventPermission(eventId: String, title: String) {
+        _eventPermissionErrors.update { it + (eventId to title) }
+    }
+
+    fun clearEventPermissionError(eventId: String) {
+        _eventPermissionErrors.update { it - eventId }
+    }
+
     fun rejectTaskAssignment(taskId: String, title: String) {
         _taskAssignmentErrors.update { it + (taskId to "Could not sync \"$title\". Calendar membership changed. Reopen the task and correct its people or calendar.") }
     }

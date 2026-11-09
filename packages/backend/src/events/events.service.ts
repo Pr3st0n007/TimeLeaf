@@ -258,7 +258,7 @@ export async function listEventPermissions(eventId: string, userId: string) {
   return accessRepo.listPermissions(event.parent_event_id ?? event.id);
 }
 
-export async function setEventPermission(eventId: string, userId: string, personId: string, visibility: Visibility | null, canEdit: boolean) {
+export async function setEventPermission(eventId: string, userId: string, personId: string, visibility: Visibility | null, canEdit: boolean | null) {
   const event = await assertPolicyOwner(eventId, userId);
   await assertVisiblePerson(userId, personId);
   return accessRepo.setPermission(event.parent_event_id ?? event.id, personId, visibility, canEdit);
@@ -321,6 +321,7 @@ export async function createEvent(userId: string, params: {
   if (!calendarId) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Default event calendar not found', 404);
   const member = await findMemberByCalendarAndUser(calendarId, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, 'Not a member of this calendar', 403);
+  if (member.role === 'reader') throw new AppError(ErrorCodes.FORBIDDEN, 'Calendar readers cannot create events', 403);
   assertEndAfterStart(new Date(params.start_at), new Date(params.end_at));
   const calendar = await findCalendarById(calendarId);
   if (!calendar) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Calendar not found', 404);

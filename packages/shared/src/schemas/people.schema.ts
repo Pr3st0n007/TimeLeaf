@@ -30,6 +30,7 @@ export const GroupMemberSchema = z.object({
   person_id: z.string().uuid(),
   display_name: z.string(),
   role: z.enum(['admin', 'member']),
+  calendar_role: z.enum(['editor', 'reader']).default('editor'),
   accepted_at: z.string().datetime().nullable(),
 });
 export type GroupMember = z.infer<typeof GroupMemberSchema>;
@@ -39,6 +40,7 @@ export const AddGroupMemberSchema = z.object({
   person_id: z.string().uuid().optional(),
   username: z.string().min(3).max(40).optional(),
   role: z.enum(['admin', 'member']).default('member'),
+  calendar_role: z.enum(['editor', 'reader']).default('reader'),
 }).strict().refine((value) => Boolean(value.person_id) !== Boolean(value.username), 'Provide person_id or username');
 export const PersonShareSchema = z.object({
   recipient_id: z.string().uuid(), visibility: VisibilitySchema,
@@ -50,7 +52,7 @@ export const ActivatePersonSchema = z.object({
 export const EventPermissionSchema = z.object({
   person_id: z.string().uuid(),
   visibility: VisibilitySchema.nullable().default(null),
-  can_edit: z.boolean().default(false),
+  can_edit: z.boolean().nullable().default(null),
 }).strict();
 export const PeopleEventsQuerySchema = z.object({
   person_ids: z.string().transform((value) => value.split(',')).pipe(z.array(z.string().uuid()).min(1).max(100)),

@@ -91,7 +91,7 @@ export async function deleteCalendar(id: string, requestingUserId: string) {
   await repo.softDeleteCalendar(id);
 }
 
-export async function inviteUser(calendarId: string, username: string, role: 'owner' | 'member' = 'member') {
+export async function inviteUser(calendarId: string, username: string, role: 'owner' | 'member' | 'reader' = 'reader') {
   const calendar = await repo.findCalendarById(calendarId);
   if (calendar?.group_id) throw new AppError(ErrorCodes.FORBIDDEN, 'Manage membership through the calendar group', 403);
   if (calendar?.personal_user_id && role === 'owner') {
@@ -126,7 +126,7 @@ export async function listMembers(calendarId: string, requestingUserId: string) 
   return { calendar: { ...calendar, role: member.role }, members };
 }
 
-export async function updateMemberRole(calendarId: string, memberId: string, role: 'owner' | 'member', requestingUserId: string) {
+export async function updateMemberRole(calendarId: string, memberId: string, role: 'owner' | 'member' | 'reader', requestingUserId: string) {
   const requester = await repo.findMemberByCalendarAndUser(calendarId, requestingUserId);
   if (!requester || !requester.accepted_at || requester.role !== 'owner') throw new AppError(ErrorCodes.FORBIDDEN, 'Only owners can update member roles', 403);
   const target = await repo.findMemberById(memberId);
@@ -139,7 +139,7 @@ export async function updateMemberRole(calendarId: string, memberId: string, rol
     throw new AppError(ErrorCodes.CONFLICT, 'Accept the invitation before transferring ownership', 409);
   }
   // Prevent removing the last owner
-  if (target.role === 'owner' && role === 'member') {
+  if (target.role === 'owner' && role !== 'owner') {
     const members = await repo.listCalendarMembers(calendarId);
     const ownerCount = members.filter((m) => m.role === 'owner' && m.accepted_at).length;
     if (ownerCount <= 1) throw new AppError(ErrorCodes.CONFLICT, 'Cannot demote the last owner', 409);
@@ -199,7 +199,7 @@ export async function listPendingInvites(userId: string) {
   return repo.listPendingInvitesForUser(userId);
 }
 
-export async function inviteUserWithNotification(calendarId: string, username: string, invitingUserId: string, role: 'owner' | 'member' = 'member') {
+export async function inviteUserWithNotification(calendarId: string, username: string, invitingUserId: string, role: 'owner' | 'member' | 'reader' = 'reader') {
   const member = await inviteUser(calendarId, username, role);
   // Create invite notification for the invited user (best-effort; also triggers ntfy push)
   try {

@@ -6,6 +6,7 @@ import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.repository.toEntity
+import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -142,13 +143,18 @@ class MutationQueue @Inject constructor(
             try {
                 if (event.isDeleted) {
                     if (event.syncedAt != null) {
-                        api.deleteEvent(
+                        val response = api.deleteEvent(
                             id = event.id,
                             scope = event.pendingScope,
                             occurrenceStart = event.pendingOccurrenceStart?.toString(),
                         )
+                        if (response.error?.code == "FORBIDDEN") {
+                            rejectEventPermission(event)
+                            continue
+                        }
                     }
                     eventDao.delete(event.id)
+                    conflictEventBus.clearEventPermissionError(event.id)
                 } else if (event.syncedAt == null) {
                     val response = api.createEvent(
                         mapOf(
@@ -183,6 +189,10 @@ class MutationQueue @Inject constructor(
                                 attendeeGroupId = created.attendee_group_id,
                             )
                         )
+                        conflictEventBus.clearEventPermissionError(event.id)
+                    } else if (response.error?.code == "FORBIDDEN") {
+                        eventDao.delete(event.id)
+                        conflictEventBus.rejectEventPermission(event.id, event.title)
                     }
                 } else {
                     val response = api.updateEvent(
@@ -206,7 +216,9 @@ class MutationQueue @Inject constructor(
                             "version" to event.version,
                         )
                     )
-                    if (response.error?.code == "CONFLICT") {
+                    if (response.error?.code == "FORBIDDEN") {
+                        rejectEventPermission(event)
+                    } else if (response.error?.code == "CONFLICT") {
                         conflictResolver.resolveEventConflict(event, response.error.details)
                     } else if (response.data != null) {
                         eventDao.upsert(event.copy(
@@ -215,12 +227,22 @@ class MutationQueue @Inject constructor(
                             pendingOccurrenceStart = null,
                             version = response.data.version,
                         ))
+                        conflictEventBus.clearEventPermissionError(event.id)
                     }
                 }
+            } catch (failure: HttpException) {
+                if (failure.code() == 403) rejectEventPermission(event)
             } catch (_: Exception) {
                 // Keep in queue for next sync
             }
         }
+    }
+
+    private suspend fun rejectEventPermission(event: com.timeleaf.data.db.entity.EventEntity) {
+        val serverEvent = runCatching { api.getEvent(event.id).data }.getOrNull()
+        if (serverEvent == null) eventDao.delete(event.id)
+        else eventDao.upsert(serverEvent.toEntity(isDirty = false))
+        conflictEventBus.rejectEventPermission(event.id, event.title)
     }
 
     private suspend fun flushTasks() {

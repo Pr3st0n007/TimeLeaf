@@ -16,6 +16,7 @@ interface Calendar {
   color: string;
   owner_id: string | null;
   group_id?: string | null;
+  role?: 'owner' | 'member' | 'reader';
   default_visibility?: Visibility;
   default_event_duration_minutes: number;
   default_event_start_hour: number;

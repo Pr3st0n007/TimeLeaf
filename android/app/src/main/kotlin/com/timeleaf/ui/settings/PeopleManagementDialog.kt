@@ -105,6 +105,7 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
     var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
     var profileId by remember { mutableStateOf("") }
     var groupId by remember { mutableStateOf(initialGroupId.orEmpty()) }
+    var inviteCalendarRole by remember(groupId) { mutableStateOf("reader") }
     var tab by remember { mutableIntStateOf(if (initialGroupId == null) 0 else 1) }
     var personName by remember { mutableStateOf("") }
     var groupName by remember { mutableStateOf("") }
@@ -125,7 +126,7 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
     var confirmation by remember { mutableStateOf<ManagementConfirmation?>(null) }
     var rename by remember { mutableStateOf<ManagementRename?>(null) }
     var renameDraft by remember { mutableStateOf("") }
-    val isDirty = personName.isNotBlank() || groupName.isNotBlank() || inviteUsername.isNotBlank() ||
+    val isDirty = personName.isNotBlank() || groupName.isNotBlank() || inviteUsername.isNotBlank() || inviteCalendarRole != "reader" ||
         username.isNotBlank() || password.isNotBlank() || calendarName.isNotBlank() ||
         calendarOwner != calendarOwnerBaseline || calendarVisibility != calendarVisibilityBaseline ||
         (rename != null && renameDraft != rename?.value)
@@ -135,6 +136,7 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
             personName = ""
             groupName = ""
             inviteUsername = ""
+            inviteCalendarRole = "reader"
             username = ""
             password = ""
             calendarName = ""
@@ -380,6 +382,16 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
                                         ), !busy && !lastAdmin) { role ->
                                             run(context.getString(R.string.people_management_role_updated)) { api.changeGroupRole(selected.id, member.id, mapOf("role" to role)).requiredData() }
                                         }
+                                        if (member.role == "member" && member.accepted_at != null) {
+                                            SettingChoice(stringResource(R.string.people_management_calendar_role), member.calendar_role, listOf(
+                                                "reader" to stringResource(R.string.role_reader),
+                                                "editor" to stringResource(R.string.role_member),
+                                            ), !busy) { calendarRole ->
+                                                run(context.getString(R.string.people_management_role_updated)) {
+                                                    api.changeGroupRole(selected.id, member.id, mapOf("calendar_role" to calendarRole)).requiredData()
+                                                }
+                                            }
+                                        }
                                     }
                                     if (selected.role == "admin" || self) {
                                         val action = when {
@@ -402,13 +414,17 @@ fun PeopleManagementDialog(initialGroupId: String? = null, onOpenCalendar: ((Str
                                     HorizontalDivider()
                                 }
                                 if (selected.role == "admin") {
+                                    SettingChoice(stringResource(R.string.people_management_calendar_role), inviteCalendarRole, listOf(
+                                        "reader" to stringResource(R.string.role_reader),
+                                        "editor" to stringResource(R.string.role_member),
+                                    ), !busy) { inviteCalendarRole = it }
                                     OutlinedTextField(value = inviteUsername, onValueChange = { inviteUsername = it }, enabled = !busy, singleLine = true, label = { Text(stringResource(R.string.people_management_invite_username)) }, modifier = Modifier.fillMaxWidth())
                                     Button(enabled = !busy && inviteUsername.isNotBlank(), onClick = {
                                         val invited = inviteUsername.trim()
-                                        run(context.getString(R.string.people_management_invite_sent)) { api.addGroupMember(selected.id, mapOf("username" to invited)).requiredData(); inviteUsername = "" }
+                                        run(context.getString(R.string.people_management_invite_sent)) { api.addGroupMember(selected.id, mapOf("username" to invited, "calendar_role" to inviteCalendarRole)).requiredData(); inviteUsername = "" }
                                     }) { Text(stringResource(R.string.people_management_invite)) }
                                     SettingChoice(stringResource(R.string.people_management_add_managed_person), "", people.filter { it.can_manage && members.none { member -> member.person_id == it.id } }.map { it.id to it.display_name }, !busy) { id ->
-                                        run(context.getString(R.string.people_management_person_added)) { api.addGroupMember(selected.id, mapOf("person_id" to id)).requiredData() }
+                                        run(context.getString(R.string.people_management_person_added)) { api.addGroupMember(selected.id, mapOf("person_id" to id, "calendar_role" to inviteCalendarRole)).requiredData() }
                                     }
                                 }
                             }

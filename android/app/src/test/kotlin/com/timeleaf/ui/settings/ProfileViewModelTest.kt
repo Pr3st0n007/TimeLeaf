@@ -77,7 +77,9 @@ class ProfileViewModelTest {
 
     @Test
     fun `pending admin invitations cannot replace the last accepted admin`() {
-        val admin = com.timeleaf.data.network.GroupMemberDto("membership", "person", "Admin", "admin", "now")
+        val admin = com.timeleaf.data.network.GroupMemberDto(
+            "membership", "person", "Admin", "admin", calendar_role = "editor", accepted_at = "now",
+        )
         val pending = admin.copy(id = "invitation", person_id = "invited", accepted_at = null)
         assertTrue(isLastAcceptedAdmin(admin, listOf(admin, pending)))
         org.junit.Assert.assertFalse(isLastAcceptedAdmin(pending, listOf(admin, pending)))

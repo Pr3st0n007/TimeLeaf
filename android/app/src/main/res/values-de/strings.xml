@@ -309,6 +309,7 @@
     <string name="people_management_delete_group_title">%1$s löschen?</string>
     <string name="people_management_delete_group_body">Beim Löschen dieser Gruppe werden ihre geteilten Kalender und der Zugriff für alle Mitglieder entfernt. Dies kann nicht rückgängig gemacht werden.</string>
     <string name="people_management_members">Mitglieder</string>
+    <string name="people_management_calendar_role">Kalenderrolle</string>
     <string name="people_management_no_members">Keine Mitglieder</string>
     <string name="people_management_member_is_you">%1$s (Du)</string>
     <string name="people_management_invitation_or_joined">%1$s · %2$s</string>
@@ -626,8 +627,10 @@
     <!-- Member roles and actions -->
     <string name="role_owner">Eigentümer</string>
     <string name="role_member">Bearbeiter</string>
+    <string name="role_reader">Leser</string>
     <string name="member_action_make_owner">Zum Owner machen</string>
     <string name="member_action_make_member">Zum Editor machen</string>
+    <string name="member_action_make_reader">Zum Leser machen</string>
     <string name="member_action_remove">Entfernen</string>
     <string name="member_remove_confirm_title">Mitglied entfernen?</string>
     <string name="member_remove_confirm_message">Das Mitglied verliert den Zugriff auf diesen Kalender. Termine, Aufgaben, Zuweisungen und Historie bleiben erhalten.</string>
@@ -637,6 +640,7 @@
     <!-- Invite dialog -->
     <string name="invite_dialog_title">Mitglied einladen</string>
     <string name="invite_dialog_username">Benutzername</string>
+    <string name="invite_dialog_calendar_role">Kalenderzugriff</string>
     <string name="invite_dialog_send">Senden</string>
     <string name="invite_dialog_cancel">Abbrechen</string>
     <string name="invite_dialog_username_invalid">Bitte einen gültigen Benutzernamen eingeben (3–40 Zeichen)</string>
@@ -682,6 +686,7 @@
     <string name="event_editor_color_chip">Farbe</string>
     <string name="event_calendar">Kalender</string>
     <string name="event_editor_calendars_load_error">Kalender konnten nicht geladen werden: %1$s</string>
+    <string name="event_editor_no_editable_calendars">Du hast keinen beschreibbaren Kalender zum Erstellen von Terminen.</string>
     <string name="event_editor_end_before_start">Das Ende muss nach dem Start liegen</string>
     <string name="event_editor_create_failed">Termin konnte nicht erstellt werden: %1$s</string>
     <string name="event_editor_update_failed">Termin konnte nicht gespeichert werden: %1$s</string>
@@ -923,6 +928,7 @@
     <string name="event_file_delete_confirm">„%1$s“ für alle entfernen?</string>
     <string name="event_file_retry">Erneut versuchen</string>
     <string name="event_read_only">Nur Lesezugriff</string>
+    <string name="event_permission_denied">Dein Zugriff auf %1$s wurde geändert. Der Termin ist jetzt schreibgeschützt und ungespeicherte Änderungen wurden verworfen.</string>
     <string name="event_offline">Offline. Verbindung prüfen und erneut laden.</string>
     <string name="event_pending">Synchronisierung ausstehend</string>
     <string name="event_detail_status">Terminstatus: %1$s</string>
@@ -945,6 +951,7 @@
     <string name="event_rsvp_declined">Abgelehnt</string>
     <string name="event_privacy">Freigaben und Privatsphäre</string>
     <string name="event_permissions_for">Freigabe für</string>
+    <string name="event_edit_policy_for">Bearbeitungsrecht für %1$s</string>
     <string name="event_permissions_default">Standardfreigaben</string>
     <string name="event_can_edit">Darf bearbeiten</string>
     <string name="event_private_note">Private Notiz</string>

@@ -124,6 +124,8 @@ fun CalendarScreen(
     val eventDeletePending = stringResource(R.string.event_delete_pending)
     val deps = remember(context) { context.uiDeps() }
     val scope = rememberCoroutineScope()
+    val eventPermissionErrors by remember(deps) { deps.conflictEventBus().eventPermissionErrors }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var selectedPeople by remember { mutableStateOf(CalendarFilterPrefs.getSelectedPeople(context)) }
     var personEvents by remember { mutableStateOf<List<Event>>(emptyList()) }
@@ -285,6 +287,11 @@ fun CalendarScreen(
         val message = deleteMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
         calendarEntry?.savedStateHandle?.remove<String>(EVENT_DELETE_MESSAGE_KEY)
+    }
+    LaunchedEffect(eventPermissionErrors) {
+        val denied = eventPermissionErrors.entries.firstOrNull() ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(context.getString(R.string.event_permission_denied, denied.value))
+        deps.conflictEventBus().clearEventPermissionError(denied.key)
     }
     
     Scaffold(
@@ -578,6 +585,15 @@ fun CalendarScreen(
                 initialStartTime = creatingStartTime,
                 initialEndTime = creatingEndTime,
                 onDismiss = closeEditor,
+                onPermissionDenied = {
+                    closeEditor()
+                    refreshTick++
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            context.getString(R.string.event_permission_denied, editingEvent.title),
+                        )
+                    }
+                },
                 onSaved = {
                     closeEditor()
                     refreshTick++

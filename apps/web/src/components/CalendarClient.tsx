@@ -37,6 +37,7 @@ interface CalendarFC {
   name: string;
   color: string;
   owner_id: string | null;
+  role?: 'owner' | 'member' | 'reader';
   default_event_duration_minutes?: number;
   default_event_start_hour?: number;
 }
@@ -144,9 +145,11 @@ export function CalendarClient() {
   const calendars = calendarsRes?.data ?? [];
   const calendarColorMap = Object.fromEntries(calendars.map((c) => [c.id, colorForDisplay(c.color)]));
   const isCalendarVisible = useCallback((calendarId: string) => visibility[calendarId] !== false, [visibility]);
-  const preferredCalendar = calendars.find((calendar) => calendar.id === user?.default_event_calendar_id)
-    ?? calendars.find((calendar) => isCalendarVisible(calendar.id))
-    ?? calendars[0];
+  const defaultCalendar = calendars.find((calendar) => calendar.id === user?.default_event_calendar_id);
+  const preferredCalendar = defaultCalendar?.role !== 'reader' && defaultCalendar
+    ? defaultCalendar
+    : calendars.find((calendar) => calendar.role !== 'reader' && isCalendarVisible(calendar.id))
+      ?? calendars.find((calendar) => calendar.role !== 'reader');
 
   const buildEventsPath = useCallback((calendarId: string, start: string, end: string) => {
     const params = new URLSearchParams({
@@ -522,7 +525,7 @@ export function CalendarClient() {
         dayMaxEventRows={4}
         fixedWeekCount={false}
         editable
-        selectable
+        selectable={Boolean(preferredCalendar)}
         select={handleSelect}
         eventClick={handleEventClick}
         eventDrop={handleEventPlacement}
@@ -536,7 +539,7 @@ export function CalendarClient() {
           defaultStart={pendingCreate.start}
           defaultEnd={pendingCreate.end}
           defaultCalendarId={pendingCreate.calendarId}
-          calendars={calendars}
+          calendars={calendars.filter((calendar) => calendar.role !== 'reader')}
           displayTz={displayTz}
           onClose={() => setPendingCreate(null)}
         />

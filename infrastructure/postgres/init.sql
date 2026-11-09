@@ -124,11 +124,15 @@ CREATE TABLE IF NOT EXISTS group_members (
   group_id UUID NOT NULL REFERENCES groups(id),
   person_id UUID NOT NULL REFERENCES persons(id),
   role VARCHAR(16) NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
+  calendar_role VARCHAR(16) NOT NULL DEFAULT 'editor' CHECK (calendar_role IN ('editor', 'reader')),
   accepted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (group_id, person_id)
 );
+ALTER TABLE group_members ADD COLUMN IF NOT EXISTS calendar_role VARCHAR(16) NOT NULL DEFAULT 'editor';
+ALTER TABLE group_members DROP CONSTRAINT IF EXISTS group_members_calendar_role_check;
+ALTER TABLE group_members ADD CONSTRAINT group_members_calendar_role_check CHECK (calendar_role IN ('editor', 'reader'));
 CREATE INDEX IF NOT EXISTS idx_group_members_person ON group_members(person_id, group_id);
 
 CREATE TABLE IF NOT EXISTS person_shares (
@@ -207,13 +211,15 @@ CREATE TABLE IF NOT EXISTS calendar_members (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   calendar_id UUID NOT NULL REFERENCES calendars(id),
   user_id UUID NOT NULL REFERENCES users(id),
-  role VARCHAR(16) NOT NULL CHECK (role IN ('owner', 'member')),
+  role VARCHAR(16) NOT NULL CHECK (role IN ('owner', 'member', 'reader')),
   invited_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   accepted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (calendar_id, user_id)
 );
+ALTER TABLE calendar_members DROP CONSTRAINT IF EXISTS calendar_members_role_check;
+ALTER TABLE calendar_members ADD CONSTRAINT calendar_members_role_check CHECK (role IN ('owner', 'member', 'reader'));
 
 CREATE TABLE IF NOT EXISTS calendar_access_revocations (
   calendar_id UUID NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
@@ -413,12 +419,14 @@ CREATE TABLE IF NOT EXISTS event_permissions (
   event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
   person_id UUID NOT NULL REFERENCES persons(id),
   visibility VARCHAR(8) CHECK (visibility IN ('none', 'busy', 'title', 'full')),
-  can_edit BOOLEAN NOT NULL DEFAULT FALSE,
+  can_edit BOOLEAN DEFAULT NULL,
   private_note TEXT NOT NULL DEFAULT '' CHECK (length(private_note) <= 4000),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (event_id, person_id)
 );
+ALTER TABLE event_permissions ALTER COLUMN can_edit DROP NOT NULL;
+ALTER TABLE event_permissions ALTER COLUMN can_edit DROP DEFAULT;
 CREATE INDEX IF NOT EXISTS idx_event_permissions_person ON event_permissions(person_id);
 CREATE INDEX IF NOT EXISTS idx_event_attendees_person ON event_attendees(user_id, event_id);
 CREATE INDEX IF NOT EXISTS idx_calendars_group ON calendars(group_id) WHERE deleted_at IS NULL;

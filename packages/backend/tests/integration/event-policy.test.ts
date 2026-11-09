@@ -34,4 +34,14 @@ describe('Event access policy', () => {
     expect(resolveEventAccess({ ...base, [role]: true, ceiling: 'none' }))
       .toEqual({ visibility: 'full', canEdit: true });
   });
+
+  it('lets an explicit read-only restriction override inherited calendar editor rights', () => {
+    expect(resolveEventAccess({ ...base, editor: true, editRestricted: true, grants: ['full'] }))
+      .toEqual({ visibility: 'full', canEdit: false });
+  });
+
+  it('keeps hidden details restricted when a read-only event is on an editor calendar', () => {
+    expect(resolveEventAccess({ ...base, editor: true, editRestricted: true, grants: ['full'], ceiling: 'title' }))
+      .toEqual({ visibility: 'title', canEdit: false });
+  });
 });

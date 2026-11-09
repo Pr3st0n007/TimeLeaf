@@ -55,7 +55,7 @@ export const CalendarMemberSchema = z.object({
   id: z.string().uuid(),
   calendar_id: z.string().uuid(),
   user_id: z.string().uuid(),
-  role: z.enum(['owner', 'member']),
+  role: z.enum(['owner', 'member', 'reader']),
   invited_at: z.string().datetime(),
   accepted_at: z.string().datetime().nullable(),
   created_at: z.string().datetime(),
@@ -68,7 +68,7 @@ export const InviteUserSchema = z.object({
     .min(3)
     .max(40)
     .regex(/^[a-zA-Z0-9._-]+$/),
-  role: z.enum(['owner', 'member']).optional().default('member'),
+  role: z.enum(['owner', 'member', 'reader']).optional().default('reader'),
 });
 
 export const RespondToInviteSchema = z.object({

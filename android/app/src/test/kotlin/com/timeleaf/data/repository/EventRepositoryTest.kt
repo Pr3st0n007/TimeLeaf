@@ -3,6 +3,7 @@ package com.timeleaf.data.repository
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.network.ApiError
+import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.EventDto
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -229,8 +231,9 @@ class EventRepositoryTest {
 
         val failure = runCatching { repo.deleteEvent("e1") }.exceptionOrNull()
 
-        assertEquals("Event cannot be deleted", failure?.message)
-        assertEquals(existing, dao.storage["e1"])
+        assertTrue(failure is ApiFailureException)
+        assertFalse(dao.storage["e1"]!!.isDirty)
+        assertFalse(dao.storage["e1"]!!.canEdit)
     }
 
     @Test
@@ -243,8 +246,9 @@ class EventRepositoryTest {
 
         val failure = runCatching { repo.deleteEvent("e1") }.exceptionOrNull()
 
-        assertTrue(failure is IllegalStateException)
-        assertEquals(existing, dao.storage["e1"])
+        assertTrue(failure is ApiFailureException)
+        assertFalse(dao.storage["e1"]!!.isDirty)
+        assertFalse(dao.storage["e1"]!!.canEdit)
     }
 
     @Test

@@ -14,7 +14,7 @@ interface Calendar {
   name: string;
   color: string;
   owner_id: string;
-  role?: 'owner' | 'member';
+  role?: 'owner' | 'member' | 'reader';
 }
 
 export function CalendarSidebar() {
