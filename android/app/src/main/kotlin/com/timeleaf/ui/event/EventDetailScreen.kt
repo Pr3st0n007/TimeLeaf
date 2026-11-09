@@ -28,7 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddReaction
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -456,7 +457,13 @@ internal fun EventDetailContent(
             }
         }
         if (event?.visibility == "full") {
-            item("actions") { Column { eventActions() } }
+            item("actions") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider()
+                    Text(stringResource(R.string.event_detail_section_reactions), style = MaterialTheme.typography.titleMedium)
+                    eventActions()
+                }
+            }
             item("discussion") {
                 HorizontalDivider()
                 Text(stringResource(R.string.event_detail_section_comments), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
@@ -516,13 +523,14 @@ private fun LazyListScope.eventDetails(
             style = MaterialTheme.typography.headlineLarge, color = TextHigh,
             modifier = Modifier.fillMaxWidth().testTag("event_detail_heading"),
             )
-            if (event.visibility == "full") Text(stringResource(R.string.event_detail_status,
-                stringResource(when (event.status) {
-                    EventStatus.CONFIRMED -> R.string.event_detail_confirmed
-                    EventStatus.TENTATIVE -> R.string.event_status_tentative
-                    EventStatus.CANCELLED -> R.string.event_status_cancelled
-                })), style = MaterialTheme.typography.labelLarge,
-                color = if (event.status == EventStatus.CANCELLED) MaterialTheme.colorScheme.error else TextMid)
+            if (event.visibility == "full" && event.status == EventStatus.CANCELLED) {
+                Text(
+                    stringResource(R.string.event_status_cancelled),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("event_cancelled"),
+                )
+            }
         }
     }
     item("schedule") { EventSchedule(event) }
@@ -546,10 +554,6 @@ private fun LazyListScope.eventDetails(
                 Text(description, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("event_detail_description"))
             }
         }
-    }
-    item("attendees") {
-        EventAttendees(attendees, manageablePeople, attendeesLoading, attendeesError,
-            onRetryAttendees, onRespond, onOpenCollaboration, event.canEdit)
     }
     if (!calendarName.isNullOrBlank() || !event.recurrenceRule.isNullOrBlank()) item("metadata") {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
@@ -576,6 +580,10 @@ private fun LazyListScope.eventDetails(
             EventMetadataRow(Icons.Default.OpenInNew, stringResource(R.string.event_detail_open_link), url,
                 onClick = { onOpenLink(url) }, tag = "event_detail_link")
         }
+    }
+    item("attendees") {
+        EventAttendees(attendees, manageablePeople, attendeesLoading, attendeesError,
+            onRetryAttendees, onRespond, onOpenCollaboration, event.canEdit)
     }
     item("settings") {
         Column(Modifier.fillMaxWidth()) {
@@ -640,9 +648,24 @@ private fun EventAttendees(
                         Text(attendee.display_name ?: stringResource(R.string.event_participant), style = MaterialTheme.typography.bodyLarge)
                         if (attendee.is_optional) Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.labelMedium, color = TextMid)
                         val label = stringResource(responses.firstOrNull { it.first == attendee.response_status }?.second ?: R.string.event_rsvp_pending)
-                        if (attendee.user_id in manageablePeople) Box {
-                            TextButton(onClick = { menu = true }, enabled = !loading,
-                                modifier = Modifier.testTag("attendee_response_${attendee.user_id}")) { Text(label) }
+                        if (attendee.user_id in manageablePeople) Row(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable(
+                                    enabled = !loading,
+                                    onClickLabel = stringResource(R.string.event_response),
+                                    role = androidx.compose.ui.semantics.Role.Button,
+                                ) { menu = true }
+                                .testTag("attendee_response_${attendee.user_id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextMid)
+                            Icon(
+                                Icons.Filled.ArrowDropDown,
+                                contentDescription = null,
+                                modifier = Modifier.padding(start = 4.dp).size(20.dp),
+                                tint = TextMid,
+                            )
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 responses.filter { it.first != "pending" }.forEach { (status, resource) ->
                                     DropdownMenuItem(text = { Text(stringResource(resource)) }, onClick = {
@@ -651,7 +674,12 @@ private fun EventAttendees(
                                     })
                                 }
                             }
-                        } else Text(label, style = MaterialTheme.typography.bodyMedium, color = TextMid)
+                        } else Row(
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextMid)
+                        }
                     }
                 }
             }
@@ -1241,13 +1269,13 @@ private fun AddReactionChip(enabled: Boolean, onClick: () -> Unit, tagPrefix: St
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .border(1.dp, Divider, CircleShape)
-            .clickable(enabled = enabled) { onClick() }
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button) { onClick() }
             .testTag("${tagPrefix}reaction_add")
             .semantics { contentDescription = cd },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Filled.Add,
+            Icons.Filled.AddReaction,
             contentDescription = null,
             tint = TextMid,
             modifier = Modifier.size(18.dp),

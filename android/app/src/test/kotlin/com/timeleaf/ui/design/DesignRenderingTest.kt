@@ -1722,6 +1722,8 @@ class DesignRenderingTest {
             }
         }
         val title = compose.onNodeWithTag("event_detail_heading").assertIsDisplayed()
+        compose.onNodeWithTag("event_cancelled").assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_detail_status, "Tentative")).assertDoesNotExist()
         val titleLayouts = mutableListOf<TextLayoutResult>()
         title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(titleLayouts) }
         assertTrue("Long title wraps without clipping", titleLayouts.isNotEmpty() && titleLayouts.all { it.lineCount > 1 && !it.hasVisualOverflow })
@@ -1759,6 +1761,8 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(1, participation); assertEquals(1, reminders) }
         screenshot("event-details-metadata", dark, width, height, fontScale)
         detailNode(hasTestTag("attendee_person-1")).assertIsDisplayed()
+        val editableResponse = detailNode(hasTestTag("attendee_response_person-1")).assertHasClickAction()
+        assertTrue("Editable response target is at least 48dp high", editableResponse.fetchSemanticsNode().boundsInRoot.height >= 48f)
         assertDetailTextFits(width)
         screenshot("event-details-attendees", dark, width, height, fontScale)
         detailNode(hasTestTag("attendee_response_person-1")).performClick()
@@ -1786,10 +1790,17 @@ class DesignRenderingTest {
             assertEquals("file", openedFile)
         }
         detailNode(hasTestTag("event_reactions_test")).assertIsDisplayed()
+        detailNode(hasText(compose.activity.getString(R.string.event_detail_section_reactions))).assertIsDisplayed()
         detailNode(hasTestTag("reaction_chip_👍")).assertIsSelected().performClick()
         compose.runOnIdle { assertEquals(null to "👍", reaction) }
         detailNode(hasTestTag("reaction_people_👍")).performClick()
         compose.runOnIdle { assertEquals(null to "👍", people) }
+        val addReaction = detailNode(hasTestTag("reaction_add")).assertHasClickAction()
+        assertTrue("Add reaction target is at least 48dp", addReaction.fetchSemanticsNode().boundsInRoot.height >= 48f)
+        addReaction.performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.reaction_sheet_title)).assertIsDisplayed()
+        compose.onNodeWithText("🎉").performClick()
+        compose.runOnIdle { assertEquals(null to "🎉", reaction) }
         detailNode(hasText(compose.activity.getString(R.string.event_detail_section_comments))).assertIsDisplayed()
         detailNode(hasText(comment.body)).assertIsDisplayed()
         compose.onNodeWithTag("event_detail_list").performTouchInput { swipeUp() }
@@ -1797,6 +1808,12 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals("comment" to "👍", reaction) }
         detailNode(hasTestTag("comment_comment_reaction_people_👍")).performClick()
         compose.runOnIdle { assertEquals("comment" to "👍", people) }
+        val commentAddReaction = detailNode(hasTestTag("comment_comment_reaction_add")).assertHasClickAction()
+        assertTrue("Comment reaction target is at least 48dp", commentAddReaction.fetchSemanticsNode().boundsInRoot.height >= 48f)
+        commentAddReaction.performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.reaction_sheet_title)).assertIsDisplayed()
+        compose.onNodeWithText("🎉").performClick()
+        compose.runOnIdle { assertEquals("comment" to "🎉", reaction) }
         assertDetailTextFits(width)
         screenshot("event-details-discussion", dark, width, height, fontScale)
     }
@@ -1840,6 +1857,53 @@ class DesignRenderingTest {
         detailNode(hasText(compose.activity.getString(R.string.event_detail_section_comments))).assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.event_files)).assertDoesNotExist()
         compose.onNodeWithText(compose.activity.getString(R.string.event_files_empty)).assertDoesNotExist()
+    }
+
+    @Test
+    fun eventDetailsShowOnlyExplicitCancellationCueAtTheTitle() {
+        val displayed = mutableStateOf(detailEvent().copy(title = "Dinner", description = null))
+        content(false, 1f) {
+            EventDetailContent(event = displayed.value, attachments = emptyList(), attachmentsLoading = false)
+        }
+
+        for (status in EventStatus.entries) {
+            compose.runOnIdle { displayed.value = displayed.value.copy(status = status) }
+            if (status == EventStatus.CANCELLED) {
+                compose.onNodeWithTag("event_cancelled").assertIsDisplayed()
+                compose.onNodeWithText(compose.activity.getString(R.string.event_status_cancelled)).assertIsDisplayed()
+            } else {
+                compose.onNodeWithTag("event_cancelled").assertDoesNotExist()
+            }
+            compose.onNodeWithText(compose.activity.getString(R.string.event_detail_status), substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun eventReactionSectionShowsAccessiblePickerWhenThereAreNoReactions() {
+        var selectedReaction: String? = null
+        content(false, 1f) {
+            EventDetailContent(
+                event = detailEvent().copy(title = "Dinner", description = null, location = null, url = null, recurrenceRule = null),
+                attachments = emptyList(),
+                attachmentsLoading = false,
+                eventActions = {
+                    ReactionsBar(emptyList(), enabled = true, onToggle = { selectedReaction = it })
+                },
+            )
+        }
+
+        detailNode(hasText(compose.activity.getString(R.string.event_detail_section_reactions))).assertIsDisplayed()
+        val addReaction = detailNode(hasTestTag("reaction_add")).assertHasClickAction()
+        assertTrue("Add reaction target is at least 48dp", addReaction.fetchSemanticsNode().boundsInRoot.height >= 48f)
+        assertTrue(
+            addReaction.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+                .contains(compose.activity.getString(R.string.reaction_add_cd)),
+        )
+        screenshot("event-details-empty-reactions", false, 360, 800, 1f)
+        addReaction.performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.reaction_sheet_title)).assertIsDisplayed()
+        compose.onNodeWithText("🎉").performClick()
+        compose.runOnIdle { assertEquals("🎉", selectedReaction) }
     }
 
     @Test
