@@ -1,14 +1,20 @@
 package com.timeleaf.ui.calendar
 
+import android.os.Bundle
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.Composable
 import java.time.LocalDate
 
 @Stable
-class CreationDraftState internal constructor(initialDate: LocalDate, initialType: CreationEntryType) {
+class CreationDraftState internal constructor(
+    internal val initialDate: LocalDate,
+    internal val initialType: CreationEntryType,
+) {
     internal var title by mutableStateOf("")
     internal var description by mutableStateOf("")
     internal var calendarId by mutableStateOf<String?>(null)
@@ -19,6 +25,44 @@ class CreationDraftState internal constructor(initialDate: LocalDate, initialTyp
     internal var eventFormInitialized by mutableStateOf(false)
     internal var taskFormInitialized by mutableStateOf(false)
     internal var calendarFallback by mutableStateOf(false)
+
+    internal companion object {
+        val Saver: Saver<CreationDraftState, Bundle> = Saver(
+            save = { state ->
+                Bundle().apply {
+                    putString("initialDate", state.initialDate.toString())
+                    putString("initialType", state.initialType.name)
+                    putString("title", state.title)
+                    putString("description", state.description)
+                    putString("calendarId", state.calendarId)
+                    putString("eventDate", state.eventDate?.toString())
+                    putString("taskDueDate", state.taskDueDate?.toString())
+                    putBoolean("eventDatePrepared", state.eventDatePrepared)
+                    putBoolean("taskDatePrepared", state.taskDatePrepared)
+                    putBoolean("eventFormInitialized", state.eventFormInitialized)
+                    putBoolean("taskFormInitialized", state.taskFormInitialized)
+                    putBoolean("calendarFallback", state.calendarFallback)
+                }
+            },
+            restore = { bundle ->
+                CreationDraftState(
+                    initialDate = LocalDate.parse(requireNotNull(bundle.getString("initialDate"))),
+                    initialType = CreationEntryType.valueOf(requireNotNull(bundle.getString("initialType"))),
+                ).apply {
+                    title = bundle.getString("title").orEmpty()
+                    description = bundle.getString("description").orEmpty()
+                    calendarId = bundle.getString("calendarId")
+                    eventDate = bundle.getString("eventDate")?.let(LocalDate::parse)
+                    taskDueDate = bundle.getString("taskDueDate")?.let(LocalDate::parse)
+                    eventDatePrepared = bundle.getBoolean("eventDatePrepared")
+                    taskDatePrepared = bundle.getBoolean("taskDatePrepared")
+                    eventFormInitialized = bundle.getBoolean("eventFormInitialized")
+                    taskFormInitialized = bundle.getBoolean("taskFormInitialized")
+                    calendarFallback = bundle.getBoolean("calendarFallback")
+                }
+            },
+        )
+    }
 
     internal fun switchToTask(eventStartDate: LocalDate) {
         eventDate = eventStartDate
@@ -59,10 +103,10 @@ internal fun EventTaskCreationDialog(
     onEventSaved: () -> Unit,
     onTaskSave: TaskCreationCallback,
 ) {
-    val draft = androidx.compose.runtime.remember(initialDate, initialType) {
-        CreationDraftState(initialDate, initialType)
+    val draft by rememberSaveable(initialDate, initialType, stateSaver = CreationDraftState.Saver) {
+        mutableStateOf(CreationDraftState(initialDate, initialType))
     }
-    var activeType by androidx.compose.runtime.remember(initialType) {
+    var activeType by rememberSaveable(initialType) {
         mutableStateOf(initialType)
     }
 

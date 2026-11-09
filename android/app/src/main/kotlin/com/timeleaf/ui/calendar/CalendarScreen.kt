@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -73,6 +74,16 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.*
 
+private val LocalDateStateSaver = Saver<LocalDate, String>(
+    save = { it.toString() },
+    restore = { LocalDate.parse(it) },
+)
+
+private val NullableLocalTimeStateSaver = Saver<LocalTime?, String>(
+    save = { it?.toString().orEmpty() },
+    restore = { value -> value.takeIf(String::isNotEmpty)?.let(LocalTime::parse) },
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarScreen(
@@ -90,19 +101,20 @@ fun CalendarScreen(
     val deleteMessage by deleteMessageState
     val snackbarHostState = remember { SnackbarHostState() }
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
-    var selectedDate by remember { mutableStateOf(LocalDate.now(zone)) }
+    var selectedDate by rememberSaveable(stateSaver = LocalDateStateSaver) { mutableStateOf(LocalDate.now(zone)) }
     var viewMode by remember { mutableStateOf(ViewMode.MONTH) }
     var showMonthYearPicker by remember { mutableStateOf(false) }
-    var showEventEditor by remember { mutableStateOf(false) }
+    var showEventEditor by rememberSaveable { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
-    var editingEvent by remember { mutableStateOf<Event?>(null) }
+    var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingEventSnapshot by remember { mutableStateOf<Event?>(null) }
     var editingTask by remember { mutableStateOf<Task?>(null) }
     // TimeTree-style day sheet: tapping a day in the month grid opens a bottom
     // sheet with that day's events instead of switching the view mode.
     var daySheetDate by remember { mutableStateOf<LocalDate?>(null) }
     // Pre-filled times for new events created via long-press on the week view.
-    var creatingStartTime by remember { mutableStateOf<LocalTime?>(null) }
-    var creatingEndTime by remember { mutableStateOf<LocalTime?>(null) }
+    var creatingStartTime by rememberSaveable(stateSaver = NullableLocalTimeStateSaver) { mutableStateOf<LocalTime?>(null) }
+    var creatingEndTime by rememberSaveable(stateSaver = NullableLocalTimeStateSaver) { mutableStateOf<LocalTime?>(null) }
 
     val context = LocalContext.current
     val eventDeleteSuccess = stringResource(R.string.event_delete_success)
@@ -150,6 +162,7 @@ fun CalendarScreen(
         deps.eventRepository().getEventsInRange(window.first, window.second)
     }
     val allEvents by eventFlow.collectAsState(initial = emptyList())
+    val editingEvent = editingEventSnapshot ?: editingEventId?.let { id -> allEvents.firstOrNull { it.id == id } }
     val taskFlow = remember(deps) { deps.taskRepository().getAllTasks() }
     val allTasks by taskFlow.collectAsState(initial = emptyList())
 
@@ -238,7 +251,8 @@ fun CalendarScreen(
             try {
                 selectedDate = LocalDate.parse(it)
                 if (createEvent) {
-                    editingEvent = null
+                    editingEventId = null
+                    editingEventSnapshot = null
                     showEventEditor = true
                 }
             } catch (_: Exception) {
@@ -253,9 +267,10 @@ fun CalendarScreen(
     LaunchedEffect(openEventId, allEvents) {
         val id = openEventId ?: return@LaunchedEffect
         val found = allEvents.firstOrNull { it.id == id }
-        if (found != null && editingEvent == null && !showEventEditor) {
+        if (found != null && editingEventId == null && !showEventEditor) {
             if (found.canEdit) {
-                editingEvent = found
+            editingEventId = found.id
+                editingEventSnapshot = found
                 showEventEditor = true
             } else navController.navigate(eventDetailRoute(found.id))
         }
@@ -299,7 +314,8 @@ fun CalendarScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
-                    editingEvent = null
+                    editingEventId = null
+                    editingEventSnapshot = null
                     showEventEditor = true
                 },
                 containerColor = MaterialTheme.colorScheme.primary
@@ -454,7 +470,8 @@ fun CalendarScreen(
                     onTaskClick = { editingTask = it },
                     onCreateAt = { date, time ->
                         selectedDate = date
-                        editingEvent = null
+                        editingEventId = null
+                        editingEventSnapshot = null
                         creatingStartTime = time
                         creatingEndTime = time.plusHours(1)
                         showEventEditor = true
@@ -471,7 +488,8 @@ fun CalendarScreen(
                     },
                     onEditEvent = { event ->
                         if (event.canEdit) {
-                            editingEvent = event
+                            editingEventId = event.id
+                            editingEventSnapshot = event
                             showEventEditor = true
                         } else navController.navigate(eventDetailRoute(event.id))
                     },
@@ -510,7 +528,8 @@ fun CalendarScreen(
             onEditEvent = { event ->
                 daySheetDate = null
                 if (event.canEdit) {
-                    editingEvent = event
+                    editingEventId = event.id
+                    editingEventSnapshot = event
                     showEventEditor = true
                 } else navController.navigate(eventDetailRoute(event.id))
             },
@@ -520,7 +539,7 @@ fun CalendarScreen(
             },
             onAddEvent = {
                 daySheetDate = null
-                editingEvent = null
+                editingEventId = null
                 showEventEditor = true
             },
         )
@@ -544,12 +563,13 @@ fun CalendarScreen(
     if (showEventEditor) {
         val closeEditor = {
             showEventEditor = false
-            editingEvent = null
+            editingEventId = null
+            editingEventSnapshot = null
             creatingStartTime = null
             creatingEndTime = null
         }
-        if (editingEvent != null) {
-            EventEditorDialog(
+        if (editingEventId != null) {
+            if (editingEvent != null) EventEditorDialog(
                 initialDate = selectedDate,
                 existingEvent = editingEvent,
                 initialStartTime = creatingStartTime,
