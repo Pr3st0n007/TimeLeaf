@@ -51,7 +51,7 @@ const ConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().default(3000),
   CORS_ORIGINS: z.string().default('http://localhost:3001'),
-  ATTACHMENTS_DIR: z.string().default('/var/lib/timeleaf/attachments'),
+  ATTACHMENTS_DIR: z.string().default('../../data/attachments'),
   ATTACHMENTS_MAX_FILE_SIZE: z.coerce.number().int().positive().default(10 * 1024 * 1024),
   /**
    * Optional opt-in MIME allowlist (comma separated). When set, only the listed

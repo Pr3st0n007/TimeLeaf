@@ -158,6 +158,15 @@ each start. Credentials and remote database URLs are preserved. If you create
 node .devcontainer/start-services.cjs
 ```
 
+The local backend stores attachments in the workspace `data/attachments`
+directory configured by `ATTACHMENTS_DIR` in the environment template. This
+directory persists across backend restarts and is ignored by Git. The Compose
+backend service keeps its separate `/var/lib/timeleaf/attachments` path and
+named volume. If you already have `infrastructure/.env`, update its
+`ATTACHMENTS_DIR` explicitly; configured paths are never changed or migrated
+automatically. Preserve any existing attachment files before changing their
+storage root.
+
 Restart the local backend after changing the environment file. The web app can
 keep using `http://localhost:3000` when the backend runs in the same dev container.
 For development directly on the Docker host, keep `localhost:5435` instead.

@@ -135,6 +135,58 @@ describe('Event Attachments', () => {
     expect(downloadAfter.statusCode).toBe(404);
   });
 
+  it('keeps image and PDF attachments available after an app restart', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const calId = await createCalendar(token, 'Persistent attachments');
+    const eventId = await createEvent(token, calId);
+    const files = [
+      {
+        filename: 'photo.png',
+        mime: 'image/png',
+        body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/ptcAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      },
+      {
+        filename: 'document.pdf',
+        mime: 'application/pdf',
+        body: Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'),
+      },
+    ];
+    const uploaded = [];
+
+    for (const file of files) {
+      const response = await multipartUpload({ token, eventId, ...file });
+      expect(response.statusCode).toBe(201);
+      uploaded.push(JSON.parse(response.body).data);
+    }
+
+    await app.close();
+    app = await buildApp();
+    await app.ready();
+
+    const list = await app.inject({
+      method: 'GET',
+      url: `/api/v1/events/${eventId}/attachments`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(list.statusCode).toBe(200);
+    expect(JSON.parse(list.body).data.map((attachment: { id: string }) => attachment.id))
+      .toEqual(uploaded.map((attachment: { id: string }) => attachment.id));
+
+    for (const [index, attachment] of uploaded.entries()) {
+      const download = await app.inject({
+        method: 'GET',
+        url: `/api/v1/events/${eventId}/attachments/${attachment.id}/download`,
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(download.statusCode).toBe(200);
+      expect(download.rawPayload.equals(files[index]!.body)).toBe(true);
+    }
+  });
+
   it('accepts arbitrary non-executable MIME types (zip, csv, octet-stream)', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);

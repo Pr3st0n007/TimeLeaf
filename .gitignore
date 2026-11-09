@@ -63,6 +63,7 @@ android/**/*.keystore
 packages/backend/dist/
 packages/backend/coverage/
 packages/shared/dist/
+data/attachments/
 
 # === Test Results & Coverage ===
 test-results/
