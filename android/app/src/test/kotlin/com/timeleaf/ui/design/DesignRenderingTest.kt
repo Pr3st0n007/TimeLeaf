@@ -2268,31 +2268,47 @@ class DesignRenderingTest {
     }
 
     @Test
-    fun settingsDensitySelectionPersistsAndUpdatesReactively() {
+    fun settingsDensityIsPersistedOnlyOnSaveAndReflectedOnHome() {
         val repository = UserPreferencesRepository(compose.activity.applicationContext)
         runBlocking { repository.setMonthDensity(MonthDensity.STANDARD) }
         every { SessionStore.displayName(any()) } returns "Alex"
         every { SessionStore.email(any()) } returns "alex@example.invalid"
+        every { SessionStore.themeMode(any()) } returns ThemeMode.SYSTEM
+        every { SessionStore.setThemeMode(any(), any()) } returns Unit
         try {
             content(false, 1f) {
                 val preferences by repository.prefsFlow.collectAsState(UserFormatPrefs.DEFAULT)
+                var themeMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
+                var showAppearance by remember { mutableStateOf(true) }
                 CompositionLocalProvider(LocalUserPreferences provides preferences) {
-                    SettingsScreen(rememberNavController(), ThemeMode.SYSTEM, {})
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f)) {
+                            if (showAppearance) {
+                                com.timeleaf.ui.settings.AppearanceScreen(rememberNavController(), themeMode, { themeMode = it }, repository)
+                            } else {
+                                SettingsScreen(rememberNavController(), themeMode)
+                            }
+                        }
+                        TextButton(onClick = { showAppearance = false }) { Text("Go home") }
+                    }
                 }
             }
-            compose.onNodeWithText("Month event density").performScrollTo().performClick()
+            compose.onNodeWithText("Everything is saved").assertIsDisplayed()
             compose.onNodeWithText("Standard").assertIsSelected()
             compose.onNodeWithText("Compact").performClick()
+            compose.onNodeWithText("Compact").assertIsSelected()
+            compose.waitForIdle()
+            assertEquals("Density must not persist before Save", MonthDensity.STANDARD, runBlocking { repository.prefsFlow.first().monthDensity })
+            compose.onNodeWithText("Discard").assertIsDisplayed()
+            compose.onNodeWithText("Save changes").assertIsEnabled().performClick()
             compose.waitUntil(5_000) {
                 runBlocking { repository.prefsFlow.first().monthDensity == MonthDensity.COMPACT }
             }
-            compose.onNodeWithText("Compact · App and all month widgets").assertIsDisplayed()
-            compose.onNodeWithText("Month event density").performClick()
-            compose.onNodeWithText("Compact").assertIsSelected()
-            compose.onNodeWithText("Standard").performClick()
-            compose.waitUntil(5_000) {
-                runBlocking { repository.prefsFlow.first().monthDensity == MonthDensity.STANDARD }
-            }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Saved").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Saved").assertIsDisplayed()
+            compose.onNodeWithText("Everything is saved").assertIsDisplayed()
+            compose.onNodeWithText("Go home").performClick()
+            compose.onNodeWithText("System default theme · Compact month view").assertIsDisplayed()
         } finally {
             runBlocking { repository.setMonthDensity(MonthDensity.STANDARD) }
         }

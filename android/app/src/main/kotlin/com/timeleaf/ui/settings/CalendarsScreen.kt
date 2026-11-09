@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -28,6 +30,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.timeleaf.R
+import com.timeleaf.ui.Screen
 import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
 import com.timeleaf.ui.shared.CalendarColorPicker
 import com.timeleaf.ui.shared.parseCalendarColorOrNull
@@ -58,9 +61,13 @@ internal val TimeTreeOrange = Color(0xFFE67E22)
 data class CalendarsUiState(
     val calendars: List<CalendarDto> = emptyList(),
     val pendingInvites: List<PendingInviteDto> = emptyList(),
+    val ownerOptions: List<CalendarOwnerOption> = emptyList(),
     val loading: Boolean = true,
     val error: Int? = null,
 )
+
+/** A person or group that may own a new calendar; `null` id means the signed-in user. */
+data class CalendarOwnerOption(val id: String?, val label: String, val isGroup: Boolean)
 
 @HiltViewModel
 class CalendarsViewModel @Inject constructor(
@@ -103,9 +110,18 @@ class CalendarsViewModel @Inject constructor(
                 
                 val invitesResult = invitesRepository.listPending()
                 val invites = (invitesResult as? InvitesListResult.Success)?.invites ?: emptyList()
+                // Owner choices are optional extras; failing to load them must not fail the screen.
+                val owners = runCatching {
+                    val me = api.getMe().data?.id
+                    val people = api.getPeople().data.orEmpty().filter { it.can_manage && it.user_id != me }
+                    val groups = api.getGroups().data.orEmpty().filter { it.accepted_at != null && it.role == "admin" }
+                    people.map { CalendarOwnerOption("person:${it.id}", it.display_name, isGroup = false) } +
+                        groups.map { CalendarOwnerOption("group:${it.id}", it.name, isGroup = true) }
+                }.getOrDefault(emptyList())
                 _state.value = CalendarsUiState(
                     calendars = merged,
                     pendingInvites = invites,
+                    ownerOptions = owners,
                     loading = false,
                     error = calsResp.error?.let { apiErrorMessageResource(it.code) },
                 )
@@ -119,6 +135,8 @@ class CalendarsViewModel @Inject constructor(
         name: String,
         description: String?,
         color: String = CALENDAR_COLOR_PRESETS.first(),
+        owner: String? = null,
+        visibility: String = "full",
         onResult: (Int?) -> Unit,
     ) {
         val trimmedName = name.trim()
@@ -134,13 +152,25 @@ class CalendarsViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val calendarId = java.util.UUID.randomUUID().toString()
-                mutationQueue.enqueueCalendarCreate(
-                    id = calendarId,
-                    name = trimmedName,
-                    color = normalizedColor,
-                    description = description?.trim()?.ifBlank { null },
-                )
+                if (owner == null && visibility == "full") {
+                    val calendarId = java.util.UUID.randomUUID().toString()
+                    mutationQueue.enqueueCalendarCreate(
+                        id = calendarId,
+                        name = trimmedName,
+                        color = normalizedColor,
+                        description = description?.trim()?.ifBlank { null },
+                    )
+                } else {
+                    // Owner and visibility are not part of the offline queue; create online.
+                    val body = buildMap<String, Any?> {
+                        put("name", trimmedName)
+                        put("color", normalizedColor)
+                        put("description", description?.trim()?.ifBlank { null })
+                        put("default_visibility", visibility)
+                        if (owner != null) put(if (owner.startsWith("group:")) "group_id" else "owner_id", owner.substringAfter(':'))
+                    }
+                    api.createCalendar(body).requiredData()
+                }
                 refresh()
                 onResult(null)
             } catch (t: Throwable) {
@@ -175,10 +205,7 @@ fun CalendarsScreen(navController: NavController) {
     val currentUserId = remember(context) { SessionStore.userId(context) }
     var showInvites by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
-    var showPeople by remember { mutableStateOf(false) }
     var pendingDeleteCalendar by remember { mutableStateOf<CalendarDto?>(null) }
-
-    if (showPeople) PeopleManagementDialog(onOpenCalendar = { id -> showPeople = false; navController.navigate("calendar_detail/$id") }, onDismiss = { showPeople = false; vm.refresh() })
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -195,7 +222,7 @@ fun CalendarsScreen(navController: NavController) {
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
                 actions = {
-                    IconButton(onClick = { showPeople = true }) { Icon(Icons.Default.People, contentDescription = stringResource(R.string.people_management_title)) }
+                    IconButton(onClick = { unsavedChangesGuard.requestLeave { navController.navigate(Screen.People.route) } }) { Icon(Icons.Default.People, contentDescription = stringResource(R.string.settings_people_groups)) }
                     IconButton(onClick = { showCreateDialog = true }) {
                         Icon(
                             Icons.Default.Add,
@@ -321,9 +348,10 @@ fun CalendarsScreen(navController: NavController) {
 
             if (showCreateDialog) {
                 CreateCalendarDialog(
+                    ownerOptions = state.ownerOptions,
                     onDismiss = { showCreateDialog = false },
-                    onSubmit = { name, description, color, onResult ->
-                        vm.createCalendar(name, description, color) { error ->
+                    onSubmit = { name, description, color, owner, visibility, onResult ->
+                        vm.createCalendar(name, description, color, owner, visibility) { error ->
                             onResult(error)
                             if (error == null) {
                                 showCreateDialog = false
@@ -434,24 +462,29 @@ private fun CalendarRow(
 
 @Composable
 private fun CreateCalendarDialog(
+    ownerOptions: List<CalendarOwnerOption>,
     onDismiss: () -> Unit,
-    onSubmit: (String, String?, String, (Int?) -> Unit) -> Unit,
+    onSubmit: (String, String?, String, String?, String, (Int?) -> Unit) -> Unit,
 ) {
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var color by remember { mutableStateOf(CALENDAR_COLOR_PRESETS.first()) }
+    var owner by remember { mutableStateOf<String?>(null) }
+    var visibility by remember { mutableStateOf("full") }
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
         unsavedChangesGuard.register(
-            isDirty = name.isNotBlank() || description.isNotBlank() || color != CALENDAR_COLOR_PRESETS.first(),
+            isDirty = name.isNotBlank() || description.isNotBlank() || color != CALENDAR_COLOR_PRESETS.first() || owner != null || visibility != "full",
             saving = submitting,
             discard = {
                 name = ""
                 description = ""
                 color = CALENDAR_COLOR_PRESETS.first()
+                owner = null
+                visibility = "full"
             },
         )
     }
@@ -463,7 +496,7 @@ private fun CreateCalendarDialog(
         onDismissRequest = requestDismiss,
         title = { Text(stringResource(R.string.calendars_create_title)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = {
@@ -494,6 +527,20 @@ private fun CreateCalendarDialog(
                 )
                 Spacer(Modifier.height(4.dp))
                 CalendarColorPicker(value = color, onValueChange = { color = it; error = null }, enabled = !submitting)
+                if (ownerOptions.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    val meLabel = stringResource(R.string.calendars_owner_me)
+                    val personSuffix = stringResource(R.string.people_management_person)
+                    val groupSuffix = stringResource(R.string.people_management_groups_tab)
+                    SettingChoice(
+                        stringResource(R.string.people_management_owner),
+                        owner ?: "me",
+                        listOf("me" to meLabel) + ownerOptions.map { (it.id ?: "me") to "${it.label} · ${if (it.isGroup) groupSuffix else personSuffix}" },
+                        !submitting,
+                    ) { owner = it.takeUnless { choice -> choice == "me" } }
+                }
+                Spacer(Modifier.height(12.dp))
+                SettingChoice(stringResource(R.string.edit_dialog_default_visibility), visibility, localizedVisibilityChoices(), !submitting) { visibility = it }
                 error?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -514,7 +561,7 @@ private fun CreateCalendarDialog(
                         return@Button
                     }
                     submitting = true
-                    onSubmit(name, description.ifBlank { null }, color) { submitError ->
+                    onSubmit(name, description.ifBlank { null }, color, owner, visibility) { submitError ->
                         submitting = false
                         error = submitError
                     }

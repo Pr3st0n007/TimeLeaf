@@ -136,6 +136,20 @@ class CalendarDetailViewModel @Inject constructor(
         }
     }
 
+    /** Applies staged role changes one by one; stops at the first failure so the rest stay staged. */
+    fun saveMemberRoles(changes: List<Pair<CalendarMemberDto, String>>, onResult: (StagedSaveOutcome) -> Unit) {
+        viewModelScope.launch {
+            val outcome = applyStagedChanges(changes.map { (member, role) ->
+                StagedChange(member.display_name ?: member.email ?: member.id) {
+                    val result = membersRepository.updateRole(calendarId, member.id, role, _state.value.calendar?.group_id)
+                    if (result is MemberMutationResult.Failure) throw com.timeleaf.data.network.ApiFailureException(result.code)
+                }
+            })
+            if (outcome.applied > 0) refresh()
+            onResult(outcome)
+        }
+    }
+
     fun removeMember(memberId: String) {
         viewModelScope.launch {
             val result = membersRepository.removeMember(calendarId, memberId, _state.value.calendar?.group_id)
@@ -251,13 +265,65 @@ fun CalendarDetailScreen(navController: NavController) {
     val isOwner = state.currentUserRole == "owner"
     val isPersonal = cal?.personal_user_id != null
     var pendingMemberRemoval by remember { mutableStateOf<CalendarMemberDto?>(null) }
-    var showGroupManagement by remember { mutableStateOf(false) }
     var showReminders by remember { mutableStateOf(false) }
+    var roleDrafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var savingRoles by remember { mutableStateOf(false) }
+    var saveStatus by remember { mutableStateOf<FormStatus?>(null) }
+    var saveFailed by remember { mutableStateOf(false) }
     if (showReminders) CalendarRemindersDialog(calendarId = cal?.id, isOwner = isOwner, onDismiss = { showReminders = false })
-    if (showGroupManagement) PeopleManagementDialog(initialGroupId = cal?.group_id, onOpenCalendar = { id -> showGroupManagement = false; navController.navigate("calendar_detail/$id") }, onDismiss = { showGroupManagement = false; vm.refresh() })
+
+    // Drafts equal to the server value are not changes.
+    val stagedRoles = remember(roleDrafts, state.members) {
+        state.members.mapNotNull { member -> roleDrafts[member.id]?.takeIf { it != member.role }?.let { member to it } }
+    }
+    val rolesDirty = stagedRoles.isNotEmpty()
+    fun discardRoles() { roleDrafts = emptyMap() }
+    fun saveRoles(): Boolean {
+        if (!rolesDirty || savingRoles) return false
+        savingRoles = true
+        saveStatus = null
+        saveFailed = false
+        val saved = context.getString(R.string.settings_saved)
+        vm.saveMemberRoles(stagedRoles) { outcome ->
+            val appliedIds = stagedRoles.take(outcome.applied).map { it.first.id }.toSet()
+            roleDrafts = roleDrafts.filterKeys { it !in appliedIds }
+            saveStatus = when {
+                outcome.complete -> FormStatus.Success(saved)
+                else -> {
+                    saveFailed = true
+                    val message = context.getString(
+                        R.string.settings_partial_save, outcome.applied, outcome.total, outcome.failedLabel.orEmpty(),
+                        context.getString(apiErrorMessageResource((outcome.failure as? com.timeleaf.data.network.ApiFailureException)?.errorCode.orEmpty())),
+                    )
+                    if (outcome.applied > 0) FormStatus.Partial(message) else FormStatus.Error(message) { saveRoles() }
+                }
+            }
+            savingRoles = false
+        }
+        return true
+    }
+    val dialogOpen = state.showInviteDialog || state.showEditDialog || showReminders
+    if (!dialogOpen) {
+        SideEffect {
+            unsavedChangesGuard.register(
+                isDirty = rolesDirty,
+                saving = savingRoles,
+                discard = ::discardRoles,
+                save = ::saveRoles,
+                failed = saveFailed,
+                leaveWhenDone = true,
+            )
+        }
+    }
+    DisposableEffect(unsavedChangesGuard) { onDispose { unsavedChangesGuard.unregister() } }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (isOwner && cal != null && cal.group_id == null && state.members.isNotEmpty()) {
+                SettingsSaveBar(isDirty = rolesDirty, saving = savingRoles, onSave = { saveRoles() }, onDiscard = ::discardRoles)
+            }
+        },
         topBar = {
             TopAppBar(
                 title = {
@@ -276,7 +342,11 @@ fun CalendarDetailScreen(navController: NavController) {
                 },
                 actions = {
                     if (isOwner) {
-                        if (cal != null) IconButton(onClick = { if (cal.group_id != null) showGroupManagement = true else vm.openInviteDialog() }) {
+                        if (cal != null) IconButton(onClick = {
+                            val groupId = cal.group_id
+                            if (groupId != null) unsavedChangesGuard.requestLeave { navController.navigate(com.timeleaf.ui.Screen.GroupDetail.route(groupId)) }
+                            else vm.openInviteDialog()
+                        }) {
                             Icon(Icons.Default.Add, contentDescription = stringResource(R.string.calendar_detail_invite))
                         }
                         TextButton(onClick = { vm.openEditDialog() }) {
@@ -326,6 +396,8 @@ fun CalendarDetailScreen(navController: NavController) {
 
             LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
             item {
+            LeavePendingBanner(unsavedChangesGuard, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            SettingsStatusBanner(saveStatus, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             state.errorCode?.let {
                 Text(context.getString(apiErrorMessageResource(it)), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
                 TextButton(onClick = vm::refresh) { Text(stringResource(R.string.keep_retry)) }
@@ -367,15 +439,24 @@ fun CalendarDetailScreen(navController: NavController) {
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                     )
+                    if (isOwner && cal.group_id == null && state.members.size > 1) {
+                        Text(
+                            stringResource(R.string.calendar_detail_roles_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp),
+                        )
+                    }
                 }
                 items(state.members, key = { it.id }) { m ->
                     MemberRow(
                         member = m,
+                        draftRole = roleDrafts[m.id]?.takeIf { it != m.role },
                         showOwnerActions = isOwner,
                         canChangeRole = cal.group_id == null,
                         canTransferOwnership = !isPersonal && cal.group_id == null,
                         canRemoveMember = !isPersonal || m.user_id != cal.personal_user_id,
-                        onRoleChange = { newRole -> vm.updateMemberRole(m.id, newRole) },
+                        onRoleChange = { newRole -> roleDrafts = roleDrafts + (m.id to newRole) },
                         onRemove = { pendingMemberRemoval = m },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -456,6 +537,7 @@ fun CalendarDetailScreen(navController: NavController) {
 @Composable
 private fun MemberRow(
     member: CalendarMemberDto,
+    draftRole: String?,
     showOwnerActions: Boolean,
     canChangeRole: Boolean,
     canTransferOwnership: Boolean,
@@ -464,6 +546,7 @@ private fun MemberRow(
     onRemove: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val shownRole = draftRole ?: member.role
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -491,7 +574,16 @@ private fun MemberRow(
             member.email?.let {
                 Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
-            RoleChip(member.role)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RoleChip(shownRole)
+                if (draftRole != null) {
+                    Text(
+                        stringResource(R.string.calendar_detail_role_unsaved),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+            }
         }
         if (showOwnerActions && (canChangeRole || canTransferOwnership || canRemoveMember)) {
             Box {
@@ -506,19 +598,19 @@ private fun MemberRow(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
                 ) {
-                    if (canChangeRole && member.role != "member") {
+                    if (canChangeRole && shownRole != "member") {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.member_action_make_member)) },
                             onClick = { menuOpen = false; onRoleChange("member") },
                         )
                     }
-                    if (canChangeRole && member.role != "reader") {
+                    if (canChangeRole && shownRole != "reader") {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.member_action_make_reader)) },
                             onClick = { menuOpen = false; onRoleChange("reader") },
                         )
                     }
-                    if (canTransferOwnership && member.role != "owner") {
+                    if (canTransferOwnership && shownRole != "owner") {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.member_action_make_owner)) },
                             onClick = { menuOpen = false; onRoleChange("owner") },
@@ -571,7 +663,7 @@ private fun InviteDialog(
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
-        unsavedChangesGuard.register(isDirty = username.isNotBlank() || role != "reader", saving = sending, discard = { username = ""; role = "reader" })
+        unsavedChangesGuard.register(isDirty = username.isNotBlank(), saving = sending, discard = { username = "" })
     }
     DisposableEffect(unsavedChangesGuard) {
         onDispose { unsavedChangesGuard.unregister() }
@@ -674,6 +766,43 @@ private fun EditCalendarDialog(
         duration != originalDuration || startHour != originalStartHour || visibility != originalVisibility ||
         eventAssignment != originalEventAssignment || taskAssignment != originalTaskAssignment
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    val nameRequired = stringResource(R.string.edit_dialog_name_required)
+    val colorInvalid = stringResource(R.string.calendar_color_invalid)
+    val durationInvalid = stringResource(R.string.edit_dialog_duration_invalid)
+    val hourInvalid = stringResource(R.string.edit_dialog_start_hour_invalid)
+    var saveFailed by remember { mutableStateOf(false) }
+    fun submit(): Boolean {
+        val dur = duration.toIntOrNull()
+        val hour = startHour.toIntOrNull()
+        error = null
+        when {
+            name.isBlank() -> error = nameRequired
+            !isValidCalendarColor(color) -> error = colorInvalid
+            dur == null || dur !in 1..1440 -> error = durationInvalid
+            hour == null || hour !in 0..23 -> error = hourInvalid
+        }
+        if (error != null) return false
+        val draft = CalendarEditDraft(
+            name = name.trim(),
+            color = color.trim().uppercase(),
+            description = description,
+            durationMinutes = dur!!,
+            startHour = hour!!,
+            defaultVisibility = visibility,
+            defaultEventAssignment = eventAssignment,
+            defaultTaskAssignment = taskAssignment,
+        )
+        saving = true
+        saveFailed = false
+        onSubmit(draft) { result ->
+            saving = false
+            if (result is CalendarUpdateResult.Failure) {
+                saveFailed = true
+                error = context.getString(apiErrorMessageResource(result.code))
+            }
+        }
+        return true
+    }
     SideEffect {
         unsavedChangesGuard.register(isDirty = isDirty, saving = saving, discard = {
             name = calendar.name
@@ -684,7 +813,7 @@ private fun EditCalendarDialog(
             visibility = originalVisibility
             eventAssignment = originalEventAssignment
             taskAssignment = originalTaskAssignment
-        })
+        }, save = ::submit, failed = saveFailed, leaveWhenDone = true)
     }
     DisposableEffect(unsavedChangesGuard, calendar.id) {
         onDispose { unsavedChangesGuard.unregister() }
@@ -755,44 +884,8 @@ private fun EditCalendarDialog(
             }
         },
         confirmButton = {
-            val nameRequired = stringResource(R.string.edit_dialog_name_required)
-            val colorInvalid = stringResource(R.string.calendar_color_invalid)
-            val durationInvalid = stringResource(R.string.edit_dialog_duration_invalid)
-            val hourInvalid = stringResource(R.string.edit_dialog_start_hour_invalid)
             Button(
-                onClick = {
-                    val dur = duration.toIntOrNull()
-                    val hour = startHour.toIntOrNull()
-                    if (name.isBlank()) {
-                        error = nameRequired; return@Button
-                    }
-                    if (!isValidCalendarColor(color)) {
-                        error = colorInvalid; return@Button
-                    }
-                    if (dur == null || dur !in 1..1440) {
-                        error = durationInvalid; return@Button
-                    }
-                    if (hour == null || hour !in 0..23) {
-                        error = hourInvalid; return@Button
-                    }
-                    val draft = CalendarEditDraft(
-                        name = name.trim(),
-                        color = color.trim().uppercase(),
-                        description = description,
-                        durationMinutes = dur,
-                        startHour = hour,
-                        defaultVisibility = visibility,
-                        defaultEventAssignment = eventAssignment,
-                        defaultTaskAssignment = taskAssignment,
-                    )
-                    saving = true
-                    onSubmit(draft) { result ->
-                        saving = false
-                        if (result is CalendarUpdateResult.Failure) {
-                            error = context.getString(apiErrorMessageResource(result.code))
-                        }
-                    }
-                },
+                onClick = { submit() },
                 enabled = !saving,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) { Text(stringResource(R.string.edit_dialog_save)) }

@@ -113,17 +113,28 @@ fun CalendarRemindersDialog(calendarId: String? = null, eventId: String? = null,
     LaunchedEffect(calendarId, eventId) { viewModel.load(calendarId, eventId) }
     val isDirty = baseline != null && state.copy(loading = false, saving = false, error = null) != baseline
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
+    val editable = eventId != null || isOwner
+    val showFields = if (eventId != null) state.mode == "custom" else state.defaultEnabled
+    val valid = state.days.toIntOrNull() in 0..365 && Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(state.time)
+    val canSave = state.loaded && !state.loading && !state.saving && valid
+    fun save(): Boolean {
+        if (!canSave) return false
+        viewModel.save(calendarId, eventId, isOwner, onDismiss)
+        return true
+    }
     SideEffect {
-        unsavedChangesGuard.register(isDirty = isDirty, saving = state.saving, discard = {
-            baseline?.let(viewModel::change)
-        })
+        unsavedChangesGuard.register(
+            isDirty = isDirty,
+            saving = state.saving,
+            discard = { baseline?.let(viewModel::change) },
+            save = ::save,
+            failed = state.error != null,
+            leaveWhenDone = true,
+        )
     }
     DisposableEffect(unsavedChangesGuard, calendarId, eventId) {
         onDispose { unsavedChangesGuard.unregister() }
     }
-    val editable = eventId != null || isOwner
-    val showFields = if (eventId != null) state.mode == "custom" else state.defaultEnabled
-    val valid = state.days.toIntOrNull() in 0..365 && Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(state.time)
     AlertDialog(
         onDismissRequest = requestDismiss,
         title = { Text(stringResource(R.string.reminder_settings_title)) },
@@ -163,8 +174,7 @@ fun CalendarRemindersDialog(calendarId: String? = null, eventId: String? = null,
                 }
             }
         },
-        confirmButton = { TextButton(enabled = state.loaded && !state.loading && !state.saving && valid,
-            onClick = { viewModel.save(calendarId, eventId, isOwner, onDismiss) }) { Text(stringResource(R.string.reminder_save)) } },
+        confirmButton = { TextButton(enabled = canSave, onClick = { save() }) { Text(stringResource(R.string.reminder_save)) } },
         dismissButton = { TextButton(enabled = !state.saving, onClick = requestDismiss) { Text(stringResource(R.string.tasks_cancel)) } },
     )
 }

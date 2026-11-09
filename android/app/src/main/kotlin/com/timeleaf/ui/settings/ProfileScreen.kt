@@ -6,11 +6,9 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,8 +19,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,7 +30,6 @@ import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.preferences.UserPreferencesRepository
-import com.timeleaf.data.repository.toApiError
 import com.timeleaf.ui.auth.BiometricAvailability
 import com.timeleaf.ui.shared.DateTimeFormats
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
@@ -46,7 +41,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import retrofit2.HttpException
 import java.time.LocalDateTime
 import java.util.Locale
 
@@ -84,11 +78,7 @@ internal val LANGUAGE_OPTIONS = listOf(
     "es" to R.string.profile_language_es,
 )
 
-/**
- * Account + preferences screen. Mirrors the web "Profile" settings card:
- * language, username, email, display name, timezone, date/time format, week start,
- * default calendars — plus Android-only avatar and biometric app lock.
- */
+/** Everything on the Profile screen that is staged until Save. */
 private data class ProfileDraftValues(
     val displayName: String,
     val timezone: String,
@@ -100,8 +90,14 @@ private data class ProfileDraftValues(
     val defaultEventCalendarId: String,
     val defaultTaskCalendarId: String,
     val defaultMemoCalendarId: String,
+    val biometricEnabled: Boolean,
 )
 
+/**
+ * Account + preferences screen: language, display name, timezone, formats,
+ * week start, default calendars and the biometric app lock are staged and
+ * saved together. Changing the photo is an immediate action.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(navController: NavController) {
@@ -109,57 +105,150 @@ fun ProfileScreen(navController: NavController) {
     val scope = rememberCoroutineScope()
     val viewModel: ProfileViewModel = hiltViewModel()
     val localPrefs by viewModel.state.collectAsState()
-    val biometricEnabled by viewModel.biometricEnabled.collectAsState()
+    val savedBiometric by viewModel.biometricEnabled.collectAsState()
     val avatarStatus by viewModel.avatarStatus.collectAsState()
     val preferencesRepository = remember(context) { UserPreferencesRepository(context.applicationContext) }
-
-    var username by remember { mutableStateOf("") }
-    var displayName by remember { mutableStateOf(SessionStore.displayName(context)) }
-    var email by remember { mutableStateOf(SessionStore.email(context)) }
-    var timezone by remember { mutableStateOf("UTC") }
-    var useDeviceTimezone by remember { mutableStateOf(false) }
-    var tzMenuOpen by remember { mutableStateOf(false) }
-    var dateFormat by remember { mutableStateOf("auto") }
-    var timeFormat by remember { mutableStateOf("auto") }
-    var weekStart by remember { mutableIntStateOf(1) }
-    var language by remember { mutableStateOf(AppLanguage.current(context)) }
-    var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
-    var defaultEventCalendarId by remember { mutableStateOf("") }
-    var defaultTaskCalendarId by remember { mutableStateOf("") }
-    var defaultMemoCalendarId by remember { mutableStateOf("") }
-    var biometricNotice by remember { mutableStateOf<String?>(null) }
-
-    var loading by remember { mutableStateOf(true) }
-    var loaded by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var success by remember { mutableStateOf(false) }
-    var savedProfileValues by remember { mutableStateOf<ProfileDraftValues?>(null) }
-    val profileValues = ProfileDraftValues(
-        displayName, timezone, useDeviceTimezone, dateFormat, timeFormat, weekStart,
-        language, defaultEventCalendarId, defaultTaskCalendarId, defaultMemoCalendarId,
-    )
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
 
-    fun restoreProfileValues(values: ProfileDraftValues) {
-        displayName = values.displayName
-        timezone = values.timezone
-        useDeviceTimezone = values.useDeviceTimezone
-        dateFormat = values.dateFormat
-        timeFormat = values.timeFormat
-        weekStart = values.weekStart
-        language = values.language
-        defaultEventCalendarId = values.defaultEventCalendarId
-        defaultTaskCalendarId = values.defaultTaskCalendarId
-        defaultMemoCalendarId = values.defaultMemoCalendarId
+    var username by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf(SessionStore.email(context)) }
+    var draft by remember {
+        mutableStateOf(
+            ProfileDraftValues(
+                displayName = SessionStore.displayName(context), timezone = "UTC", useDeviceTimezone = false,
+                dateFormat = "auto", timeFormat = "auto", weekStart = 1, language = AppLanguage.current(context),
+                defaultEventCalendarId = "", defaultTaskCalendarId = "", defaultMemoCalendarId = "", biometricEnabled = false,
+            ),
+        )
+    }
+    var baseline by remember { mutableStateOf<ProfileDraftValues?>(null) }
+    var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
+    var biometricNotice by remember { mutableStateOf<String?>(null) }
+    var tzMenuOpen by remember { mutableStateOf(false) }
+
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<FormStatus?>(null) }
+    var saveFailed by remember { mutableStateOf(false) }
+
+    // The biometric switch lives in DataStore; keep baseline and an untouched draft in step with it.
+    LaunchedEffect(savedBiometric) {
+        val current = baseline ?: return@LaunchedEffect
+        if (draft.biometricEnabled == current.biometricEnabled) draft = draft.copy(biometricEnabled = savedBiometric)
+        baseline = current.copy(biometricEnabled = savedBiometric)
+    }
+
+    val loaded = baseline != null
+    val isDirty = loaded && draft != baseline
+    val fieldsEnabled = !loading && !saving
+
+    suspend fun loadProfile() {
+        loading = true
+        status = null
+        try {
+            calendars = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars().requiredData() }
+            val user = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().requiredData() }
+            preferencesRepository.setTimezone(user.timezone, user.use_browser_timezone)
+            SessionStore.setIsAdmin(context, user.is_admin)
+            username = user.username
+            email = user.email.orEmpty()
+            val fallbackId = calendars.firstOrNull { calendar -> calendar.personal_user_id == user.id }?.id
+                ?: calendars.firstOrNull { calendar -> calendar.is_default }?.id.orEmpty()
+            val loadedValues = ProfileDraftValues(
+                displayName = user.display_name,
+                timezone = user.timezone,
+                useDeviceTimezone = user.use_browser_timezone,
+                dateFormat = user.date_format,
+                timeFormat = user.time_format,
+                weekStart = user.week_start,
+                // A local override wins until the user explicitly saves a different language.
+                language = AppLanguage.current(context).takeIf { it != AppLanguage.SYSTEM } ?: AppLanguage.fromServer(user.language),
+                defaultEventCalendarId = user.default_event_calendar_id ?: fallbackId,
+                defaultTaskCalendarId = user.default_task_calendar_id ?: fallbackId,
+                defaultMemoCalendarId = user.default_memo_calendar_id ?: fallbackId,
+                biometricEnabled = savedBiometric,
+            )
+            draft = loadedValues
+            baseline = loadedValues
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            status = FormStatus.Error(context.userFacingErrorMessage(failure)) { scope.launch { loadProfile() } }
+        } finally {
+            loading = false
+        }
+    }
+    LaunchedEffect(Unit) { loadProfile() }
+
+    fun discard() {
+        baseline?.let { draft = it }
+        biometricNotice = null
+    }
+
+    fun save(): Boolean {
+        val current = baseline ?: return false
+        if (!isDirty || saving || draft.displayName.isBlank()) return false
+        val values = draft
+        saving = true
+        status = null
+        saveFailed = false
+        scope.launch {
+            try {
+                val resp = withContext(Dispatchers.IO) {
+                    val changes = mutableMapOf<String, Any?>(
+                        "display_name" to values.displayName.trim(),
+                        "timezone" to values.timezone,
+                        "use_browser_timezone" to values.useDeviceTimezone,
+                        "date_format" to values.dateFormat,
+                        "time_format" to values.timeFormat,
+                        "week_start" to values.weekStart,
+                    )
+                    if (values.language != AppLanguage.SYSTEM) changes["language"] = values.language
+                    if (values.defaultEventCalendarId.isNotBlank()) changes["default_event_calendar_id"] = values.defaultEventCalendarId
+                    if (values.defaultTaskCalendarId.isNotBlank()) changes["default_task_calendar_id"] = values.defaultTaskCalendarId
+                    if (values.defaultMemoCalendarId.isNotBlank()) changes["default_memo_calendar_id"] = values.defaultMemoCalendarId
+                    context.uiDeps().api().updateMe(changes)
+                }
+                val saved = resp.data
+                if (saved != null) {
+                    SessionStore.updateProfile(context, saved.display_name, saved.email.orEmpty())
+                    preferencesRepository.setTimezone(saved.timezone, saved.use_browser_timezone)
+                    preferencesRepository.setDateFormat(saved.date_format)
+                    preferencesRepository.setTimeFormat(saved.time_format)
+                    preferencesRepository.setWeekStart(saved.week_start)
+                    preferencesRepository.setDisplayName(saved.display_name)
+                    if (values.biometricEnabled != current.biometricEnabled) viewModel.setBiometricEnabled(values.biometricEnabled)
+                    baseline = values
+                    status = FormStatus.Success(context.getString(R.string.profile_updated))
+                    if (AppLanguage.set(context, values.language)) {
+                        (context as? Activity)?.recreate()
+                    }
+                } else {
+                    saveFailed = true
+                    status = FormStatus.Error(
+                        resp.error?.let { context.getString(apiErrorMessageResource(it.code)) } ?: context.getString(R.string.common_error_generic),
+                    ) { save() }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                saveFailed = true
+                status = FormStatus.Error(context.userFacingErrorMessage(failure)) { save() }
+            } finally {
+                saving = false
+            }
+        }
+        return true
     }
 
     SideEffect {
-        val baseline = savedProfileValues
         unsavedChangesGuard.register(
-            isDirty = loaded && baseline != null && profileValues != baseline,
+            isDirty = isDirty,
             saving = saving,
-            discard = { baseline?.let(::restoreProfileValues) },
+            discard = ::discard,
+            save = ::save,
+            failed = saveFailed,
+            leaveWhenDone = true,
         )
     }
     DisposableEffect(unsavedChangesGuard) {
@@ -170,64 +259,25 @@ fun ProfileScreen(navController: NavController) {
         if (uri != null) viewModel.onAvatarPicked(uri)
     }
 
-    suspend fun loadProfile() {
-        loading = true
-        loaded = false
-        error = null
-        try {
-            calendars = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars().requiredData() }
-            val user = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().requiredData() }
-            preferencesRepository.setTimezone(user.timezone, user.use_browser_timezone)
-            SessionStore.setIsAdmin(context, user.is_admin)
-            username = user.username
-            displayName = user.display_name
-            email = user.email.orEmpty()
-            timezone = user.timezone
-            useDeviceTimezone = user.use_browser_timezone
-            dateFormat = user.date_format
-            timeFormat = user.time_format
-            weekStart = user.week_start
-            // A local override wins until the user explicitly saves a different language.
-            language = AppLanguage.current(context).takeIf { it != AppLanguage.SYSTEM } ?: AppLanguage.fromServer(user.language)
-            val fallbackId = calendars.firstOrNull { calendar -> calendar.personal_user_id == user.id }?.id
-                ?: calendars.firstOrNull { calendar -> calendar.is_default }?.id.orEmpty()
-            defaultEventCalendarId = user.default_event_calendar_id ?: fallbackId
-            defaultTaskCalendarId = user.default_task_calendar_id ?: fallbackId
-            defaultMemoCalendarId = user.default_memo_calendar_id ?: fallbackId
-            savedProfileValues = ProfileDraftValues(
-                displayName, timezone, useDeviceTimezone, dateFormat, timeFormat, weekStart,
-                language, defaultEventCalendarId, defaultTaskCalendarId, defaultMemoCalendarId,
-            )
-            loaded = true
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            error = context.userFacingErrorMessage(failure)
-        } finally {
-            loading = false
-        }
-    }
-    LaunchedEffect(Unit) { loadProfile() }
-
-    val previewLocale = remember(language) {
-        if (language == AppLanguage.SYSTEM) Locale.getDefault() else Locale.forLanguageTag(language)
+    val previewLocale = remember(draft.language) {
+        if (draft.language == AppLanguage.SYSTEM) Locale.getDefault() else Locale.forLanguageTag(draft.language)
     }
     val previewNow = remember { LocalDateTime.now() }
-    val datePreview = remember(dateFormat, previewLocale) { previewNow.format(DateTimeFormats.date(dateFormat, previewLocale)) }
-    val timePreview = remember(timeFormat, previewLocale) { previewNow.format(DateTimeFormats.time(timeFormat, previewLocale)) }
-    val fieldsEnabled = !loading && !saving
+    val datePreview = remember(draft.dateFormat, previewLocale) { previewNow.format(DateTimeFormats.date(draft.dateFormat, previewLocale)) }
+    val timePreview = remember(draft.timeFormat, previewLocale) { previewNow.format(DateTimeFormats.time(draft.timeFormat, previewLocale)) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.profile_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { unsavedChangesGuard.requestLeave { navController.popBackStack() } }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
-                    }
-                },
+    SettingsScaffold(
+        title = stringResource(R.string.profile_title),
+        onBack = { unsavedChangesGuard.requestLeave { navController.popBackStack() } },
+        bottomBar = {
+            SettingsSaveBar(
+                isDirty = isDirty,
+                saving = saving,
+                saveEnabled = draft.displayName.isNotBlank(),
+                onSave = { save() },
+                onDiscard = ::discard,
             )
-        }
+        },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -235,26 +285,19 @@ fun ProfileScreen(navController: NavController) {
                 .padding(padding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (loading) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            if (success) {
-                Text(stringResource(R.string.profile_updated), color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            }
-            if (error != null) {
-                Text(error!!, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                TextButton(enabled = fieldsEnabled, onClick = { scope.launch { loadProfile() } }) {
-                    Text(stringResource(R.string.profile_reload))
-                }
-            }
+            if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            LeavePendingBanner(unsavedChangesGuard, Modifier.padding(horizontal = 12.dp))
+            SettingsStatusBanner(status, Modifier.padding(horizontal = 12.dp))
 
             // Avatar + identity header
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.padding(horizontal = 20.dp),
+            ) {
                 val avatarLabel = stringResource(R.string.profile_avatar_cd)
                 Box(contentAlignment = Alignment.BottomEnd) {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
@@ -265,7 +308,7 @@ fun ProfileScreen(navController: NavController) {
                                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             } else {
                                 Text(
-                                    displayName.trim().split(" ").filter { it.isNotBlank() }.take(2)
+                                    draft.displayName.trim().split(" ").filter { it.isNotBlank() }.take(2)
                                         .map { it.first().uppercaseChar() }.joinToString("").ifBlank { "?" },
                                     style = MaterialTheme.typography.headlineSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -282,237 +325,181 @@ fun ProfileScreen(navController: NavController) {
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(displayName.ifBlank { stringResource(R.string.profile_no_name) }, style = MaterialTheme.typography.titleLarge)
+                    Text(draft.displayName.ifBlank { stringResource(R.string.profile_no_name) }, style = MaterialTheme.typography.titleLarge)
                     if (username.isNotBlank()) {
                         Text("@$username", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    when (val status = avatarStatus) {
+                    when (avatarStatus) {
                         AvatarStatus.Uploading -> Text(stringResource(R.string.profile_avatar_uploading), style = MaterialTheme.typography.bodySmall)
-                                is AvatarStatus.Failed -> Text(stringResource(R.string.common_error_generic), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        is AvatarStatus.Failed -> Text(stringResource(R.string.common_error_generic), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         AvatarStatus.Idle -> Unit
                     }
                 }
             }
 
-            SectionLabel(stringResource(R.string.profile_section_language))
-            ChoiceDropdown(
-                label = stringResource(R.string.profile_language),
-                options = LANGUAGE_OPTIONS.map { (value, res) -> value to stringResource(res) },
-                selected = language,
-                enabled = fieldsEnabled,
-                onSelected = { language = it; success = false },
-            )
-            Text(stringResource(R.string.profile_language_hint), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            SectionLabel(stringResource(R.string.profile_section_account))
-            OutlinedTextField(
-                value = username,
-                onValueChange = {},
-                label = { Text(stringResource(R.string.profile_username)) },
-                readOnly = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = email,
-                onValueChange = {},
-                label = { Text(stringResource(R.string.profile_email)) },
-                placeholder = { Text(stringResource(R.string.profile_not_set)) },
-                readOnly = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = displayName,
-                onValueChange = { displayName = it.take(120); success = false },
-                enabled = fieldsEnabled,
-                label = { Text(stringResource(R.string.profile_display_name)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            SectionLabel(stringResource(R.string.profile_section_time))
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .selectable(selected = useDeviceTimezone, enabled = fieldsEnabled, role = Role.Switch) {
-                        useDeviceTimezone = !useDeviceTimezone; success = false
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.profile_use_device_timezone))
-                    Text(java.time.ZoneId.systemDefault().id, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsSection(title = stringResource(R.string.profile_section_account)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = draft.displayName,
+                        onValueChange = { draft = draft.copy(displayName = it.take(120)) },
+                        enabled = fieldsEnabled,
+                        isError = loaded && draft.displayName.isBlank(),
+                        label = { Text(stringResource(R.string.profile_display_name)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = {},
+                        label = { Text(stringResource(R.string.profile_username)) },
+                        readOnly = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = {},
+                        label = { Text(stringResource(R.string.profile_email)) },
+                        placeholder = { Text(stringResource(R.string.profile_not_set)) },
+                        readOnly = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-                Spacer(Modifier.width(12.dp))
-                Switch(checked = useDeviceTimezone, enabled = fieldsEnabled, onCheckedChange = null)
             }
 
-            ExposedDropdownMenuBox(
-                expanded = tzMenuOpen,
-                onExpandedChange = { if (!useDeviceTimezone && fieldsEnabled) tzMenuOpen = !tzMenuOpen },
+            SettingsSection(
+                title = stringResource(R.string.profile_section_language),
+                description = stringResource(R.string.profile_language_hint),
             ) {
-                OutlinedTextField(
-                    value = timezone,
-                    onValueChange = {},
-                    readOnly = true,
-                    enabled = !useDeviceTimezone && fieldsEnabled,
-                    label = { Text(stringResource(R.string.profile_default_timezone)) },
-                    supportingText = { Text(stringResource(R.string.profile_timezone_help)) },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = tzMenuOpen) },
-                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, !useDeviceTimezone).fillMaxWidth(),
+                Column(Modifier.padding(16.dp)) {
+                    ChoiceDropdown(
+                        label = stringResource(R.string.profile_language),
+                        options = LANGUAGE_OPTIONS.map { (value, res) -> value to stringResource(res) },
+                        selected = draft.language,
+                        enabled = fieldsEnabled,
+                        onSelected = { draft = draft.copy(language = it) },
+                    )
+                }
+            }
+
+            SettingsSection(title = stringResource(R.string.profile_section_time)) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.profile_use_device_timezone),
+                    description = java.time.ZoneId.systemDefault().id,
+                    checked = draft.useDeviceTimezone,
+                    enabled = fieldsEnabled,
+                    onCheckedChange = { draft = draft.copy(useDeviceTimezone = it) },
                 )
-                ExposedDropdownMenu(expanded = tzMenuOpen, onDismissRequest = { tzMenuOpen = false }) {
-                    (COMMON_TIMEZONES + timezone).distinct().forEach { tz ->
-                        DropdownMenuItem(
-                            text = { Text(tz, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            onClick = { timezone = tz; tzMenuOpen = false; success = false },
+                Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                    ExposedDropdownMenuBox(
+                        expanded = tzMenuOpen,
+                        onExpandedChange = { if (!draft.useDeviceTimezone && fieldsEnabled) tzMenuOpen = !tzMenuOpen },
+                    ) {
+                        OutlinedTextField(
+                            value = draft.timezone,
+                            onValueChange = {},
+                            readOnly = true,
+                            enabled = !draft.useDeviceTimezone && fieldsEnabled,
+                            label = { Text(stringResource(R.string.profile_default_timezone)) },
+                            supportingText = { Text(stringResource(R.string.profile_timezone_help)) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = tzMenuOpen) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, !draft.useDeviceTimezone).fillMaxWidth(),
                         )
-                    }
-                }
-            }
-
-            SectionLabel(stringResource(R.string.profile_section_format))
-            ChoiceDropdown(
-                label = stringResource(R.string.profile_date_format),
-                options = DATE_FORMAT_OPTIONS.map { (value, res) -> value to stringResource(res) },
-                selected = dateFormat,
-                enabled = fieldsEnabled,
-                supporting = stringResource(R.string.profile_preview, datePreview),
-                onSelected = { dateFormat = it; success = false },
-            )
-            ChoiceDropdown(
-                label = stringResource(R.string.profile_time_format),
-                options = TIME_FORMAT_OPTIONS.map { (value, res) -> value to stringResource(res) },
-                selected = timeFormat,
-                enabled = fieldsEnabled,
-                supporting = stringResource(R.string.profile_preview, timePreview),
-                onSelected = { timeFormat = it; success = false },
-            )
-            ChoiceDropdown(
-                label = stringResource(R.string.profile_week_start),
-                options = WEEK_START_OPTIONS.map { (value, res) -> value.toString() to stringResource(res) },
-                selected = weekStart.toString(),
-                enabled = fieldsEnabled,
-                onSelected = { weekStart = it.toInt(); success = false },
-            )
-
-            SectionLabel(stringResource(R.string.profile_section_default_calendars))
-            DefaultCalendarPicker(
-                label = stringResource(R.string.profile_default_event_calendar),
-                calendars = calendars,
-                selectedId = defaultEventCalendarId,
-                enabled = fieldsEnabled,
-                onSelected = { defaultEventCalendarId = it; success = false },
-            )
-            DefaultCalendarPicker(
-                label = stringResource(R.string.profile_default_task_calendar),
-                calendars = calendars,
-                selectedId = defaultTaskCalendarId,
-                enabled = fieldsEnabled,
-                onSelected = { defaultTaskCalendarId = it; success = false },
-            )
-            DefaultCalendarPicker(
-                label = stringResource(R.string.profile_default_memo_calendar),
-                calendars = calendars,
-                selectedId = defaultMemoCalendarId,
-                enabled = fieldsEnabled,
-                onSelected = { defaultMemoCalendarId = it; success = false },
-            )
-
-            Button(
-                onClick = {
-                    saving = true
-                    error = null
-                    success = false
-                    scope.launch {
-                        try {
-                            val resp = withContext(Dispatchers.IO) {
-                                val changes = mutableMapOf<String, Any?>(
-                                    "display_name" to displayName.trim(),
-                                    "timezone" to timezone,
-                                    "use_browser_timezone" to useDeviceTimezone,
-                                    "date_format" to dateFormat,
-                                    "time_format" to timeFormat,
-                                    "week_start" to weekStart,
+                        ExposedDropdownMenu(expanded = tzMenuOpen, onDismissRequest = { tzMenuOpen = false }) {
+                            (COMMON_TIMEZONES + draft.timezone).distinct().forEach { tz ->
+                                DropdownMenuItem(
+                                    text = { Text(tz, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    onClick = { draft = draft.copy(timezone = tz); tzMenuOpen = false },
                                 )
-                                if (language != AppLanguage.SYSTEM) changes["language"] = language
-                                if (defaultEventCalendarId.isNotBlank()) changes["default_event_calendar_id"] = defaultEventCalendarId
-                                if (defaultTaskCalendarId.isNotBlank()) changes["default_task_calendar_id"] = defaultTaskCalendarId
-                                if (defaultMemoCalendarId.isNotBlank()) changes["default_memo_calendar_id"] = defaultMemoCalendarId
-                                context.uiDeps().api().updateMe(changes)
                             }
-                            val saved = resp.data
-                            if (saved != null) {
-                                SessionStore.updateProfile(context, saved.display_name, saved.email.orEmpty())
-                                preferencesRepository.setTimezone(saved.timezone, saved.use_browser_timezone)
-                                preferencesRepository.setDateFormat(saved.date_format)
-                                preferencesRepository.setTimeFormat(saved.time_format)
-                                preferencesRepository.setWeekStart(saved.week_start)
-                                preferencesRepository.setDisplayName(saved.display_name)
-                                savedProfileValues = profileValues
-                                success = true
-                                if (AppLanguage.set(context, language)) {
-                                    (context as? Activity)?.recreate()
-                                }
-                            } else {
-                                error = resp.error?.let { context.getString(apiErrorMessageResource(it.code)) }
-                                    ?: context.getString(R.string.common_error_generic)
-                            }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            error = context.userFacingErrorMessage(failure)
-                        } finally {
-                            saving = false
                         }
                     }
-                },
-                enabled = loaded && fieldsEnabled && displayName.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(if (saving) R.string.tasks_saving else R.string.profile_save))
+                }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SectionLabel(stringResource(R.string.profile_section_security))
-            val biometricLabel = stringResource(R.string.biometric_setting_label)
-            val noneEnrolled = stringResource(R.string.biometric_unavailable_none_enrolled)
-            val unsupported = stringResource(R.string.biometric_unavailable_unsupported)
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    .selectable(selected = biometricEnabled, role = Role.Switch) {
-                        val wantEnabled = !biometricEnabled
+            SettingsSection(title = stringResource(R.string.profile_section_format)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ChoiceDropdown(
+                        label = stringResource(R.string.profile_date_format),
+                        options = DATE_FORMAT_OPTIONS.map { (value, res) -> value to stringResource(res) },
+                        selected = draft.dateFormat,
+                        enabled = fieldsEnabled,
+                        supporting = stringResource(R.string.profile_preview, datePreview),
+                        onSelected = { draft = draft.copy(dateFormat = it) },
+                    )
+                    ChoiceDropdown(
+                        label = stringResource(R.string.profile_time_format),
+                        options = TIME_FORMAT_OPTIONS.map { (value, res) -> value to stringResource(res) },
+                        selected = draft.timeFormat,
+                        enabled = fieldsEnabled,
+                        supporting = stringResource(R.string.profile_preview, timePreview),
+                        onSelected = { draft = draft.copy(timeFormat = it) },
+                    )
+                    ChoiceDropdown(
+                        label = stringResource(R.string.profile_week_start),
+                        options = WEEK_START_OPTIONS.map { (value, res) -> value.toString() to stringResource(res) },
+                        selected = draft.weekStart.toString(),
+                        enabled = fieldsEnabled,
+                        onSelected = { draft = draft.copy(weekStart = it.toInt()) },
+                    )
+                }
+            }
+
+            SettingsSection(title = stringResource(R.string.profile_section_default_calendars)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DefaultCalendarPicker(
+                        label = stringResource(R.string.profile_default_event_calendar),
+                        calendars = calendars,
+                        selectedId = draft.defaultEventCalendarId,
+                        enabled = fieldsEnabled,
+                        onSelected = { draft = draft.copy(defaultEventCalendarId = it) },
+                    )
+                    DefaultCalendarPicker(
+                        label = stringResource(R.string.profile_default_task_calendar),
+                        calendars = calendars,
+                        selectedId = draft.defaultTaskCalendarId,
+                        enabled = fieldsEnabled,
+                        onSelected = { draft = draft.copy(defaultTaskCalendarId = it) },
+                    )
+                    DefaultCalendarPicker(
+                        label = stringResource(R.string.profile_default_memo_calendar),
+                        calendars = calendars,
+                        selectedId = draft.defaultMemoCalendarId,
+                        enabled = fieldsEnabled,
+                        onSelected = { draft = draft.copy(defaultMemoCalendarId = it) },
+                    )
+                }
+            }
+
+            SettingsSection(title = stringResource(R.string.profile_section_security)) {
+                val noneEnrolled = stringResource(R.string.biometric_unavailable_none_enrolled)
+                val unsupported = stringResource(R.string.biometric_unavailable_unsupported)
+                SettingsSwitchRow(
+                    title = stringResource(R.string.biometric_setting_label),
+                    description = stringResource(R.string.biometric_setting_hint),
+                    checked = draft.biometricEnabled,
+                    enabled = fieldsEnabled,
+                    onCheckedChange = { wantEnabled ->
                         biometricNotice = null
                         if (!wantEnabled) {
-                            viewModel.setBiometricEnabled(false)
+                            draft = draft.copy(biometricEnabled = false)
                         } else when (BiometricAvailability.canAuthenticate(context)) {
-                            BiometricAvailability.Availability.Available -> viewModel.setBiometricEnabled(true)
+                            BiometricAvailability.Availability.Available -> draft = draft.copy(biometricEnabled = true)
                             BiometricAvailability.Availability.NoneEnrolled -> biometricNotice = noneEnrolled
                             else -> biometricNotice = unsupported
                         }
-                    }
-                    .semantics { contentDescription = biometricLabel },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(biometricLabel)
-                    Text(stringResource(R.string.biometric_setting_hint), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                )
+                biometricNotice?.let {
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
-                Spacer(Modifier.width(12.dp))
-                Switch(checked = biometricEnabled, onCheckedChange = null)
             }
-            biometricNotice?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            Spacer(Modifier.height(8.dp))
         }
     }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

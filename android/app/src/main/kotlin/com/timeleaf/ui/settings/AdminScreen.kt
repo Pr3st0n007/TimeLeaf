@@ -1,12 +1,11 @@
 package com.timeleaf.ui.settings
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LockReset
@@ -19,10 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -35,176 +31,113 @@ import com.timeleaf.data.network.AdminCreateUserRequest
 import com.timeleaf.data.network.AdminResetPasswordRequest
 import com.timeleaf.data.network.AdminSettingsRequest
 import com.timeleaf.data.network.AdminUserDto
-import com.timeleaf.data.repository.toApiError
-import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
-import com.timeleaf.ui.util.userFacingErrorMessage
-import kotlinx.coroutines.CancellationException
+import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 
 private val ADMIN_USERNAME_PATTERN = Regex("^[a-zA-Z0-9._-]{3,40}$")
 
 /**
- * Administration: server-wide self-registration toggle and user management
- * (create, reset password, delete). Mirrors the web "Administration" settings card.
+ * Administration: the self-registration policy is staged and saved; creating,
+ * resetting and deleting users are explicit actions with their own dialogs.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminScreen(navController: NavController) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val api = remember(context) { context.uiDeps().api() }
+    val guard = LocalUnsavedChangesGuard.current
     val currentUserId = remember { SessionStore.userId(context) }
+    val forbidden = stringResource(R.string.admin_forbidden)
+    val runner = rememberOperationRunner { failure ->
+        if (failure is HttpException && failure.code() == 403) forbidden else null
+    }
 
-    var allowSelfRegistration by remember { mutableStateOf(false) }
+    var selfRegBaseline by remember { mutableStateOf(false) }
+    var selfRegDraft by remember { mutableStateOf(false) }
     var users by remember { mutableStateOf<List<AdminUserDto>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    var loaded by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
     var resetTarget by remember { mutableStateOf<AdminUserDto?>(null) }
     var deleteTarget by remember { mutableStateOf<AdminUserDto?>(null) }
 
-    fun describe(failure: Exception): String = when (failure) {
-        is HttpException -> if (failure.code() == 403) context.getString(R.string.admin_forbidden) else context.userFacingErrorMessage(failure)
-        else -> context.userFacingErrorMessage(failure)
-    }
-
-    suspend fun load() {
-        loading = true
-        error = null
-        try {
-            val api = context.uiDeps().api()
-            val (settings, list) = withContext(Dispatchers.IO) {
-                api.getAdminSettings().requiredData() to api.getAdminUsers().requiredData()
-            }
-            allowSelfRegistration = settings.allow_self_registration
-            users = list.items.sortedWith(compareByDescending<AdminUserDto> { it.is_admin }.thenBy { it.display_name.lowercase() })
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            error = describe(failure)
-        } finally {
-            loading = false
+    suspend fun refresh() {
+        val (settings, list) = withContext(Dispatchers.IO) {
+            api.getAdminSettings().requiredData() to api.getAdminUsers().requiredData()
         }
+        if (selfRegDraft == selfRegBaseline) selfRegDraft = settings.allow_self_registration
+        selfRegBaseline = settings.allow_self_registration
+        users = list.items.sortedWith(compareByDescending<AdminUserDto> { it.is_admin }.thenBy { it.display_name.lowercase() })
+        loaded = true
     }
+    fun load() = runner.run(retry = ::load) { refresh() }
     LaunchedEffect(Unit) { load() }
 
-    fun run(block: suspend () -> String?) {
-        busy = true
-        error = null
-        notice = null
-        scope.launch {
-            try {
-                notice = block()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                error = describe(failure)
-            } finally {
-                busy = false
-            }
+    val isDirty = loaded && selfRegDraft != selfRegBaseline
+    fun discard() { selfRegDraft = selfRegBaseline }
+    fun save(): Boolean {
+        if (!isDirty || runner.busy) return false
+        val next = selfRegDraft
+        runner.run(context.getString(if (next) R.string.admin_self_registration_enabled else R.string.admin_self_registration_disabled), tag = OperationRunner.SAVE_TAG) {
+            val saved = withContext(Dispatchers.IO) { api.updateAdminSettings(AdminSettingsRequest(next)).requiredData() }
+            selfRegBaseline = saved.allow_self_registration
+            selfRegDraft = saved.allow_self_registration
         }
+        return true
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.admin_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { scope.launch { load() } }, enabled = !loading && !busy) {
-                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.admin_refresh))
-                    }
-                },
-            )
+    val dialogOpen = showCreate || resetTarget != null || deleteTarget != null
+    if (!dialogOpen) {
+        SideEffect {
+            guard.register(isDirty = isDirty, saving = runner.busy && loaded, discard = ::discard, save = ::save, failed = runner.lastFailed, leaveWhenDone = true)
+        }
+    }
+    DisposableEffect(guard) { onDispose { guard.unregister() } }
+
+    val editable = loaded && !runner.busy
+    val dialogError = (runner.status as? FormStatus.Error)?.message
+
+    SettingsScaffold(
+        title = stringResource(R.string.admin_title),
+        onBack = { guard.requestLeave { navController.popBackStack() } },
+        actions = {
+            IconButton(onClick = ::load, enabled = !runner.busy) {
+                Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.admin_refresh))
+            }
         },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showCreate = true },
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.admin_create_user)) },
-            )
-        },
+        bottomBar = { SettingsSaveBar(isDirty = isDirty, saving = runner.isSaving, onSave = { save() }, onDiscard = ::discard) },
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            error?.let { message ->
-                item {
-                    Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                }
-            }
-            notice?.let { message ->
-                item {
-                    Text(message, color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                }
-            }
+            if (runner.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            LeavePendingBanner(guard, Modifier.padding(horizontal = 12.dp))
+            if (!dialogOpen) SettingsStatusBanner(runner.status, Modifier.padding(horizontal = 12.dp))
 
-            item {
-                Text(stringResource(R.string.admin_section_access), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .selectable(selected = allowSelfRegistration, enabled = !loading && !busy, role = Role.Switch) {
-                            val next = !allowSelfRegistration
-                            run {
-                                val saved = withContext(Dispatchers.IO) {
-                                    context.uiDeps().api().updateAdminSettings(AdminSettingsRequest(next)).requiredData()
-                                }
-                                allowSelfRegistration = saved.allow_self_registration
-                                context.getString(
-                                    if (saved.allow_self_registration) R.string.admin_self_registration_enabled
-                                    else R.string.admin_self_registration_disabled
-                                )
-                            }
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.admin_allow_self_registration))
-                        Text(
-                            stringResource(R.string.admin_allow_self_registration_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(checked = allowSelfRegistration, onCheckedChange = null, enabled = !loading && !busy)
-                }
-            }
-
-            item {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    pluralStringResource(R.plurals.admin_users_header, users.size, users.size),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+            SettingsSection(title = stringResource(R.string.admin_section_access)) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.admin_allow_self_registration),
+                    description = stringResource(R.string.admin_allow_self_registration_hint),
+                    checked = selfRegDraft,
+                    enabled = editable,
+                    onCheckedChange = { selfRegDraft = it },
                 )
             }
-            if (!loading && users.isEmpty() && error == null) {
-                item {
-                    Text(stringResource(R.string.admin_no_users), color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            SettingsSection(
+                title = pluralStringResource(R.plurals.admin_users_header, users.size, users.size),
+                description = stringResource(R.string.admin_users_hint),
+            ) {
+                if (loaded && users.isEmpty()) {
+                    Text(stringResource(R.string.admin_no_users), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                 }
-            }
-            items(users, key = { it.id }) { user ->
-                val isSelf = user.id == currentUserId
-                Card(modifier = Modifier.fillMaxWidth()) {
+                users.forEachIndexed { index, user ->
+                    if (index > 0) HorizontalDivider()
+                    val isSelf = user.id == currentUserId
                     Row(
-                        modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                        modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).heightIn(min = 56.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -220,8 +153,7 @@ fun AdminScreen(navController: NavController) {
                                     AssistChip(onClick = {}, enabled = false, label = { Text(stringResource(R.string.admin_badge)) })
                                 }
                                 if (isSelf) {
-                                    Text(stringResource(R.string.admin_you), style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(stringResource(R.string.admin_you), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             Text(
@@ -232,10 +164,10 @@ fun AdminScreen(navController: NavController) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        IconButton(onClick = { resetTarget = user }, enabled = !busy) {
+                        IconButton(onClick = { runner.clearStatus(); resetTarget = user }, enabled = editable) {
                             Icon(Icons.Default.LockReset, contentDescription = stringResource(R.string.admin_reset_password_cd, user.display_name))
                         }
-                        IconButton(onClick = { deleteTarget = user }, enabled = !busy && !isSelf) {
+                        IconButton(onClick = { runner.clearStatus(); deleteTarget = user }, enabled = editable && !isSelf) {
                             Icon(
                                 Icons.Default.Delete,
                                 contentDescription = stringResource(R.string.admin_delete_user_cd, user.display_name),
@@ -244,20 +176,25 @@ fun AdminScreen(navController: NavController) {
                         }
                     }
                 }
+                HorizontalDivider()
+                FilledTonalButton(enabled = editable, onClick = { runner.clearStatus(); showCreate = true }, modifier = Modifier.padding(16.dp).heightIn(min = 48.dp)) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.admin_create_user))
+                }
             }
         }
     }
 
     if (showCreate) {
         AdminCreateUserDialog(
-            busy = busy,
-            onDismiss = { showCreate = false },
+            busy = runner.busy,
+            error = dialogError,
+            onDismiss = { runner.clearStatus(); showCreate = false },
             onCreate = { request ->
-                run {
-                    val created = withContext(Dispatchers.IO) { context.uiDeps().api().createAdminUser(request).requiredData() }
-                    users = (users + created).sortedWith(compareByDescending<AdminUserDto> { it.is_admin }.thenBy { it.display_name.lowercase() })
+                runner.run(context.getString(R.string.admin_user_created, request.display_name), refresh = ::refresh) {
+                    withContext(Dispatchers.IO) { api.createAdminUser(request).requiredData() }
                     showCreate = false
-                    context.getString(R.string.admin_user_created, created.display_name)
                 }
             },
         )
@@ -266,15 +203,13 @@ fun AdminScreen(navController: NavController) {
     resetTarget?.let { target ->
         AdminResetPasswordDialog(
             user = target,
-            busy = busy,
-            onDismiss = { resetTarget = null },
+            busy = runner.busy,
+            error = dialogError,
+            onDismiss = { runner.clearStatus(); resetTarget = null },
             onReset = { password ->
-                run {
-                    withContext(Dispatchers.IO) {
-                        context.uiDeps().api().resetAdminUserPassword(target.id, AdminResetPasswordRequest(password))
-                    }
+                runner.run(context.getString(R.string.admin_password_reset_done, target.display_name)) {
+                    withContext(Dispatchers.IO) { api.resetAdminUserPassword(target.id, AdminResetPasswordRequest(password)) }
                     resetTarget = null
-                    context.getString(R.string.admin_password_reset_done, target.display_name)
                 }
             },
         )
@@ -282,25 +217,28 @@ fun AdminScreen(navController: NavController) {
 
     deleteTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { if (!busy) deleteTarget = null },
+            onDismissRequest = { if (!runner.busy) { runner.clearStatus(); deleteTarget = null } },
             title = { Text(stringResource(R.string.admin_delete_user_title)) },
-            text = { Text(stringResource(R.string.admin_delete_user_body, target.display_name, target.username)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.admin_delete_user_body, target.display_name, target.username))
+                    dialogError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
             confirmButton = {
                 TextButton(
-                    enabled = !busy,
+                    enabled = !runner.busy,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     onClick = {
-                        run {
-                            withContext(Dispatchers.IO) { context.uiDeps().api().deleteAdminUser(target.id) }
-                            users = users.filterNot { it.id == target.id }
+                        runner.run(context.getString(R.string.admin_user_deleted, target.display_name), refresh = ::refresh) {
+                            withContext(Dispatchers.IO) { api.deleteAdminUser(target.id) }
                             deleteTarget = null
-                            context.getString(R.string.admin_user_deleted, target.display_name)
                         }
                     },
-                ) { Text(stringResource(R.string.tasks_delete)) }
+                ) { Text(stringResource(if (runner.busy) R.string.tasks_saving else R.string.tasks_delete)) }
             },
             dismissButton = {
-                TextButton(enabled = !busy, onClick = { deleteTarget = null }) { Text(stringResource(R.string.event_cancel)) }
+                TextButton(enabled = !runner.busy, onClick = { runner.clearStatus(); deleteTarget = null }) { Text(stringResource(R.string.event_cancel)) }
             },
         )
     }
@@ -309,6 +247,7 @@ fun AdminScreen(navController: NavController) {
 @Composable
 private fun AdminCreateUserDialog(
     busy: Boolean,
+    error: String?,
     onDismiss: () -> Unit,
     onCreate: (AdminCreateUserRequest) -> Unit,
 ) {
@@ -321,13 +260,13 @@ private fun AdminCreateUserDialog(
     val isDirty = displayName.isNotBlank() || username.isNotBlank() || email.isNotBlank() || password.isNotBlank() || isAdmin
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
-        unsavedChangesGuard.register(isDirty = isDirty, saving = busy && isDirty, discard = {
+        unsavedChangesGuard.register(isDirty = isDirty, saving = busy, discard = {
             displayName = ""
             username = ""
             email = ""
             password = ""
             isAdmin = false
-        })
+        }, failed = error != null, leaveWhenDone = true)
     }
     DisposableEffect(unsavedChangesGuard) {
         onDispose { unsavedChangesGuard.unregister() }
@@ -342,7 +281,8 @@ private fun AdminCreateUserDialog(
         onDismissRequest = requestDismiss,
         title = { Text(stringResource(R.string.admin_create_user)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 OutlinedTextField(
                     value = displayName, onValueChange = { displayName = it.take(120) },
                     label = { Text(stringResource(R.string.register_label_display_name)) },
@@ -411,6 +351,7 @@ private fun AdminCreateUserDialog(
 private fun AdminResetPasswordDialog(
     user: AdminUserDto,
     busy: Boolean,
+    error: String?,
     onDismiss: () -> Unit,
     onReset: (String) -> Unit,
 ) {
@@ -420,10 +361,10 @@ private fun AdminResetPasswordDialog(
     val isDirty = password.isNotBlank() || confirm.isNotBlank()
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
-        unsavedChangesGuard.register(isDirty = isDirty, saving = busy && isDirty, discard = {
+        unsavedChangesGuard.register(isDirty = isDirty, saving = busy, discard = {
             password = ""
             confirm = ""
-        })
+        }, failed = error != null, leaveWhenDone = true)
     }
     DisposableEffect(unsavedChangesGuard, user.id) {
         onDispose { unsavedChangesGuard.unregister() }
@@ -437,6 +378,7 @@ private fun AdminResetPasswordDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.admin_reset_password_body, user.display_name))
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 OutlinedTextField(
                     value = password, onValueChange = { password = it },
                     label = { Text(stringResource(R.string.admin_new_password)) },

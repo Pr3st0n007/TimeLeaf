@@ -51,9 +51,13 @@ import com.timeleaf.ui.event.EventDetailScreen
 import com.timeleaf.ui.keep.KeepScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
 import com.timeleaf.ui.settings.AdminScreen
+import com.timeleaf.ui.settings.AppearanceScreen
 import com.timeleaf.ui.settings.CalendarDetailScreen
 import com.timeleaf.ui.settings.CalendarsScreen
+import com.timeleaf.ui.settings.GroupDetailScreen
 import com.timeleaf.ui.settings.LocalUserPreferences
+import com.timeleaf.ui.settings.PeopleGroupsScreen
+import com.timeleaf.ui.settings.PersonDetailScreen
 import com.timeleaf.ui.settings.ProfileScreen
 import com.timeleaf.ui.settings.SettingsScreen
 import com.timeleaf.ui.tasks.TaskBoardScreen
@@ -81,6 +85,14 @@ sealed class Screen(val route: String) {
     data object Notifications : Screen("notifications")
     data object Settings : Screen("settings")
     data object Profile : Screen("settings/profile")
+    data object Appearance : Screen("settings/appearance")
+    data object People : Screen("settings/people")
+    data object PersonDetail : Screen("settings/people/person/{personId}") {
+        fun route(personId: String) = "settings/people/person/$personId"
+    }
+    data object GroupDetail : Screen("settings/people/group/{groupId}") {
+        fun route(groupId: String) = "settings/people/group/$groupId"
+    }
     data object Calendars : Screen("settings/calendars")
     data object Admin : Screen("settings/admin")
 }
@@ -148,10 +160,7 @@ class MainActivity : FragmentActivity() {
                             CompositionLocalProvider(LocalUnsavedChangesGuard provides remember { UnsavedChangesGuard() }) {
                                 AppContent(
                                     themeMode = themeMode,
-                                    onThemeModeChange = {
-                                        themeMode = it
-                                        SessionStore.setThemeMode(context, it)
-                                    },
+                                    onThemeModeChange = { themeMode = it },
                                 )
                             }
                         }
@@ -220,13 +229,25 @@ class MainActivity : FragmentActivity() {
                 composable(Screen.Keep.route) { KeepScreen(navController) }
                 composable(Screen.Notifications.route) { NotificationsScreen(navController) }
                 composable(Screen.Settings.route) {
-                    SettingsScreen(
-                        navController = navController,
-                        themeMode = themeMode,
-                        onThemeModeChange = onThemeModeChange,
-                    )
+                    SettingsScreen(navController = navController, themeMode = themeMode)
                 }
                 composable(Screen.Profile.route) { ProfileScreen(navController) }
+                composable(Screen.Appearance.route) {
+                    AppearanceScreen(navController = navController, themeMode = themeMode, onThemeModeChange = onThemeModeChange)
+                }
+                composable(Screen.People.route) { PeopleGroupsScreen(navController) }
+                composable(
+                    route = Screen.PersonDetail.route,
+                    arguments = listOf(navArgument("personId") { type = NavType.StringType }),
+                ) { backStackEntry ->
+                    PersonDetailScreen(navController, backStackEntry.arguments?.getString("personId").orEmpty())
+                }
+                composable(
+                    route = Screen.GroupDetail.route,
+                    arguments = listOf(navArgument("groupId") { type = NavType.StringType }),
+                ) { backStackEntry ->
+                    GroupDetailScreen(navController, backStackEntry.arguments?.getString("groupId").orEmpty())
+                }
                 composable(Screen.Calendars.route) { CalendarsScreen(navController) }
                 composable(Screen.Admin.route) { AdminScreen(navController) }
                 composable(
