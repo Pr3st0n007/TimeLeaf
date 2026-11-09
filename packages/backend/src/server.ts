@@ -2,8 +2,16 @@ import { buildApp } from './app.js';
 import { config } from './config.js';
 import { closeDb, ensureSchemaCompatibility } from './db/index.js';
 import { startNotificationDispatcher } from './notifications/reminder-dispatcher.js';
+import { ensureAttachmentStorage } from './attachments/storage.js';
 
 async function main() {
+  try {
+    await ensureAttachmentStorage(config.ATTACHMENTS_DIR);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : 'Attachment storage is unavailable.');
+    process.exit(1);
+  }
+
   await ensureSchemaCompatibility();
   const app = await buildApp();
   const stopNotificationDispatcher = startNotificationDispatcher();
