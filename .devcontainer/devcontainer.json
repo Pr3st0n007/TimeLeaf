@@ -23,6 +23,7 @@
     "vscode": {
       "settings": {
         "editor.formatOnSave": true,
+        "remote.localPortHost": "allInterfaces",
         "typescript.tsdk": "node_modules/typescript/lib"
       },
       "extensions": [
@@ -38,18 +39,19 @@
   },
   "forwardPorts": [
     3000,
-    3001,
-    5432
+    3001
   ],
   "portsAttributes": {
     "3000": {
-      "label": "Backend API"
+      "label": "Backend API",
+      "requireLocalPort": true
     },
     "3001": {
       "label": "Web App"
     },
     "5432": {
-      "label": "PostgreSQL"
+      "label": "PostgreSQL",
+      "onAutoForward": "ignore"
     }
   }
 }
