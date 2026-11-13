@@ -1,6 +1,6 @@
 # TimeLeaf
 
-Domain terms for people and their participation in calendar events.
+Domain terms for calendars, dates, people, and participation in calendar events.
 
 ## Language
 
