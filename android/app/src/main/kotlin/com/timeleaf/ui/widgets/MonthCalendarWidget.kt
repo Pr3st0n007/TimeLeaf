@@ -428,7 +428,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                         cell.setTextViewTextSize(R.id.widget_day_number, TypedValue.COMPLEX_UNIT_SP, layout.numberSp)
                         cell.setViewLayoutMargin(R.id.widget_day_dots, RemoteViews.MARGIN_TOP, layout.dotGap, TypedValue.COMPLEX_UNIT_DIP)
                         // A corner badge, not body text: the full count is in the cell's content description.
-                        cell.setTextViewTextSize(R.id.widget_day_more, TypedValue.COMPLEX_UNIT_DIP, 9f)
+                        cell.setTextViewTextSize(R.id.widget_day_more, TypedValue.COMPLEX_UNIT_SP, 11f)
                     }
                     cell.setInt(R.id.widget_day_click_target, "setBackgroundResource",
                         if (day.isSelected) R.drawable.widget_day_cell_selected else 0)

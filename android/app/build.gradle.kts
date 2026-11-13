@@ -96,11 +96,9 @@ android {
         disable += "ComposableNaming"
         disable += "RememberReturnType"
         disable += "UnrememberedAnimatable"
-        disable += "ComposeUnstableReceiver"
         disable += "FrequentlyChangedStateReadInComposition"
         disable += "AutoboxingStateValueProperty"
         disable += "CoroutineCreationDuringComposition"
-        disable += "RememberSaveableSavedState"
         disable += "ReturnFromAwaitPointerEventScope"
         disable += "UnrememberedMutableInteractionSource"
         checkTestSources = false
