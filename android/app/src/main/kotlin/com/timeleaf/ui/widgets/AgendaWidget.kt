@@ -185,9 +185,7 @@ class AgendaWidget : GlanceAppWidget() {
                     .width(4.dp)
                     .height(40.dp)
                     .cornerRadius(2.dp)
-                    .background(
-                        ColorProvider(parseColor(event.calendarColor))
-                    )
+                    .background(agendaEventColorProvider(event.calendarColor))
             ) {}
             
             Spacer(modifier = GlanceModifier.width(8.dp))
@@ -259,3 +257,5 @@ data class AgendaEvent(
 
 // Helper to parse hex color strings — delegates to the shared widget helper.
 private fun parseColor(hex: String): androidx.compose.ui.graphics.Color = parseCalendarColor(hex)
+
+internal fun agendaEventColorProvider(hex: String): ColorProvider = ColorProvider(parseColor(hex))
