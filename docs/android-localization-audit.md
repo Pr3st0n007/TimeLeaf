@@ -13,7 +13,7 @@ Scope: first-party Android UI and app-authored messages in English, German, and 
 | Profile, admin, login, registration, setup, and session startup | App-authored copy uses localized resources; known API errors map by code, unknown failures use generic localized copy. |
 | Event detail, collaboration, attachments, task comments, and notifications | Visible failures use localized resources; API codes are preserved where available. |
 | Widgets and widget configuration | App-authored labels and errors use resources; event titles and calendar names remain user/server content. |
-| Resource parity | English, German, and Spanish have matching keys and plural categories; format placeholders match. |
+| Resource parity | English, German, and Spanish have matching keys and format placeholders; each locale defines the plural categories required for its language. |
 
 ## Candidate Classification
 
