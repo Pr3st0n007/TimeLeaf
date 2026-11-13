@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -242,6 +243,8 @@ fun EventEditorDialog(
     val prefilledEnd = initialEndTime
     val context = LocalContext.current
     val resources = context.resources
+    val configuration = LocalConfiguration.current
+    val locale = remember(configuration) { configuration.locales[0] ?: Locale.getDefault() }
     val scope = rememberCoroutineScope()
     val isEdit = existingEvent != null
     fun handlePermissionDenied(failure: Exception): Boolean {
@@ -251,7 +254,6 @@ fun EventEditorDialog(
     }
     val prefs = LocalUserPreferences.current
     val zone = prefs.displayZone()
-    val locale = Locale.getDefault()
     val dateFmt = remember(prefs.dateFormat, locale) { DateTimeFormats.dateWithWeekday(prefs, locale) }
     val shortDateFmt = remember(prefs.dateFormat, locale) { DateTimeFormats.date(prefs, locale) }
     val timeFmt = remember(prefs.timeFormat, locale) { DateTimeFormats.time(prefs, locale) }
@@ -1190,7 +1192,7 @@ fun EventEditorDialog(
                                     }
                                 },
                                 label = {
-                                    Text(day.javaDay.getDisplayName(TextStyle.SHORT, Locale.getDefault()))
+                                    Text(day.javaDay.getDisplayName(TextStyle.SHORT, locale))
                                 },
                             )
                         }

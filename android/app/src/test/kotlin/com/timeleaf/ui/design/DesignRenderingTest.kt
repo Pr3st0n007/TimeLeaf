@@ -2,6 +2,7 @@ package com.timeleaf.ui.design
 
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
@@ -1388,6 +1390,35 @@ class DesignRenderingTest {
     @Test
     @Config(qualifiers = "de-rDE-w480dp-h900dp-night-mdpi")
     fun calendarHeaderGerman480DarkLargeText() = calendarHeader(true, 480, 900, 1.3f)
+
+    @Test
+    fun monthWeekdayLabelsUpdateWhenLocaleChanges() {
+        var configuration by mutableStateOf(
+            Configuration(compose.activity.resources.configuration).apply { setLocale(Locale.ENGLISH) },
+        )
+        val englishMonday = java.time.DayOfWeek.MONDAY.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)
+        val germanMonday = java.time.DayOfWeek.MONDAY.getDisplayName(java.time.format.TextStyle.SHORT, Locale.GERMAN)
+
+        content(dark = false, fontScale = 1f) {
+            CompositionLocalProvider(LocalConfiguration provides configuration) {
+                MonthView(
+                    month = YearMonth.of(2026, 9),
+                    events = emptyList(),
+                    tasks = emptyList(),
+                    calendarsById = emptyMap(),
+                    fallbackColor = MaterialTheme.colorScheme.primary,
+                    onDateClick = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(englishMonday).assertIsDisplayed()
+        compose.runOnIdle {
+            configuration = Configuration(configuration).apply { setLocale(Locale.GERMAN) }
+        }
+        compose.onNodeWithText(germanMonday).assertIsDisplayed()
+        compose.onNodeWithText(englishMonday).assertDoesNotExist()
+    }
 
     private fun calendarHeader(dark: Boolean, width: Int, height: Int, fontScale: Float) {
         var date by mutableStateOf(LocalDate.of(2026, 9, 20))
@@ -2738,7 +2769,9 @@ class DesignRenderingTest {
                         focusRequester = FocusRequester(),
                     )
                 },
-            ) {}
+            ) { contentPadding ->
+                Box(Modifier.padding(contentPadding))
+            }
         }
 
         compose.onNodeWithText("Add a memo…").performTextInput("Keep this note")
