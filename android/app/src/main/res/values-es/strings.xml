@@ -20,8 +20,6 @@
     <string name="nav_notes">Notas</string>
     <string name="nav_inbox">Bandeja</string>
     <string name="nav_settings">Ajustes</string>
-    <string name="nav_notifications">Notificaciones</string>
-    <string name="nav_profile">Perfil</string>
 
     <!-- Splash -->
     <string name="splash_checking_session">Comprobando tu sesión…</string>
@@ -110,17 +108,12 @@
     <string name="settings_people_groups">Personas y grupos</string>
     <string name="settings_people_groups_subtitle">Con quién compartes calendarios</string>
     <string name="settings_admin_subtitle">Usuarios y política de registro</string>
-    <string name="settings_section_calendars">Calendarios</string>
     <string name="settings_manage_calendars">Gestionar calendarios</string>
-    <string name="settings_manage_calendars_subtitle">Calendarios, miembros e invitaciones</string>
-    <string name="settings_section_app">Aplicación</string>
     <string name="settings_theme">Tema</string>
     <string name="settings_theme_system">Predeterminado del sistema</string>
     <string name="settings_theme_light">Claro</string>
     <string name="settings_theme_dark">Oscuro</string>
     <string name="settings_month_density">Densidad de eventos del mes</string>
-    <string name="settings_month_density_subtitle">%1$s · App y todos los widgets mensuales</string>
-    <string name="settings_section_advanced">Avanzado</string>
     <string name="settings_sync_now">Sincronizar ahora</string>
     <string name="settings_sync_now_subtitle">Obtener los últimos cambios del servidor</string>
     <string name="settings_sync_started">Sincronización iniciada</string>
@@ -854,7 +847,6 @@
     <string name="event_reminder_1d">1 día antes</string>
     <string name="event_reminder_minutes_before">%1$d min antes</string>
     <string name="event_reminder_hours_before">%1$d h antes</string>
-    <string name="event_reminder_days_before">%1$d día antes</string>
     <plurals name="event_reminder_hours_before_plural">
         <item quantity="one">%1$d hora antes</item>
         <item quantity="other">%1$d horas antes</item>
@@ -947,7 +939,11 @@
     <string name="reminder_body_in_minutes">Empieza en %1$d min</string>
     <string name="reminder_body_in_hours">Empieza en %1$d h</string>
     <string name="reminder_body_tomorrow">Empieza mañana</string>
-    <string name="reminder_body_in_days">Empieza en %1$d días</string>
+    <plurals name="reminder_body_in_days">
+        <item quantity="one">Empieza en %1$d día</item>
+        <item quantity="other">Empieza en %1$d días</item>
+        <item quantity="many">Empieza en %1$d días</item>
+    </plurals>
     <string name="reminder_exact_alarm_blocked">Los recordatorios exactos están desactivados. Actívalos en los ajustes del sistema.</string>
     <string name="reminder_exact_alarm_open_settings">Abrir ajustes</string>
 

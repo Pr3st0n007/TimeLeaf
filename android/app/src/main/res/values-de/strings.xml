@@ -20,8 +20,6 @@
     <string name="nav_notes">Notizen</string>
     <string name="nav_inbox">Eingang</string>
     <string name="nav_settings">Einstellungen</string>
-    <string name="nav_notifications">Benachrichtigungen</string>
-    <string name="nav_profile">Profil</string>
 
     <!-- Splash -->
     <string name="splash_checking_session">Sitzung wird geprüft…</string>
@@ -110,17 +108,12 @@
     <string name="settings_people_groups">Personen und Gruppen</string>
     <string name="settings_people_groups_subtitle">Mit wem du Kalender teilst</string>
     <string name="settings_admin_subtitle">Benutzer und Registrierung</string>
-    <string name="settings_section_calendars">Kalender</string>
     <string name="settings_manage_calendars">Kalender verwalten</string>
-    <string name="settings_manage_calendars_subtitle">Kalender, Mitglieder und Einladungen</string>
-    <string name="settings_section_app">App</string>
     <string name="settings_theme">Design</string>
     <string name="settings_theme_system">Systemstandard</string>
     <string name="settings_theme_light">Hell</string>
     <string name="settings_theme_dark">Dunkel</string>
     <string name="settings_month_density">Termindichte im Monat</string>
-    <string name="settings_month_density_subtitle">%1$s · App und alle Monatswidgets</string>
-    <string name="settings_section_advanced">Erweitert</string>
     <string name="settings_sync_now">Jetzt synchronisieren</string>
     <string name="settings_sync_now_subtitle">Neueste Änderungen vom Server laden</string>
     <string name="settings_sync_started">Synchronisierung gestartet</string>
@@ -845,7 +838,6 @@
     <string name="event_reminder_1d">1 Tag vorher</string>
     <string name="event_reminder_minutes_before">%1$d Min vorher</string>
     <string name="event_reminder_hours_before">%1$d Std vorher</string>
-    <string name="event_reminder_days_before">%1$d Tag vorher</string>
     <plurals name="event_reminder_hours_before_plural">
         <item quantity="one">%1$d Stunde vorher</item>
         <item quantity="other">%1$d Stunden vorher</item>
@@ -934,7 +926,10 @@
     <string name="reminder_body_in_minutes">Beginnt in %1$d Min</string>
     <string name="reminder_body_in_hours">Beginnt in %1$d Std</string>
     <string name="reminder_body_tomorrow">Beginnt morgen</string>
-    <string name="reminder_body_in_days">Beginnt in %1$d Tagen</string>
+    <plurals name="reminder_body_in_days">
+        <item quantity="one">Beginnt in %1$d Tag</item>
+        <item quantity="other">Beginnt in %1$d Tagen</item>
+    </plurals>
     <string name="reminder_exact_alarm_blocked">Exakte Erinnerungen sind deaktiviert. In den Systemeinstellungen freigeben.</string>
     <string name="reminder_exact_alarm_open_settings">Einstellungen öffnen</string>
 

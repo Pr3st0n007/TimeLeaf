@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import android.util.TypedValue
 import android.widget.RemoteViews
 import android.content.Intent
 import android.content.res.Configuration
@@ -426,6 +427,11 @@ class MonthWidgetRenderingTest {
 
     @Test
     fun `day cells render dots as tinted images that fit inside their week row`() {
+        val minimumTextSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            11f,
+            context.resources.displayMetrics,
+        )
         for ((height, name) in listOf(320 to "month-cells-320", 480 to "month-cells-480", 680 to "month-cells-680")) {
             val root = render(height, name)
             val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
@@ -441,7 +447,7 @@ class MonthWidgetRenderingTest {
                     val dots = cell.findViewById<View>(R.id.widget_day_dots)
                     assertTrue("$name week $weekIndex day $dayIndex overflows its row",
                         content.getChildAt(0).top >= 0 && dots.bottom <= content.height && number.bottom <= content.height)
-                    assertTrue(number.textSize >= 11f * context.resources.displayMetrics.scaledDensity - 0.5f)
+                    assertTrue(number.textSize >= minimumTextSize - 0.5f)
                     listOf(R.id.widget_day_dot_1, R.id.widget_day_dot_2, R.id.widget_day_dot_3).forEach { id ->
                         val dot = cell.findViewById<ImageView>(id)
                         if (dot.visibility == View.VISIBLE) {
@@ -454,7 +460,7 @@ class MonthWidgetRenderingTest {
                     if (more.visibility == View.VISIBLE) {
                         visibleMore++
                         assertTrue(more.text.startsWith("+"))
-                        assertTrue(more.textSize >= 9f * context.resources.displayMetrics.density - 0.5f)
+                        assertTrue(more.textSize >= minimumTextSize - 0.5f)
                     }
                 }
             }

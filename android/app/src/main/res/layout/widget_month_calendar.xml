@@ -213,7 +213,7 @@
         android:paddingHorizontal="4dp"
         android:maxLines="1"
         android:ellipsize="end"
-        android:textSize="10sp"
+        android:textSize="11sp"
         android:textColor="@color/widget_muted" />
 
 </LinearLayout>

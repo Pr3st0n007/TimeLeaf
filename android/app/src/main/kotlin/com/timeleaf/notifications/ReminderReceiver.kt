@@ -98,7 +98,11 @@ class ReminderReceiver : BroadcastReceiver() {
             minutesUntilStart < 48 * 60L -> context.getString(R.string.reminder_body_tomorrow)
             else -> {
                 val days = (minutesUntilStart + 12 * 60L) / (24 * 60L)
-                context.getString(R.string.reminder_body_in_days, days)
+                context.resources.getQuantityString(
+                    R.plurals.reminder_body_in_days,
+                    days.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    days,
+                )
             }
         }
     }
