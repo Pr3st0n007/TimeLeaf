@@ -2,6 +2,11 @@
 .DS_Store
 Thumbs.db
 .idea/
+!.idea/
+.idea/*
+!.idea/inspectionProfiles/
+.idea/inspectionProfiles/*
+!.idea/inspectionProfiles/Project_Default.xml
 .vscode/
 *.swp
 *.swo
@@ -84,6 +89,7 @@ Thumbs.db
 .IntelliJIdea*
 *.swp
 *.swo
+problems/
 
 # === Database ===
 *.sql
