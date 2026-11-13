@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -46,6 +47,7 @@ import java.net.URI
 @Composable
 fun LoginScreen(navController: NavController) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var serverInput by remember { mutableStateOf(SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)) }
     var serverMenuOpen by remember { mutableStateOf(false) }
@@ -272,7 +274,7 @@ fun LoginScreen(navController: NavController) {
                                 }
                             } else {
                                 Log.e("LoginScreen", "Login error: ${response.error}")
-                                error = response.error?.let { context.getString(apiErrorMessageResource(it.code)) }
+                                error = response.error?.let { resources.getString(apiErrorMessageResource(it.code)) }
                                     ?: loginFailedMessage
                             }
                         } catch (httpError: HttpException) {
@@ -284,7 +286,7 @@ fun LoginScreen(navController: NavController) {
                             error = loginHttpErrorMessage(httpError.code(), retryAfterSeconds, normalizedServerUrl)
                                 .resolve(context.resources)
                         } catch (_: IOException) {
-                            error = context.getString(R.string.login_backend_unreachable, normalizedServerUrl)
+                            error = resources.getString(R.string.login_backend_unreachable, normalizedServerUrl)
                         } catch (ex: Exception) {
                             Log.e("LoginScreen", "Unexpected login failure", ex)
                             error = unexpectedErrorMessage

@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -102,6 +103,7 @@ private data class ProfileDraftValues(
 @Composable
 fun ProfileScreen(navController: NavController) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val viewModel: ProfileViewModel = hiltViewModel()
     val localPrefs by viewModel.state.collectAsState()
@@ -219,14 +221,14 @@ fun ProfileScreen(navController: NavController) {
                     preferencesRepository.setDisplayName(saved.display_name)
                     if (values.biometricEnabled != current.biometricEnabled) viewModel.setBiometricEnabled(values.biometricEnabled)
                     baseline = values
-                    status = FormStatus.Success(context.getString(R.string.profile_updated))
+                    status = FormStatus.Success(resources.getString(R.string.profile_updated))
                     if (AppLanguage.set(context, values.language)) {
                         (context as? Activity)?.recreate()
                     }
                 } else {
                     saveFailed = true
                     status = FormStatus.Error(
-                        resp.error?.let { context.getString(apiErrorMessageResource(it.code)) } ?: context.getString(R.string.common_error_generic),
+                        resp.error?.let { resources.getString(apiErrorMessageResource(it.code)) } ?: resources.getString(R.string.common_error_generic),
                     ) { save() }
                 }
             } catch (cancelled: CancellationException) {

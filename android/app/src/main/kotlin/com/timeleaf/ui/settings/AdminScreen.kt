@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,6 +47,7 @@ private val ADMIN_USERNAME_PATTERN = Regex("^[a-zA-Z0-9._-]{3,40}$")
 @Composable
 fun AdminScreen(navController: NavController) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val api = remember(context) { context.uiDeps().api() }
     val guard = LocalUnsavedChangesGuard.current
     val currentUserId = remember { SessionStore.userId(context) }
@@ -79,7 +81,7 @@ fun AdminScreen(navController: NavController) {
     fun save(): Boolean {
         if (!isDirty || runner.busy) return false
         val next = selfRegDraft
-        runner.run(context.getString(if (next) R.string.admin_self_registration_enabled else R.string.admin_self_registration_disabled), tag = OperationRunner.SAVE_TAG) {
+        runner.run(resources.getString(if (next) R.string.admin_self_registration_enabled else R.string.admin_self_registration_disabled), tag = OperationRunner.SAVE_TAG) {
             val saved = withContext(Dispatchers.IO) { api.updateAdminSettings(AdminSettingsRequest(next)).requiredData() }
             selfRegBaseline = saved.allow_self_registration
             selfRegDraft = saved.allow_self_registration
@@ -192,7 +194,7 @@ fun AdminScreen(navController: NavController) {
             error = dialogError,
             onDismiss = { runner.clearStatus(); showCreate = false },
             onCreate = { request ->
-                runner.run(context.getString(R.string.admin_user_created, request.display_name), refresh = ::refresh) {
+                runner.run(resources.getString(R.string.admin_user_created, request.display_name), refresh = ::refresh) {
                     withContext(Dispatchers.IO) { api.createAdminUser(request).requiredData() }
                     showCreate = false
                 }
@@ -207,7 +209,7 @@ fun AdminScreen(navController: NavController) {
             error = dialogError,
             onDismiss = { runner.clearStatus(); resetTarget = null },
             onReset = { password ->
-                runner.run(context.getString(R.string.admin_password_reset_done, target.display_name)) {
+                runner.run(resources.getString(R.string.admin_password_reset_done, target.display_name)) {
                     withContext(Dispatchers.IO) { api.resetAdminUserPassword(target.id, AdminResetPasswordRequest(password)) }
                     resetTarget = null
                 }
@@ -230,7 +232,7 @@ fun AdminScreen(navController: NavController) {
                     enabled = !runner.busy,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     onClick = {
-                        runner.run(context.getString(R.string.admin_user_deleted, target.display_name), refresh = ::refresh) {
+                        runner.run(resources.getString(R.string.admin_user_deleted, target.display_name), refresh = ::refresh) {
                             withContext(Dispatchers.IO) { api.deleteAdminUser(target.id) }
                             deleteTarget = null
                         }

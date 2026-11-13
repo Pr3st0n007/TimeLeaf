@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -58,6 +59,7 @@ private enum class CreateTarget { PERSON, GROUP }
 @Composable
 fun PeopleGroupsScreen(navController: NavController) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val api = remember(context) { context.uiDeps().api() }
     val guard = LocalUnsavedChangesGuard.current
     val runner = rememberOperationRunner()
@@ -125,12 +127,12 @@ fun PeopleGroupsScreen(navController: NavController) {
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(enabled = !runner.busy, onClick = {
-                                    runner.run(context.getString(R.string.people_management_invitation_accepted), refresh = ::refresh) {
+                                    runner.run(resources.getString(R.string.people_management_invitation_accepted), refresh = ::refresh) {
                                         api.respondGroup(invitation.id, mapOf("accept" to true)).requiredData()
                                     }
                                 }) { Text(stringResource(R.string.people_management_accept)) }
                                 TextButton(enabled = !runner.busy, onClick = {
-                                    runner.run(context.getString(R.string.people_management_invitation_declined), refresh = ::refresh) {
+                                    runner.run(resources.getString(R.string.people_management_invitation_declined), refresh = ::refresh) {
                                         api.respondGroup(invitation.id, mapOf("accept" to false)).requiredData()
                                     }
                                 }) { Text(stringResource(R.string.people_management_decline)) }
@@ -232,14 +234,14 @@ fun PeopleGroupsScreen(navController: NavController) {
                 Button(enabled = !runner.busy && createName.isNotBlank(), onClick = {
                     val name = createName.trim()
                     if (isPerson) {
-                        runner.run(context.getString(R.string.people_management_profile_created), refresh = ::refresh) {
+                        runner.run(resources.getString(R.string.people_management_profile_created), refresh = ::refresh) {
                             api.createPerson(mapOf("display_name" to name)).requiredData()
                             createName = ""
                             createTarget = null
                         }
                     } else {
                         var createdId: String? = null
-                        runner.run(context.getString(R.string.people_management_group_created), refresh = {
+                        runner.run(resources.getString(R.string.people_management_group_created), refresh = {
                             refresh()
                             createdId?.let { navController.navigate(Screen.GroupDetail.route(it)) }
                         }) {

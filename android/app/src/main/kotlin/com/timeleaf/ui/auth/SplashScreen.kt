@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -45,6 +46,7 @@ import java.io.IOException
 @Composable
 fun SplashScreen(navController: NavController) {
     val context = LocalContext.current
+    val resources = LocalResources.current
 
     LaunchedEffect(Unit) {
         val sessionError: String? = try {
@@ -54,23 +56,23 @@ fun SplashScreen(navController: NavController) {
                 SessionStore.setIsAdmin(context, user.is_admin)
                 null
             } else {
-                resp.error?.let { context.getString(apiErrorMessageResource(it.code)) }
-                    ?: context.getString(R.string.splash_session_expired)
+                resp.error?.let { resources.getString(apiErrorMessageResource(it.code)) }
+                    ?: resources.getString(R.string.splash_session_expired)
             }
         } catch (e: HttpException) {
             if (e.code() == 401) {
-                context.getString(R.string.splash_session_expired)
+                resources.getString(R.string.splash_session_expired)
             } else {
-                context.getString(R.string.splash_server_error, e.code())
+                resources.getString(R.string.splash_server_error, e.code())
             }
         } catch (_: IOException) {
             if (SessionStore.hasSession(context)) {
-                context.getString(R.string.splash_backend_unreachable)
+                resources.getString(R.string.splash_backend_unreachable)
             } else {
-                context.getString(R.string.splash_session_expired)
+                resources.getString(R.string.splash_session_expired)
             }
         } catch (e: Exception) {
-            context.getString(R.string.common_error_generic)
+            resources.getString(R.string.common_error_generic)
         }
 
         if (sessionError == null || SessionStore.hasSession(context)) {

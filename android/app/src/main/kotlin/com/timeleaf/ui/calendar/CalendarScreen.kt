@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -125,6 +126,7 @@ fun CalendarScreen(
     var creatingEndTime by rememberSaveable(stateSaver = NullableLocalTimeStateSaver) { mutableStateOf<LocalTime?>(null) }
 
     val context = LocalContext.current
+    val resources = LocalResources.current
     val eventDeleteSuccess = stringResource(R.string.event_delete_success)
     val eventDeletePending = stringResource(R.string.event_delete_pending)
     val deps = remember(context) { context.uiDeps() }
@@ -335,7 +337,7 @@ fun CalendarScreen(
     }
     LaunchedEffect(eventPermissionErrors) {
         val denied = eventPermissionErrors.entries.firstOrNull() ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(context.getString(R.string.event_permission_denied, denied.value))
+        snackbarHostState.showSnackbar(resources.getString(R.string.event_permission_denied, denied.value))
         deps.conflictEventBus().clearEventPermissionError(denied.key)
     }
     
@@ -637,7 +639,7 @@ fun CalendarScreen(
                     refreshTick++
                     scope.launch {
                         snackbarHostState.showSnackbar(
-                            context.getString(R.string.event_permission_denied, editingEvent.title),
+                            resources.getString(R.string.event_permission_denied, editingEvent.title),
                         )
                     }
                 },
@@ -1620,6 +1622,7 @@ private fun EventSearchDialog(
     onEventSelected: (EventDto) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val deps = remember(context) { context.uiDeps() }
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
 
@@ -1646,7 +1649,7 @@ private fun EventSearchDialog(
                 deps.api().searchEvents(query = trimmed, limit = 30)
             }
             if (response.error != null) {
-                searchError = context.getString(apiErrorMessageResource(response.error.code))
+                searchError = resources.getString(apiErrorMessageResource(response.error.code))
                 results = emptyList()
             } else {
                 results = response.data.orEmpty()

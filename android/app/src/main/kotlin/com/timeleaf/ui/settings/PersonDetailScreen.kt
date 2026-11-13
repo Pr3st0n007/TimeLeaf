@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,7 @@ private val PROFILE_USERNAME_PATTERN = Regex("[a-zA-Z0-9._-]{3,40}")
 @Composable
 fun PersonDetailScreen(navController: NavController, personId: String) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val api = remember(context) { context.uiDeps().api() }
     val guard = LocalUnsavedChangesGuard.current
     val runner = rememberOperationRunner()
@@ -107,19 +109,19 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
         val target = person ?: return false
         if (!isDirty) return false
         val changes = buildList {
-            if (nameChanged) add(StagedChange(context.getString(R.string.people_management_name)) {
+            if (nameChanged) add(StagedChange(resources.getString(R.string.people_management_name)) {
                 api.renamePerson(target.id, mapOf("display_name" to nameDraft.trim())).requiredData()
                 nameBaseline = nameDraft.trim()
             })
             changedPrivacy.forEach { (recipientId, visibility) ->
                 val recipient = people.firstOrNull { it.id == recipientId }?.display_name ?: recipientId
-                add(StagedChange(context.getString(R.string.visibility_for_person, recipient)) {
+                add(StagedChange(resources.getString(R.string.visibility_for_person, recipient)) {
                     api.setPersonShare(target.id, mapOf("recipient_id" to recipientId, "visibility" to visibility)).requiredData()
                     privacyBaseline = privacyBaseline + (recipientId to visibility)
                 })
             }
         }
-        runner.run(context.getString(R.string.settings_saved), refresh = ::refresh, tag = OperationRunner.SAVE_TAG) {
+        runner.run(resources.getString(R.string.settings_saved), refresh = ::refresh, tag = OperationRunner.SAVE_TAG) {
             val outcome = applyStagedChanges(changes)
             if (!outcome.complete) throw StagedSaveFailure(outcome)
         }
@@ -222,12 +224,12 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                             trailingContent = {
                                 if (manager.can_revoke) IconButton(enabled = editable, onClick = {
                                     confirmation = PendingConfirmation(
-                                        context.getString(R.string.people_management_revoke_title, manager.display_name),
-                                        context.getString(R.string.people_management_revoke_body, manager.display_name, person.display_name),
-                                        context.getString(R.string.people_management_revoke_action),
+                                        resources.getString(R.string.people_management_revoke_title, manager.display_name),
+                                        resources.getString(R.string.people_management_revoke_body, manager.display_name, person.display_name),
+                                        resources.getString(R.string.people_management_revoke_action),
                                         destructive = true,
                                     ) {
-                                        runner.run(context.getString(R.string.person_manager_removed), refresh = ::refresh) {
+                                        runner.run(resources.getString(R.string.person_manager_removed), refresh = ::refresh) {
                                             check(api.removePersonManager(person.id, manager.manager_id).requiredData()["deleted"] == true)
                                         }
                                     }
@@ -242,11 +244,11 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                             SettingChoice(stringResource(R.string.people_management_add_manager), "", candidates.map { it.id to it.display_name }, editable) { id ->
                                 val managerName = candidates.first { it.id == id }.display_name
                                 confirmation = PendingConfirmation(
-                                    context.getString(R.string.people_management_add_manager_title, managerName),
-                                    context.getString(R.string.people_management_add_manager_body, person.display_name),
-                                    context.getString(R.string.people_management_add_manager),
+                                    resources.getString(R.string.people_management_add_manager_title, managerName),
+                                    resources.getString(R.string.people_management_add_manager_body, person.display_name),
+                                    resources.getString(R.string.people_management_add_manager),
                                 ) {
-                                    runner.run(context.getString(R.string.person_manager_added, managerName), refresh = ::refresh) {
+                                            runner.run(resources.getString(R.string.person_manager_added, managerName), refresh = ::refresh) {
                                         api.addPersonManager(person.id, mapOf("manager_id" to id)).requiredData()
                                     }
                                 }
@@ -273,7 +275,7 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                                 modifier = Modifier.heightIn(min = 48.dp),
                                 onClick = {
                                     val credentials = mapOf("username" to username.trim(), "password" to password)
-                                    runner.run(context.getString(R.string.people_management_login_activated), refresh = ::refresh) {
+                                    runner.run(resources.getString(R.string.people_management_login_activated), refresh = ::refresh) {
                                         api.activatePerson(person.id, credentials).requiredData()
                                         password = ""
                                         username = ""
@@ -290,12 +292,12 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                             if (person.can_release && person.user_id != null) {
                                 OutlinedButton(enabled = editable, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
                                     confirmation = PendingConfirmation(
-                                        context.getString(R.string.people_management_release_title, person.display_name),
-                                        context.getString(R.string.people_management_release_body),
-                                        context.getString(R.string.people_management_release_profile),
+                                        resources.getString(R.string.people_management_release_title, person.display_name),
+                                        resources.getString(R.string.people_management_release_body),
+                                        resources.getString(R.string.people_management_release_profile),
                                         destructive = true,
                                     ) {
-                                        runner.run(context.getString(R.string.person_released), refresh = { navController.popBackStack() }) {
+                                        runner.run(resources.getString(R.string.person_released), refresh = { navController.popBackStack() }) {
                                             check(api.releasePerson(person.id).requiredData()["released"] == true)
                                         }
                                     }
@@ -308,12 +310,12 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                     onClick = {
                                         confirmation = PendingConfirmation(
-                                            context.getString(R.string.people_management_delete_profile_title, person.display_name),
-                                            context.getString(R.string.people_management_delete_profile_body),
-                                            context.getString(R.string.keep_delete_memo),
+                                            resources.getString(R.string.people_management_delete_profile_title, person.display_name),
+                                            resources.getString(R.string.people_management_delete_profile_body),
+                                            resources.getString(R.string.keep_delete_memo),
                                             destructive = true,
                                         ) {
-                                            runner.run(context.getString(R.string.person_deleted), refresh = { navController.popBackStack() }) {
+                                            runner.run(resources.getString(R.string.person_deleted), refresh = { navController.popBackStack() }) {
                                                 check(api.deletePerson(person.id).requiredData()["deleted"] == true)
                                             }
                                         }

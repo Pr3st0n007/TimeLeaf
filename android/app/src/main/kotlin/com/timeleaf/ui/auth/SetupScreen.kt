@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -61,6 +62,7 @@ private val USERNAME_PATTERN = Regex("^[a-zA-Z0-9._-]{3,40}$")
 @Composable
 fun SetupScreen(navController: NavController) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val serverUrl = remember { SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL) }
 
@@ -104,8 +106,8 @@ fun SetupScreen(navController: NavController) {
                 }
                 val auth = response.data
                 if (auth == null) {
-                    error = response.error?.let { context.getString(apiErrorMessageResource(it.code)) }
-                        ?: context.getString(R.string.setup_failed)
+                    error = response.error?.let { resources.getString(apiErrorMessageResource(it.code)) }
+                        ?: resources.getString(R.string.setup_failed)
                     return@launch
                 }
                 val deps = context.uiDeps()
@@ -130,11 +132,11 @@ fun SetupScreen(navController: NavController) {
                 throw cancelled
             } catch (http: HttpException) {
                 error = when (http.code()) {
-                    409 -> context.getString(R.string.setup_already_done)
+                    409 -> resources.getString(R.string.setup_already_done)
                     else -> context.userFacingErrorMessage(http)
                 }
             } catch (io: IOException) {
-                error = context.getString(R.string.splash_backend_unreachable)
+                error = resources.getString(R.string.splash_backend_unreachable)
             } catch (failure: Exception) {
                 error = context.userFacingErrorMessage(failure)
             } finally {

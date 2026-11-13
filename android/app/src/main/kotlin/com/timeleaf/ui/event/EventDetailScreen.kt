@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
@@ -174,6 +175,7 @@ fun EventDetailScreen(
     val eventLoading by viewModel.eventLoading.collectAsStateWithLifecycle()
     val offline by viewModel.offline.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val actionError = stringResource(R.string.event_action_error)
     val eventDeleteSuccess = stringResource(R.string.event_delete_success)
     val eventDeletePending = stringResource(R.string.event_delete_pending)
@@ -226,7 +228,7 @@ fun EventDetailScreen(
             viewModel.reload()
             scope.launch {
                 snackbar.showSnackbar(
-                    context.getString(R.string.event_permission_denied, editingEvent.title),
+                    resources.getString(R.string.event_permission_denied, editingEvent.title),
                 )
             }
         },

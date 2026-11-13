@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import com.timeleaf.R
 import com.timeleaf.ui.util.userFacingErrorMessage
 import kotlinx.coroutines.CancellationException
@@ -109,12 +110,13 @@ class OperationRunner(
 @Composable
 fun rememberOperationRunner(describeOverride: ((Throwable) -> String?)? = null): OperationRunner {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val refreshFailed = context.getString(R.string.people_management_refresh_failed)
-    return remember(scope) {
+    val refreshFailed = resources.getString(R.string.people_management_refresh_failed)
+    return remember(scope, resources) {
         OperationRunner(scope, { failure ->
             describeOverride?.invoke(failure) ?: when (failure) {
-                is StagedSaveFailure -> context.getString(
+                is StagedSaveFailure -> resources.getString(
                     R.string.settings_partial_save,
                     failure.outcome.applied,
                     failure.outcome.total,
