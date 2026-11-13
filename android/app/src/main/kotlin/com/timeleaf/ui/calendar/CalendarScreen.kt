@@ -941,6 +941,8 @@ fun MonthView(
     val rowHeight = chipHeight + monthChipGap(metrics)
     val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val today = LocalDate.now(zone)
+    val configuration = LocalConfiguration.current
+    val locale = remember(configuration) { configuration.locales[0] ?: Locale.getDefault() }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Weekday headers (locale-aware, starting Monday).
@@ -960,7 +962,7 @@ fun MonthView(
             (0..6).forEach { offset ->
                 val dayOfWeek = DayOfWeek.MONDAY.plus(offset.toLong())
                 Text(
-                    dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.getDefault()),
+                    dayOfWeek.getDisplayName(DateTextStyle.SHORT, locale),
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelSmall,

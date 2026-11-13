@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -887,6 +888,8 @@ internal fun TaskRecurrenceFields(
     onRuleChange: (String?) -> Unit,
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val locale = remember(configuration) { configuration.locales[0] ?: Locale.getDefault() }
     // Parent callbacks feed the edited rule back in; only initialize once per editor.
     val originalRule = remember { initialRule }
     val parsedRule = remember { RecurrenceRule.parseOrNull(originalRule) }
@@ -1038,7 +1041,7 @@ internal fun TaskRecurrenceFields(
                             }
                         },
                         label = {
-                            Text(day.javaDay.getDisplayName(TextStyle.SHORT, Locale.getDefault()))
+                            Text(day.javaDay.getDisplayName(TextStyle.SHORT, locale))
                         },
                     )
                 }

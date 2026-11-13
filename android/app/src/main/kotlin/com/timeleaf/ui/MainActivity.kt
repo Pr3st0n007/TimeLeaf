@@ -110,9 +110,14 @@ private val compactHeaderRoutes = setOf(
 internal fun Modifier.appContentModifier(
     innerPadding: PaddingValues,
     currentRoute: String?,
-): Modifier = padding(innerPadding).then(
-    if (currentRoute in compactHeaderRoutes) consumeWindowInsets(innerPadding) else Modifier,
-)
+): Modifier {
+    val padded = padding(innerPadding)
+    return if (currentRoute in compactHeaderRoutes) {
+        padded.consumeWindowInsets(innerPadding)
+    } else {
+        padded
+    }
+}
 
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
