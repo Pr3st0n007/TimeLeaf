@@ -74,6 +74,7 @@ android {
             buildConfigField("String", "API_BASE_URL", "\"$RELEASE_API_BASE_URL\"")
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
