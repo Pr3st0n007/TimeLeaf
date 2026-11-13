@@ -284,7 +284,7 @@ fun LoginScreen(navController: NavController) {
                                 ?.get("Retry-After")
                                 ?.toLongOrNull()
                             error = loginHttpErrorMessage(httpError.code(), retryAfterSeconds, normalizedServerUrl)
-                                .resolve(context.resources)
+                                .resolve(resources)
                         } catch (_: IOException) {
                             error = resources.getString(R.string.login_backend_unreachable, normalizedServerUrl)
                         } catch (ex: Exception) {

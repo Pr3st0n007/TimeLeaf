@@ -888,6 +888,7 @@ internal fun TaskRecurrenceFields(
     onRuleChange: (String?) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val configuration = LocalConfiguration.current
     val locale = remember(configuration) { configuration.locales[0] ?: Locale.getDefault() }
     // Parent callbacks feed the edited rule back in; only initialize once per editor.
@@ -952,7 +953,7 @@ internal fun TaskRecurrenceFields(
     }
     val summary = recurrenceRule?.let {
         summarizeTaskRecurrence(
-            resources = context.resources,
+            resources = resources,
             frequency = frequency,
             interval = interval ?: 1,
             weekdays = weekdays.toList(),
@@ -1051,7 +1052,7 @@ internal fun TaskRecurrenceFields(
         if (frequency == TaskRecurrenceFrequency.MONTHLY || frequency == TaskRecurrenceFrequency.YEARLY) {
             Text(
                 text = summarizeTaskRecurrence(
-                    resources = context.resources,
+                    resources = resources,
                     frequency = frequency,
                     interval = interval ?: 1,
                     weekdays = weekdays.toList(),
