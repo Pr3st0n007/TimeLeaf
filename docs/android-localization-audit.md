@@ -4,16 +4,16 @@ Scope: first-party Android UI and app-authored messages in English, German, and 
 
 ## Audited Surfaces
 
-| Surface | Result |
-| --- | --- |
-| Calendar month/week/day controls, headers, accessibility descriptions, and month/year picker | Localized; the menu retains selection, selected-state semantics, and dismissal behavior. |
-| Event conflict dialog and event/task editors | Static labels, recurrence choices, validation, and error states use localized resources. |
-| Keep notes, discussion counts, comments, and reactions | Labels, empty/loading/error states, and singular/plural counts use localized resources. |
-| People management, calendar details, calendar list, invites, and reminder settings | App-authored labels, accessibility text, validation, and failure feedback use localized resources. |
-| Profile, admin, login, registration, setup, and session startup | App-authored copy uses localized resources; known API errors map by code, unknown failures use generic localized copy. |
-| Event detail, collaboration, attachments, task comments, and notifications | Visible failures use localized resources; API codes are preserved where available. |
-| Widgets and widget configuration | App-authored labels and errors use resources; event titles and calendar names remain user/server content. |
-| Resource parity | English, German, and Spanish have matching keys and format placeholders; each locale defines the plural categories required for its language. |
+| Surface                                                                                      | Result                                                                                                                                        |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Calendar month/week/day controls, headers, accessibility descriptions, and month/year picker | Localized; the menu retains selection, selected-state semantics, and dismissal behavior.                                                      |
+| Event conflict dialog and event/task editors                                                 | Static labels, recurrence choices, validation, and error states use localized resources.                                                      |
+| Keep notes, discussion counts, comments, and reactions                                       | Labels, empty/loading/error states, and singular/plural counts use localized resources.                                                       |
+| People management, calendar details, calendar list, invites, and reminder settings           | App-authored labels, accessibility text, validation, and failure feedback use localized resources.                                            |
+| Profile, admin, login, registration, setup, and session startup                              | App-authored copy uses localized resources; known API errors map by code, unknown failures use generic localized copy.                        |
+| Event detail, collaboration, attachments, task comments, and notifications                   | Visible failures use localized resources; API codes are preserved where available.                                                            |
+| Widgets and widget configuration                                                             | App-authored labels and errors use resources; event titles and calendar names remain user/server content.                                     |
+| Resource parity                                                                              | English, German, and Spanish have matching keys and format placeholders; each locale defines the plural categories required for its language. |
 
 ## Candidate Classification
 
