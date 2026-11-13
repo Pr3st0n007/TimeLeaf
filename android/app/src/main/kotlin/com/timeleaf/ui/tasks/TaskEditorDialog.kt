@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
@@ -80,6 +81,7 @@ fun TaskEditorDialog(
     onSwitchToEvent: ((LocalDate?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val isEdit = existingTask != null
     val noCalendarsWarning = stringResource(R.string.tasks_no_calendars_warning)
@@ -569,7 +571,7 @@ fun TaskEditorDialog(
                             Text(stringResource(R.string.tasks_field_repeat), style = MaterialTheme.typography.labelMedium)
                             Switch(
                                 checked = repeatEnabled,
-                                modifier = Modifier.semantics { contentDescription = context.getString(R.string.tasks_repeat_description) },
+                                modifier = Modifier.semantics { contentDescription = resources.getString(R.string.tasks_repeat_description) },
                                 onCheckedChange = {
                                     repeatEnabled = it
                                     if (it && dueDate == null) dueDate = LocalDate.now()

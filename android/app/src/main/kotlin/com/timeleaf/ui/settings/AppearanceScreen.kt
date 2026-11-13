@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -69,6 +70,7 @@ fun AppearanceScreen(
     preferences: UserPreferencesRepository = rememberUserPreferencesRepository(),
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val guard = LocalUnsavedChangesGuard.current
     val runner = rememberOperationRunner()
     val persistedDensity = LocalUserPreferences.current.monthDensity
@@ -93,7 +95,7 @@ fun AppearanceScreen(
         if (!isDirty) return false
         val theme = themeDraft
         val density = densityDraft
-        runner.run(context.getString(R.string.settings_saved), tag = OperationRunner.SAVE_TAG) {
+        runner.run(resources.getString(R.string.settings_saved), tag = OperationRunner.SAVE_TAG) {
             SessionStore.setThemeMode(context, theme)
             savedTheme = theme
             if (density != densityBaseline) {

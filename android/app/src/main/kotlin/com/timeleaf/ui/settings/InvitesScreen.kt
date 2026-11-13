@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun InvitesScreen(onDone: () -> Unit) {
     val ctx = LocalContext.current
+    val resources = LocalResources.current
     val repository = remember {
         EntryPointAccessors.fromApplication(
             ctx.applicationContext,
@@ -56,7 +58,7 @@ fun InvitesScreen(onDone: () -> Unit) {
                 invites = r.invites
                 error = null
             }
-            is InvitesListResult.Failure -> error = ctx.getString(apiErrorMessageResource(r.code))
+                is InvitesListResult.Failure -> error = resources.getString(apiErrorMessageResource(r.code))
         }
         loading = false
     }
@@ -89,7 +91,7 @@ fun InvitesScreen(onDone: () -> Unit) {
                         onAccept = {
                             scope.launch {
                                 val r = repository.respond(invite.calendar_id, invite.id, accept = true)
-                                if (r is InviteRespondResult.Failure) error = ctx.getString(apiErrorMessageResource(r.code))
+                                if (r is InviteRespondResult.Failure) error = resources.getString(apiErrorMessageResource(r.code))
                                 reload()
                                 if (invites.isEmpty()) onDone()
                             }
@@ -97,7 +99,7 @@ fun InvitesScreen(onDone: () -> Unit) {
                         onDecline = {
                             scope.launch {
                                 val r = repository.respond(invite.calendar_id, invite.id, accept = false)
-                                if (r is InviteRespondResult.Failure) error = ctx.getString(apiErrorMessageResource(r.code))
+                                if (r is InviteRespondResult.Failure) error = resources.getString(apiErrorMessageResource(r.code))
                                 reload()
                                 if (invites.isEmpty()) onDone()
                             }

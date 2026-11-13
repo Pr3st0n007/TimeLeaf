@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -60,6 +61,7 @@ internal fun List<GroupMemberDto>.roleDrafts(): Map<String, MemberRoleDraft> =
 @Composable
 fun GroupDetailScreen(navController: NavController, groupId: String) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val api = remember(context) { context.uiDeps().api() }
     val guard = LocalUnsavedChangesGuard.current
     val runner = rememberOperationRunner()
@@ -113,24 +115,24 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
         val target = group ?: return false
         if (!isDirty) return false
         val changes = buildList {
-            if (nameChanged) add(StagedChange(context.getString(R.string.people_management_group_name)) {
+            if (nameChanged) add(StagedChange(resources.getString(R.string.people_management_group_name)) {
                 api.renameGroup(target.id, mapOf("name" to nameDraft.trim())).requiredData()
                 nameBaseline = nameDraft.trim()
             })
             changedRoles.forEach { (memberId, draft) ->
                 val baseline = rolesBaseline[memberId] ?: return@forEach
                 val memberName = members.firstOrNull { it.id == memberId }?.display_name ?: memberId
-                if (draft.role != baseline.role) add(StagedChange(context.getString(R.string.people_management_role_for, memberName)) {
+                if (draft.role != baseline.role) add(StagedChange(resources.getString(R.string.people_management_role_for, memberName)) {
                     api.changeGroupRole(target.id, memberId, mapOf("role" to draft.role)).requiredData()
                     rolesBaseline = rolesBaseline + (memberId to (rolesBaseline.getValue(memberId).copy(role = draft.role)))
                 })
-                if (draft.calendarRole != baseline.calendarRole) add(StagedChange(context.getString(R.string.group_calendar_role_for, memberName)) {
+                if (draft.calendarRole != baseline.calendarRole) add(StagedChange(resources.getString(R.string.group_calendar_role_for, memberName)) {
                     api.changeGroupRole(target.id, memberId, mapOf("calendar_role" to draft.calendarRole)).requiredData()
                     rolesBaseline = rolesBaseline + (memberId to (rolesBaseline.getValue(memberId).copy(calendarRole = draft.calendarRole)))
                 })
             }
         }
-        runner.run(context.getString(R.string.settings_saved), refresh = ::refresh, tag = OperationRunner.SAVE_TAG) {
+        runner.run(resources.getString(R.string.settings_saved), refresh = ::refresh, tag = OperationRunner.SAVE_TAG) {
             val outcome = applyStagedChanges(changes)
             if (!outcome.complete) throw StagedSaveFailure(outcome)
         }
@@ -179,12 +181,12 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
                         Text(stringResource(R.string.people_invitation_body, groupRoleLabel(group.role)))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(enabled = editable, onClick = {
-                                runner.run(context.getString(R.string.people_management_invitation_accepted), refresh = ::refresh) {
+                                runner.run(resources.getString(R.string.people_management_invitation_accepted), refresh = ::refresh) {
                                     api.respondGroup(group.id, mapOf("accept" to true)).requiredData()
                                 }
                             }) { Text(stringResource(R.string.people_management_accept)) }
                             TextButton(enabled = editable, onClick = {
-                                runner.run(context.getString(R.string.people_management_invitation_declined), refresh = { navController.popBackStack() }) {
+                                runner.run(resources.getString(R.string.people_management_invitation_declined), refresh = { navController.popBackStack() }) {
                                     api.respondGroup(group.id, mapOf("accept" to false)).requiredData()
                                 }
                             }) { Text(stringResource(R.string.people_management_decline)) }
@@ -260,8 +262,8 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
                                 onClick = {
                                     confirmation = PendingConfirmation(
                                         action,
-                                        if (member.accepted_at == null) context.getString(R.string.people_management_cancel_invitation_body, member.display_name)
-                                        else context.getString(R.string.people_management_remove_member_body, member.display_name),
+                                        if (member.accepted_at == null) resources.getString(R.string.people_management_cancel_invitation_body, member.display_name)
+                                        else resources.getString(R.string.people_management_remove_member_body, member.display_name),
                                         action,
                                         destructive = true,
                                     ) {
@@ -293,7 +295,7 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
                         )
                         Button(enabled = editable && inviteUsername.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp), onClick = {
                             val invited = inviteUsername.trim()
-                            runner.run(context.getString(R.string.people_management_invite_sent), refresh = ::refresh) {
+                            runner.run(resources.getString(R.string.people_management_invite_sent), refresh = ::refresh) {
                                 api.addGroupMember(group.id, mapOf("username" to invited, "calendar_role" to inviteCalendarRole)).requiredData()
                                 inviteUsername = ""
                             }
@@ -308,11 +310,11 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
                             SettingChoice(stringResource(R.string.people_management_add_managed_person), "", candidates.map { it.id to it.display_name }, editable) { id ->
                                 val personName = candidates.first { it.id == id }.display_name
                                 confirmation = PendingConfirmation(
-                                    context.getString(R.string.group_add_person_title, personName),
-                                    context.getString(R.string.group_add_person_body, personName, group.name),
-                                    context.getString(R.string.people_management_add_managed_person),
+                                    resources.getString(R.string.group_add_person_title, personName),
+                                    resources.getString(R.string.group_add_person_body, personName, group.name),
+                                    resources.getString(R.string.people_management_add_managed_person),
                                 ) {
-                                    runner.run(context.getString(R.string.people_management_person_added), refresh = ::refresh) {
+                                        runner.run(resources.getString(R.string.people_management_person_added), refresh = ::refresh) {
                                         api.addGroupMember(group.id, mapOf("person_id" to id, "calendar_role" to inviteCalendarRole)).requiredData()
                                     }
                                 }
@@ -329,12 +331,12 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             onClick = {
                                 confirmation = PendingConfirmation(
-                                    context.getString(R.string.people_management_delete_group_title, group.name),
-                                    context.getString(R.string.people_management_delete_group_body),
-                                    context.getString(R.string.keep_delete_memo),
+                                    resources.getString(R.string.people_management_delete_group_title, group.name),
+                                    resources.getString(R.string.people_management_delete_group_body),
+                                    resources.getString(R.string.keep_delete_memo),
                                     destructive = true,
                                 ) {
-                                    runner.run(context.getString(R.string.group_deleted), refresh = { navController.popBackStack() }) {
+                                        runner.run(resources.getString(R.string.group_deleted), refresh = { navController.popBackStack() }) {
                                         check(api.deleteGroup(group.id).requiredData()["deleted"] == true)
                                     }
                                 }

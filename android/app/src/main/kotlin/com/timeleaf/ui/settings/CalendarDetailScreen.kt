@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -259,6 +260,7 @@ fun inferCurrentUserRole(
 fun CalendarDetailScreen(navController: NavController) {
     val vm: CalendarDetailViewModel = hiltViewModel()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val state by vm.state.collectAsState()
     val cal = state.calendar
@@ -283,7 +285,7 @@ fun CalendarDetailScreen(navController: NavController) {
         savingRoles = true
         saveStatus = null
         saveFailed = false
-        val saved = context.getString(R.string.settings_saved)
+        val saved = resources.getString(R.string.settings_saved)
         vm.saveMemberRoles(stagedRoles) { outcome ->
             val appliedIds = stagedRoles.take(outcome.applied).map { it.first.id }.toSet()
             roleDrafts = roleDrafts.filterKeys { it !in appliedIds }
@@ -291,9 +293,9 @@ fun CalendarDetailScreen(navController: NavController) {
                 outcome.complete -> FormStatus.Success(saved)
                 else -> {
                     saveFailed = true
-                    val message = context.getString(
+                    val message = resources.getString(
                         R.string.settings_partial_save, outcome.applied, outcome.total, outcome.failedLabel.orEmpty(),
-                        context.getString(apiErrorMessageResource((outcome.failure as? com.timeleaf.data.network.ApiFailureException)?.errorCode.orEmpty())),
+                        resources.getString(apiErrorMessageResource((outcome.failure as? com.timeleaf.data.network.ApiFailureException)?.errorCode.orEmpty())),
                     )
                     if (outcome.applied > 0) FormStatus.Partial(message) else FormStatus.Error(message) { saveRoles() }
                 }
@@ -385,7 +387,7 @@ fun CalendarDetailScreen(navController: NavController) {
             if (cal == null) {
                 Column(Modifier.padding(20.dp)) {
                     Text(
-                        state.errorCode?.let { context.getString(apiErrorMessageResource(it)) }
+                        state.errorCode?.let { resources.getString(apiErrorMessageResource(it)) }
                             ?: stringResource(R.string.common_error_generic),
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -399,7 +401,7 @@ fun CalendarDetailScreen(navController: NavController) {
             LeavePendingBanner(unsavedChangesGuard, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             SettingsStatusBanner(saveStatus, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             state.errorCode?.let {
-                Text(context.getString(apiErrorMessageResource(it)), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
+                Text(resources.getString(apiErrorMessageResource(it)), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
                 TextButton(onClick = vm::refresh) { Text(stringResource(R.string.keep_retry)) }
             }
             Surface(
@@ -656,6 +658,7 @@ private fun InviteDialog(
     validateUsername: (String) -> Boolean,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     var username by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("reader") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -720,7 +723,7 @@ private fun InviteDialog(
                             is InviteSendResult.Failure -> error = when (result.code) {
                                 "RESOURCE_NOT_FOUND" -> userNotFound
                                 "CONFLICT" -> alreadyMember
-                                else -> context.getString(apiErrorMessageResource(result.code))
+                                else -> resources.getString(apiErrorMessageResource(result.code))
                             }
                         }
                     }
@@ -744,6 +747,7 @@ private fun EditCalendarDialog(
     onSubmit: (CalendarEditDraft, (CalendarUpdateResult) -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     var name by remember { mutableStateOf(calendar.name) }
     val initialColor = remember(calendar.id) { calendar.color.ifBlank { CALENDAR_COLOR_PRESETS.first() } }
@@ -798,7 +802,7 @@ private fun EditCalendarDialog(
             saving = false
             if (result is CalendarUpdateResult.Failure) {
                 saveFailed = true
-                error = context.getString(apiErrorMessageResource(result.code))
+                error = resources.getString(apiErrorMessageResource(result.code))
             }
         }
         return true
