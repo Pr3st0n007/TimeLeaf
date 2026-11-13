@@ -12,3 +12,7 @@ An event participant whose participation is not required. Optionality is separat
 
 **Response Status (Teilnahmestatus)**:
 A participant's pending response, acceptance, or decline of an event. This does not determine whether their participation is optional or required.
+
+**Public Holiday (Gesetzlicher Feiertag)**:
+A date designated by law as a public holiday in a jurisdiction. Its applicability may vary by jurisdiction.
+_Avoid_: Holiday (ambiguous), school holiday
