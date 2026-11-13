@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -242,7 +243,7 @@ fun EventEditorDialog(
     val prefilledStart = initialStartTime
     val prefilledEnd = initialEndTime
     val context = LocalContext.current
-    val resources = context.resources
+    val resources = LocalResources.current
     val configuration = LocalConfiguration.current
     val locale = remember(configuration) { configuration.locales[0] ?: Locale.getDefault() }
     val scope = rememberCoroutineScope()
