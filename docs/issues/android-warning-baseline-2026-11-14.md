@@ -38,6 +38,92 @@ follow-on correction. Main/test Kotlin compilation and the focused
 `DesignRenderingTest.eventLinksLaunchBrowserWithoutValidation` test pass.
 No third IDE run is claimed.
 
+### Issue #106: explicit shared dictionary registration
+
+The new run has no Grazie grammar/style results with both checks still
+enabled, but spelling reports 172 entries, including words already present
+in the former project-state XML dictionary. Mere token coverage did not
+prove Android Studio loaded that dictionary. The cause of that IDE loading
+failure cannot be established without its local settings/logs.
+
+The word list is now the explicitly supported plain-text custom dictionary
+[`android/TimeLeaf.dic`](../../android/TimeLeaf.dic), with one accepted word
+per line. It replaces the implicit project-state XML rather than maintaining
+two divergent lists. Five additional German/Spanish attachment-fixture words
+are accepted: Keine, Dateien, angehängt, archivos, adjuntos. All 172 entries
+are technical identifiers, intentional fixture text, or generated wrapper
+tokens; user-facing translations and `gradlew.bat` are unchanged.
+
+**Required Android Studio step:** in **Settings > Editor > Natural Languages >
+Spelling**, add the checked-in `android/TimeLeaf.dic` to **Custom dictionaries**.
+When opening `android/` as the project, select `TimeLeaf.dic` in that root.
+Confirm it is selected, then rerun Spelling, Grazie grammar and Grazie style
+on main, tests, Gradle files, and the wrapper.
+
+Custom dictionary paths are stored in IDE workspace state, not a shareable
+`spellchecker.xml` project component. No fabricated configuration file or
+committed personal workspace was added. These steps follow
+[JetBrains' spellchecking documentation](https://www.jetbrains.com/help/idea/spellchecking.html#configure-dictionaries)
+and the checked
+[SpellCheckerSettings storage implementation](https://github.com/JetBrains/intellij-community/blob/master/spellchecker/src/com/intellij/spellchecker/settings/SpellCheckerSettings.java).
+#106 stays open until the registered dictionary is verified by an IDE run.
+
+### Issues #102 and #107: current build-tool dispositions
+
+The five `UnstableApiUsage` findings concern two required DSL expressions:
+AGP's language-split configuration and Gradle's centralized repository policy.
+Each expression now has its own explained suppression; the inspection remains
+enabled everywhere else. Language splits must stay disabled for packaged
+locale switching (#103), and `FAIL_ON_PROJECT_REPOS` must continue rejecting
+project-specific repository additions. Removing either API to silence the
+IDE would change the intended build behavior.
+
+Gradle 9.7.0 explicitly
+[documents centralized repository declarations as incubating](https://docs.gradle.org/9.7.0/userguide/centralizing_repositories.html).
+Recheck both narrow dispositions when upgrading the selected toolchain; remove
+them when these APIs no longer carry `@Incubating`. A post-change IDE pass is
+still needed to confirm suppression recognition in Kotlin Gradle scripts.
+
+The official Kotlin compatibility table was rechecked again for this export:
+KGP 2.4.20–2.4.21 still has fully supported maxima of Gradle 9.7.0 and AGP
+9.3.1. The two newer-version advisories are real recommendations, not false
+positives. They are not suppressed to manufacture a zero-warning result.
+#102 and #107 therefore cannot yet be closed on their zero-warning criteria.
+
+CI now checks the XML lint report after building/linting/testing. It retains
+at most one advisory at each exact Gradle/AGP pin location, only with
+`AndroidGradlePluginVersion`, Warning severity, and a message naming the
+reviewed current version. Any other finding, duplicate advisory, moved
+location, or changed pin causes failure. Missing/malformed reports also fail.
+The two recommendations stay visible in reports and CI output: this is a
+**no-new-findings guard**, not a zero-warning gate or a lint baseline.
+Remove the two explicit allowances once a fully supported newer tuple is
+adopted; changes require another compatibility review.
+
+The shared `Project Default` profile was moved from the repository-root
+`.idea` into `android/.idea/inspectionProfiles`, matching the Android Studio
+project root identified by this export. Existing preview checks are preserved;
+the seven currently reported/verified categories above are explicitly enabled.
+This does not assert coverage of every IDE default, so the release check must
+use the complete enabled profile, not only these seven inspections.
+
+**Manual release inspection checklist:**
+
+1. Open `android/`, select its checked-in **Project Default** profile, and
+   register `TimeLeaf.dic` as described above.
+2. Run **Analyze > Inspect Code** on the entire project with test sources
+   included. Record the Studio product/build, Git revision, effective profile,
+   scope, and whether generated sources were included. Keep generated findings
+   separate from editable sources; do not edit generated code.
+3. Replace the local export as a complete set, including the aggregate `.xml`
+   and `.descriptions.xml`, so obsolete result files cannot contaminate counts.
+4. Account for every result record, including aggregate unused findings and
+   justified framework entry points; do not interpret an absent category as
+   clean without checking its enabled state.
+5. Run the full debug build, main/test lint and unit tests; archive the XML/HTML
+   reports. Run signed-release shrinking and real-device locale/widget/sync
+   checks when their prerequisites are available; otherwise record the gap.
+
 ## Refreshed IDE export supplied on 2026-11-14
 
 The user supplied a new Android Studio run after revision `298f4ca`.
