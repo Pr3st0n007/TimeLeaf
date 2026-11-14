@@ -24,7 +24,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.timeleaf.R
@@ -404,7 +404,7 @@ fun ProfileScreen(navController: NavController) {
                             label = { Text(stringResource(R.string.profile_default_timezone)) },
                             supportingText = { Text(stringResource(R.string.profile_timezone_help)) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = tzMenuOpen) },
-                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, !draft.useDeviceTimezone).fillMaxWidth(),
+                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, !draft.useDeviceTimezone).fillMaxWidth(),
                         )
                         ExposedDropdownMenu(expanded = tzMenuOpen, onDismissRequest = { tzMenuOpen = false }) {
                             (COMMON_TIMEZONES + draft.timezone).distinct().forEach { tz ->
@@ -528,7 +528,7 @@ internal fun ChoiceDropdown(
             label = { Text(label) },
             supportingText = supporting?.let { { Text(it) } },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled).fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled).fillMaxWidth(),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (value, text) ->
@@ -563,7 +563,7 @@ private fun DefaultCalendarPicker(
             enabled = enabled && calendars.isNotEmpty(),
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             calendars.forEach { calendar ->

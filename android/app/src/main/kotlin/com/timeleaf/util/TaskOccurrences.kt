@@ -12,7 +12,7 @@ fun taskOccurrenceDates(task: Task, from: LocalDate, to: LocalDate, limit: Int =
     val due = task.dueDate ?: return emptyList()
     if (task.recurrenceRule == null) return listOf(due).filter { it >= from && it <= to }
     val rule = runCatching { RecurrenceRule.parseOrNull(task.recurrenceRule) }.getOrNull() ?: return emptyList()
-    val originalStart = task.recurrenceRule?.lineSequence()?.firstOrNull { it.startsWith("DTSTART:") }
+    val originalStart = task.recurrenceRule.lineSequence().firstOrNull { it.startsWith("DTSTART:") }
         ?.substringAfter(":")?.let { value -> runCatching {
             LocalDateTime.parse(value, DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")).toLocalDate()
         }.getOrNull() } ?: due

@@ -126,15 +126,14 @@ internal object DefaultUnifiedPushBridge : UnifiedPushBridge {
     }
 
     override fun registerApp(context: Context, instance: String) {
-        UnifiedPush.registerApp(context, instance = instance)
+        UnifiedPush.register(context, instance = instance)
     }
 
     override fun unregisterApp(context: Context, instance: String) {
-        UnifiedPush.unregisterApp(context, instance = instance)
+        UnifiedPush.unregister(context, instance = instance)
     }
 
     override fun openDialog(activity: Activity, instance: String) {
-        @Suppress("DEPRECATION")
         UnifiedPush.tryPickDistributor(activity) {
         }
     }
