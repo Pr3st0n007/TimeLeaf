@@ -31,7 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.timeleaf.R
 import com.timeleaf.ui.calendar.CreationDraftState
 import com.timeleaf.ui.calendar.CreationEntryType
@@ -258,7 +258,7 @@ fun TaskEditorDialog(
     
     // STEP 21 & 22: Load subtasks and comments in edit mode
     LaunchedEffect(isEdit, existingTask?.id) {
-        if (isEdit && existingTask?.id != null) {
+        if (isEdit) {
             scope.launch {
                 // Load subtasks
                 subtaskRepository.fetchAndSync(existingTask.id)
@@ -395,7 +395,7 @@ fun TaskEditorDialog(
                             readOnly = true,
                             label = { Text(stringResource(R.string.tasks_field_calendar)) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = calendarMenuOpen) },
-                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         )
                         ExposedDropdownMenu(
                             expanded = calendarMenuOpen,
@@ -427,7 +427,7 @@ fun TaskEditorDialog(
                             readOnly = true,
                             label = { Text(stringResource(R.string.tasks_field_priority)) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = priorityMenuOpen) },
-                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         )
                         ExposedDropdownMenu(
                             expanded = priorityMenuOpen,
@@ -457,7 +457,7 @@ fun TaskEditorDialog(
                             readOnly = true,
                             label = { Text(stringResource(R.string.tasks_field_status)) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = statusMenuOpen) },
-                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         )
                         ExposedDropdownMenu(
                             expanded = statusMenuOpen,
@@ -590,7 +590,7 @@ fun TaskEditorDialog(
                 }
 
                 // STEP 21: Subtasks UI (edit mode only)
-                if (isEdit && existingTask?.id != null) {
+                if (isEdit) {
                     item {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -654,7 +654,7 @@ fun TaskEditorDialog(
                                     FilledIconButton(
                                         enabled = newSubtaskTitle.isNotBlank(),
                                         onClick = {
-                                            if (newSubtaskTitle.isNotBlank() && existingTask.id != null) {
+                                            if (newSubtaskTitle.isNotBlank()) {
                                                 scope.launch {
                                                     subtaskRepository.createSubtask(
                                                         existingTask.id,
@@ -676,7 +676,7 @@ fun TaskEditorDialog(
                 }
 
                 // STEP 22: Task comments UI (edit mode only)
-                if (isEdit && existingTask?.id != null) {
+                if (isEdit) {
                     item {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -694,7 +694,7 @@ fun TaskEditorDialog(
                                 }
                                 commentsState?.value?.error?.let { error ->
                                     Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                                    TextButton(onClick = { commentsViewModel?.loadComments(existingTask.id) }) {
+                                    TextButton(onClick = { commentsViewModel.loadComments(existingTask.id) }) {
                                         Text(stringResource(R.string.tasks_retry))
                                     }
                                 }
@@ -735,7 +735,7 @@ fun TaskEditorDialog(
                                                     }
                                                     IconButton(
                                                         onClick = {
-                                                            commentsViewModel?.deleteComment(existingTask.id, comment.id)
+                                                            commentsViewModel.deleteComment(existingTask.id, comment.id)
                                                         },
                                                         modifier = Modifier.size(48.dp)
                                                     ) {
@@ -986,7 +986,7 @@ internal fun TaskRecurrenceFields(
                 readOnly = true,
                 label = { Text(stringResource(R.string.tasks_field_repeat)) },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = frequencyMenuOpen) },
-                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
             )
             ExposedDropdownMenu(
                 expanded = frequencyMenuOpen,

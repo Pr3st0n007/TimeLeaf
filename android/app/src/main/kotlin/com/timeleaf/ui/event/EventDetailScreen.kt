@@ -35,7 +35,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.ChevronRight
@@ -90,7 +90,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import com.timeleaf.R
 import com.timeleaf.data.network.EventAttachmentDto
@@ -579,7 +579,7 @@ private fun LazyListScope.eventDetails(
     }
     event.url?.takeIf { it.isNotBlank() }?.let { url ->
         item("link") {
-            EventMetadataRow(Icons.Default.OpenInNew, stringResource(R.string.event_detail_open_link), url,
+            EventMetadataRow(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.event_detail_open_link), url,
                 onClick = { onOpenLink(url) }, tag = "event_detail_link")
         }
     }
@@ -854,7 +854,7 @@ private fun AttachmentRow(
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.event_file_open)) },
-                        leadingIcon = { Icon(Icons.Default.OpenInNew, null) }, onClick = { menuOpen = false; onOpen() })
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) }, onClick = { menuOpen = false; onOpen() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.event_file_share)) },
                         leadingIcon = { Icon(Icons.Default.Share, null) }, onClick = { menuOpen = false; onShare() })
                     if (canDelete) DropdownMenuItem(text = { Text(stringResource(R.string.event_file_delete), color = MaterialTheme.colorScheme.error) },

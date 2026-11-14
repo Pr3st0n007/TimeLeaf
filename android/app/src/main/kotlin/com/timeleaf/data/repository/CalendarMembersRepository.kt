@@ -20,7 +20,7 @@ private val errorGson = Gson()
 internal fun parseErrorBody(raw: String?, httpCode: Int): ApiError {
     if (!raw.isNullOrBlank()) {
         try {
-            val parsed = errorGson.fromJson(raw, ApiResponse::class.java) as? ApiResponse<*>
+            val parsed = errorGson.fromJson(raw, ApiResponse::class.java)
             val err = parsed?.error
             if (err != null) return err
         } catch (_: JsonSyntaxException) {

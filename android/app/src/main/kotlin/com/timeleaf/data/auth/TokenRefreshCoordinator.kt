@@ -80,7 +80,7 @@ class TokenRefreshCoordinator @Inject constructor(
                         }
                         null
                     } else {
-                        val payload = response.body?.string() ?: return null
+                        val payload = response.body.string()
                         val envelope = runCatching {
                             gson.fromJson(payload, RefreshEnvelope::class.java)
                         }.getOrNull()
