@@ -361,3 +361,30 @@ Official references:
 - [KSP 2.3.14 release](https://github.com/google/ksp/releases/tag/2.3.14)
 - [Room 2.8.5 release](https://developer.android.com/jetpack/androidx/releases/room#2.8.5)
 - [Dagger/Hilt 2.60.1 release](https://github.com/google/dagger/releases/tag/dagger-2.60.1)
+
+## Issue #101 follow-up — 2026-11-14
+
+The only test-dependency version warning in the fresh Gradle baseline was
+Mockito-Kotlin. It was upgraded from 5.4.0 to the latest stable 6.4.0; the
+release notes list additive APIs (`spyObject` and `InOrder` verification for
+static mocks) and no removed APIs. Mockito-Kotlin's 6.4.0 POM requests
+Mockito-Core 5.23.0. The direct Mockito-Core dependency remains at 5.24.0,
+which is the latest stable Mockito release, and Gradle selects 5.24.0 by
+conflict resolution. No other test dependency had a current version warning
+requiring a change.
+
+The full Android unit-test suite exercises the Mockito-Kotlin call sites across
+repository and persistence tests. Validation passed:
+`./android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain`
+completed successfully, with **576 tests, 0 failures, 0 errors, and 0 skipped**.
+The lint report was then forced to rerun with
+`./android/gradlew -p android :app:lintDebug --rerun-tasks --console=plain`;
+the Mockito-Kotlin `NewerVersionAvailable` warning is gone. Nine findings
+remain: two toolchain version warnings, three `AutoboxingStateCreation`
+hints, three unused resources, and one `UseKtx` warning. The resolved test
+graph was checked with `dependencyInsight`; Mockito-Core 5.24.0 wins over the
+5.23.0 request from Mockito-Kotlin 6.4.0.
+
+References: [Mockito-Kotlin 6.4.0 release](https://github.com/mockito/mockito-kotlin/releases/tag/v6.4.0),
+[Mockito 5.24.0 release](https://github.com/mockito/mockito/releases/tag/v5.24.0),
+and [Mockito-Kotlin 6.4.0 POM](https://repo.maven.apache.org/maven2/org/mockito/kotlin/mockito-kotlin/6.4.0/mockito-kotlin-6.4.0.pom).
