@@ -170,7 +170,7 @@
     <string name="unsaved_changes_saving_title">Guardando cambios</string>
     <string name="unsaved_changes_saving_body">Espera a que termine el guardado antes de salir.</string>
     <string name="unsaved_changes_save_title">¿Guardar los cambios?</string>
-    <string name="unsaved_changes_save_body">Has cambiado algo en esta pantalla pero aún no lo has guardado.</string>
+    <string name="unsaved_changes_save_body">Has cambiado algo en esta pantalla, pero aún no lo has guardado.</string>
     <string name="unsaved_changes_save_and_leave">Guardar y salir</string>
     <string name="unsaved_changes_discard_and_leave">Salir sin guardar</string>
     <string name="unsaved_changes_leave_pending">Terminando… Volverás automáticamente cuando acabe.</string>
@@ -651,7 +651,7 @@
     <string name="invite_dialog_user_not_found">Usuario no encontrado</string>
     <string name="invite_dialog_already_member">Ya es miembro o está invitado</string>
 
-    <!-- Edit calendar dialog -->
+    <!-- Diálogo de edición del calendario -->
     <string name="edit_dialog_title">Editar calendario</string>
     <string name="edit_dialog_description">Descripción</string>
     <string name="edit_dialog_duration">Duración predeterminada del evento (minutos)</string>

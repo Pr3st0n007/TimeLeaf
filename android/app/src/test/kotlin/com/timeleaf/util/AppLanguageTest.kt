@@ -41,4 +41,16 @@ class AppLanguageTest {
             assertEquals(title, wrapped.getString(R.string.event_files_empty))
         }
     }
+
+    @Test
+    fun `German partial save message formats all details`() {
+        AppLanguage.set(context, "de")
+        val message = AppLanguage.wrap(context).getString(
+            R.string.settings_partial_save, 2, 3, "Kalender", "Offline"
+        )
+        assertEquals(
+            "Einstellungen gespeichert (2/3). Der Rest ist noch nicht gespeichert – tippe auf Speichern, um es erneut zu versuchen. „Kalender“ ist fehlgeschlagen: Offline",
+            message
+        )
+    }
 }
