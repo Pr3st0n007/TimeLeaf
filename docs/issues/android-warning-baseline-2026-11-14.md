@@ -303,3 +303,61 @@ Android Studio is unavailable in this environment, so the IDE inspection from
 the historical baseline was not rerun. Its uncategorized XML findings have not
 been revalidated; the CI gate covers the configured Gradle lint scope and does
 not claim equivalent IDE inspection coverage.
+
+## Issue #100 follow-up — 2026-11-14
+
+The official compatibility tables were checked before changing the build
+plugins. Kotlin 2.4.21 is the newest stable KGP in the Kotlin documentation;
+its fully supported range is Gradle 7.6.3–9.7.0 and AGP 8.5.2–9.3.1. AGP 9.3
+requires Gradle 9.5.0 or newer and supports API 37. The selected compatible
+toolchain is therefore:
+
+| Component | Selected version | Decision |
+|---|---:|---|
+| Gradle wrapper | 9.7.0 | Maximum fully supported by KGP 2.4.21 and satisfies AGP 9.3's minimum. Gradle 9.9.1 is newer but outside the documented KGP range. |
+| Android Gradle Plugin | 9.3.1 | Highest AGP version in the KGP 2.4.21 compatibility table; supports API 37. AGP 9.5.1 is outside that table. |
+| Kotlin / Compose compiler plugin | 2.4.21 | Matches the Kotlin version as required by the Compose compiler plugin setup. |
+| KSP | 2.3.14 | Latest stable KSP release; the selected plugin version compiled and processed Room sources successfully. |
+| Hilt | 2.60.1 | Still the latest Dagger release; no change needed. |
+| Room | 2.8.5 | Still the latest stable Room release; no change needed. |
+| Android SDK | compile/target 37 | Supported by AGP 9.3. |
+
+AGP 9.3.3 is also suggested by lint, but the official KGP table currently
+specifies support only through AGP 9.3.1. It is deferred rather than claiming
+an undocumented pairing. Revisit AGP and wrapper suggestions when the official
+Kotlin compatibility range includes a newer AGP/Gradle combination. Mockito
+Kotlin 6.4.0 remains deferred as a major-version upgrade; the existing 5.x
+dependency is retained.
+
+The five historical `UnstableApiUsage` findings were checked against current
+source. `bundle.language.enableSplit = false` remains necessary to preserve
+the app's established locale-resource packaging behavior. The four settings
+findings concern `RepositoriesMode.FAIL_ON_PROJECT_REPOS` and the settings
+repository declaration, which enforce the root Google/Maven Central-only
+policy; no stable replacement preserving that policy was identified. No broad
+suppression was added.
+
+Validation completed with
+`./android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain`:
+all 60 tasks succeeded, including all **576 tests** (0 failures, errors, or
+skips). Dependency insight resolved Room 2.8.5 and Hilt 2.60.1. Lint passed
+with 7 warnings and 3 hints: two toolchain version suggestions, one deferred
+Mockito Kotlin major upgrade, three `AutoboxingStateCreation` hints, three
+unused resources, and one `UseKtx` suggestion. The report XML is generated
+under the ignored `android/app/build/` directory.
+
+`:app:assembleRelease` could not be verified: the build requires release
+signing configuration (`android/key.properties` or `TIMELEAF_KEYSTORE_*`
+environment variables), which is not available here. Release shrinking and
+signing remain unverified.
+
+Official references:
+
+- [Kotlin Gradle plugin compatibility table](https://kotlinlang.org/docs/gradle-configure-project.html#apply-the-plugin)
+- [AGP 9.3 release notes and compatibility](https://developer.android.com/build/releases/agp-9-3-0-release-notes)
+- [AGP 9.5 release notes and compatibility](https://developer.android.com/build/releases/agp-9-5-0-release-notes)
+- [Compose compiler plugin setup](https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler)
+- [Gradle 9.9.1 release notes](https://docs.gradle.org/9.9.1/release-notes.html)
+- [KSP 2.3.14 release](https://github.com/google/ksp/releases/tag/2.3.14)
+- [Room 2.8.5 release](https://developer.android.com/jetpack/androidx/releases/room#2.8.5)
+- [Dagger/Hilt 2.60.1 release](https://github.com/google/dagger/releases/tag/dagger-2.60.1)
