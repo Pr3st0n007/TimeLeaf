@@ -2,7 +2,7 @@
 <!--
     Day cell: centered date with up to three calendar dots beneath it. Every entry touching the
     day - including each day of a multi-day event - contributes a dot, so the grid shows how
-    full a day is without ever changing height. "+N" sits in the top-end corner as a badge.
+    full a day is while keeping its height fixed. "+N" sits in the top-end corner as a badge.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_day_click_target"

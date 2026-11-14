@@ -32,7 +32,7 @@ val MIGRATION_1_2: Migration = object : Migration(1, 2) {
 
 /**
  * v2 → v3: adds the additional event-editor columns introduced by T-B1
- * (url, label colour, recurrence-until cache, reminder offset list and the
+ * (url, label color, recurrence-until cache, reminder offset list and the
  * pending edit scope used by [com.timeleaf.data.sync.MutationQueue]).
  * All new columns are nullable / have safe defaults so existing rows stay
  * readable without backfill.

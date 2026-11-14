@@ -79,7 +79,7 @@ class ReminderScheduler @Inject constructor(
 
     /**
      * Re-arms all reminders for [event]. Existing alarms for any of the
-     * configured offsets (and for the eight legacy presets) are cancelled
+     * configured offsets (and for the eight legacy presets) are canceled
      * first to keep state consistent across edits.
      */
     fun schedule(event: EventEntity, now: Instant = Instant.now()) {

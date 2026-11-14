@@ -211,7 +211,7 @@ fun WeekView(
     onCreateAt: (LocalDate, LocalTime) -> Unit,
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
-    // Anchored bidirectional pager: 0..Int.MAX_VALUE, with the centre page
+    // Anchored bidirectional pager from zero through Int.MAX_VALUE, with the center page
     // representing the week containing [currentDate].
     val basePage = remember { Int.MAX_VALUE / 2 }
     val initialIndex = remember(currentDate) { weekIndexSinceEpoch(currentDate) }

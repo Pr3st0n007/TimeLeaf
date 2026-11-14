@@ -303,7 +303,7 @@ class EventRepository @Inject constructor(
                 )
                 eventDao.upsert(synced)
                 // Re-arm alarms under the canonical server id; the temp-id
-                // alarms are cancelled first to avoid duplicate notifications.
+                // alarms are canceled first to avoid duplicate notifications.
                 reminderScheduler.cancel(tempId, draft.reminderOffsets)
                 reminderScheduler.schedule(synced, now)
                 return dto.id
