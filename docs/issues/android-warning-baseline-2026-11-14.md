@@ -87,6 +87,32 @@ loading error from the IDE log; the XML report alone lacks that diagnostic.
 No personal IDE workspace or logs are available here. #106 remains open
 on this concrete external verification prerequisite.
 
+### Issue #107: third-pass gate verification
+
+The final full command
+`./android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain`
+passes in **4m 25s**: **583 tests across 61 suites**, zero
+failures/errors/skips. The earlier focused invocation reran unit-test Kotlin
+compilation and lint analysis after the thread fix. The full invocation
+reran all tests; build/lint outputs were otherwise mostly up to date.
+
+The committed CI guard passes the final XML report with **two retained
+advisories and zero unexpected findings**. This verifies the lint gate
+locally, not a remote CI execution or another IDE run.
+
+The [official Kotlin compatibility table](https://kotlinlang.org/docs/gradle-configure-project.html)
+was rechecked for this pass on 2026-11-14: KGP 2.4.20–2.4.21 still lists
+Gradle 9.7.0 / AGP 9.3.1 as fully supported maxima. The supplied IDE report
+recommends Gradle 9.9.0; current CLI lint recommends 9.9.1. Both recommend
+AGP 9.5.1 / 9.3.3. Neither recommendation was hidden or adopted outside the
+selected fully supported tuple just to reach zero.
+
+#102 and #107 stay open on zero-warning acceptance; #104's 37 remaining
+decisions and #106's dictionary-loading verification also remain open.
+Previously recorded compiler/manifest warnings and signed-release/device
+coverage gaps are not cleared by an up-to-date build. All four tickets retain
+their in-progress state with these concrete prerequisites.
+
 ## Second refreshed IDE export (after `7394ddb`)
 
 The user supplied another Android Studio export on 2026-11-14 after the
