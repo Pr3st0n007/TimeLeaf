@@ -97,13 +97,6 @@ internal enum class RecurrenceEndKind { NEVER, ON, AFTER }
 
 internal enum class ScopeDialogMode { SAVE, DELETE }
 
-private fun RecurrenceRule.Frequency.toMode(): RecurrenceMode = when (this) {
-    RecurrenceRule.Frequency.DAILY -> RecurrenceMode.DAILY
-    RecurrenceRule.Frequency.WEEKLY -> RecurrenceMode.WEEKLY
-    RecurrenceRule.Frequency.MONTHLY -> RecurrenceMode.MONTHLY
-    RecurrenceRule.Frequency.YEARLY -> RecurrenceMode.YEARLY
-}
-
 private fun buildRecurrenceRule(
     mode: RecurrenceMode,
     interval: Int,
@@ -410,9 +403,6 @@ fun EventEditorDialog(
     }
     LaunchedEffect(startDate, visible) {
         if (visible && !isEdit && sharedDraft != null) sharedDraft.eventDate = startDate
-    }
-    val parsedRecurrence = remember(existingEvent?.recurrenceRule) {
-        RecurrenceRule.parseOrNull(existingEvent?.recurrenceRule)
     }
     val isRecurringEdit = isEdit && (existingEvent.recurrenceRule != null || existingEvent.parentEventId != null)
     val isOverride = isEdit && existingEvent.parentEventId != null

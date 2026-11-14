@@ -29,9 +29,6 @@ class NotificationsViewModel @Inject constructor(
     val items: StateFlow<List<Notification>> = repository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val unreadCount: StateFlow<Int> = repository.observeUnreadCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
-
     private val _ui = MutableStateFlow(NotificationsUiState())
     val uiState: StateFlow<NotificationsUiState> = _ui
 

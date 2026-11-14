@@ -56,7 +56,6 @@ import javax.inject.Inject
 
 /** Shared accent tokens used by calendar-management screens. */
 internal val TimeTreeGreen = Color(0xFF2E6F40)
-internal val TimeTreeOrange = Color(0xFFE67E22)
 
 data class CalendarsUiState(
     val calendars: List<CalendarDto> = emptyList(),

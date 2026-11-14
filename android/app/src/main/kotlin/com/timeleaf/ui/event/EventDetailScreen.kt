@@ -180,7 +180,6 @@ fun EventDetailScreen(
     val eventDeleteSuccess = stringResource(R.string.event_delete_success)
     val eventDeletePending = stringResource(R.string.event_delete_pending)
     val fileDownloadError = stringResource(R.string.event_file_download_error)
-    val filesError = stringResource(R.string.event_files_error)
     val calendars by remember(context) { context.uiDeps().calendarDao().getAllCalendars() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
