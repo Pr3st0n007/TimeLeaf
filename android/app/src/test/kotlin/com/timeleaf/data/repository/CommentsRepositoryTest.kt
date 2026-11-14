@@ -38,12 +38,12 @@ class CommentsRepositoryTest {
         createdAt: String = "2026-05-01T10:00:00Z",
     ): EventCommentDto = EventCommentDto(
         id = id,
-        event_id = "e-1",
-        author_id = author,
+        eventId = "e-1",
+        authorId = author,
         body = body,
-        created_at = createdAt,
-        updated_at = createdAt,
-        deleted_at = null,
+        createdAt = createdAt,
+        updatedAt = createdAt,
+        deletedAt = null,
     )
 
     @Test
@@ -53,7 +53,7 @@ class CommentsRepositoryTest {
             ApiResponse(
                 data = EventCommentPageDto(
                     items = listOf(dto("c2", createdAt = "2026-05-01T10:02:00Z"), dto("c1")),
-                    next_cursor = "cursor-1",
+                    nextCursor = "cursor-1",
                 ),
                 error = null,
             ),
@@ -108,7 +108,7 @@ class CommentsRepositoryTest {
             ApiResponse(
                 data = EventCommentPageDto(
                     items = listOf(dto("c3", createdAt = "2026-05-01T10:03:00Z")),
-                    next_cursor = "cursor-x",
+                    nextCursor = "cursor-x",
                 ),
                 error = null,
             ),
@@ -120,7 +120,7 @@ class CommentsRepositoryTest {
                         dto("c2", createdAt = "2026-05-01T10:02:00Z"),
                         dto("c1", createdAt = "2026-05-01T10:01:00Z"),
                     ),
-                    next_cursor = null,
+                    nextCursor = null,
                 ),
                 error = null,
             ),
@@ -170,7 +170,7 @@ class CommentsRepositoryTest {
         val api = mock<TimeLeafApi>()
         val repo = CommentsRepository(api)
         repo.applyRemoteUpsert("e-1", dto("c1", body = "old"))
-        val updated = dto("c1", body = "new").copy(updated_at = "2026-05-01T11:00:00Z")
+        val updated = dto("c1", body = "new").copy(updatedAt = "2026-05-01T11:00:00Z")
         whenever(api.updateEventComment(eq("e-1"), eq("c1"), any<UpdateEventCommentRequest>()))
             .thenReturn(ApiResponse(data = updated, error = null))
 

@@ -203,8 +203,8 @@ class MainActivity : FragmentActivity() {
                 try {
                     val user = context.uiDeps().api().getMe().data
                     if (user != null) {
-                        userPreferencesRepository.setTimezone(user.timezone, user.use_browser_timezone)
-                        SessionStore.setIsAdmin(context, user.is_admin)
+                        userPreferencesRepository.setTimezone(user.timezone, user.useBrowserTimezone)
+                        SessionStore.setIsAdmin(context, user.isAdmin)
                     }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled

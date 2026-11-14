@@ -24,7 +24,7 @@ class MemoInteractionsRepository @Inject constructor(
             val page = response.data
                 ?: throw IllegalStateException(response.error?.message ?: "Failed to load comments")
             comments += page.items
-            cursor = page.next_cursor
+            cursor = page.nextCursor
             if (cursor != null && !cursors.add(cursor)) {
                 throw IllegalStateException("Memo comment pagination did not advance")
             }
@@ -73,12 +73,12 @@ class MemoInteractionsRepository @Inject constructor(
 
     private fun MemoCommentDto.toDomain() = MemoComment(
         id = id,
-        memoId = memo_id,
-        authorId = author_id,
-        authorName = author_name,
+        memoId = memoId,
+        authorId = authorId,
+        authorName = authorName,
         body = body,
-        createdAt = created_at.toInstant(),
-        updatedAt = updated_at.toInstant(),
+        createdAt = createdAt.toInstant(),
+        updatedAt = updatedAt.toInstant(),
     )
 
     private fun String.toInstant(): Instant =

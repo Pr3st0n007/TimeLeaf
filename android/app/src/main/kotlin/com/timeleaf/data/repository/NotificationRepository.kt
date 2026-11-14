@@ -120,8 +120,8 @@ class NotificationRepository @Inject constructor(
 
     private fun NotificationDto.toEntity(): NotificationEntity {
         val payloadMap = payload ?: emptyMap()
-        val refType = reference_type
-        val refId = reference_id
+        val refType = referenceType
+        val refId = referenceId
         val eventId = when (refType) { "event" -> refId; else -> null }
         val calendarId = when (refType) { "calendar" -> refId; else -> null }
         val title = (payloadMap["title"] as? String)
@@ -135,8 +135,8 @@ class NotificationRepository @Inject constructor(
             title = title,
             body = body,
             payloadJson = gson.toJson(payloadMap),
-            readAt = read_at?.let { parseInstantOrNull(it) },
-            createdAt = parseInstantOrNull(created_at) ?: System.currentTimeMillis(),
+            readAt = readAt?.let { parseInstantOrNull(it) },
+            createdAt = parseInstantOrNull(createdAt) ?: System.currentTimeMillis(),
             eventId = eventId,
             calendarId = calendarId,
             isDirty = false,

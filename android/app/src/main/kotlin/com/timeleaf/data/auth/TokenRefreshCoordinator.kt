@@ -3,6 +3,7 @@ package com.timeleaf.data.auth
 import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import com.timeleaf.BuildConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -38,7 +39,10 @@ class TokenRefreshCoordinator @Inject constructor(
     private val lock = Any()
 
     private data class RefreshEnvelope(val data: TokenData?)
-    private data class TokenData(val access_token: String?, val refresh_token: String?)
+    private data class TokenData(
+        @field:SerializedName("access_token") val accessToken: String?,
+        @field:SerializedName("refresh_token") val refreshToken: String?,
+    )
 
     /**
      * Returns a valid access token or null if the session cannot be refreshed.
@@ -84,9 +88,9 @@ class TokenRefreshCoordinator @Inject constructor(
                         val envelope = runCatching {
                             gson.fromJson(payload, RefreshEnvelope::class.java)
                         }.getOrNull()
-                        val newAccessToken = envelope?.data?.access_token?.takeIf { it.isNotBlank() }
+                        val newAccessToken = envelope?.data?.accessToken?.takeIf { it.isNotBlank() }
                             ?: return null
-                        val rotatedRefreshToken = envelope.data.refresh_token?.takeIf { it.isNotBlank() }
+                        val rotatedRefreshToken = envelope.data.refreshToken?.takeIf { it.isNotBlank() }
                         SessionStore.updateTokens(context, newAccessToken, rotatedRefreshToken ?: refreshToken)
                         newAccessToken
                     }

@@ -177,17 +177,17 @@ class NotificationRepositoryTest {
 
     private fun dto(id: String, type: String, title: String?, read: String?) = NotificationDto(
         id = id,
-        user_id = "u1",
-        reference_type = "event",
-        reference_id = "e1",
+        userId = "u1",
+        referenceType = "event",
+        referenceId = "e1",
         type = type,
         channel = "push",
         payload = if (title != null) mapOf("title" to title, "body" to "body") else emptyMap(),
-        trigger_at = "2026-05-01T10:00:00Z",
-        sent_at = null,
-        read_at = read,
-        created_at = "2026-05-01T10:00:00Z",
-        updated_at = "2026-05-01T10:00:00Z",
+        triggerAt = "2026-05-01T10:00:00Z",
+        sentAt = null,
+        readAt = read,
+        createdAt = "2026-05-01T10:00:00Z",
+        updatedAt = "2026-05-01T10:00:00Z",
     )
 
     private fun entity(id: String, readAt: Long?, dirty: Boolean = false) = NotificationEntity(

@@ -69,6 +69,7 @@ class SessionRefreshTest {
         assertEquals("/api/v1/people", initialRequest.path)
         assertEquals("Bearer expired-access", initialRequest.getHeader("Authorization"))
         assertEquals("/api/v1/auth/refresh", firstRefreshRequest.path)
+        assertEquals("""{"refresh_token":"valid-refresh"}""", firstRefreshRequest.body.readUtf8())
         assertEquals("/api/v1/auth/refresh", secondRefreshRequest.path)
         assertEquals("/api/v1/people", retriedRequest.path)
         assertEquals("Bearer fresh-access", retriedRequest.getHeader("Authorization"))

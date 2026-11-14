@@ -75,15 +75,15 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
     var confirmation by remember { mutableStateOf<PendingConfirmation?>(null) }
 
     val person = people.firstOrNull { it.id == personId }
-    val selfPersonId = remember(people) { people.firstOrNull { it.user_id == SessionStore.userId(context) }?.id }
+    val selfPersonId = remember(people) { people.firstOrNull { it.userId == SessionStore.userId(context) }?.id }
 
     suspend fun refresh() {
         val nextPeople = api.getPeople().requiredData()
         val nextPerson = nextPeople.firstOrNull { it.id == personId }
         val details = loadPersonManagementDetails(api, nextPerson)
-        val nextName = nextPerson?.display_name.orEmpty()
+        val nextName = nextPerson?.displayName.orEmpty()
         val nextPrivacy = nextPeople.filter { it.id != personId }
-            .associate { recipient -> recipient.id to (details.shares.firstOrNull { it.recipient_id == recipient.id }?.visibility ?: "none") }
+            .associate { recipient -> recipient.id to (details.shares.firstOrNull { it.recipientId == recipient.id }?.visibility ?: "none") }
         // Keep edits the user made while a refresh was running.
         if (nameDraft == nameBaseline) nameDraft = nextName
         privacyDraft = nextPrivacy.mapValues { (id, value) -> privacyDraft[id]?.takeIf { it != privacyBaseline[id] } ?: value }
@@ -114,7 +114,7 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                 nameBaseline = nameDraft.trim()
             })
             changedPrivacy.forEach { (recipientId, visibility) ->
-                val recipient = people.firstOrNull { it.id == recipientId }?.display_name ?: recipientId
+                val recipient = people.firstOrNull { it.id == recipientId }?.displayName ?: recipientId
                 add(StagedChange(resources.getString(R.string.visibility_for_person, recipient)) {
                     api.setPersonShare(target.id, mapOf("recipient_id" to recipientId, "visibility" to visibility)).requiredData()
                     privacyBaseline = privacyBaseline + (recipientId to visibility)
@@ -144,10 +144,10 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
     val editable = loaded && !runner.busy
 
     SettingsScaffold(
-        title = person?.display_name ?: stringResource(R.string.people_management_person),
+        title = person?.displayName ?: stringResource(R.string.people_management_person),
         onBack = goBack,
         bottomBar = {
-            if (person?.can_manage == true) {
+            if (person?.canManage == true) {
                 SettingsSaveBar(isDirty = isDirty, saving = runner.isSaving, onSave = { save() }, onDiscard = ::discard)
             }
         },
@@ -165,13 +165,13 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
             }
 
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(person.display_name, style = MaterialTheme.typography.headlineSmall)
+                Text(person.displayName, style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    stringResource(if (person.user_id == null) R.string.people_management_managed_profile else R.string.people_management_login_active),
+                    stringResource(if (person.userId == null) R.string.people_management_managed_profile else R.string.people_management_login_active),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    stringResource(if (person.can_manage) R.string.people_management_can_manage else R.string.people_management_read_only),
+                    stringResource(if (person.canManage) R.string.people_management_can_manage else R.string.people_management_read_only),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -191,17 +191,17 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                 }
             }
 
-            if (person.can_manage) {
+            if (person.canManage) {
                 val recipients = people.filter { it.id != person.id }
                 if (recipients.isNotEmpty()) {
                     SettingsSection(
                         title = stringResource(R.string.people_management_calendar_privacy),
-                        description = stringResource(R.string.person_privacy_hint, person.display_name),
+                        description = stringResource(R.string.person_privacy_hint, person.displayName),
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             recipients.forEach { recipient ->
                                 SettingChoice(
-                                    stringResource(R.string.visibility_for_person, recipient.display_name),
+                                    stringResource(R.string.visibility_for_person, recipient.displayName),
                                     privacyDraft[recipient.id] ?: "none",
                                     localizedVisibilityChoices(),
                                     editable,
@@ -219,21 +219,21 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                     managers.forEach { manager ->
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            headlineContent = { Text(if (manager.manager_id == selfPersonId) stringResource(R.string.people_management_member_is_you, manager.display_name) else manager.display_name) },
-                            supportingContent = { Text(stringResource(if (manager.can_revoke) R.string.people_management_manager else R.string.people_management_protected_manager)) },
+                            headlineContent = { Text(if (manager.managerId == selfPersonId) stringResource(R.string.people_management_member_is_you, manager.displayName) else manager.displayName) },
+                            supportingContent = { Text(stringResource(if (manager.canRevoke) R.string.people_management_manager else R.string.people_management_protected_manager)) },
                             trailingContent = {
-                                if (manager.can_revoke) IconButton(enabled = editable, onClick = {
+                                if (manager.canRevoke) IconButton(enabled = editable, onClick = {
                                     confirmation = PendingConfirmation(
-                                        resources.getString(R.string.people_management_revoke_title, manager.display_name),
-                                        resources.getString(R.string.people_management_revoke_body, manager.display_name, person.display_name),
+                                        resources.getString(R.string.people_management_revoke_title, manager.displayName),
+                                        resources.getString(R.string.people_management_revoke_body, manager.displayName, person.displayName),
                                         resources.getString(R.string.people_management_revoke_action),
                                         destructive = true,
                                     ) {
                                         runner.run(resources.getString(R.string.person_manager_removed), refresh = ::refresh) {
-                                            check(api.removePersonManager(person.id, manager.manager_id).requiredData()["deleted"] == true)
+                                            check(api.removePersonManager(person.id, manager.managerId).requiredData()["deleted"] == true)
                                         }
                                     }
-                                }) { Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.people_management_revoke_cd, manager.display_name)) }
+                                }) { Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.people_management_revoke_cd, manager.displayName)) }
                             },
                         )
                     }
@@ -241,11 +241,11 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                     if (candidates.isNotEmpty()) {
                         HorizontalDivider()
                         Column(Modifier.padding(16.dp)) {
-                            SettingChoice(stringResource(R.string.people_management_add_manager), "", candidates.map { it.id to it.display_name }, editable) { id ->
-                                val managerName = candidates.first { it.id == id }.display_name
+                            SettingChoice(stringResource(R.string.people_management_add_manager), "", candidates.map { it.id to it.displayName }, editable) { id ->
+                                val managerName = candidates.first { it.id == id }.displayName
                                 confirmation = PendingConfirmation(
                                     resources.getString(R.string.people_management_add_manager_title, managerName),
-                                    resources.getString(R.string.people_management_add_manager_body, person.display_name),
+                                    resources.getString(R.string.people_management_add_manager_body, person.displayName),
                                     resources.getString(R.string.people_management_add_manager),
                                 ) {
                                             runner.run(resources.getString(R.string.person_manager_added, managerName), refresh = ::refresh) {
@@ -257,10 +257,10 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                     }
                 }
 
-                if (person.user_id == null) {
+                if (person.userId == null) {
                     SettingsSection(
                         title = stringResource(R.string.people_management_activate_login),
-                        description = stringResource(R.string.person_login_hint, person.display_name),
+                        description = stringResource(R.string.person_login_hint, person.displayName),
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedTextField(value = username, onValueChange = { username = it.take(40) }, enabled = editable, singleLine = true,
@@ -286,13 +286,13 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                     }
                 }
 
-                if (canEditManagedProfile(person) || (person.can_release && person.user_id != null)) {
+                if (canEditManagedProfile(person) || (person.canRelease && person.userId != null)) {
                     SettingsSection(title = stringResource(R.string.settings_section_danger)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (person.can_release && person.user_id != null) {
+                            if (person.canRelease && person.userId != null) {
                                 OutlinedButton(enabled = editable, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
                                     confirmation = PendingConfirmation(
-                                        resources.getString(R.string.people_management_release_title, person.display_name),
+                                        resources.getString(R.string.people_management_release_title, person.displayName),
                                         resources.getString(R.string.people_management_release_body),
                                         resources.getString(R.string.people_management_release_profile),
                                         destructive = true,
@@ -310,7 +310,7 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                     onClick = {
                                         confirmation = PendingConfirmation(
-                                            resources.getString(R.string.people_management_delete_profile_title, person.display_name),
+                                            resources.getString(R.string.people_management_delete_profile_title, person.displayName),
                                             resources.getString(R.string.people_management_delete_profile_body),
                                             resources.getString(R.string.keep_delete_memo),
                                             destructive = true,
@@ -323,7 +323,7 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                                 ) {
                                     Icon(Icons.Default.Delete, contentDescription = null)
                                     Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.people_management_delete_profile_cd, person.display_name))
+                                    Text(stringResource(R.string.people_management_delete_profile_cd, person.displayName))
                                 }
                             }
                         }

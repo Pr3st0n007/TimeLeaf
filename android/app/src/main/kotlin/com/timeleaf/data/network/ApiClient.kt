@@ -1,5 +1,6 @@
 package com.timeleaf.data.network
 
+import com.google.gson.annotations.SerializedName
 import okhttp3.OkHttpClient
 import okhttp3.MultipartBody
 import okhttp3.logging.HttpLoggingInterceptor
@@ -21,104 +22,128 @@ data class ApiError(
 
 class ApiFailureException(val errorCode: String) : RuntimeException()
 
-data class PersonDto(val id: String, val user_id: String?, val display_name: String, val can_manage: Boolean, val can_release: Boolean = false)
-data class GroupDto(val id: String, val name: String, val role: String, val accepted_at: String?)
-data class GroupMemberDto(val id: String, val person_id: String, val display_name: String, val role: String, val calendar_role: String = "editor", val accepted_at: String?)
-data class PersonShareDto(val recipient_id: String, val visibility: String)
-data class PersonManagerDto(val manager_id: String, val display_name: String, val can_revoke: Boolean)
+data class PersonDto(
+    val id: String,
+    @field:SerializedName("user_id") val userId: String?,
+    @field:SerializedName("display_name") val displayName: String,
+    @field:SerializedName("can_manage") val canManage: Boolean,
+    @field:SerializedName("can_release") val canRelease: Boolean = false,
+)
+data class GroupDto(val id: String, val name: String, val role: String, @field:SerializedName("accepted_at") val acceptedAt: String?)
+data class GroupMemberDto(
+    val id: String,
+    @field:SerializedName("person_id") val personId: String,
+    @field:SerializedName("display_name") val displayName: String,
+    val role: String,
+    @field:SerializedName("calendar_role") val calendarRole: String = "editor",
+    @field:SerializedName("accepted_at") val acceptedAt: String?,
+)
+data class PersonShareDto(@field:SerializedName("recipient_id") val recipientId: String, val visibility: String)
+data class PersonManagerDto(
+    @field:SerializedName("manager_id") val managerId: String,
+    @field:SerializedName("display_name") val displayName: String,
+    @field:SerializedName("can_revoke") val canRevoke: Boolean,
+)
 data class EventAttendeeDto(
     val id: String,
-    val event_id: String,
-    val user_id: String,
-    val response_status: String? = null,
-    val display_name: String? = null,
-    val is_optional: Boolean = true,
+    @field:SerializedName("event_id") val eventId: String,
+    @field:SerializedName("user_id") val userId: String,
+    @field:SerializedName("response_status") val responseStatus: String? = null,
+    @field:SerializedName("display_name") val displayName: String? = null,
+    @field:SerializedName("is_optional") val isOptional: Boolean = true,
 )
-data class EventPermissionDto(val person_id: String, val visibility: String?, val can_edit: Boolean?)
+data class EventPermissionDto(
+    @field:SerializedName("person_id") val personId: String,
+    val visibility: String?,
+    @field:SerializedName("can_edit") val canEdit: Boolean?,
+)
 
 data class LoginRequest(val username: String, val password: String)
 data class RegisterRequest(
     val username: String,
     val email: String? = null,
     val password: String,
-    val display_name: String,
+    @field:SerializedName("display_name") val displayName: String,
 )
 data class AuthResponse(
     val user: UserDto,
-    val access_token: String,
-    val expires_in: Int,
-    val refresh_token: String? = null,
+    @field:SerializedName("access_token") val accessToken: String,
+    @field:SerializedName("expires_in") val expiresIn: Int,
+    @field:SerializedName("refresh_token") val refreshToken: String? = null,
 )
 data class TokenResponse(
-    val access_token: String,
-    val expires_in: Int,
-    val refresh_token: String? = null,
+    @field:SerializedName("access_token") val accessToken: String,
+    @field:SerializedName("expires_in") val expiresIn: Int,
+    @field:SerializedName("refresh_token") val refreshToken: String? = null,
 )
-data class RefreshRequest(val refresh_token: String)
-data class LogoutRequest(val refresh_token: String)
+data class RefreshRequest(@field:SerializedName("refresh_token") val refreshToken: String)
+data class LogoutRequest(@field:SerializedName("refresh_token") val refreshToken: String)
 
 data class UserDto(
     val id: String,
     val username: String,
     val email: String?,
-    val display_name: String,
-    val is_admin: Boolean = false,
-    val avatar_url: String?,
+    @field:SerializedName("display_name") val displayName: String,
+    @field:SerializedName("is_admin") val isAdmin: Boolean = false,
+    @field:SerializedName("avatar_url") val avatarUrl: String?,
     val timezone: String,
-    val use_browser_timezone: Boolean = false,
+    @field:SerializedName("use_browser_timezone") val useBrowserTimezone: Boolean = false,
     val language: String = "en",
-    val date_format: String = "auto",
-    val time_format: String = "auto",
-    val week_start: Int = 1,
-    val default_event_calendar_id: String? = null,
-    val default_task_calendar_id: String? = null,
-    val default_memo_calendar_id: String? = null,
-    val created_at: String,
-    val updated_at: String,
+    @field:SerializedName("date_format") val dateFormat: String = "auto",
+    @field:SerializedName("time_format") val timeFormat: String = "auto",
+    @field:SerializedName("week_start") val weekStart: Int = 1,
+    @field:SerializedName("default_event_calendar_id") val defaultEventCalendarId: String? = null,
+    @field:SerializedName("default_task_calendar_id") val defaultTaskCalendarId: String? = null,
+    @field:SerializedName("default_memo_calendar_id") val defaultMemoCalendarId: String? = null,
+    @field:SerializedName("created_at") val createdAt: String,
+    @field:SerializedName("updated_at") val updatedAt: String,
 )
 
 data class UpdateUserRequest(
-    val display_name: String? = null,
-    val avatar_url: String? = null,
+    @field:SerializedName("display_name") val displayName: String? = null,
+    @field:SerializedName("avatar_url") val avatarUrl: String? = null,
     val timezone: String? = null,
-    val use_browser_timezone: Boolean? = null,
+    @field:SerializedName("use_browser_timezone") val useBrowserTimezone: Boolean? = null,
     val language: String? = null,
-    val date_format: String? = null,
-    val time_format: String? = null,
-    val week_start: Int? = null,
-    val default_event_calendar_id: String? = null,
-    val default_task_calendar_id: String? = null,
-    val default_memo_calendar_id: String? = null,
+    @field:SerializedName("date_format") val dateFormat: String? = null,
+    @field:SerializedName("time_format") val timeFormat: String? = null,
+    @field:SerializedName("week_start") val weekStart: Int? = null,
+    @field:SerializedName("default_event_calendar_id") val defaultEventCalendarId: String? = null,
+    @field:SerializedName("default_task_calendar_id") val defaultTaskCalendarId: String? = null,
+    @field:SerializedName("default_memo_calendar_id") val defaultMemoCalendarId: String? = null,
 )
 
 // ---- First-run setup / bootstrap -------------------------------------------
 
-data class SetupStatusDto(val needs_setup: Boolean, val allow_self_registration: Boolean = false)
+data class SetupStatusDto(
+    @field:SerializedName("needs_setup") val needsSetup: Boolean,
+    @field:SerializedName("allow_self_registration") val allowSelfRegistration: Boolean = false,
+)
 
 data class BootstrapRequest(
     val username: String,
     val email: String? = null,
     val password: String,
-    val display_name: String,
+    @field:SerializedName("display_name") val displayName: String,
     val timezone: String? = null,
     val language: String? = null,
-    val calendar_color: String = "#2E6F40",
-    val allow_self_registration: Boolean = false,
+    @field:SerializedName("calendar_color") val calendarColor: String = "#2E6F40",
+    @field:SerializedName("allow_self_registration") val allowSelfRegistration: Boolean = false,
 )
 
 // ---- Admin -----------------------------------------------------------------
 
-data class AdminSettingsDto(val allow_self_registration: Boolean)
-data class AdminSettingsRequest(val allow_self_registration: Boolean)
+data class AdminSettingsDto(@field:SerializedName("allow_self_registration") val allowSelfRegistration: Boolean)
+data class AdminSettingsRequest(@field:SerializedName("allow_self_registration") val allowSelfRegistration: Boolean)
 
 data class AdminUserDto(
     val id: String,
     val username: String,
     val email: String?,
-    val display_name: String,
-    val is_admin: Boolean = false,
-    val created_at: String,
-    val updated_at: String,
+    @field:SerializedName("display_name") val displayName: String,
+    @field:SerializedName("is_admin") val isAdmin: Boolean = false,
+    @field:SerializedName("created_at") val createdAt: String,
+    @field:SerializedName("updated_at") val updatedAt: String,
 )
 
 data class AdminUserListDto(val items: List<AdminUserDto>)
@@ -127,10 +152,10 @@ data class AdminCreateUserRequest(
     val username: String,
     val email: String? = null,
     val password: String,
-    val display_name: String,
+    @field:SerializedName("display_name") val displayName: String,
     val timezone: String? = null,
     val language: String? = null,
-    val is_admin: Boolean = false,
+    @field:SerializedName("is_admin") val isAdmin: Boolean = false,
 )
 
 data class AdminResetPasswordRequest(val password: String)
@@ -140,9 +165,9 @@ data class AdminResetPasswordRequest(val password: String)
 data class UserSearchItemDto(
     val id: String,
     val username: String,
-    val display_name: String,
+    @field:SerializedName("display_name") val displayName: String,
     val email: String? = null,
-    val avatar_url: String? = null,
+    @field:SerializedName("avatar_url") val avatarUrl: String? = null,
 )
 
 data class UserSearchPageDto(val items: List<UserSearchItemDto>)
@@ -152,84 +177,84 @@ data class RestoreOccurrencesRequest(val from: String?, val to: String?)
 
 data class EventDto(
     val id: String,
-    val calendar_id: String,
-    val created_by: String,
+    @field:SerializedName("calendar_id") val calendarId: String,
+    @field:SerializedName("created_by") val createdBy: String,
     val title: String,
     val description: String?,
-    val start_at: String,
-    val end_at: String,
-    val all_day: Boolean,
+    @field:SerializedName("start_at") val startAt: String,
+    @field:SerializedName("end_at") val endAt: String,
+    @field:SerializedName("all_day") val allDay: Boolean,
     val location: String?,
     val url: String?,
-    val label_color: String?,
-    val recurrence_rule: String?,
-    val recurrence_until: String?,
-    val parent_event_id: String? = null,
-    val reminder_offsets: List<Int>?,
+    @field:SerializedName("label_color") val labelColor: String?,
+    @field:SerializedName("recurrence_rule") val recurrenceRule: String?,
+    @field:SerializedName("recurrence_until") val recurrenceUntil: String?,
+    @field:SerializedName("parent_event_id") val parentEventId: String? = null,
+    @field:SerializedName("reminder_offsets") val reminderOffsets: List<Int>?,
     val pinned: Boolean = false,
     val status: String,
     val version: Int,
-    val created_at: String,
-    val updated_at: String,
-    val deleted_at: String? = null,
-    val can_edit: Boolean = false,
-    val can_manage_permissions: Boolean = false,
+    @field:SerializedName("created_at") val createdAt: String,
+    @field:SerializedName("updated_at") val updatedAt: String,
+    @field:SerializedName("deleted_at") val deletedAt: String? = null,
+    @field:SerializedName("can_edit") val canEdit: Boolean = false,
+    @field:SerializedName("can_manage_permissions") val canManagePermissions: Boolean = false,
     val visibility: String? = null,
-    val response_status: String? = null,
-    val private_note: String? = null,
-    val attendee_group_id: String? = null,
+    @field:SerializedName("response_status") val responseStatus: String? = null,
+    @field:SerializedName("private_note") val privateNote: String? = null,
+    @field:SerializedName("attendee_group_id") val attendeeGroupId: String? = null,
 )
 
 data class EventAttachmentDto(
     val id: String,
-    val event_id: String,
-    val uploaded_by: String,
-    val original_name: String,
-    val mime_type: String,
-    val size_bytes: Long,
-    val checksum_sha256: String?,
-    val created_at: String,
+    @field:SerializedName("event_id") val eventId: String,
+    @field:SerializedName("uploaded_by") val uploadedBy: String,
+    @field:SerializedName("original_name") val originalName: String,
+    @field:SerializedName("mime_type") val mimeType: String,
+    @field:SerializedName("size_bytes") val sizeBytes: Long,
+    @field:SerializedName("checksum_sha256") val checksumSha256: String?,
+    @field:SerializedName("created_at") val createdAt: String,
 )
 
 data class TaskDto(
     val id: String,
-    val calendar_id: String,
-    val created_by: String,
-    val assigned_to: String?,
-    val assignee_ids: List<String>? = null,
+    @field:SerializedName("calendar_id") val calendarId: String,
+    @field:SerializedName("created_by") val createdBy: String,
+    @field:SerializedName("assigned_to") val assignedTo: String?,
+    @field:SerializedName("assignee_ids") val assigneeIds: List<String>? = null,
     val title: String,
     val description: String?,
     val priority: String,
-    val due_date: String?,
+    @field:SerializedName("due_date") val dueDate: String?,
     val status: String,
     val version: Int,
-    val created_at: String,
-    val updated_at: String,
-    val deleted_at: String? = null,
-    val recurrence_rule: String? = null,
-    val recurrence_until: String? = null,
-    val parent_task_id: String? = null,
-    val reminder_offsets: List<Int>? = null,
-    val next_task: TaskDto? = null,
-    val recurrence_series_id: String? = null,
-    val occurrence_due_date: String? = null,
-    val series_order_date: String? = null,
-    val recurrence_exceptions: List<String>? = null,
+    @field:SerializedName("created_at") val createdAt: String,
+    @field:SerializedName("updated_at") val updatedAt: String,
+    @field:SerializedName("deleted_at") val deletedAt: String? = null,
+    @field:SerializedName("recurrence_rule") val recurrenceRule: String? = null,
+    @field:SerializedName("recurrence_until") val recurrenceUntil: String? = null,
+    @field:SerializedName("parent_task_id") val parentTaskId: String? = null,
+    @field:SerializedName("reminder_offsets") val reminderOffsets: List<Int>? = null,
+    @field:SerializedName("next_task") val nextTask: TaskDto? = null,
+    @field:SerializedName("recurrence_series_id") val recurrenceSeriesId: String? = null,
+    @field:SerializedName("occurrence_due_date") val occurrenceDueDate: String? = null,
+    @field:SerializedName("series_order_date") val seriesOrderDate: String? = null,
+    @field:SerializedName("recurrence_exceptions") val recurrenceExceptions: List<String>? = null,
 
-    val assignee_group_id: String? = null,
+    @field:SerializedName("assignee_group_id") val assigneeGroupId: String? = null,
 )
 
 // ---- Phase 4: task subtasks ------------------------------------------------
 
 data class SubtaskDto(
     val id: String,
-    val task_id: String,
+    @field:SerializedName("task_id") val taskId: String,
     val title: String,
-    val is_done: Boolean,
+    @field:SerializedName("is_done") val isDone: Boolean,
     val position: Int,
-    val created_by: String,
-    val created_at: String,
-    val updated_at: String,
+    @field:SerializedName("created_by") val createdBy: String,
+    @field:SerializedName("created_at") val createdAt: String,
+    @field:SerializedName("updated_at") val updatedAt: String,
 )
 
 typealias SubtasksResponse = List<SubtaskDto>
@@ -238,63 +263,63 @@ typealias SubtasksResponse = List<SubtaskDto>
 
 data class TaskCommentDto(
     val id: String,
-    val task_id: String,
-    val created_by: String,
+    @field:SerializedName("task_id") val taskId: String,
+    @field:SerializedName("created_by") val createdBy: String,
     val body: String,
-    val created_at: String,
-    val updated_at: String,
-    val deleted_at: String? = null,
-    val author_display_name: String? = null,
-    val author_avatar_url: String? = null,
+    @field:SerializedName("created_at") val createdAt: String,
+    @field:SerializedName("updated_at") val updatedAt: String,
+    @field:SerializedName("deleted_at") val deletedAt: String? = null,
+    @field:SerializedName("author_display_name") val authorDisplayName: String? = null,
+    @field:SerializedName("author_avatar_url") val authorAvatarUrl: String? = null,
 )
 
 data class TaskCommentsResponse(val comments: List<TaskCommentDto>, val total: Int)
 
 data class CalendarDto(
     val id: String,
-    val owner_id: String?,
-    val personal_user_id: String? = null,
+    @field:SerializedName("owner_id") val ownerId: String?,
+    @field:SerializedName("personal_user_id") val personalUserId: String? = null,
     val name: String,
     val color: String,
     val description: String?,
-    val is_default: Boolean,
-    val default_event_duration_minutes: Int? = null,
-    val default_event_start_hour: Int? = null,
-    val default_event_assignment: String? = null,
-    val default_task_assignment: String? = null,
-    val created_at: String,
-    val updated_at: String,
-    val deleted_at: String? = null,
-    val group_id: String? = null,
-    val default_visibility: String? = null,
+    @field:SerializedName("is_default") val isDefault: Boolean,
+    @field:SerializedName("default_event_duration_minutes") val defaultEventDurationMinutes: Int? = null,
+    @field:SerializedName("default_event_start_hour") val defaultEventStartHour: Int? = null,
+    @field:SerializedName("default_event_assignment") val defaultEventAssignment: String? = null,
+    @field:SerializedName("default_task_assignment") val defaultTaskAssignment: String? = null,
+    @field:SerializedName("created_at") val createdAt: String,
+    @field:SerializedName("updated_at") val updatedAt: String,
+    @field:SerializedName("deleted_at") val deletedAt: String? = null,
+    @field:SerializedName("group_id") val groupId: String? = null,
+    @field:SerializedName("default_visibility") val defaultVisibility: String? = null,
     val role: String? = null,
 )
 
 data class CalendarMemberDto(
     val id: String,
-    val calendar_id: String,
-    val user_id: String,
+    @field:SerializedName("calendar_id") val calendarId: String,
+    @field:SerializedName("user_id") val userId: String,
     val role: String,
-    val invited_at: String,
-    val accepted_at: String?,
-    val display_name: String?,
+    @field:SerializedName("invited_at") val invitedAt: String,
+    @field:SerializedName("accepted_at") val acceptedAt: String?,
+    @field:SerializedName("display_name") val displayName: String?,
     val email: String?,
-    val avatar_url: String?,
+    @field:SerializedName("avatar_url") val avatarUrl: String?,
     val username: String? = null,
 )
 
 data class PendingInviteDto(
     val id: String,
-    val calendar_id: String,
-    val user_id: String,
+    @field:SerializedName("calendar_id") val calendarId: String,
+    @field:SerializedName("user_id") val userId: String,
     val role: String,
-    val invited_at: String,
-    val accepted_at: String?,
-    val display_name: String?,
+    @field:SerializedName("invited_at") val invitedAt: String,
+    @field:SerializedName("accepted_at") val acceptedAt: String?,
+    @field:SerializedName("display_name") val displayName: String?,
     val email: String?,
-    val avatar_url: String?,
-    val calendar_name: String,
-    val calendar_color: String,
+    @field:SerializedName("avatar_url") val avatarUrl: String?,
+    @field:SerializedName("calendar_name") val calendarName: String,
+    @field:SerializedName("calendar_color") val calendarColor: String,
 )
 
 data class MembersResponse(
@@ -306,25 +331,34 @@ data class PendingInvitesResponse(val items: List<PendingInviteDto>)
 
 data class NotificationDto(
     val id: String,
-    val user_id: String,
-    val reference_type: String?,
-    val reference_id: String?,
+    @field:SerializedName("user_id") val userId: String,
+    @field:SerializedName("reference_type") val referenceType: String?,
+    @field:SerializedName("reference_id") val referenceId: String?,
     val type: String,
     val channel: String?,
     val payload: Map<String, Any?>?,
-    val trigger_at: String?,
-    val sent_at: String?,
-    val read_at: String?,
-    val created_at: String,
-    val updated_at: String?,
+    @field:SerializedName("trigger_at") val triggerAt: String?,
+    @field:SerializedName("sent_at") val sentAt: String?,
+    @field:SerializedName("read_at") val readAt: String?,
+    @field:SerializedName("created_at") val createdAt: String,
+    @field:SerializedName("updated_at") val updatedAt: String?,
 )
 
 data class UnreadCountDto(val count: Int)
 
-data class CalendarReminderDefaultsDto(val days_before: Int?, val time_of_day: String, val repeat_minutes: Int?)
+data class CalendarReminderDefaultsDto(
+    @field:SerializedName("days_before") val daysBefore: Int?,
+    @field:SerializedName("time_of_day") val timeOfDay: String,
+    @field:SerializedName("repeat_minutes") val repeatMinutes: Int?,
+)
 data class ReminderSubscriptionDto(val enabled: Boolean, val timezone: String)
 data class CalendarReminderSettingsDto(val defaults: CalendarReminderDefaultsDto, val subscription: ReminderSubscriptionDto)
-data class EventReminderPreferenceDto(val mode: String, val days_before: Int, val time_of_day: String, val repeat_minutes: Int?)
+data class EventReminderPreferenceDto(
+    val mode: String,
+    @field:SerializedName("days_before") val daysBefore: Int,
+    @field:SerializedName("time_of_day") val timeOfDay: String,
+    @field:SerializedName("repeat_minutes") val repeatMinutes: Int?,
+)
 
 data class PushDeviceUpsertRequest(val endpoint: String, val instanceId: String)
 
@@ -340,17 +374,17 @@ data class PushDeviceDto(
 
 data class EventCommentDto(
     val id: String,
-    val event_id: String,
-    val author_id: String,
+    @field:SerializedName("event_id") val eventId: String,
+    @field:SerializedName("author_id") val authorId: String,
     val body: String,
-    val created_at: String,
-    val updated_at: String,
-    val deleted_at: String?,
+    @field:SerializedName("created_at") val createdAt: String,
+    @field:SerializedName("updated_at") val updatedAt: String,
+    @field:SerializedName("deleted_at") val deletedAt: String?,
 )
 
 data class EventCommentPageDto(
     val items: List<EventCommentDto>,
-    val next_cursor: String?,
+    @field:SerializedName("next_cursor") val nextCursor: String?,
 )
 
 data class CreateEventCommentRequest(val body: String)
@@ -366,33 +400,33 @@ data class EventReactionAggregateDto(
 )
 
 data class AddReactionRequest(val emoji: String)
-data class ReactionPersonDto(val id: String, val display_name: String)
-data class ReactionPeoplePageDto(val people: List<ReactionPersonDto>, val next_cursor: String?)
+data class ReactionPersonDto(val id: String, @field:SerializedName("display_name") val displayName: String)
+data class ReactionPeoplePageDto(val people: List<ReactionPersonDto>, @field:SerializedName("next_cursor") val nextCursor: String?)
 
 // ---- T-E2: calendar memos (Keep) -------------------------------------------
 
 data class MemoCommentDto(
     val id: String,
-    val memo_id: String,
-    val author_id: String,
-    val author_name: String,
+    @field:SerializedName("memo_id") val memoId: String,
+    @field:SerializedName("author_id") val authorId: String,
+    @field:SerializedName("author_name") val authorName: String,
     val body: String,
-    val created_at: String,
-    val updated_at: String,
-    val deleted_at: String?,
+    @field:SerializedName("created_at") val createdAt: String,
+    @field:SerializedName("updated_at") val updatedAt: String,
+    @field:SerializedName("deleted_at") val deletedAt: String?,
 )
 
-data class MemoCommentPageDto(val items: List<MemoCommentDto>, val next_cursor: String?)
+data class MemoCommentPageDto(val items: List<MemoCommentDto>, @field:SerializedName("next_cursor") val nextCursor: String?)
 
 data class MemoDto(
     val id: String,
-    val calendar_id: String,
-    val author_id: String,
-    val author_name: String,
+    @field:SerializedName("calendar_id") val calendarId: String,
+    @field:SerializedName("author_id") val authorId: String,
+    @field:SerializedName("author_name") val authorName: String,
     val body: String,
-    val created_at: String,
-    val updated_at: String,
-    val comments_count: Int = 0,
+    @field:SerializedName("created_at") val createdAt: String,
+    @field:SerializedName("updated_at") val updatedAt: String,
+    @field:SerializedName("comments_count") val commentsCount: Int = 0,
 )
 
 data class CreateMemoRequest(val body: String)
@@ -909,7 +943,7 @@ data class SyncChanges(
     val events: List<EventDto>,
     val tasks: List<TaskDto>,
     val notifications: List<Any>,
-    val event_snapshot: Boolean = false,
+    @field:SerializedName("event_snapshot") val eventSnapshot: Boolean = false,
 )
 
 fun createApiClient(baseUrl: String, tokenProvider: () -> String?): TimeLeafApi {

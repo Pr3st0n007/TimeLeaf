@@ -47,7 +47,7 @@ class ProfileViewModelTest {
     @Test
     fun `revoked profile selection prefers remaining management and removes absent profiles`() {
         val revoked = com.timeleaf.data.network.PersonDto("revoked", null, "Revoked", false)
-        val managed = revoked.copy(id = "managed", can_manage = true)
+        val managed = revoked.copy(id = "managed", canManage = true)
         assertEquals("managed", selectedManagementProfile(listOf(revoked, managed), "revoked"))
         assertEquals("revoked", selectedManagementProfile(listOf(revoked), "revoked"))
         assertEquals("managed", selectedManagementProfile(listOf(managed), "revoked"))
@@ -58,7 +58,7 @@ class ProfileViewModelTest {
     @Test
     fun `manager picker excludes the profile no-login people and all existing managers`() {
         val profile = com.timeleaf.data.network.PersonDto("profile", null, "Profile", true)
-        val creator = profile.copy(id = "creator", user_id = "creator-login")
+        val creator = profile.copy(id = "creator", userId = "creator-login")
         val delegate = creator.copy(id = "delegate")
         val candidate = creator.copy(id = "candidate")
         val managers = listOf(
@@ -78,19 +78,19 @@ class ProfileViewModelTest {
     @Test
     fun `pending admin invitations cannot replace the last accepted admin`() {
         val admin = com.timeleaf.data.network.GroupMemberDto(
-            "membership", "person", "Admin", "admin", calendar_role = "editor", accepted_at = "now",
+            "membership", "person", "Admin", "admin", calendarRole = "editor", acceptedAt = "now",
         )
-        val pending = admin.copy(id = "invitation", person_id = "invited", accepted_at = null)
+        val pending = admin.copy(id = "invitation", personId = "invited", acceptedAt = null)
         assertTrue(isLastAcceptedAdmin(admin, listOf(admin, pending)))
         org.junit.Assert.assertFalse(isLastAcceptedAdmin(pending, listOf(admin, pending)))
-        org.junit.Assert.assertFalse(isLastAcceptedAdmin(admin, listOf(admin, pending.copy(accepted_at = "now"))))
+        org.junit.Assert.assertFalse(isLastAcceptedAdmin(admin, listOf(admin, pending.copy(acceptedAt = "now"))))
         org.junit.Assert.assertFalse(isLastAcceptedAdmin(admin.copy(role = "member"), listOf(admin)))
     }
 
     @Test
     fun `management selects a joined group by default and reconciles deletion`() {
         val pending = com.timeleaf.data.network.GroupDto("invitation", "Pending", "member", null)
-        val joined = pending.copy(id = "joined", accepted_at = "now")
+        val joined = pending.copy(id = "joined", acceptedAt = "now")
         val other = joined.copy(id = "other")
         assertEquals("joined", selectedManagementGroup(listOf(pending, joined, other), ""))
         assertEquals("other", selectedManagementGroup(listOf(pending, joined, other), "other"))
@@ -107,7 +107,7 @@ class ProfileViewModelTest {
 
         assertEquals("eu_dot", repo.snapshot.dateFormat)
         assertEquals(1, api.calls.size)
-        assertEquals("eu_dot", api.calls.last().date_format)
+        assertEquals("eu_dot", api.calls.last().dateFormat)
     }
 
     @Test
@@ -118,7 +118,7 @@ class ProfileViewModelTest {
         advanceUntilIdle()
 
         assertEquals("h12", repo.snapshot.timeFormat)
-        assertEquals("h12", api.calls.last().time_format)
+        assertEquals("h12", api.calls.last().timeFormat)
     }
 
     @Test
@@ -129,7 +129,7 @@ class ProfileViewModelTest {
         advanceUntilIdle()
 
         assertEquals(6, repo.snapshot.weekStart)
-        assertEquals(6, api.calls.last().week_start)
+        assertEquals(6, api.calls.last().weekStart)
     }
 
     @Test
@@ -176,15 +176,15 @@ class ProfileViewModelTest {
             id = "u1",
             username = "xuser",
             email = "x@example.com",
-            display_name = "X",
-            avatar_url = null,
+            displayName = "X",
+            avatarUrl = null,
             timezone = "Europe/Berlin",
-            use_browser_timezone = true,
-            date_format = "iso",
-            time_format = "h24",
-            week_start = 6,
-            created_at = "2026-01-01T00:00:00Z",
-            updated_at = "2026-01-01T00:00:00Z",
+            useBrowserTimezone = true,
+            dateFormat = "iso",
+            timeFormat = "h24",
+            weekStart = 6,
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-01-01T00:00:00Z",
         )
 
         vm.refreshFromServer()
@@ -277,15 +277,15 @@ class ProfileViewModelTest {
                     id = "u1",
                     username = "xuser",
                     email = "x@example.com",
-                    display_name = "X",
-                    avatar_url = null,
+                    displayName = "X",
+                    avatarUrl = null,
                     timezone = "UTC",
-                    use_browser_timezone = false,
-                    date_format = changes.date_format ?: "auto",
-                    time_format = changes.time_format ?: "auto",
-                    week_start = changes.week_start ?: 1,
-                    created_at = "2026-01-01T00:00:00Z",
-                    updated_at = "2026-01-01T00:00:00Z",
+                    useBrowserTimezone = false,
+                    dateFormat = changes.dateFormat ?: "auto",
+                    timeFormat = changes.timeFormat ?: "auto",
+                    weekStart = changes.weekStart ?: 1,
+                    createdAt = "2026-01-01T00:00:00Z",
+                    updatedAt = "2026-01-01T00:00:00Z",
                 ),
                 error = null,
             )

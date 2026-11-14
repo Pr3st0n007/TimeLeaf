@@ -96,11 +96,11 @@ fun SetupScreen(navController: NavController) {
                             username = username.trim(),
                             email = email.trim().ifBlank { null },
                             password = password,
-                            display_name = displayName.trim(),
+                            displayName = displayName.trim(),
                             timezone = ZoneId.systemDefault().id,
                             language = AppLanguage.current(context).takeIf { it != AppLanguage.SYSTEM },
-                            calendar_color = calendarColor,
-                            allow_self_registration = allowSelfRegistration,
+                            calendarColor = calendarColor,
+                            allowSelfRegistration = allowSelfRegistration,
                         )
                     )
                 }
@@ -116,11 +116,11 @@ fun SetupScreen(navController: NavController) {
                 deps.syncRepository().resetLocalStateForEnvironmentSwitch()
                 SessionStore.saveSession(
                     context = context,
-                    accessToken = auth.access_token,
-                    displayName = auth.user.display_name,
+                    accessToken = auth.accessToken,
+                    displayName = auth.user.displayName,
                     email = auth.user.email.orEmpty(),
                     userId = auth.user.id,
-                    refreshToken = auth.refresh_token,
+                    refreshToken = auth.refreshToken,
                 )
                 SessionStore.setIsAdmin(context, true)
                 deps.syncRepository().schedulePeriodicSync()

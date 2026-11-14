@@ -94,7 +94,7 @@ class CreateEventUseCase @Inject constructor(
                 response.data.toEntity().copy(
                     participantIds = params.participantIds.distinct(),
                     optionalParticipantIds = params.optionalParticipantIds.distinct(),
-                    attendeeGroupId = response.data.attendee_group_id ?: params.attendeeGroupId,
+                    attendeeGroupId = response.data.attendeeGroupId ?: params.attendeeGroupId,
                 )
             )
             return response.data.id

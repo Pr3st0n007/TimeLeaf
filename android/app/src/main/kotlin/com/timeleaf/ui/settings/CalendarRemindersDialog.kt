@@ -56,14 +56,14 @@ class ReminderSettingsViewModel @Inject constructor(private val api: TimeLeafApi
                 if (eventId != null) {
                     val preference = requireData(api.getEventCalendarReminder(eventId))
                     mutableState.value = ReminderSettingsState(loading = false, loaded = true, mode = preference.mode,
-                        days = preference.days_before.toString(), time = preference.time_of_day, repeatMinutes = preference.repeat_minutes)
+                        days = preference.daysBefore.toString(), time = preference.timeOfDay, repeatMinutes = preference.repeatMinutes)
                 } else if (calendarId != null) {
                     val settings = requireData(api.getCalendarReminders(calendarId))
                     mutableState.value = ReminderSettingsState(loading = false, loaded = true,
-                        defaultEnabled = settings.defaults.days_before != null,
+                        defaultEnabled = settings.defaults.daysBefore != null,
                         personalEnabled = settings.subscription.enabled,
-                        days = (settings.defaults.days_before ?: 1).toString(), time = settings.defaults.time_of_day,
-                        repeatMinutes = settings.defaults.repeat_minutes)
+                        days = (settings.defaults.daysBefore ?: 1).toString(), time = settings.defaults.timeOfDay,
+                        repeatMinutes = settings.defaults.repeatMinutes)
                 }
             } catch (failure: Exception) {
                 mutableState.update { it.copy(loading = false, error = userFacingErrorResource(failure)) }
@@ -84,7 +84,7 @@ class ReminderSettingsViewModel @Inject constructor(private val api: TimeLeafApi
                 } else if (calendarId != null) {
                     if (isOwner) requireData(api.saveCalendarReminders(calendarId, body + ("days_before" to if (value.defaultEnabled) value.days.toInt() else null)))
                     val user = requireData(api.getMe())
-                    val timezone = if (user.use_browser_timezone) ZoneId.systemDefault().id else user.timezone
+                    val timezone = if (user.useBrowserTimezone) ZoneId.systemDefault().id else user.timezone
                     requireData(api.subscribeCalendarReminders(calendarId, ReminderSubscriptionDto(value.personalEnabled, timezone)))
                 }
                 onDone()

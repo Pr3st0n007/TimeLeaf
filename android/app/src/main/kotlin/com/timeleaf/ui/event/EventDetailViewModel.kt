@@ -111,7 +111,7 @@ class EventDetailViewModel @Inject constructor(
                     loadAttachments()
                     runCatching { api.getCalendarMembers(_event.value!!.calendarId).data?.members }
                         .getOrNull()?.let { members ->
-                            _attachmentOwners.value = members.filter { it.role == "owner" && it.accepted_at != null }.map { it.user_id }.toSet()
+                            _attachmentOwners.value = members.filter { it.role == "owner" && it.acceptedAt != null }.map { it.userId }.toSet()
                         }
                     commentsRepository.loadInitial(eventId)
                     reactionsRepository.loadInitial(eventId)
@@ -157,9 +157,9 @@ class EventDetailViewModel @Inject constructor(
         try {
             val people = api.getPeople().requiredData()
             val attendees = api.getEventAttendees(eventId).requiredData()
-            _manageablePeople.value = people.filter { it.can_manage }.map { it.id }.toSet()
+            _manageablePeople.value = people.filter { it.canManage }.map { it.id }.toSet()
             _attendees.value = attendees.map { attendee ->
-                attendee.copy(display_name = people.firstOrNull { it.id == attendee.user_id }?.display_name ?: attendee.display_name)
+                attendee.copy(displayName = people.firstOrNull { it.id == attendee.userId }?.displayName ?: attendee.displayName)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -326,7 +326,7 @@ class EventDetailViewModel @Inject constructor(
                 val page = if (snapshot.commentId == null) api.getEventReactionPeople(eventId, snapshot.emoji, snapshot.cursor).requiredData()
                     else api.getCommentReactionPeople(eventId, snapshot.commentId, snapshot.emoji, snapshot.cursor).requiredData()
                 if (_reactionPeople.value === loading) _reactionPeople.value = snapshot.copy(
-                    people = (snapshot.people + page.people).distinctBy { it.id }, cursor = page.next_cursor)
+                    people = (snapshot.people + page.people).distinctBy { it.id }, cursor = page.nextCursor)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -346,7 +346,7 @@ class EventDetailViewModel @Inject constructor(
 
     suspend fun removeAttachment(attachment: EventAttachmentDto) {
         check(_event.value?.visibility == "full")
-        check(attachment.uploaded_by == _currentUserId.value || _currentUserId.value in _attachmentOwners.value)
+        check(attachment.uploadedBy == _currentUserId.value || _currentUserId.value in _attachmentOwners.value)
         _deletingAttachment.value = attachment.id
         try {
             val response = api.deleteEventAttachment(eventId, attachment.id)

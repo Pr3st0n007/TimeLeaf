@@ -323,11 +323,11 @@ fun EventEditorDialog(
                 val attendeeResponse = context.uiDeps().api().getEventAttendees(existingEvent.id)
                 attendeeResponse.error?.let { throw ApiFailureException(it.code) }
                 val attendees = attendeeResponse.data.orEmpty()
-                participantNames = attendees.mapNotNull { attendee -> attendee.display_name?.let { attendee.user_id to it } }.toMap()
-                val selected = attendees.mapTo(mutableSetOf()) { it.user_id }
+                participantNames = attendees.mapNotNull { attendee -> attendee.displayName?.let { attendee.userId to it } }.toMap()
+                val selected = attendees.mapTo(mutableSetOf()) { it.userId }
                 if (!participantSelectionLoaded) participantIds = selected
                 originalParticipantIds = selected
-                val optional = attendees.filter { it.is_optional }.mapTo(mutableSetOf()) { it.user_id }
+                val optional = attendees.filter { it.isOptional }.mapTo(mutableSetOf()) { it.userId }
                 if (!participantSelectionLoaded) optionalParticipantIds = optional
                 originalOptionalParticipantIds = optional
                 participantSelectionLoaded = true
@@ -359,7 +359,7 @@ fun EventEditorDialog(
                     optionalParticipantIds = optionalParticipantIds.intersect(eligibleIds)
                 } else {
                     val selected = com.timeleaf.ui.shared.defaultCalendarParticipantIds(
-                        calendar.default_event_assignment, calendar.group_id != null, currentUserId, loadedInvitees,
+                        calendar.defaultEventAssignment, calendar.groupId != null, currentUserId, loadedInvitees,
                     ).toSet()
                     participantIds = selected
                     optionalParticipantIds = emptySet()
@@ -548,14 +548,14 @@ fun EventEditorDialog(
             if (selectedCalendarId == null || list.none { it.id == selectedCalendarId }) {
                 val defaultCalendar = if (existingEvent != null) {
                     list.firstOrNull { it.id == existingEvent.calendarId }
-                        ?: list.firstOrNull { it.id == defaults?.default_event_calendar_id }
-                        ?: list.firstOrNull { it.personal_user_id == defaults?.id }
-                        ?: list.firstOrNull { it.is_default }
+                        ?: list.firstOrNull { it.id == defaults?.defaultEventCalendarId }
+                        ?: list.firstOrNull { it.personalUserId == defaults?.id }
+                        ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 } else {
-                    list.firstOrNull { it.id == defaults?.default_event_calendar_id }
-                        ?: list.firstOrNull { it.personal_user_id == defaults?.id }
-                        ?: list.firstOrNull { it.is_default }
+                    list.firstOrNull { it.id == defaults?.defaultEventCalendarId }
+                        ?: list.firstOrNull { it.personalUserId == defaults?.id }
+                        ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 }
                 selectedCalendarId = defaultCalendar?.id
@@ -576,7 +576,7 @@ fun EventEditorDialog(
         if (visible && !isEdit && sharedDraft != null && calendars.isNotEmpty()) {
             val sharedCalendar = sharedDraft.calendarId?.let { id -> calendars.firstOrNull { it.id == id } }
             if (sharedDraft.calendarId != null && sharedCalendar == null) sharedDraft.calendarFallback = true
-            val selected = sharedCalendar ?: selectedCalendar ?: calendars.firstOrNull { it.is_default } ?: calendars.firstOrNull()
+            val selected = sharedCalendar ?: selectedCalendar ?: calendars.firstOrNull { it.isDefault } ?: calendars.firstOrNull()
             selectedCalendarId = selected?.id
             sharedDraft.calendarId = selected?.id
         }
@@ -744,7 +744,7 @@ fun EventEditorDialog(
             response.error?.let { throw ApiFailureException(it.code) }
             throw IllegalStateException(resources.getString(R.string.common_error_generic))
         }
-        refreshEventWindow(created.calendar_id, Instant.parse(created.start_at), Instant.parse(created.end_at))
+        refreshEventWindow(created.calendarId, Instant.parse(created.startAt), Instant.parse(created.endAt))
     }
 
     suspend fun runRestore(from: Instant?, to: Instant?) {
@@ -757,9 +757,9 @@ fun EventEditorDialog(
             response.error?.let { throw ApiFailureException(it.code) }
             throw IllegalStateException(resources.getString(R.string.common_error_generic))
         }
-        val windowStart = from ?: Instant.parse(restored.start_at)
-        val windowEnd = to ?: (from ?: Instant.parse(restored.start_at)).plusSeconds(365L * 86_400)
-        refreshEventWindow(restored.calendar_id, windowStart, windowEnd)
+        val windowStart = from ?: Instant.parse(restored.startAt)
+        val windowEnd = to ?: (from ?: Instant.parse(restored.startAt)).plusSeconds(365L * 86_400)
+        refreshEventWindow(restored.calendarId, windowStart, windowEnd)
     }
 
     EditorDialogHost(visible, embeddedInDialog, requestDismiss) {
@@ -915,7 +915,7 @@ fun EventEditorDialog(
                     participantIds = selected
                     optionalParticipantIds = emptySet()
                 }) {
-                    Text(stringResource(if (selectedCalendar?.group_id != null) R.string.event_editor_add_all_group_members else R.string.event_editor_add_all_calendar_members))
+                    Text(stringResource(if (selectedCalendar?.groupId != null) R.string.event_editor_add_all_group_members else R.string.event_editor_add_all_calendar_members))
                 }
                 TextButton(enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onClick = {
                     participantSelectionTouched = true
@@ -931,7 +931,7 @@ fun EventEditorDialog(
                 if (participantIds.isNotEmpty()) {
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         participantIds.forEach { personId ->
-                            val name = participantNames[personId] ?: invitees.firstOrNull { it.id == personId }?.display_name ?: stringResource(R.string.event_participant)
+                            val name = participantNames[personId] ?: invitees.firstOrNull { it.id == personId }?.displayName ?: stringResource(R.string.event_participant)
                             InputChip(
                                 selected = true,
                                 modifier = Modifier.heightIn(min = 48.dp),
@@ -956,17 +956,17 @@ fun EventEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (loadingInvitees) Text(stringResource(R.string.event_editor_loading_people), style = MaterialTheme.typography.bodySmall)
-                val matchingInvitees = invitees.filter { it.display_name.contains(participantSearch.trim(), ignoreCase = true) }
+                val matchingInvitees = invitees.filter { it.displayName.contains(participantSearch.trim(), ignoreCase = true) }
                 matchingInvitees.forEach { person ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        val includeLabel = stringResource(R.string.event_editor_include_person, person.display_name)
-                        val optionalLabel = stringResource(R.string.event_editor_person_optional, person.display_name)
+                        val includeLabel = stringResource(R.string.event_editor_include_person, person.displayName)
+                        val optionalLabel = stringResource(R.string.event_editor_person_optional, person.displayName)
                         Checkbox(modifier = Modifier.semantics { contentDescription = includeLabel }, checked = person.id in participantIds, enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onCheckedChange = { checked ->
                             participantSelectionTouched = true
                             participantIds = if (checked) participantIds + person.id else participantIds - person.id
                             optionalParticipantIds = if (checked) optionalParticipantIds else optionalParticipantIds - person.id
                         })
-                        Text(person.display_name, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(person.displayName, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (person.id in participantIds) {
                             Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.bodySmall)
                             Checkbox(

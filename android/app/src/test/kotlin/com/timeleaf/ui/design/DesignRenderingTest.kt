@@ -1152,8 +1152,8 @@ class DesignRenderingTest {
         every { any<Context>().uiDeps() } returns deps
         every { deps.api() } returns api
         val calendar = CalendarDto(
-            id = "family", owner_id = "alex", name = "Family calendar", color = "#227766",
-            description = null, is_default = true, created_at = "2026-10-21T00:00:00Z", updated_at = "2026-10-21T00:00:00Z",
+            id = "family", ownerId = "alex", name = "Family calendar", color = "#227766",
+            description = null, isDefault = true, createdAt = "2026-10-21T00:00:00Z", updatedAt = "2026-10-21T00:00:00Z",
         )
         coEvery { api.getCalendars() } returns ApiResponse(listOf(calendar), null)
         coEvery { api.getMe() } returns ApiResponse(null, null)
@@ -1162,8 +1162,8 @@ class DesignRenderingTest {
             PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
         ), null)
         coEvery { api.getEventAttendees("editor-event") } returns ApiResponse(listOf(
-            EventAttendeeDto("a", "editor-event", "alex", display_name = "Alex", is_optional = false),
-            EventAttendeeDto("m", "editor-event", "morgan", display_name = "Morgan with a very long display name", is_optional = true),
+            EventAttendeeDto("a", "editor-event", "alex", displayName = "Alex", isOptional = false),
+            EventAttendeeDto("m", "editor-event", "morgan", displayName = "Morgan with a very long display name", isOptional = true),
         ), null)
         return deps
     }
@@ -1814,7 +1814,7 @@ class DesignRenderingTest {
         compose.onNodeWithTag("event_detail_description").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(descriptionLayouts) }
         assertTrue("Entire description remains laid out, not ellipsized", descriptionLayouts.isNotEmpty() && descriptionLayouts.all { detailTextFits(it) })
         detailNode(hasTestTag("event_detail_link")).performClick()
-        detailNode(hasText(detailFile().original_name)).assertHasClickAction().performClick()
+        detailNode(hasText(detailFile().originalName)).assertHasClickAction().performClick()
         compose.runOnIdle {
             assertEquals(event.location, openedLocation)
             assertEquals(event.url, openedLink)
@@ -2035,7 +2035,7 @@ class DesignRenderingTest {
             }
             compose.waitUntil { viewModel.reactionPeople.value?.people?.size == 1 }
             compose.runOnIdle {
-                assertEquals("Alex", viewModel.reactionPeople.value?.people?.single()?.display_name)
+                assertEquals("Alex", viewModel.reactionPeople.value?.people?.single()?.displayName)
                 viewModel.dismissReactionPeople()
                 assertEquals(null, viewModel.reactionPeople.value)
             }
@@ -2049,11 +2049,11 @@ class DesignRenderingTest {
         val comments = mockk<CommentsRepository>(relaxed = true)
         val reactions = mockk<ReactionsRepository>(relaxed = true)
         val dto = EventDto(
-            id = "event", calendar_id = "family", created_by = "alex", title = "Cached weekend",
-            description = null, start_at = "2026-10-20T12:00:00Z", end_at = "2026-10-20T13:00:00Z",
-            all_day = false, location = null, url = null, label_color = null, recurrence_rule = null,
-            recurrence_until = null, reminder_offsets = emptyList(), status = "confirmed", version = 1,
-            created_at = "2026-10-18T09:00:00Z", updated_at = "2026-10-18T09:00:00Z", visibility = "full",
+            id = "event", calendarId = "family", createdBy = "alex", title = "Cached weekend",
+            description = null, startAt = "2026-10-20T12:00:00Z", endAt = "2026-10-20T13:00:00Z",
+            allDay = false, location = null, url = null, labelColor = null, recurrenceRule = null,
+            recurrenceUntil = null, reminderOffsets = emptyList(), status = "confirmed", version = 1,
+            createdAt = "2026-10-18T09:00:00Z", updatedAt = "2026-10-18T09:00:00Z", visibility = "full",
         )
         val cached = dto.toEntity()
         every { dao.observeEvent("event") } returns MutableStateFlow(cached)
@@ -2138,7 +2138,7 @@ class DesignRenderingTest {
             compose.onNodeWithText(detailEvent().url!!).assertDoesNotExist()
             compose.onNodeWithText("Private calendar").assertDoesNotExist()
             compose.onNodeWithText("Private reactions").assertDoesNotExist()
-            compose.onNodeWithText(detailFile().original_name).assertDoesNotExist()
+            compose.onNodeWithText(detailFile().originalName).assertDoesNotExist()
             compose.onNodeWithTag("event_detail_participation").assertDoesNotExist()
             compose.onNodeWithTag("event_detail_reminders").assertDoesNotExist()
             compose.onNodeWithText(compose.activity.getString(R.string.event_detail_section_comments)).assertDoesNotExist()
@@ -2176,7 +2176,7 @@ class DesignRenderingTest {
                 attachments = listOf(detailFile()), attachmentsLoading = false, busyAttachmentId = "file",
                 onOpenAttachment = { opens++ })
         }
-        detailNode(hasText(detailFile().original_name)).assertIsDisplayed().assertIsNotEnabled()
+        detailNode(hasText(detailFile().originalName)).assertIsDisplayed().assertIsNotEnabled()
         compose.runOnIdle { assertEquals(0, opens) }
     }
 

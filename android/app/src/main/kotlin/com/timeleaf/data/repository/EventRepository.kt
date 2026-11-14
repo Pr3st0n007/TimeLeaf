@@ -135,7 +135,7 @@ class EventRepository @Inject constructor(
         val recurringById = LinkedHashMap<String, EventDto>()
 
         for (dto in dtos) {
-            if (dto.recurrence_rule.isNullOrBlank()) {
+            if (dto.recurrenceRule.isNullOrBlank()) {
                 nonRecurring += dto
                 continue
             }
@@ -146,8 +146,8 @@ class EventRepository @Inject constructor(
                 continue
             }
 
-            val currentStart = parseInstant(current.start_at, now)
-            val nextStart = parseInstant(dto.start_at, now)
+            val currentStart = parseInstant(current.startAt, now)
+            val nextStart = parseInstant(dto.startAt, now)
             if (nextStart.isBefore(currentStart)) {
                 recurringById[dto.id] = dto
             }
@@ -195,7 +195,7 @@ class EventRepository @Inject constructor(
                 dto.toEntity(syncedAt = Instant.now(), isDirty = false).copy(
                     participantIds = existing.participantIds,
                     optionalParticipantIds = existing.participantIds,
-                    attendeeGroupId = dto.attendee_group_id ?: existing.attendeeGroupId,
+                    attendeeGroupId = dto.attendeeGroupId ?: existing.attendeeGroupId,
                 )
             )
             return
@@ -296,7 +296,7 @@ class EventRepository @Inject constructor(
                 eventDao.delete(tempId)
                 val synced = entity.copy(
                     id = dto.id,
-                    createdBy = dto.created_by,
+                    createdBy = dto.createdBy,
                     version = dto.version,
                     isDirty = false,
                     syncedAt = now,

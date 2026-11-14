@@ -94,7 +94,7 @@ fun KeepScreen(
             val profile = runCatching {
                 withContext(Dispatchers.IO) { context.uiDeps().api().getMe().data }
             }.getOrNull()
-            val preferredId = profile?.default_memo_calendar_id
+            val preferredId = profile?.defaultMemoCalendarId
                 ?: calendars.firstOrNull { it.isDefault && it.ownerId == currentUserId }?.id
                 ?: calendars.firstOrNull { it.isDefault }?.id
                 ?: calendars.first().id

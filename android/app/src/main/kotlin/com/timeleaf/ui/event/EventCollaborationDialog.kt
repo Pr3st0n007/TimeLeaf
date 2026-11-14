@@ -53,9 +53,9 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
         if ((loadedEvent.visibility ?: "full") != "full") { loaded = false; return }
         people = api.getPeople().requiredData()
         attendees = api.getEventAttendees(eventId).requiredData()
-        invitees = if (loadedEvent.can_edit) api.getEventInvitees(loadedEvent.calendar_id).requiredData() else emptyList()
-        if (!noteInitialized) { note = event?.private_note.orEmpty(); noteInitialized = true }
-        permissions = if (event?.can_manage_permissions == true) api.getEventPermissions(eventId).requiredData() else emptyList()
+        invitees = if (loadedEvent.canEdit) api.getEventInvitees(loadedEvent.calendarId).requiredData() else emptyList()
+        if (!noteInitialized) { note = event?.privateNote.orEmpty(); noteInitialized = true }
+        permissions = if (event?.canManagePermissions == true) api.getEventPermissions(eventId).requiredData() else emptyList()
         loaded = true
     }
     fun run(operation: suspend () -> Unit) {
@@ -72,8 +72,8 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
         }
     }
     LaunchedEffect(eventId) { run {} }
-    val canSetPolicy = event?.can_manage_permissions == true
-    val permission = permissions.firstOrNull { it.person_id == recipientId }
+    val canSetPolicy = event?.canManagePermissions == true
+    val permission = permissions.firstOrNull { it.personId == recipientId }
     val visibilityOptions = listOf(
         "none" to stringResource(R.string.event_visibility_none),
         "busy" to stringResource(R.string.event_visibility_busy),
@@ -104,32 +104,32 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                     Text(stringResource(R.string.event_attendees), style = MaterialTheme.typography.titleMedium)
                     if (attendees.isEmpty()) Text(stringResource(R.string.event_attendees_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     attendees.forEach { attendee ->
-                        val person = people.firstOrNull { it.id == attendee.user_id }
+                        val person = people.firstOrNull { it.id == attendee.userId }
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                Text(person?.display_name ?: attendee.display_name ?: stringResource(R.string.event_participant), modifier = Modifier.weight(1f))
-                                if (event?.can_edit == true) {
+                                Text(person?.displayName ?: attendee.displayName ?: stringResource(R.string.event_participant), modifier = Modifier.weight(1f))
+                                if (event?.canEdit == true) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.bodySmall)
-                                        Checkbox(checked = attendee.is_optional, enabled = !busy, onCheckedChange = { isOptional ->
-                                            run { api.respondEvent(eventId, attendee.user_id, mapOf("is_optional" to isOptional)).requiredData() }
+                                        Checkbox(checked = attendee.isOptional, enabled = !busy, onCheckedChange = { isOptional ->
+                                            run { api.respondEvent(eventId, attendee.userId, mapOf("is_optional" to isOptional)).requiredData() }
                                         })
                                     }
-                                } else if (attendee.is_optional) {
+                                } else if (attendee.isOptional) {
                                     Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.bodySmall)
                                 }
                             }
-                            if (person?.can_manage == true) SettingChoice(stringResource(R.string.event_response), attendee.response_status ?: "pending",
+                            if (person?.canManage == true) SettingChoice(stringResource(R.string.event_response), attendee.responseStatus ?: "pending",
                                 responseOptions, !busy) { response ->
                                 if (response != "pending") run { api.respondEvent(eventId, person.id, mapOf("response_status" to response)).requiredData() }
-                            } else Text(responseOptions.firstOrNull { it.first == attendee.response_status }?.second
+                            } else Text(responseOptions.firstOrNull { it.first == attendee.responseStatus }?.second
                                 ?: stringResource(R.string.event_rsvp_pending), style = MaterialTheme.typography.bodyMedium)
-                            if (!attendee.is_optional) Text(stringResource(R.string.event_required), style = MaterialTheme.typography.bodySmall,
+                            if (!attendee.isOptional) Text(stringResource(R.string.event_required), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             HorizontalDivider(Modifier.padding(top = 12.dp))
                         }
                     }
-                    if (event?.can_edit == true) {
+                    if (event?.canEdit == true) {
                         OutlinedTextField(
                             value = inviteeSearch,
                             onValueChange = { inviteeSearch = it },
@@ -140,7 +140,7 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                         if (selectedInvitees.isNotEmpty()) {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 selectedInvitees.forEach { id ->
-                                    val name = invitees.firstOrNull { it.id == id }?.display_name ?: stringResource(R.string.event_participant)
+                                    val name = invitees.firstOrNull { it.id == id }?.displayName ?: stringResource(R.string.event_participant)
                                     InputChip(
                                         selected = true,
                                         onClick = { selectedInvitees = selectedInvitees - id },
@@ -151,7 +151,7 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                             }
                         }
                         val candidates = invitees.filter { person ->
-                            attendees.none { it.user_id == person.id } && person.display_name.contains(inviteeSearch.trim(), ignoreCase = true)
+                            attendees.none { it.userId == person.id } && person.displayName.contains(inviteeSearch.trim(), ignoreCase = true)
                         }
                         Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
                             candidates.forEach { person ->
@@ -160,7 +160,7 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                                         selectedInvitees = if (checked) selectedInvitees + person.id else selectedInvitees - person.id
                                         optionalInvitees = if (checked) optionalInvitees else optionalInvitees - person.id
                                     })
-                                    Text(person.display_name, modifier = Modifier.weight(1f))
+                                    Text(person.displayName, modifier = Modifier.weight(1f))
                                     if (person.id in selectedInvitees) {
                                         Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.bodySmall)
                                         Checkbox(checked = person.id in optionalInvitees, enabled = !busy, onCheckedChange = { isOptional ->
@@ -187,10 +187,10 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                         if (permissions.isEmpty()) Text(stringResource(R.string.event_permissions_default), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         permissions.forEach { policy ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(people.firstOrNull { it.id == policy.person_id }?.display_name ?: stringResource(R.string.event_participant),
+                                Text(people.firstOrNull { it.id == policy.personId }?.displayName ?: stringResource(R.string.event_participant),
                                     style = MaterialTheme.typography.titleSmall)
                                 Text(visibilityOptions.firstOrNull { it.first == policy.visibility }?.second ?: stringResource(R.string.event_permissions_default))
-                                Text(stringResource(when (policy.can_edit) {
+                                Text(stringResource(when (policy.canEdit) {
                                     true -> R.string.event_can_edit
                                     false -> R.string.event_read_only
                                     null -> R.string.event_permissions_default
@@ -198,14 +198,14 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        SettingChoice(stringResource(R.string.event_permissions_for), recipientId, people.filter { it.id != event?.created_by }.map { it.id to it.display_name }, !busy) { recipientId = it }
+                        SettingChoice(stringResource(R.string.event_permissions_for), recipientId, people.filter { it.id != event?.createdBy }.map { it.id to it.displayName }, !busy) { recipientId = it }
                         if (recipientId.isNotBlank()) {
                             SettingChoice(stringResource(R.string.event_visibility), permission?.visibility ?: "inherit", listOf("inherit" to stringResource(R.string.event_permissions_default)) + visibilityOptions, !busy) { visibility -> run {
-                                api.setEventPermission(eventId, mapOf("person_id" to recipientId, "visibility" to visibility.takeUnless { it == "inherit" }, "can_edit" to permission?.can_edit)).requiredData()
+                                api.setEventPermission(eventId, mapOf("person_id" to recipientId, "visibility" to visibility.takeUnless { it == "inherit" }, "can_edit" to permission?.canEdit)).requiredData()
                             } }
                             SettingChoice(
-                                label = stringResource(R.string.event_edit_policy_for, people.firstOrNull { it.id == recipientId }?.display_name.orEmpty()),
-                                value = when (permission?.can_edit) {
+                                label = stringResource(R.string.event_edit_policy_for, people.firstOrNull { it.id == recipientId }?.displayName.orEmpty()),
+                                value = when (permission?.canEdit) {
                                     true -> "edit"
                                     false -> "read-only"
                                     null -> "inherit"

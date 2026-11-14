@@ -354,7 +354,7 @@ class SseSyncClient internal constructor(
         val commentNode = payload.getAsJsonObject("comment") ?: return
         val dto = runCatching { gson.fromJson(commentNode, EventCommentDto::class.java) }.getOrNull()
             ?: return
-        val eventId = payload.get("event_id")?.asString ?: dto.event_id
+        val eventId = payload.get("event_id")?.asString ?: dto.eventId
         sink.applyRemoteCommentUpsert(eventId, dto)
     }
 

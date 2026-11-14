@@ -112,7 +112,7 @@ internal object MonthWidgetStore {
         val api = context.widgetDeps().api()
         val people = api.getPeople().requireData()
         val requested = MonthWidgetPrefs.getPeople(context, widgetId)
-            ?: people.filter { it.user_id == SessionStore.userId(context) }.map { it.id }.toSet()
+            ?: people.filter { it.userId == SessionStore.userId(context) }.map { it.id }.toSet()
         val selected = people.filter { it.id in requested }
         val gridStart = month.minusDays((month.dayOfWeek.value - 1).toLong())
         // /events/people is an attendance query: candidateEventsForPeople counts non-declined
@@ -128,7 +128,7 @@ internal object MonthWidgetStore {
         ).requireData()
         val requestedCalendars = MonthWidgetPrefs.getCalendars(context, widgetId)
         val allCalendars = if (requestedCalendars.isNotEmpty() || events.any { it.visibility == "full" })
-            api.getCalendars().requireData().filter { it.deleted_at == null } else emptyList()
+            api.getCalendars().requireData().filter { it.deletedAt == null } else emptyList()
         val calendars = allCalendars.associate { it.id to it.color }
         val attendees = mutableMapOf<String, List<EventAttendeeDto>>()
         for (event in events.filter { it.visibility == "full" || it.visibility == "title" }
@@ -152,7 +152,7 @@ internal object MonthWidgetStore {
             projectMonthWidgetTasks(api.getTasks().requireData(), selected.map { it.id }.toSet(),
                 chosenCalendars.map { it.id }.toSet(), gridStart, zone)
         val snapshot = MonthWidgetSnapshot(ownerAtStart, month.toString(), zone.id, selected.map { it.id },
-            selected.map { MonthWidgetPerson(it.id, it.display_name, it.user_id) }, entries + taskEntries, System.currentTimeMillis(),
+            selected.map { MonthWidgetPerson(it.id, it.displayName, it.userId) }, entries + taskEntries, System.currentTimeMillis(),
             chosenCalendars.map { it.id }, chosenCalendars.map { it.name })
         currentCoroutineContext().ensureActive()
         synchronized(this) {
@@ -180,7 +180,7 @@ internal fun projectMonthWidgetTasks(
 ): List<MonthWidgetEntry> {
     // Reuse the app's pure mappings, never read Room's membership/task cache.
     // API-completed masters are not queued offline completions: do not revive their previews.
-    val activeTasks = tasks.filter { it.deleted_at == null && it.status !in setOf("done", "cancelled") }
+    val activeTasks = tasks.filter { it.deletedAt == null && it.status !in setOf("done", "cancelled") }
         .map { it.toEntity().toDomain() }
     return expandTaskOccurrences(activeTasks, gridStart, gridStart.plusDays(41))
         // Expand before date filtering: the master cursor may precede the visible grid.
@@ -199,27 +199,27 @@ internal fun projectMonthWidgetEntries(
     attendees: Map<String, List<EventAttendeeDto>>,
     calendarColors: Map<String, String>,
 ): List<MonthWidgetEntry> = events.asSequence()
-    .filter { it.visibility in setOf("busy", "title", "full") && it.deleted_at == null && it.status != "cancelled" }
+    .filter { it.visibility in setOf("busy", "title", "full") && it.deletedAt == null && it.status != "cancelled" }
     // A people-side busy placeholder must not suppress authorized calendar details.
     // Only compare already-authorized API projections, never infer access from the calendar.
-    .groupBy { it.id to Instant.parse(it.start_at) }
+    .groupBy { it.id to Instant.parse(it.startAt) }
     .values.map { projections ->
         projections.maxBy { when (it.visibility) { "full" -> 2; "title" -> 1; else -> 0 } }
     }
     .map { event ->
         val busy = event.visibility == "busy"
         val visibleAttendees = if (busy) emptyList() else attendees[event.id].orEmpty()
-            .filter { attendee -> attendee.response_status != "declined" && selected.any { it.id == attendee.user_id } }
+            .filter { attendee -> attendee.responseStatus != "declined" && selected.any { it.id == attendee.userId } }
         val names = if (selected.size > 1) visibleAttendees.mapNotNull { attendee ->
-            selected.firstOrNull { it.id == attendee.user_id }?.let { person ->
-                person.display_name + if (attendee.response_status == "pending") " (Offen)" else ""
+            selected.firstOrNull { it.id == attendee.userId }?.let { person ->
+                person.displayName + if (attendee.responseStatus == "pending") " (Offen)" else ""
             }
         }.joinToString(" · ") else ""
         MonthWidgetEntry(event.id, if (busy) "Belegt" else event.title,
-            Instant.parse(event.start_at).toString(), Instant.parse(event.end_at).toString(), event.all_day,
+            Instant.parse(event.startAt).toString(), Instant.parse(event.endAt).toString(), event.allDay,
             if (busy || event.visibility != "full") null
-            else event.label_color ?: calendarColors[event.calendar_id], busy, names,
-            !busy && visibleAttendees.isNotEmpty() && visibleAttendees.all { it.response_status == "pending" },
+            else event.labelColor ?: calendarColors[event.calendarId], busy, names,
+            !busy && visibleAttendees.isNotEmpty() && visibleAttendees.all { it.responseStatus == "pending" },
             pinned = !busy && event.pinned)
     }.toList()
 

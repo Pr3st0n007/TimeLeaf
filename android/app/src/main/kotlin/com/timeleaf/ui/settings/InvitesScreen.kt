@@ -90,7 +90,7 @@ fun InvitesScreen(onDone: () -> Unit) {
                         invite = invite,
                         onAccept = {
                             scope.launch {
-                                val r = repository.respond(invite.calendar_id, invite.id, accept = true)
+                                val r = repository.respond(invite.calendarId, invite.id, accept = true)
                                 if (r is InviteRespondResult.Failure) error = resources.getString(apiErrorMessageResource(r.code))
                                 reload()
                                 if (invites.isEmpty()) onDone()
@@ -98,7 +98,7 @@ fun InvitesScreen(onDone: () -> Unit) {
                         },
                         onDecline = {
                             scope.launch {
-                                val r = repository.respond(invite.calendar_id, invite.id, accept = false)
+                                val r = repository.respond(invite.calendarId, invite.id, accept = false)
                                 if (r is InviteRespondResult.Failure) error = resources.getString(apiErrorMessageResource(r.code))
                                 reload()
                                 if (invites.isEmpty()) onDone()
@@ -125,7 +125,7 @@ private fun InviteCard(
     onAccept: () -> Unit,
     onDecline: () -> Unit,
 ) {
-    val color = parseCalendarColorOrNull(invite.calendar_color) ?: MaterialTheme.colorScheme.primary
+    val color = parseCalendarColorOrNull(invite.calendarColor) ?: MaterialTheme.colorScheme.primary
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
@@ -140,7 +140,7 @@ private fun InviteCard(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    invite.calendar_name,
+                    invite.calendarName,
                     modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
