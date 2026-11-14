@@ -62,6 +62,31 @@ contracts would not provide the required evidence. The per-record session
 review was refreshed; #104 stays open rather than claiming all 1,191
 records are cleared.
 
+### Issue #106: dictionary registration is still unverified
+
+Of the **238** spelling records, **66** now point into `TimeLeaf.dic` itself;
+the other **172** are the same technical/fixture/wrapper vocabulary accounted
+for in the previous pass. Every token remains covered by the existing
+68-word custom dictionary after case normalization. There is no newly
+misspelled user-facing text to correct. Grammar/style checks are still
+enabled and have no result files.
+
+The export therefore does **not** establish that the inspection process
+loaded the custom dictionary; adding the file to the project alone is not
+registration. It also cannot distinguish an unregistered path from stale
+IDE state. The dictionary is deliberately unchanged instead of moving it
+again or suppressing all spelling checks.
+
+Before the next run, open **Settings > Editor > Natural Languages >
+Spelling > Custom dictionaries**, add/select the existing `TimeLeaf.dic`,
+and apply the settings in the same Android Studio project/process used for
+Inspect Code. Check that `byday` is accepted in the existing recurrence
+source, then rerun the complete inspection/export. If it is still flagged,
+capture the dictionary settings and Studio product/build plus its dictionary
+loading error from the IDE log; the XML report alone lacks that diagnostic.
+No personal IDE workspace or logs are available here. #106 remains open
+on this concrete external verification prerequisite.
+
 ## Second refreshed IDE export (after `7394ddb`)
 
 The user supplied another Android Studio export on 2026-11-14 after the
