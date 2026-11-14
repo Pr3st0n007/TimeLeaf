@@ -2,6 +2,42 @@
 
 This is the baseline requested by [issue #89](https://github.com/Pr3st0n007/TimeLeaf/issues/89). It records what could be verified in this environment; it does not mark historical IDE findings stale or intentional.
 
+## Second refreshed IDE export (after `7394ddb`)
+
+The user supplied another Android Studio export on 2026-11-14 after the
+first cleanup pass. Its seven result files contain **1,381 records**:
+main 335, tests 1,033, other 13; 1,379 exact
+path/line/description/severity signatures. The eighth XML file is profile
+metadata, not a result file.
+
+| Report | Records |
+|---|---:|
+| Aggregate `.xml` | 723 |
+| `unused` | 442 |
+| `UnusedSymbol` | 36 |
+| `AndroidLintAndroidGradlePluginVersion` | 2 |
+| `RemoveRedundantQualifierName` | 1 |
+| `SpellCheckingInspection` | 172 |
+| `UnstableApiUsage` | 5 |
+
+The metadata still names `Project Default` and plugin build
+`262.10968.63.2622.16840690`. Spelling, Grazie grammar/style, redundant
+qualifiers, unstable API use, and unused-symbol inspections are enabled.
+Absent result files therefore support the disappearance of the first pass's
+grammar/style and other Kotlin findings; they do not imply disabled checks.
+Exact inspected revision, product version, and generated-source inclusion
+remain unrecorded.
+
+### Issue #105: single remaining qualifier
+
+The only current finding in the ticket's Kotlin categories is
+`mockk<android.content.Context>()` in `eventLinksLaunchBrowserWithoutValidation`.
+It now uses the existing `Context` import. No behavior or assertion changed.
+This second export verifies the previous cleanup, with that one concrete
+follow-on correction. Main/test Kotlin compilation and the focused
+`DesignRenderingTest.eventLinksLaunchBrowserWithoutValidation` test pass.
+No third IDE run is claimed.
+
 ## Refreshed IDE export supplied on 2026-11-14
 
 The user supplied a new Android Studio run after revision `298f4ca`.
