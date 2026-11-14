@@ -81,9 +81,9 @@ class NotificationRepository @Inject constructor(
 
     /** Re-sends any locally-marked-read notifications that failed to reach the server. */
     suspend fun flushPendingReads() {
-        for (dirty in dao.getDirty()) {
-            runCatching { api.markNotificationRead(dirty.id) }
-                .onSuccess { dao.clearDirty(dirty.id) }
+        for ((id) in dao.getDirty()) {
+            runCatching { api.markNotificationRead(id) }
+                .onSuccess { dao.clearDirty(id) }
         }
     }
 

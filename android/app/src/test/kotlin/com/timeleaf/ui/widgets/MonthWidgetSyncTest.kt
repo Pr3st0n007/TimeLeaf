@@ -232,7 +232,7 @@ class MonthWidgetSyncTest {
                 MonthWidgetEntry("old-creator-only", "Must disappear", event("old").startAt,
                     event("old").endAt, false, null, false, "", false)), 1L)
         val preferences = context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
-        for (version in listOf<Int?>(null, MONTH_WIDGET_PROJECTION_VERSION - 1, MONTH_WIDGET_PROJECTION_VERSION + 1)) {
+        for (version in listOf(null, MONTH_WIDGET_PROJECTION_VERSION - 1, MONTH_WIDGET_PROJECTION_VERSION + 1)) {
             val json = gson.toJsonTree(old).asJsonObject
             if (version == null) json.remove("projectionVersion") else json.addProperty("projectionVersion", version)
             preferences.edit(commit = true) { putString("snapshot_$widgetId", json.toString()) }

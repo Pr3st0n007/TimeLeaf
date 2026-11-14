@@ -3,7 +3,6 @@ package com.timeleaf.ui.calendar
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.NumberPicker
 import androidx.compose.material3.AlertDialog
@@ -100,7 +99,7 @@ internal class MonthYearWheels(
         displayedValues = Month.entries.map { it.getDisplayName(TextStyle.FULL, locale) }.toTypedArray()
         value = initialDate.monthValue
         wrapSelectorWheel = true
-        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        descendantFocusability = FOCUS_BLOCK_DESCENDANTS
         contentDescription = monthContentDescription
     }
     val yearPicker = NumberPicker(context).apply {

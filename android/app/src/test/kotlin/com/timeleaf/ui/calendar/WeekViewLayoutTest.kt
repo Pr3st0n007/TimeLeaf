@@ -55,7 +55,7 @@ class WeekViewLayoutTest {
 
     @Test
     fun `priority-sorted non-overlapping spans reuse the same lane`() {
-        val monday = day.with(java.time.DayOfWeek.MONDAY)
+        val monday = day.with(DayOfWeek.MONDAY)
         fun spanEvent(id: String, startDay: Int, endDay: Int, pinned: Boolean = false) = event(
             id,
             LocalTime.of(9, 0),

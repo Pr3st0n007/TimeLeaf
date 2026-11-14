@@ -46,7 +46,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Event
@@ -140,29 +139,29 @@ internal fun layoutDayEvents(
         clusterEnd = -1
     }
 
-    for (iv in intervals) {
-        if (clusterIndices.isNotEmpty() && iv.start >= clusterEnd) {
+    for ((event, start, end) in intervals) {
+        if (clusterIndices.isNotEmpty() && start >= clusterEnd) {
             flushCluster()
         }
         // Find lowest free column.
-        var col = columnEnds.indexOfFirst { it <= iv.start }
+        var col = columnEnds.indexOfFirst { it <= start }
         if (col == -1) {
             col = columnEnds.size
-            columnEnds.add(iv.end)
+            columnEnds.add(end)
         } else {
-            columnEnds[col] = iv.end
+            columnEnds[col] = end
         }
         result.add(
             TimedEventLayout(
-                event = iv.event,
-                startMinutes = iv.start,
-                endMinutes = iv.end,
+                event = event,
+                startMinutes = start,
+                endMinutes = end,
                 column = col,
                 columnCount = 0, // filled by flushCluster
             )
         )
         clusterIndices.add(result.lastIndex)
-        clusterEnd = max(clusterEnd, iv.end)
+        clusterEnd = max(clusterEnd, end)
     }
     if (clusterIndices.isNotEmpty()) flushCluster()
     return result
@@ -170,8 +169,7 @@ internal fun layoutDayEvents(
 
 /** True iff [event] is all-day and intersects [day] in the given [zone]. */
 internal fun isAllDayOnDay(event: Event, day: LocalDate, zone: ZoneId): Boolean {
-    if (!event.allDay) return false
-    return event.occursOn(day, zone)
+    return event.allDay && event.occursOn(day, zone)
 }
 
 /** Weeks since [WEEK_EPOCH] for a date, treating Monday as the start of week. */

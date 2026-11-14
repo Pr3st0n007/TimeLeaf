@@ -100,6 +100,44 @@ Android Studio must reload this project dictionary and rerun the three
 inspections before claiming a clean post-change IDE report; #106 remains open
 until that validation.
 
+### Issue #105: refreshed Kotlin inspection cleanup
+
+The refreshed locations are now actionable. Removed the 13 reported unused
+imports (including a duplicate test import), unnecessary constructor storage,
+inferable type arguments, redundant qualifications, an obsolete suppression,
+temporary aliases, and the redundant Boolean branch. Recurrence fast-forward
+dispatch now uses a `when` subject with Kotlin guards, preserving the original
+branch order and predicates. The reminder immutable flag is used directly;
+the biometric timeout remains an overridable property.
+
+Simple field-only loops use destructuring. Two positional destructuring hints
+in `MutationQueue` are intentionally retained with loop-local explanations:
+the task predicate uses widely separated database fields, and the notification
+loop needs only id/readAt. Named field access avoids coupling these predicates
+to positional column order. The SSE JSON helper is a named fixture retained
+with a method-local explanation. The locale setter suggestions in production
+and the locale test are suppressed narrowly because the suggested property
+assignment does not compile with the selected SDK, as verified above.
+
+No inspection category was globally disabled. The final-tree command
+`:app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain`
+passed, including main/test Kotlin compilation and all 578 tests. A fresh
+post-change Android Studio export is still needed to verify these local
+dispositions and detect any follow-on IDE suggestions; #105 remains open.
+
+### Issues #100, #102 and #107: compatibility recheck
+
+The official Kotlin compatibility table was fetched again on 2026-11-14
+during this refreshed-export pass. KGP 2.4.20–2.4.21 still lists fully
+supported maxima of Gradle 9.7.0 and AGP 9.3.1. Thus newer-version suggestions
+do not change the selected compatible versions. Final lint suggests Gradle
+9.9.1 and AGP 9.5.1 (or 9.3.3) and reports **zero errors, two warnings**.
+#100 remains complete; #102 and #107 remain blocked on their zero-warning
+criteria. No unsupported upgrade or global lint disable was introduced.
+`warningsAsErrors` remains false rather than enabling a known-failing gate.
+The refreshed inventory also still requires a post-fix IDE run before the
+complete inspection gate can be certified.
+
 ## Scope and traceability
 
 - Baseline revision: `c76c2d99e79a2253f89671afb3b26a085259e1aa`.

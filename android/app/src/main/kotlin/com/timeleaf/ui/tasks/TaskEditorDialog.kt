@@ -290,7 +290,7 @@ fun TaskEditorDialog(
                             style = MaterialTheme.typography.headlineSmall,
                             modifier = Modifier.weight(1f),
                         )
-                        androidx.compose.material3.IconButton(onClick = requestDismiss) {
+                        IconButton(onClick = requestDismiss) {
                             Icon(Icons.Default.Close, contentDescription = stringResource(R.string.tasks_cancel))
                         }
                     }
@@ -299,7 +299,7 @@ fun TaskEditorDialog(
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        androidx.compose.material3.IconButton(onClick = requestDismiss, enabled = !saving) {
+                        IconButton(onClick = requestDismiss, enabled = !saving) {
                             Icon(Icons.Default.Close, contentDescription = stringResource(R.string.event_editor_close))
                         }
                         Text(

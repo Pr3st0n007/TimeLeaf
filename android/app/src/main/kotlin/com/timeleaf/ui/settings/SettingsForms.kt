@@ -147,14 +147,14 @@ class StagedSaveFailure(val outcome: StagedSaveOutcome) : RuntimeException(outco
 /** Applies [changes] in order and stops at the first failure so the remaining edits stay in the draft. */
 suspend fun applyStagedChanges(changes: List<StagedChange>): StagedSaveOutcome {
     var applied = 0
-    for (change in changes) {
+    for ((label, apply) in changes) {
         try {
-            change.apply()
+            apply()
             applied++
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            return StagedSaveOutcome(applied, changes.size, change.label, failure)
+            return StagedSaveOutcome(applied, changes.size, label, failure)
         }
     }
     return StagedSaveOutcome(applied, changes.size)

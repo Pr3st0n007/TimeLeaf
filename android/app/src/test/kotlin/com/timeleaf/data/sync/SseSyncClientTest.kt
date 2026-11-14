@@ -185,6 +185,8 @@ class SseSyncClientTest {
     private fun calendarFrame(): String =
         "{\"type\":\"calendar_updated\",\"payload\":{\"calendar\":${calendarDtoJson()}}}"
 
+    // Named fixture paired with eventDtoJson keeps frame construction readable.
+    @Suppress("SameReturnValue")
     private fun calendarDtoJson(): String =
         """{"id":"cal-1","owner_id":"u1","name":"Shared","color":"#2E6F40","description":null,"is_default":false,"created_at":"2026-05-01T09:00:00Z","updated_at":"2026-05-01T09:00:00Z","deleted_at":null}"""
 

@@ -174,7 +174,7 @@ class ReminderScheduler @Inject constructor(
             context,
             taskRequestCode(task.id, offset),
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or pendingIntentImmutableFlag(),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 
@@ -195,7 +195,7 @@ class ReminderScheduler @Inject constructor(
                 context,
                 taskRequestCode(taskId, offset),
                 intent,
-                PendingIntent.FLAG_NO_CREATE or pendingIntentImmutableFlag(),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
             )
             if (pi != null) {
                 alarmManager.cancel(pi)
@@ -233,7 +233,7 @@ class ReminderScheduler @Inject constructor(
                 context,
                 requestCode(eventId, offset),
                 intent,
-                PendingIntent.FLAG_NO_CREATE or pendingIntentImmutableFlag(),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
             )
             if (pi != null) {
                 alarmManager.cancel(pi)
@@ -256,7 +256,7 @@ class ReminderScheduler @Inject constructor(
             context,
             requestCode(event.id, offset),
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or pendingIntentImmutableFlag(),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 
@@ -270,9 +270,6 @@ class ReminderScheduler @Inject constructor(
             putExtra(EXTRA_OFFSET, offset)
         }
     }
-
-    private fun pendingIntentImmutableFlag(): Int =
-        PendingIntent.FLAG_IMMUTABLE
 
     /** [NotificationManagerCompat] view, exposed for the receiver. */
     internal fun notificationManagerCompat(): NotificationManagerCompat =

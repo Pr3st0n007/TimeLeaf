@@ -135,12 +135,12 @@ internal object MonthWidgetStore {
             api.getCalendars().requireData().filter { it.deletedAt == null } else emptyList()
         val calendars = allCalendars.associate { it.id to it.color }
         val attendees = mutableMapOf<String, List<EventAttendeeDto>>()
-        for (event in events.filter { it.visibility == "full" || it.visibility == "title" }
+        for ((id) in events.filter { it.visibility == "full" || it.visibility == "title" }
             .distinctBy { it.id }) {
             // Optional display metadata only; this API enforces roster visibility itself.
             // Authorize via the returned event; the server resolves its parent attendance.
             // Keep results per event: sibling overrides may have different roster permissions.
-            attendees[event.id] = api.getEventAttendees(event.id).requireData()
+            attendees[id] = api.getEventAttendees(id).requireData()
         }
         val chosenCalendars = allCalendars.filter { it.id in requestedCalendars }
         val calendarEvents = chosenCalendars.flatMap { calendar ->

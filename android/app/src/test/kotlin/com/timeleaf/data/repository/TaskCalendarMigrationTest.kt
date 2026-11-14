@@ -1,6 +1,5 @@
 package com.timeleaf.data.repository
 
-import android.content.Context
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
@@ -22,7 +21,7 @@ class TaskCalendarMigrationTest {
     @Test
     fun `migration drops tasks without calendars and preserves assigned task data`() {
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(
-            ApplicationProvider.getApplicationContext<Context>(),
+            ApplicationProvider.getApplicationContext(),
         ).callback(object : SupportSQLiteOpenHelper.Callback(10) {
             override fun onConfigure(db: SupportSQLiteDatabase) {
                 db.setForeignKeyConstraintsEnabled(true)
@@ -82,7 +81,7 @@ class TaskCalendarMigrationTest {
             MIGRATION_10_11.migrate(database)
 
             database.query("SELECT id, calendarId, version, isDirty, reminderOffsets, personAssigneeIds FROM tasks").use { cursor ->
-                org.junit.Assert.assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.moveToFirst())
                 assertEquals("assigned", cursor.getString(0))
                 assertEquals("calendar-1", cursor.getString(1))
                 assertEquals(3, cursor.getInt(2))
@@ -92,7 +91,7 @@ class TaskCalendarMigrationTest {
                 assertFalse(cursor.moveToNext())
             }
             database.query("SELECT title FROM task_subtasks WHERE id = 'child'").use { cursor ->
-                org.junit.Assert.assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.moveToFirst())
                 assertEquals("Keep me", cursor.getString(0))
             }
             database.query("PRAGMA table_info(tasks)").use { cursor ->
@@ -100,7 +99,7 @@ class TaskCalendarMigrationTest {
                 while (cursor.moveToNext()) {
                     if (cursor.getString(1) == "calendarId") calendarRequired = cursor.getInt(3) == 1
                 }
-                org.junit.Assert.assertTrue(calendarRequired)
+                assertTrue(calendarRequired)
             }
             database.query("PRAGMA foreign_key_check").use { cursor ->
                 val hasViolation = cursor.moveToFirst()
@@ -116,7 +115,7 @@ class TaskCalendarMigrationTest {
     @Test
     fun `migration merges assignee ids into one person keyed list`() {
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(
-            ApplicationProvider.getApplicationContext<Context>(),
+            ApplicationProvider.getApplicationContext(),
         ).callback(object : SupportSQLiteOpenHelper.Callback(11) {
             override fun onConfigure(db: SupportSQLiteDatabase) {
                 db.setForeignKeyConstraintsEnabled(true)

@@ -433,10 +433,10 @@ class MutationQueue @Inject constructor(
                 }
             } catch (failure: Exception) {
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
-                if (task.isDeleted && failure is retrofit2.HttpException && failure.code() == 409) {
+                if (task.isDeleted && failure is HttpException && failure.code() == 409) {
                     emitTaskDeletionConflict(task)
                 }
-                if (failure is retrofit2.HttpException && failure.code() in setOf(400, 403, 404)) {
+                if (failure is HttpException && failure.code() in setOf(400, 403, 404)) {
                     conflictEventBus.rejectTaskAssignment(task.id, task.title)
                 }
             }
@@ -486,7 +486,7 @@ class MutationQueue @Inject constructor(
         )
     }
 
-    private suspend fun refreshTaskFamily(changed: com.timeleaf.data.db.entity.TaskEntity) {
+    private suspend fun refreshTaskFamily(changed: TaskEntity) {
         try {
             val response = api.getTasks()
             val remote = response.data ?: return
@@ -503,6 +503,8 @@ class MutationQueue @Inject constructor(
                 if (cached?.isDirty != true || task.id == changed.id) taskDao.upsert(task.toEntity())
             }
             val present = family.map { it.id }.toSet()
+            // Named fields avoid coupling this predicate to TaskEntity's positional column order.
+            @Suppress("DestructuringDeclaration")
             for (task in local) {
                 if ((task.id == root || task.parentTaskId == root || task.id == changed.id ||
                         task.recurrenceSeriesId == seriesId) &&
@@ -516,6 +518,8 @@ class MutationQueue @Inject constructor(
 
     private suspend fun flushNotifications() {
         val dirty = notificationDao.getDirty()
+        // Only id and readAt matter; keep named fields instead of skipping intervening columns.
+        @Suppress("DestructuringDeclaration")
         for (n in dirty) {
             try {
                 if (n.readAt != null) {

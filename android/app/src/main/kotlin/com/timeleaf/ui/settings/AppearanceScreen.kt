@@ -83,8 +83,7 @@ fun AppearanceScreen(
         densityBaseline = persistedDensity
     }
 
-    val themeDraft = themeMode
-    val isDirty = themeDraft != savedTheme || densityDraft != densityBaseline
+    val isDirty = themeMode != savedTheme || densityDraft != densityBaseline
 
     fun discard() {
         onThemeModeChange(savedTheme)
@@ -93,11 +92,10 @@ fun AppearanceScreen(
 
     fun save(): Boolean {
         if (!isDirty) return false
-        val theme = themeDraft
         val density = densityDraft
         runner.run(resources.getString(R.string.settings_saved), tag = OperationRunner.SAVE_TAG) {
-            SessionStore.setThemeMode(context, theme)
-            savedTheme = theme
+            SessionStore.setThemeMode(context, themeMode)
+            savedTheme = themeMode
             if (density != densityBaseline) {
                 preferences.setMonthDensity(density)
                 densityBaseline = density
@@ -137,7 +135,7 @@ fun AppearanceScreen(
                 ThemeMode.entries.forEach { mode ->
                     ChoiceRow(
                         label = stringResource(mode.labelRes()),
-                        selected = themeDraft == mode,
+                        selected = themeMode == mode,
                         enabled = !runner.busy,
                         onClick = { onThemeModeChange(mode) },
                     )

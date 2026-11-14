@@ -1,6 +1,5 @@
 package com.timeleaf.data.repository
 
-import android.content.Context
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
@@ -19,7 +18,7 @@ import org.robolectric.annotation.Config
 class EventParticipationMigrationTest {
     @Test
     fun `participation columns preserve existing drafts and use empty safe defaults`() {
-        val configuration = SupportSQLiteOpenHelper.Configuration.builder(ApplicationProvider.getApplicationContext<Context>())
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(ApplicationProvider.getApplicationContext())
             .callback(object : SupportSQLiteOpenHelper.Callback(7) {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE events (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL)")
@@ -44,7 +43,7 @@ class EventParticipationMigrationTest {
 
     @Test
     fun `removing roster visibility preserves local events and participant ids`() {
-        val configuration = SupportSQLiteOpenHelper.Configuration.builder(ApplicationProvider.getApplicationContext<Context>())
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(ApplicationProvider.getApplicationContext())
             .callback(object : SupportSQLiteOpenHelper.Callback(8) {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     db.execSQL(

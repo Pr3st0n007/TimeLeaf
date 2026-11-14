@@ -7,7 +7,6 @@ import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.TaskRepository
 import com.timeleaf.data.sync.ConflictEventBus
 import com.timeleaf.data.sync.ConflictResolver
-import com.timeleaf.data.sync.TaskConflictEvent
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
@@ -73,7 +72,7 @@ class TaskListViewModelTest {
         calendarDao = mockk(relaxed = true)
         every { calendarDao.getAllCalendars() } returns flowOf(emptyList())
         coEvery { syncRepository.pullTasks(any()) } returns Unit
-        every { conflictEventBus.taskConflicts } returns MutableSharedFlow<TaskConflictEvent>()
+        every { conflictEventBus.taskConflicts } returns MutableSharedFlow()
         every { conflictEventBus.taskAssignmentErrors } returns MutableStateFlow(emptyMap())
     }
 

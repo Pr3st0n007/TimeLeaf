@@ -498,7 +498,7 @@ class EventRepository @Inject constructor(
 internal fun EventDraft.toApiPayload(
     version: Int? = null,
 ): Map<String, Any?> {
-    val payload = linkedMapOf<String, Any?>(
+    val payload = linkedMapOf(
         "calendar_id" to calendarId,
         "title" to title,
         "description" to description,

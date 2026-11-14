@@ -2,7 +2,6 @@ package com.timeleaf.ui.widgets
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.core.net.toUri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
@@ -34,7 +33,7 @@ class AgendaWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val zone = UserPreferencesRepository(context).prefsFlow.first().displayZone()
         val now = Instant.now()
-        val horizon = now.plus(java.time.Duration.ofDays(14))
+        val horizon = now.plus(Duration.ofDays(14))
 
         val deps = context.widgetDeps()
         val calendars = runCatching { deps.calendarDao().getAllCalendarsOnce() }

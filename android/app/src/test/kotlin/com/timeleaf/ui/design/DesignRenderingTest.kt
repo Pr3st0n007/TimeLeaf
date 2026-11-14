@@ -2,6 +2,7 @@ package com.timeleaf.ui.design
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -56,7 +57,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
@@ -124,7 +124,6 @@ import com.timeleaf.data.repository.EventRepository
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.ui.calendar.EventComposer
-import com.timeleaf.ui.calendar.CalendarViewMenu
 import com.timeleaf.ui.calendar.CreationDraftState
 import com.timeleaf.ui.calendar.CreationEntryType
 import com.timeleaf.ui.calendar.EventTaskCreationDialog
@@ -304,6 +303,7 @@ class DesignRenderingTest {
     }
 
     @Test
+    @Suppress("UsePropertyAccessSyntax")
     fun `recurrence plurals use localized singular and plural forms`() {
         val context = compose.activity
         val english = context.resources
@@ -1097,7 +1097,7 @@ class DesignRenderingTest {
     @Test
     fun eventLinksLaunchBrowserWithoutValidation() {
         val context = mockk<android.content.Context>()
-        val launched = io.mockk.slot<android.content.Intent>()
+        val launched = io.mockk.slot<Intent>()
         every { context.startActivity(capture(launched)) } returns Unit
         for ((input, expected) in listOf(
             "https://example.com/path" to "https://example.com/path",
@@ -1109,7 +1109,7 @@ class DesignRenderingTest {
             "https://" to "https://",
         )) {
             com.timeleaf.ui.event.openEventLink(context, input)
-            assertEquals(android.content.Intent.ACTION_VIEW, launched.captured.action)
+            assertEquals(Intent.ACTION_VIEW, launched.captured.action)
             assertEquals(expected, launched.captured.dataString)
         }
     }
@@ -1120,7 +1120,7 @@ class DesignRenderingTest {
     private fun eventEditorUrlStorage(edit: Boolean) {
         val deps = mockEventEditorDependencies()
         val create = mockk<com.timeleaf.domain.usecase.CreateEventUseCase>()
-        val repository = mockk<com.timeleaf.data.repository.EventRepository>()
+        val repository = mockk<EventRepository>()
         every { deps.createEvent() } returns create
         every { deps.eventRepository() } returns repository
         val createPayload = io.mockk.slot<com.timeleaf.domain.usecase.CreateEventParams>()
@@ -1151,7 +1151,7 @@ class DesignRenderingTest {
         if (edit) {
             compose.onNodeWithText("Apply changes to").assertIsDisplayed()
             compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role,
-                androidx.compose.ui.semantics.Role.RadioButton)).onLast().performClick()
+                Role.RadioButton)).onLast().performClick()
             compose.onAllNodesWithText("Save").onLast().performClick()
         }
         compose.waitUntil(10_000) { saved == 1 }
@@ -2660,7 +2660,7 @@ class DesignRenderingTest {
 
     @Test
     fun tabSwitchingRestoresNestedSettingsAndKeepsBackStackBounded() {
-        lateinit var navigation: androidx.navigation.NavHostController
+        lateinit var navigation: NavHostController
         content(dark = false, fontScale = 1f) {
             val controller = rememberNavController()
             navigation = controller

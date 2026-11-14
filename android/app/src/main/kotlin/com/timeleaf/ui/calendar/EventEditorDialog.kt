@@ -110,7 +110,7 @@ private fun buildRecurrenceRule(
 
     val normalizedDays = when (mode) {
         RecurrenceMode.WEEKLY -> {
-        if (weeklyDays.isEmpty()) listOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek)) else weeklyDays
+            weeklyDays.ifEmpty { listOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek)) }
         }
         RecurrenceMode.MONTHLY, RecurrenceMode.YEARLY -> listOf(startWeekday)
         else -> emptyList()
@@ -229,7 +229,6 @@ fun EventEditorDialog(
     // Capture the optional pre-fill values so they don't collide with the
     // locally-declared `initialStartTime` / `initialEndTime` vals below.
     val prefilledStart = initialStartTime
-    val prefilledEnd = initialEndTime
     val context = LocalContext.current
     val resources = LocalResources.current
     val configuration = LocalConfiguration.current
@@ -274,7 +273,7 @@ fun EventEditorDialog(
             initialDate,
             prefilledStart ?: LocalTime.of(12, 0),
             initialDate,
-            prefilledEnd ?: LocalTime.of(13, 0),
+            initialEndTime ?: LocalTime.of(13, 0),
             zone,
         )
     }
@@ -340,12 +339,11 @@ fun EventEditorDialog(
         invitees = emptyList()
         inviteesLoaded = false
         val calendar = selectedCalendar ?: return@LaunchedEffect
-        var loadedInvitees = emptyList<PersonDto>()
         loadingInvitees = true
         try {
             val response = context.uiDeps().api().getEventInvitees(calendar.id)
             response.error?.let { throw ApiFailureException(it.code) }
-            loadedInvitees = response.data.orEmpty()
+            val loadedInvitees = response.data.orEmpty()
             invitees = loadedInvitees
             if (existingEvent == null) {
                 val eligibleIds = loadedInvitees.mapTo(mutableSetOf()) { it.id }

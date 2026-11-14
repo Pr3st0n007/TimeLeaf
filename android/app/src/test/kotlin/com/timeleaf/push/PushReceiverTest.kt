@@ -81,7 +81,6 @@ private class FakeNotificationDao : NotificationDao {
     }
 }
 
-@Suppress("RedundantSuspendModifier")
 private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
     val pushDeviceUpserts = mutableListOf<PushDeviceUpsertRequest>()
     override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = error("nyi")
