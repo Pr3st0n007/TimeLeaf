@@ -54,6 +54,43 @@ jobs:
           fi
           ./gradlew "${args[@]}"
 
+      - name: Reject new lint findings
+        working-directory: android
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          # Compatibility pins reviewed in #100/#107; keep both advisories visible.
+          allowed = {
+              "gradle/wrapper/gradle-wrapper.properties": "A newer version of Gradle than 9.7.0 is available:",
+              "gradle/libs.versions.toml": "A newer version of com.android.application than 9.3.1 is available:",
+          }
+          root = ET.parse("app/build/reports/lint-results-debug.xml").getroot()
+          if root.tag != "issues":
+              raise SystemExit(f"Invalid lint report root: {root.tag}")
+          seen = set()
+          unexpected = []
+          for issue in root.findall("issue"):
+              locations = issue.findall("location")
+              path = Path(locations[0].get("file", "")).as_posix() if len(locations) == 1 else ""
+              pin = next((key for key in allowed if path == key or path.endswith("/" + key)), None)
+              message = issue.get("message", "")
+              if (issue.get("id") == "AndroidGradlePluginVersion"
+                      and issue.get("severity") == "Warning"
+                      and pin is not None
+                      and message.startswith(allowed[pin])
+                      and pin not in seen):
+                  seen.add(pin)
+                  print(f"Retained compatibility advisory: {message}")
+              else:
+                  unexpected.append(f"{issue.get('severity')} {issue.get('id')}: {message} ({path})")
+          print(f"Lint findings: {len(seen)} retained advisories, {len(unexpected)} unexpected")
+          if unexpected:
+              raise SystemExit("\n".join(unexpected))
+          PY
+
       - name: Upload test reports and widget screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

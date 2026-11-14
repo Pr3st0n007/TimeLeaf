@@ -80,6 +80,8 @@ android {
     }
 
     bundle {
+        // AGP's incubating language DSL is required to package every locale (verified in #103).
+        @Suppress("UnstableApiUsage")
         language {
             enableSplit = false
         }
