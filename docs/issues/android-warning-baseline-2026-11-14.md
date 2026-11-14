@@ -494,3 +494,21 @@ Without current locations and inspection context, changing text risks altering
 API terminology, translations or format placeholders. No dictionary
 suppression or broad inspection setting was added. Issue #106 remains open
 pending a fresh IDE inspection and review of its current findings.
+
+## Issue #107 follow-up — 2026-11-14
+
+The Android PR workflow already runs `:app:assembleDebug`, `:app:lintDebug`
+and `:app:testDebugUnitTest`, and uploads reports. Test-source lint is now
+enabled. The current local equivalents pass, but `warningsAsErrors` remains
+false because lint still reports two `AndroidGradlePluginVersion` warnings:
+Gradle 9.9.1 and AGP 9.5.1 are outside the selected Kotlin 2.4.21 compatibility
+range documented under #100. Turning warnings into errors would make the
+existing Android CI job fail; globally disabling or baselining this check
+would contradict the issue's no-hidden-findings criterion.
+
+The remaining historical IDE categories have not been refreshed because
+Android Studio is unavailable. The overall inventory and manual release/IDE
+inspection gate therefore cannot be certified, and the dependent work in
+#102–#106 is not fully accepted. No CI suppression or workflow change was
+added to claim a zero-warning result. Issue #107 remains open until compatible
+toolchain versions and fresh IDE findings allow the complete gate to pass.
