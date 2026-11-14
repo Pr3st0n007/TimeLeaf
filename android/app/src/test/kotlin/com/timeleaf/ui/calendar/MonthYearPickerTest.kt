@@ -1,5 +1,6 @@
 package com.timeleaf.ui.calendar
 
+import android.annotation.SuppressLint
 import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -48,6 +49,8 @@ class MonthYearPickerTest {
     }
 
     @Test
+    // The literal is locale-neutral numeric input for this test, not UI copy.
+    @SuppressLint("SetTextI18n")
     fun `Go commits a year typed into the wheel`() {
         val picker = wheels()
         val input = picker.yearPicker.getChildAt(0) as EditText

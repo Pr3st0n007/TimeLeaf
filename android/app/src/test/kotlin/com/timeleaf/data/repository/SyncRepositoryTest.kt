@@ -20,7 +20,9 @@ class SyncRepositoryTest {
     @Test
     fun `revoked calendar removes dirty drafts tasks and reminders but preserves visible attendance`() = runTest {
         val context = mockk<Context>()
-        every { context.getSharedPreferences(any(), any()) } returns mockk<SharedPreferences>(relaxed = true)
+        every {
+            context.getSharedPreferences(any(), Context.MODE_PRIVATE)
+        } returns mockk<SharedPreferences>(relaxed = true)
         val calendars = mockk<CalendarDao>(relaxed = true)
         val events = mockk<EventDao>(relaxed = true)
         val tasks = mockk<TaskDao>(relaxed = true)
@@ -58,7 +60,9 @@ class SyncRepositoryTest {
     @Test
     fun `task pulls preserve series identity exceptions and ordering anchors`() = runTest {
         val context = mockk<Context>()
-        every { context.getSharedPreferences(any(), any()) } returns mockk<SharedPreferences>(relaxed = true)
+        every {
+            context.getSharedPreferences(any(), Context.MODE_PRIVATE)
+        } returns mockk<SharedPreferences>(relaxed = true)
         val api = mockk<com.timeleaf.data.network.TimeLeafApi>()
         val tasks = mockk<TaskDao>(relaxed = true)
         val dto = com.timeleaf.data.network.TaskDto(

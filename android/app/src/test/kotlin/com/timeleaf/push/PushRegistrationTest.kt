@@ -2,6 +2,7 @@ package com.timeleaf.push
 
 import android.app.Activity
 import android.content.Context
+import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -22,7 +23,7 @@ class PushRegistrationTest {
     fun setUp() {
         ctx = ApplicationProvider.getApplicationContext()
         val prefs = ctx.getSharedPreferences("push_prefs", Context.MODE_PRIVATE)
-        prefs.edit().clear().commit()
+        prefs.edit(commit = true) { clear() }
         bridge = FakeBridge()
     }
 
@@ -81,9 +82,7 @@ class PushRegistrationTest {
     @Test
     fun `register uses stable stored instance id`() {
         ctx.getSharedPreferences("push_prefs", Context.MODE_PRIVATE)
-            .edit()
-            .putString("instance_id", "stable-id")
-            .commit()
+            .edit(commit = true) { putString("instance_id", "stable-id") }
         val reg = newRegistration()
         bridge.saveDistributor(ctx, "io.heckel.ntfy")
         reg.ensureRegistered()

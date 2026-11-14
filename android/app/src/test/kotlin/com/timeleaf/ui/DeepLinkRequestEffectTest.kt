@@ -1,9 +1,10 @@
 package com.timeleaf.ui
 
 import android.app.Application
-import android.content.Intent
 import android.net.Uri
+import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.core.net.toUri
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -53,7 +54,7 @@ class DeepLinkRequestEffectTest {
             }
         }
 
-        val widgetIntent = Intent(Intent.ACTION_VIEW, Uri.parse("timeleaf://calendar?date=2026-11-09&create=true"))
+        val widgetIntent = Intent(Intent.ACTION_VIEW, "timeleaf://calendar?date=2026-11-09&create=true".toUri())
         compose.runOnIdle {
             requests.trySend(widgetIntent)
             assertTrue(handledUris.isEmpty())
@@ -84,7 +85,7 @@ class DeepLinkRequestEffectTest {
             }
         }
 
-        val widgetIntent = Intent(Intent.ACTION_VIEW, Uri.parse("timeleaf://calendar?date=2026-11-09&create=true"))
+        val widgetIntent = Intent(Intent.ACTION_VIEW, "timeleaf://calendar?date=2026-11-09&create=true".toUri())
         compose.runOnIdle { requests.trySend(widgetIntent) }
 
         compose.onNodeWithText("Calendar: 2026-11-09: true").assertIsDisplayed()

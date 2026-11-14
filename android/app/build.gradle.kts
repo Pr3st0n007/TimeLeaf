@@ -86,9 +86,8 @@ android {
     }
 
     lint {
-        // Test-only lint errors are tracked in the Android warning baseline.
-        checkTestSources = false
-        ignoreTestSources = true
+        checkTestSources = true
+        ignoreTestSources = false
         abortOnError = true
         warningsAsErrors = false
     }

@@ -212,7 +212,7 @@ class ProfileViewModelTest {
         return Fixture(vm, repo, api, avatar)
     }
 
-    private class FakeRepo : UserPreferencesRepository(NullContext) {
+    private class FakeRepo : UserPreferencesRepository(nullContext()) {
         private val state = MutableStateFlow(UserFormatPrefs.DEFAULT)
         private val biometric = MutableStateFlow(false)
         val snapshot: UserFormatPrefs get() = state.value
@@ -360,4 +360,4 @@ class ProfileViewModelTest {
  * Sentinel context — never invoked because every member of
  * [UserPreferencesRepository] is overridden in the FakeRepo above.
  */
-private val NullContext: android.content.Context = object : android.content.ContextWrapper(null) {}
+private fun nullContext(): android.content.Context = object : android.content.ContextWrapper(null) {}

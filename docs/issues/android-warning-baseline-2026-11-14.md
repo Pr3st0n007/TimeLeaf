@@ -91,7 +91,10 @@ or available in the checked locations.
 
 ### Gradle lint coverage limits
 
-In `android/app/build.gradle.kts`, lint sets both `checkTestSources = false` and `ignoreTestSources = true`. Therefore the current Gradle lint report contains no test-source findings and cannot clear any test warnings in the IDE export.
+At the #99 measurement below, `android/app/build.gradle.kts` set both
+`checkTestSources = false` and `ignoreTestSources = true`; that historical run
+therefore contained no test-source findings. Issue #102 changes the settings to
+lint test sources and records the new results below.
 
 At the earlier baseline, the following 18 detector IDs were disabled in that
 file:
@@ -102,8 +105,7 @@ Those disables were workarounds for known detector crashes caused by a Kotlin
 Analysis API ABI mismatch. As documented in the #98 follow-up below, the
 detectors were re-enabled. The fresh #99 report includes three
 `AutoboxingStateCreation` hints, confirming that this detector is active.
-Current Gradle lint still excludes test sources, so passing lint does not clear
-test-source IDE findings.
+Test-source coverage was added in the #102 follow-up below.
 
 ## Historical export reconciliation and inventory
 
@@ -388,3 +390,35 @@ graph was checked with `dependencyInsight`; Mockito-Core 5.24.0 wins over the
 References: [Mockito-Kotlin 6.4.0 release](https://github.com/mockito/mockito-kotlin/releases/tag/v6.4.0),
 [Mockito 5.24.0 release](https://github.com/mockito/mockito/releases/tag/v5.24.0),
 and [Mockito-Kotlin 6.4.0 POM](https://repo.maven.apache.org/maven2/org/mockito/kotlin/mockito-kotlin/6.4.0/mockito-kotlin-6.4.0.pom).
+
+## Issue #102 follow-up — 2026-11-14
+
+Test-source lint is now enabled in `android/app/build.gradle.kts` with
+`checkTestSources = true` and `ignoreTestSources = false`. The first enabled
+run found 6 errors, 45 warnings and 6 hints. After fixing the findings while
+preserving test behavior, a forced
+`./android/gradlew -p android :app:lintDebug --rerun-tasks` completed with
+**0 errors, 3 warnings and 3 hints**; no findings remain in test sources.
+
+The test fixes replace ambiguous preference-mode matchers, use synchronous
+AndroidX preference edits where tests depend on immediate writes, adopt KTX
+graphics/view/URI helpers, use primitive Compose state, and avoid a static
+Context reference. A narrowly scoped `RestrictedApi` suppression remains on
+the WorkManager test that must inspect generated `WorkSpec` scheduling fields;
+the public `WorkInfo` API does not expose those fields, so removing the
+assertions would weaken the test.
+
+The remaining findings are outside test sources: two
+`AndroidGradlePluginVersion` warnings recommend Gradle 9.9.1 and AGP 9.5.1,
+which remain outside the selected Kotlin 2.4.21 compatibility range documented
+under #100; `MonthWidgetData.kt` has a `UseKtx` warning because its synchronous
+`commit()` result is returned to the caller; and three
+`AutoboxingStateCreation` hints remain in main sources. The overall lint task
+passes, but the issue's zero-warning acceptance criterion is not met. The
+toolchain findings need a compatible upstream version matrix before they can
+be cleared without an unsupported upgrade or broad suppression, so #102
+remains open.
+
+Validation completed: `:app:testDebugUnitTest` and `:app:assembleDebug`
+succeeded. The release-signing limitations documented under #100 are unrelated
+to this issue. Lint and test reports remain in ignored `android/app/build/`.

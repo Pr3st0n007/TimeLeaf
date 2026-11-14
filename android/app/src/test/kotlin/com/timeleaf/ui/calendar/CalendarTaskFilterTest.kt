@@ -1,6 +1,7 @@
 package com.timeleaf.ui.calendar
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
@@ -124,7 +125,8 @@ class CalendarTaskFilterTest {
     @Test
     fun `selected people persist across preference reads`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        context.getSharedPreferences("timeleaf_calendar_filter", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("timeleaf_calendar_filter", Context.MODE_PRIVATE)
+            .edit(commit = true) { clear() }
 
         CalendarFilterPrefs.setSelectedPeople(context, setOf("person-one", "person-two"))
 
