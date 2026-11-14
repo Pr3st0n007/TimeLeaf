@@ -481,3 +481,16 @@ therefore cannot establish whether each old candidate remains current.
 No required suppression was removed and no API/style change was made based on
 stale line locations. Issue #105 remains open until a fresh Android Studio
 inspection identifies current candidates for individual review.
+
+## Issue #106 follow-up — 2026-11-14
+
+No text, translation, generated wrapper or inspection configuration was
+changed. The spelling, Grazie and style counts are from the historical
+gitignored IDE export; Android Studio is unavailable for the fresh
+Main-and-Tests inspection required to distinguish current errors from valid
+technical terms, language variants and stale findings.
+
+Without current locations and inspection context, changing text risks altering
+API terminology, translations or format placeholders. No dictionary
+suppression or broad inspection setting was added. Issue #106 remains open
+pending a fresh IDE inspection and review of its current findings.
