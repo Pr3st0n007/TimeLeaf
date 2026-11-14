@@ -52,9 +52,9 @@ class PushRegistration @Inject constructor(
     }
 
     fun pickDistributor(activity: Activity) {
-        val instance = getOrCreateInstanceId()
+        getOrCreateInstanceId()
         _status.value = Status.Registering
-        bridge.openDialog(activity, instance)
+        bridge.openDialog(activity)
     }
 
     fun unregister() {
@@ -80,7 +80,7 @@ class PushRegistration @Inject constructor(
     /**
      * Called by [PushReceiver] if registration fails.
      */
-    fun onRegistrationFailed(reason: String? = null) {
+    fun onRegistrationFailed() {
         _status.value = Status.NoDistributor
     }
 
@@ -112,7 +112,7 @@ interface UnifiedPushBridge {
     fun saveDistributor(context: Context, distributor: String)
     fun registerApp(context: Context, instance: String)
     fun unregisterApp(context: Context, instance: String)
-    fun openDialog(activity: Activity, instance: String)
+    fun openDialog(activity: Activity)
 }
 
 internal object DefaultUnifiedPushBridge : UnifiedPushBridge {
@@ -134,7 +134,7 @@ internal object DefaultUnifiedPushBridge : UnifiedPushBridge {
         UnifiedPush.unregister(context, instance = instance)
     }
 
-    override fun openDialog(activity: Activity, instance: String) {
+    override fun openDialog(activity: Activity) {
         UnifiedPush.tryPickDistributor(activity) {
         }
     }

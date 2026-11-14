@@ -84,7 +84,7 @@ class PushReceiver : MessagingReceiver() {
     }
 
     override fun onRegistrationFailed(context: Context, reason: FailedReason, instance: String) {
-        pushRegistration.onRegistrationFailed(reason.name)
+        pushRegistration.onRegistrationFailed()
         logError("onRegistrationFailed for instance=$instance reason=${reason.name}")
     }
 

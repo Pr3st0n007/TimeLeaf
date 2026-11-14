@@ -227,7 +227,7 @@ class TaskListViewModel @Inject constructor(
                 } else {
                     ConflictResolver.ConflictStrategy.CLIENT_WINS
                 }
-                conflictResolver.resolveTaskConflict(task, emptyMap(), strategy, serverVersion)
+                conflictResolver.resolveTaskConflict(task, strategy, serverVersion)
             }
             _pendingConflict.value = null
         }

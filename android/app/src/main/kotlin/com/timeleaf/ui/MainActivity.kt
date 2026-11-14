@@ -230,8 +230,8 @@ class MainActivity : FragmentActivity() {
                 composable(Screen.Register.route) { RegisterScreen(navController) }
                 composable(Screen.Setup.route) { SetupScreen(navController) }
                 composable(Screen.Calendar.route) { CalendarScreen(navController) }
-                composable(Screen.Tasks.route) { TaskBoardScreen(navController) }
-                composable(Screen.Keep.route) { KeepScreen(navController) }
+                composable(Screen.Tasks.route) { TaskBoardScreen() }
+                composable(Screen.Keep.route) { KeepScreen() }
                 composable(Screen.Notifications.route) { NotificationsScreen(navController) }
                 composable(Screen.Settings.route) {
                     SettingsScreen(navController = navController, themeMode = themeMode)
@@ -265,7 +265,7 @@ class MainActivity : FragmentActivity() {
                     "task/{taskId}",
                     arguments = listOf(navArgument("taskId") { type = NavType.StringType }),
                 ) { backStackEntry ->
-                    TaskBoardScreen(navController, openTaskId = backStackEntry.arguments?.getString("taskId"))
+                    TaskBoardScreen(openTaskId = backStackEntry.arguments?.getString("taskId"))
                 }
                 composable(
                     "calendar?date={date}&create={create}",

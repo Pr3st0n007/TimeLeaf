@@ -732,28 +732,6 @@ internal object MonthWidgetPrefs {
         prefs(context).edit(commit = true) { putLong(selectedEpochDayKey(widgetId), value) }
     }
 
-    @SuppressLint("ApplySharedPref")
-    fun setDisplaySnapshot(context: Context, widgetId: Int, monthOffset: Int, epochDay: Long) {
-        // Keep the last successfully rendered selection available after process recreation.
-        prefs(context).edit(commit = true) {
-            putInt(displayMonthOffsetKey(widgetId), monthOffset)
-            putLong(displayEpochDayKey(widgetId), epochDay)
-        }
-    }
-
-    /**
-     * Returns the display snapshot committed by the last successful render, or null if the widget
-     * has never been rendered yet (fall back to live selection in that case).
-     */
-    fun getDisplaySnapshot(context: Context, widgetId: Int): MonthWidgetState? {
-        val p = prefs(context)
-        if (!p.contains(displayEpochDayKey(widgetId))) return null
-        return MonthWidgetState(
-            monthOffset = p.getInt(displayMonthOffsetKey(widgetId), 0),
-            selectedEpochDay = p.getLong(displayEpochDayKey(widgetId), LocalDate.now().toEpochDay()),
-        )
-    }
-
     /** Monotonic counter bumped on every user-driven selection change. */
     fun getSelectionVersion(context: Context, widgetId: Int): Long =
         prefs(context).getLong(selectionVersionKey(widgetId), 0L)
@@ -777,20 +755,8 @@ internal object MonthWidgetPrefs {
         return nextVersion
     }
 
-    fun getCacheMonthOffset(context: Context, widgetId: Int): Int? {
-        val key = cacheMonthOffsetKey(widgetId)
-        if (!prefs(context).contains(key)) return null
-        return prefs(context).getInt(key, 0)
-    }
-
     fun getCachePayload(context: Context, widgetId: Int): String? =
         prefs(context).getString(cachePayloadKey(widgetId), null)
-
-    fun getCacheWrittenAtEpochMs(context: Context, widgetId: Int): Long? {
-        val key = cacheWrittenAtKey(widgetId)
-        if (!prefs(context).contains(key)) return null
-        return prefs(context).getLong(key, 0L)
-    }
 
     fun setCache(context: Context, widgetId: Int, monthOffset: Int, payload: String) {
         prefs(context).edit {
@@ -822,13 +788,6 @@ internal object MonthWidgetPrefs {
         }
     }
 
-    fun clearCache(context: Context, widgetId: Int) {
-        prefs(context).edit {
-            remove(cacheMonthOffsetKey(widgetId))
-            remove(cachePayloadKey(widgetId))
-            remove(cacheWrittenAtKey(widgetId))
-        }
-    }
 }
 
 internal object MonthWidgetDataSource {

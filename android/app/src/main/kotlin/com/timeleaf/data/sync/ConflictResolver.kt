@@ -18,7 +18,6 @@ class ConflictResolver @Inject constructor(
      */
     suspend fun resolveEventConflict(
         localEvent: EventEntity,
-        serverDetails: Map<String, Any>?,
         strategy: ConflictStrategy = ConflictStrategy.SERVER_WINS,
         serverVersion: Int? = null,
     ) {
@@ -42,7 +41,6 @@ class ConflictResolver @Inject constructor(
 
     suspend fun resolveTaskConflict(
         localTask: TaskEntity,
-        serverDetails: Map<String, Any>?,
         strategy: ConflictStrategy = ConflictStrategy.SERVER_WINS,
         serverVersion: Int? = null,
     ) {

@@ -2751,19 +2751,19 @@ class DesignRenderingTest {
     fun largeDarkTaskDueDateFilters() = taskDueDateFilters(dark = true, width = 480, height = 900, fontScale = 1.3f)
 
     @Test
-    fun compactLightMemoDiscussion() = memoDiscussion(dark = false, width = 360, height = 800, fontScale = 1f)
+    fun compactLightMemoDiscussion() = memoDiscussion(dark = false, fontScale = 1f)
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
-    fun compactDarkMemoDiscussion() = memoDiscussion(dark = true, width = 360, height = 800, fontScale = 1f)
+    fun compactDarkMemoDiscussion() = memoDiscussion(dark = true, fontScale = 1f)
 
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
-    fun largeLightMemoDiscussion() = memoDiscussion(dark = false, width = 480, height = 900, fontScale = 1.3f)
+    fun largeLightMemoDiscussion() = memoDiscussion(dark = false, fontScale = 1.3f)
 
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
-    fun largeDarkMemoDiscussion() = memoDiscussion(dark = true, width = 480, height = 900, fontScale = 1.3f)
+    fun largeDarkMemoDiscussion() = memoDiscussion(dark = true, fontScale = 1.3f)
 
     @Test
     fun memoCardShowsCompactDiscussionAction() {
@@ -2808,7 +2808,7 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals("Keep this note", submitted) }
     }
 
-    private fun memoDiscussion(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+    private fun memoDiscussion(dark: Boolean, fontScale: Float) {
         var selectedReaction: String? = null
         var postedComment: String? = null
         val memo = sampleMemo()

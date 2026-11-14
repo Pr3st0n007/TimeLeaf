@@ -3,7 +3,6 @@ package com.timeleaf.ui.widgets
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
@@ -68,16 +67,5 @@ class QuickAddWidget : AppWidgetProvider() {
             )
         }
 
-        /**
-         * Forces every currently placed widget to refresh its layout —
-         * useful when the app theme or strings change.
-         */
-        fun refreshAll(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val component = ComponentName(context, QuickAddWidget::class.java)
-            val ids = manager.getAppWidgetIds(component)
-            if (ids.isEmpty()) return
-            ids.forEach { manager.updateAppWidget(it, buildRemoteViews(context)) }
-        }
     }
 }
