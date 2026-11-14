@@ -2,6 +2,40 @@
 
 This is the baseline requested by [issue #89](https://github.com/Pr3st0n007/TimeLeaf/issues/89). It records what could be verified in this environment; it does not mark historical IDE findings stale or intentional.
 
+## Fourth refreshed IDE export (after screenshot thread fix)
+
+The supplied export contains **1,431 findings**: aggregate `.xml` 729,
+`unused` 433, `UnusedSymbol` 29, spelling 238, and toolchain version
+advisories 2. Profile metadata is separate. The export does not identify a
+Git revision, but the 42 shifted widget-test finding locations match the
+source changes in `e5c823a`.
+
+- **#102:** No `AndroidLintThreadConstraint` result was supplied, although
+  that inspection is enabled in the exported profile. This supports the
+  disappearance of the prior screenshot-thread finding in this inspection;
+  it does not establish zero Gradle lint warnings. The two toolchain version
+  advisories remain.
+- **#104:** Both `unused` and `UnusedSymbol` files are byte-identical to the
+  third export. The aggregate has the same 729 path, entry-point, description
+  and highlighted-element signatures; only widget-test line locations
+  changed. After this export, the user confirmed that local data may be reset
+  during upgrades. The seven unregistered and unreferenced migrations for
+  1→2 through 5→6, 9→10 and 12→13 were removed. The existing database
+  builder and its destructive fallback were not changed. Where no complete
+  registered migration path exists, that fallback can erase local data,
+  including unsynced changes; it was already configured before this removal.
+  The remaining 18 deferred candidates and 12 unresolved records still need
+  their documented decisions. The debug build, four existing event/task
+  migration tests, and main/test lint pass after removal; lint still reports
+  the two version advisories. A post-removal IDE export is needed.
+- **#106:** All 238 spelling findings are still covered by `TimeLeaf.dic`:
+  66 occur in the dictionary file itself and 172 elsewhere. Dictionary
+  registration in the inspecting Studio process is still not verified.
+  Grammar and style are enabled and have no supplied result files.
+- **#107:** This is IDE evidence, not a new build, remote CI run, release
+  shrink or device test. The previously documented warning and coverage
+  blockers remain; no ticket is claimed complete.
+
 ## Third refreshed IDE export (after `bbf0295`)
 
 The next user-supplied run on 2026-11-14 contains **1,432 records** in six
