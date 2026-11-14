@@ -235,3 +235,25 @@ fetches were unavailable through the environment proxy, so no additional
 release-note or device-runtime compatibility is claimed beyond the validation
 below. Release signing is not configured and no Android device is attached, so
 release-build and device-runtime checks were unavailable.
+
+## Issue #98 follow-up — 2026-11-14
+
+The previously disabled Compose/lifecycle lint detectors were re-enabled. An
+initial lint run with all detectors and test sources enabled completed analysis
+without detector crashes, but failed on seven test-source errors (one
+`ThreadConstraint`, two `WrongConstant`, one `RememberInComposition`, and
+three `RestrictedApi` findings), alongside 46 test-source warnings and six
+hints. These findings are confined to test fixtures and test-only API usage;
+test sources therefore remain excluded from the lint gate.
+
+With all detectors enabled for production sources, `:app:lintDebug` passes with
+no errors (seven warnings and three hints remain). The test-source exclusion is
+intentional; CI still compiles and runs the complete unit-test suite.
+`.github/workflows/android-tests.yml` now runs `:app:assembleDebug`,
+`:app:lintDebug`, and `:app:testDebugUnitTest` for Android pull requests, while
+preserving the optional test filter for manual dispatch.
+
+Android Studio is unavailable in this environment, so the IDE inspection from
+the historical baseline was not rerun. Its uncategorized XML findings have not
+been revalidated; the CI gate covers the configured Gradle lint scope and does
+not claim equivalent IDE inspection coverage.

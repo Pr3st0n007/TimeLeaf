@@ -1,4 +1,4 @@
-name: Android Unit Tests
+name: "Android Build, Lint & Unit Tests"
 
 "on":
   pull_request:
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   unit-tests:
-    name: Robolectric unit tests
+    name: Build, lint and Robolectric unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -40,7 +40,7 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - name: Run unit tests
+      - name: Build, lint and run unit tests
         working-directory: android
         shell: bash
         env:
@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          args=(:app:testDebugUnitTest --console=plain)
+          args=(:app:assembleDebug :app:lintDebug :app:testDebugUnitTest --console=plain)
           if [[ -n "$TEST_FILTER" ]]; then
             args+=(--tests "$TEST_FILTER")
           fi
