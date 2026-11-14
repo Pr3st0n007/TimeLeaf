@@ -1252,7 +1252,7 @@ private fun MonthDayCell(
                             fallbackColor,
                         )
                         MonthEventBar(
-                            title = if (event.pinned) "\uD83D\uDCCC ${event.title}" else event.title,
+                            title = if (event.pinned) "📌 ${event.title}" else event.title,
                             backgroundColor = if (inMonth) eventColor else eventColor.copy(alpha = 0.45f),
                         )
                     }
@@ -1542,7 +1542,7 @@ fun EventCard(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    if (event.pinned) "\uD83D\uDCCC ${event.title}" else event.title,
+                    if (event.pinned) "📌 ${event.title}" else event.title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1776,7 +1776,7 @@ private fun SearchResultRow(
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                if (dto.pinned) "\uD83D\uDCCC ${dto.title}" else dto.title,
+                if (dto.pinned) "📌 ${dto.title}" else dto.title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,

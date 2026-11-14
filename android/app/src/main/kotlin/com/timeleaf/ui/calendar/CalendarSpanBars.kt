@@ -72,7 +72,7 @@ internal fun CalendarSpanBars(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = (if (event.pinned) "\uD83D\uDCCC " else "") + event.title,
+                        text = (if (event.pinned) "📌 " else "") + event.title,
                         color = if (color.luminance() > 0.55f) Color(0xFF111827) else Color.White,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         textAlign = TextAlign.Center,

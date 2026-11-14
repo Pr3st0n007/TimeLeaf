@@ -2,6 +2,30 @@
 
 This is the baseline requested by [issue #89](https://github.com/Pr3st0n007/TimeLeaf/issues/89). It records what could be verified in this environment; it does not mark historical IDE findings stale or intentional.
 
+## Fifth refreshed IDE export (after migration cleanup)
+
+The supplied export contains **1,204 findings**: aggregate `.xml` 729,
+`unused` 433, `UnusedSymbol` 22, spelling 13, grammar 3, style 2, and
+toolchain version advisories 2. Profile metadata is separate. The export
+does not identify the inspected Git revision.
+
+- **#104:** Compared with the prior per-record review, the aggregate and
+  `unused` signatures are unchanged; `UnusedSymbol` has exactly the seven
+  removed historical migrations absent and no new signatures. The 18
+  deferred candidates and 12 unresolved records remain.
+- **#106:** Spelling fell from 238 to 13 results, consistent with the custom
+  dictionary being loaded. English weekday and name fixtures were added to
+  the dictionary; the four reported Unicode escapes were replaced with the
+  equivalent pin character. German and Spanish wording was adjusted for the
+  reported grammar and style findings, preserving the format arguments.
+  Debug assembly, main/test lint and 19 selected localization/calendar
+  tests pass; lint reports the same two version advisories. Another IDE run
+  is needed to verify these changes and dictionary reload.
+- **#102 and #107:** The two toolchain advisories remain; no ThreadConstraint
+  result was supplied. The previous toolchain, CI, release and device
+  limitations remain. This export does not by itself establish a clean IDE
+  run or a zero-warning build.
+
 ## Fourth refreshed IDE export (after screenshot thread fix)
 
 The supplied export contains **1,431 findings**: aggregate `.xml` 729,

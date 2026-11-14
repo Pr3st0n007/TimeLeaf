@@ -171,12 +171,12 @@
     <string name="unsaved_changes_save_body">Du hast auf dieser Seite etwas geändert, aber noch nicht gespeichert.</string>
     <string name="unsaved_changes_save_and_leave">Speichern und verlassen</string>
     <string name="unsaved_changes_discard_and_leave">Ohne Speichern verlassen</string>
-    <string name="unsaved_changes_leave_pending">Wird abgeschlossen… Danach geht es automatisch zurück.</string>
+    <string name="unsaved_changes_leave_pending">Wird abgeschlossen. Danach geht es automatisch zurück.</string>
     <string name="unsaved_changes_stay">Hier bleiben</string>
     <string name="settings_save_changes">Änderungen speichern</string>
     <string name="settings_discard_changes">Verwerfen</string>
     <string name="settings_saved">Gespeichert</string>
-    <string name="settings_partial_save">Einstellungen gespeichert (%1$d/%2$d). „%3$s“ ist fehlgeschlagen: %4$s Der Rest ist noch nicht gespeichert – tippe auf Speichern, um es erneut zu versuchen.</string>
+    <string name="settings_partial_save">Einstellungen gespeichert (%1$d/%2$d). Der Rest ist noch nicht gespeichert – tippe auf Speichern, um es erneut zu versuchen. „%3$s“ ist fehlgeschlagen: %4$s</string>
     <string name="settings_nothing_to_save">Alles ist gespeichert</string>
     <string name="settings_section_danger">Entfernen</string>
     <string name="settings_appearance">Darstellung</string>
