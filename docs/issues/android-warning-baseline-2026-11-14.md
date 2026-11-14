@@ -2,6 +2,56 @@
 
 This is the baseline requested by [issue #89](https://github.com/Pr3st0n007/TimeLeaf/issues/89). It records what could be verified in this environment; it does not mark historical IDE findings stale or intentional.
 
+## Refreshed IDE export supplied on 2026-11-14
+
+The user supplied a new Android Studio run after revision `298f4ca`.
+The 24 result XML files now contain **1,469 records**: main 403, tests 1,053,
+other 13. Exact path/line/description/severity deduplication leaves 1,462
+signatures; this is not semantic deduplication. The aggregate `.xml` contributes
+719 records, and `unused.xml` contributes 442. Both are included once.
+
+The profile metadata names `Project Default` and plugin build
+`262.10968.63.2622.16840690`. The export includes main and test modules.
+The Android Studio product version, exact inspected revision and
+generated-source inclusion are not encoded in the result files.
+
+| Report | Records |
+|---|---:|
+| Aggregate `.xml` | 719 |
+| `unused` | 442 |
+| `UnusedSymbol` / `UnusedVariable` | 44 / 1 |
+| `AndroidLintAndroidGradlePluginVersion` / `AndroidLintAppBundleLocaleChanges` | 2 / 1 |
+| `CanBeParameter` / `DestructuringDeclaration` / `IntroduceWhenSubject` | 1 / 6 / 1 |
+| `KotlinUnusedImport` / `MoveLambdaOutsideParentheses` / `RedundantIf` | 13 / 1 / 1 |
+| `RedundantSuppression` / `RemoveExplicitTypeArguments` / `RemoveRedundantQualifierName` | 1 / 10 / 28 |
+| `ReplaceIsEmptyWithIfEmpty` / `SameReturnValue` / `UnnecessaryVariable` | 1 / 3 / 3 |
+| `UsePropertyAccessSyntax` / `VariableInitializerIsRedundant` / `UnstableApiUsage` | 3 / 1 / 5 |
+| `SpellCheckingInspection` / `GrazieInspection` / `GrazieStyle` | 167 / 5 / 10 |
+
+This inventory supersedes the earlier "historical export only" blocker:
+current locations can now be investigated. It is an input to cleanup, not a
+claim that all findings are resolved.
+
+### Issue #103: confirmed IDE locale false positive
+
+The fresh IDE locale warning still targets `AppLanguage.wrap`. Decoding
+`BundleConfig.pb` in the generated debug AAB using the cached bundletool and
+protobuf classes shows `split_dimension { value: LANGUAGE negate: true }`.
+Language splits really are disabled, so Play Core language downloads are
+unnecessary. A method-local `AppBundleLocaleChanges` suppression records this
+verified false positive; no category-wide lint disable was added.
+
+The related setter inspection is also a false positive with the selected SDK:
+`config.locales = ...` fails Kotlin compilation with `VAL_REASSIGNMENT`.
+The working `setLocales` call is retained with a method-local
+`UsePropertyAccessSyntax` suppression.
+
+Two Robolectric cases (API 32 and 33) switch German, Spanish and English and
+resolve packaged translations without downloads. Both pass, as do
+`:app:assembleDebug` and `:app:lintDebug`. Resource/test fixtures and the
+production Compose changes from the earlier #103 work are unchanged.
+Physical-device and signed-release checks remain unexecuted.
+
 ## Scope and traceability
 
 - Baseline revision: `c76c2d99e79a2253f89671afb3b26a085259e1aa`.

@@ -1,5 +1,6 @@
 package com.timeleaf.util
 
+import android.annotation.SuppressLint
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
@@ -51,10 +52,14 @@ object AppLanguage {
     fun locale(context: Context): Locale? = current(context).takeIf { it != SYSTEM }?.let { Locale.forLanguageTag(it) }
 
     /** Returns a context whose resources resolve in the chosen language (no-op for [SYSTEM]). */
+    @SuppressLint("AppBundleLocaleChanges")
+    @Suppress("UsePropertyAccessSyntax")
     fun wrap(context: Context): Context {
         val locale = locale(context) ?: return context
         Locale.setDefault(locale)
         val config = Configuration(context.resources.configuration)
+        // The built AAB disables LANGUAGE splits; all supported locales are packaged together.
+        // Kotlin exposes locales as read-only with the current Android SDK annotations.
         config.setLocales(LocaleList(locale))
         return context.createConfigurationContext(config)
     }
