@@ -86,27 +86,7 @@ android {
     }
 
     lint {
-        // Workarounds for known lint detector crashes caused by a Kotlin 2.0
-        // Analysis API ABI mismatch between AGP-bundled lint and the bundled
-        // compose-runtime / lifecycle lint jars in this AGP/Compose pairing.
-        disable += "NullSafeMutableLiveData"
-        disable += "FlowOperatorInvokedInComposition"
-        disable += "FrequentlyChangingValue"
-        disable += "RememberInComposition"
-        disable += "UnrememberedMutableState"
-        disable += "AutoboxingStateCreation"
-        disable += "ProduceStateDoesNotAssignValue"
-        disable += "OpaqueUnitKey"
-        disable += "MutableCollectionMutableState"
-        disable += "StateFlowValueCalledInComposition"
-        disable += "ComposableNaming"
-        disable += "RememberReturnType"
-        disable += "UnrememberedAnimatable"
-        disable += "FrequentlyChangedStateReadInComposition"
-        disable += "AutoboxingStateValueProperty"
-        disable += "CoroutineCreationDuringComposition"
-        disable += "ReturnFromAwaitPointerEventScope"
-        disable += "UnrememberedMutableInteractionSource"
+        // Test-only lint errors are tracked in the Android warning baseline.
         checkTestSources = false
         ignoreTestSources = true
         abortOnError = true
