@@ -100,6 +100,13 @@ The two recommendations stay visible in reports and CI output: this is a
 Remove the two explicit allowances once a fully supported newer tuple is
 adopted; changes require another compatibility review.
 
+The exact workflow guard was exercised against the real report, an empty
+clean report, a new warning, a duplicate advisory, a changed pin, a different
+location, an error at a pin, and invalid/missing/malformed reports. All outcomes
+matched the intended pass/fail policy. Workflow YAML and full-SHA action pins
+were validated; both Gradle scripts compile via `./gradlew help`.
+These are local checks, not a claimed remote GitHub Actions run.
+
 The shared `Project Default` profile was moved from the repository-root
 `.idea` into `android/.idea/inspectionProfiles`, matching the Android Studio
 project root identified by this export. Existing preview checks are preserved;
