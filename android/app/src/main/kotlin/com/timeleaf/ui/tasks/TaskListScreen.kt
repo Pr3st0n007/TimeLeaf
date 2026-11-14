@@ -22,7 +22,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.domain.model.Task
@@ -38,7 +37,6 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 fun TaskBoardScreen(
-    navController: NavController,
     viewModel: TaskListViewModel = hiltViewModel(),
     openTaskId: String? = null,
 ) {

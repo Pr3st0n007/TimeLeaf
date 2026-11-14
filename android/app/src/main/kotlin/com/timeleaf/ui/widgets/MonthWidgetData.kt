@@ -178,7 +178,7 @@ internal object MonthWidgetStore {
     }
 
     private fun <Value> ApiResponse<Value>.requireData(): Value {
-        if (error != null) throw WidgetRequestException(error.code)
+        if (error != null) throw WidgetRequestException()
         return checkNotNull(data) { "Widget response missing" }
     }
 }
@@ -269,4 +269,4 @@ class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : Co
     }
 }
 
-private class WidgetRequestException(val code: String) : IllegalStateException("Widget request rejected")
+private class WidgetRequestException : IllegalStateException("Widget request rejected")

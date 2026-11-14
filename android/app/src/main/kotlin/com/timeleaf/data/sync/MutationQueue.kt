@@ -219,7 +219,7 @@ class MutationQueue @Inject constructor(
                     if (response.error?.code == "FORBIDDEN") {
                         rejectEventPermission(event)
                     } else if (response.error?.code == "CONFLICT") {
-                        conflictResolver.resolveEventConflict(event, response.error.details)
+                        conflictResolver.resolveEventConflict(event)
                     } else if (response.data != null) {
                         eventDao.upsert(event.copy(
                             isDirty = false,

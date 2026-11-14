@@ -35,7 +35,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavController
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.domain.model.Memo
 import com.timeleaf.R
@@ -56,7 +55,6 @@ private const val MEMO_MAX_LENGTH = 2000
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KeepScreen(
-    navController: NavController,
     viewModel: KeepViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

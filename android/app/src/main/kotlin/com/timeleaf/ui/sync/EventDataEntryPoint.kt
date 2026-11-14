@@ -1,11 +1,9 @@
 package com.timeleaf.ui.sync
 
-import android.content.Context
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.repository.EventRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
-import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 
 /**
@@ -20,6 +18,3 @@ interface EventDataEntryPoint {
     fun calendarDao(): CalendarDao
     fun eventRepository(): EventRepository
 }
-
-fun Context.eventDataEntryPoint(): EventDataEntryPoint =
-    EntryPointAccessors.fromApplication(applicationContext, EventDataEntryPoint::class.java)

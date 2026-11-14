@@ -174,5 +174,5 @@ private class NoopBridge : UnifiedPushBridge {
     override fun saveDistributor(context: Context, distributor: String) {}
     override fun registerApp(context: Context, instance: String) {}
     override fun unregisterApp(context: Context, instance: String) {}
-    override fun openDialog(activity: android.app.Activity, instance: String) {}
+    override fun openDialog(activity: android.app.Activity) {}
 }

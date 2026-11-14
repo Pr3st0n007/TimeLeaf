@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -65,7 +66,7 @@ class PushRegistrationTest {
     fun `onRegistrationFailed moves to NoDistributor`() {
         bridge.installed = listOf("io.heckel.ntfy")
         val reg = newRegistration()
-        reg.onRegistrationFailed("network")
+        reg.onRegistrationFailed()
         assertEquals(PushRegistration.Status.NoDistributor, reg.statusFlow.value)
     }
 
@@ -93,11 +94,28 @@ class PushRegistrationTest {
         }
     }
 
+    @Test
+    fun `picking distributor persists instance id for subsequent registration`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val reg = newRegistration()
+        reg.pickDistributor(activity)
+        assertEquals(PushRegistration.Status.Registering, reg.statusFlow.value)
+        assertEquals(listOf(activity), bridge.dialogCalls)
+        val instance = ctx.getSharedPreferences("push_prefs", Context.MODE_PRIVATE)
+            .getString("instance_id", null)
+        assertTrue("Picking a distributor persists a nonblank instance id", !instance.isNullOrBlank())
+
+        bridge.savedDistributor = "io.heckel.ntfy"
+        reg.ensureRegistered()
+        assertEquals(listOf(instance), bridge.registerCalls)
+    }
+
     private class FakeBridge : UnifiedPushBridge {
         var installed: List<String> = emptyList()
         var savedDistributor: String = ""
         val registerCalls = mutableListOf<String>()
         val unregisterCalls = mutableListOf<String>()
+        val dialogCalls = mutableListOf<Activity>()
 
         override fun getDistributor(context: Context): String = savedDistributor
         override fun getDistributors(context: Context): List<String> = installed
@@ -110,6 +128,8 @@ class PushRegistrationTest {
         override fun unregisterApp(context: Context, instance: String) {
             unregisterCalls += instance
         }
-        override fun openDialog(activity: Activity, instance: String) { /* no-op */ }
+        override fun openDialog(activity: Activity) {
+            dialogCalls += activity
+        }
     }
 }
