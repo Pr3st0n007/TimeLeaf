@@ -2,6 +2,46 @@
 
 This is the baseline requested by [issue #89](https://github.com/Pr3st0n007/TimeLeaf/issues/89). It records what could be verified in this environment; it does not mark historical IDE findings stale or intentional.
 
+## Third refreshed IDE export (after `bbf0295`)
+
+The next user-supplied run on 2026-11-14 contains **1,432 records** in six
+result files: main 321, tests 1,037, other 74; **1,430** exact
+path/line/description/severity signatures. The seventh file is profile
+metadata. Counts include the aggregate `.xml` exactly once.
+
+| Report | Records |
+|---|---:|
+| Aggregate `.xml` | 729 |
+| `unused` | 433 |
+| `UnusedSymbol` | 29 |
+| `AndroidLintAndroidGradlePluginVersion` | 2 |
+| `AndroidLintThreadConstraint` | 1 |
+| `SpellCheckingInspection` | 238 |
+
+The metadata still identifies plugin build `262.10968.63.2622.16840690`.
+Thread constraints, spelling, Grazie grammar/style, unstable API usage, and
+unused inspections remain enabled. The absence of unstable-API results
+verifies the previous narrow Gradle DSL dispositions in this IDE run.
+The exact inspected revision, product version and generated-source scope are
+still not encoded. This inventory does not imply a clean IDE run.
+
+### Issue #102: screenshot encoding thread boundary
+
+The new error is in `MonthWidgetRenderingTest.render`: view creation/drawing
+requires the UI thread, whereas PNG compression must run on a worker thread.
+The helper now performs directory creation and file encoding inside
+`runBlocking(Dispatchers.IO)`, after drawing finishes. Completion is awaited
+before returning the view, preserving screenshot determinism. Directory
+creation and `Bitmap.compress` success are explicitly asserted instead of
+silently discarding their Boolean results. No thread-check suppression was
+added and no production widget behavior changed.
+
+All **39 widget rendering tests** pass; main/test lint passes with zero errors
+and only the two previously documented toolchain-version advisories.
+The generated screenshot PNG signatures and dimensions were also checked.
+A post-change IDE rerun is still needed to verify its inference result;
+Gradle lint is not represented as an IDE rerun.
+
 ## Second refreshed IDE export (after `7394ddb`)
 
 The user supplied another Android Studio export on 2026-11-14 after the
