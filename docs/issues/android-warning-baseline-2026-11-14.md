@@ -422,3 +422,34 @@ remains open.
 Validation completed: `:app:testDebugUnitTest` and `:app:assembleDebug`
 succeeded. The release-signing limitations documented under #100 are unrelated
 to this issue. Lint and test reports remain in ignored `android/app/build/`.
+
+## Issue #103 follow-up — 2026-11-14
+
+The three resource strings remain in English, German and Spanish. The widget
+empty-state test uses `widget_month_no_tasks`; the design tests use
+`event_files_empty` and `event_detail_status` in negative UI assertions. They
+are therefore useful test fixtures, not removable dead resources. The current
+Gradle lint report no longer reports `UnusedResources` for them.
+
+The `MonthWidgetStore.sync` path still returns the synchronous `commit()`
+result, which is part of its `Boolean` contract and is asserted along with the
+persisted snapshot in `MonthWidgetSyncTest`. Since the KTX `edit` helper
+returns `Unit`, the direct commit is isolated in a helper with a narrowly
+scoped `UseKtx` suppression and an explanation; the write ordering and
+return-value semantics are unchanged. The three integer states now use
+`mutableIntStateOf`; the draft saver uses `intValue` for reads and writes to
+avoid introducing autoboxing warnings.
+
+The app's bundle configuration sets `language.enableSplit = false`, and
+`:app:bundleDebug` generated a debug AAB successfully. The fresh Gradle lint
+report has **0 errors, 0 hints, and 2 warnings**, both toolchain version
+recommendations already deferred under #100; it reports no
+`AndroidLintAppBundleLocaleChanges` finding. The three resource findings, the
+`UseKtx` warning and the `AutoboxingStateCreation` hints are absent.
+
+Validation completed with `:app:testDebugUnitTest`, `:app:assembleDebug`,
+`:app:bundleDebug`, and `:app:lintDebug`. Android Studio is not available for
+the requested fresh IDE inspection, and release/device checks were not run;
+release signing remains unavailable as recorded under #100. The historical
+IDE-only locale finding is therefore unverified rather than dismissed, so
+#103 remains open pending those checks.

@@ -3,6 +3,7 @@ package com.timeleaf.ui.calendar
 import android.net.Uri
 import android.os.Bundle
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import com.timeleaf.domain.model.Event
@@ -30,10 +31,10 @@ internal class EventEditorDraftState {
     val participantSelectionLoaded = mutableStateOf(false)
     val participantSearch = mutableStateOf("")
     val recurrenceMode = mutableStateOf(RecurrenceMode.NONE)
-    val recurrenceInterval = mutableStateOf(1)
+    val recurrenceInterval = mutableIntStateOf(1)
     val recurrenceEndKind = mutableStateOf(RecurrenceEndKind.NEVER)
     val recurrenceUntilDate = mutableStateOf<LocalDate?>(null)
-    val recurrenceCount = mutableStateOf(10)
+    val recurrenceCount = mutableIntStateOf(10)
     val weeklyDays = mutableStateOf(listOf(RecurrenceRule.Weekday.MO))
     val queuedAttachmentUris = mutableStateOf<List<Uri>>(emptyList())
     val attendeesExpanded = mutableStateOf(false)
@@ -79,10 +80,10 @@ internal class EventEditorDraftState {
                     putBoolean("participantSelectionLoaded", state.participantSelectionLoaded.value)
                     putString("participantSearch", state.participantSearch.value)
                     putString("recurrenceMode", state.recurrenceMode.value.name)
-                    putInt("recurrenceInterval", state.recurrenceInterval.value)
+                    putInt("recurrenceInterval", state.recurrenceInterval.intValue)
                     putString("recurrenceEndKind", state.recurrenceEndKind.value.name)
                     putString("recurrenceUntilDate", state.recurrenceUntilDate.value?.toString())
-                    putInt("recurrenceCount", state.recurrenceCount.value)
+                    putInt("recurrenceCount", state.recurrenceCount.intValue)
                     putStringArrayList("weeklyDays", ArrayList(state.weeklyDays.value.map { it.name }))
                     putStringArrayList("attachmentUris", ArrayList(state.queuedAttachmentUris.value.map(Uri::toString)))
                     putBoolean("attendeesExpanded", state.attendeesExpanded.value)
@@ -144,11 +145,11 @@ internal class EventEditorDraftState {
                     }
                     rangeInvalidNotice.value = bundle.getBoolean("rangeInvalidNotice")
                     recurrenceMode.value = bundle.getString("recurrenceMode")?.let(RecurrenceMode::valueOf) ?: RecurrenceMode.NONE
-                    recurrenceInterval.value = bundle.getInt("recurrenceInterval", 1)
+                    recurrenceInterval.intValue = bundle.getInt("recurrenceInterval", 1)
                     recurrenceEndKind.value = bundle.getString("recurrenceEndKind")?.let(RecurrenceEndKind::valueOf)
                         ?: RecurrenceEndKind.NEVER
                     recurrenceUntilDate.value = bundle.getString("recurrenceUntilDate")?.let(LocalDate::parse)
-                    recurrenceCount.value = bundle.getInt("recurrenceCount", 10)
+                    recurrenceCount.intValue = bundle.getInt("recurrenceCount", 10)
                     weeklyDays.value = bundle.getStringArrayList("weeklyDays")
                         ?.map { RecurrenceRule.Weekday.valueOf(it) }
                         ?: listOf(RecurrenceRule.Weekday.MO)
@@ -201,14 +202,14 @@ internal fun createEventEditorDraftState(
             RecurrenceRule.Frequency.YEARLY -> RecurrenceMode.YEARLY
             null -> RecurrenceMode.NONE
         }
-        recurrenceInterval.value = parsedRecurrence?.interval ?: 1
+        recurrenceInterval.intValue = parsedRecurrence?.interval ?: 1
         recurrenceEndKind.value = when {
             parsedRecurrence?.count != null -> RecurrenceEndKind.AFTER
             parsedRecurrence?.until != null -> RecurrenceEndKind.ON
             else -> RecurrenceEndKind.NEVER
         }
         recurrenceUntilDate.value = parsedRecurrence?.until?.atZone(ZoneOffset.UTC)?.toLocalDate()
-        recurrenceCount.value = parsedRecurrence?.count ?: 10
+        recurrenceCount.intValue = parsedRecurrence?.count ?: 10
         weeklyDays.value = parsedRecurrence?.byDay?.ifEmpty {
             listOf(RecurrenceRule.Weekday.fromJava(initialSchedule.startDate.dayOfWeek))
         } ?: listOf(RecurrenceRule.Weekday.fromJava(initialSchedule.startDate.dayOfWeek))

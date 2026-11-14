@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -120,7 +121,7 @@ fun DeviceCalendarOverlay(
     LaunchedEffect(window) { viewModel.setWindow(window) }
 
     // Force re-evaluation when permission state changes (e.g. on resume).
-    var permissionTick by remember { mutableStateOf(0) }
+    var permissionTick by remember { mutableIntStateOf(0) }
     val granted by produceState(initialValue = hasReadCalendar(context), permissionTick) {
         value = hasReadCalendar(context)
     }

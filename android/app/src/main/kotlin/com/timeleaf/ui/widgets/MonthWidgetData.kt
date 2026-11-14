@@ -165,11 +165,16 @@ internal object MonthWidgetStore {
                 MonthWidgetPrefs.getCalendars(context, widgetId) != chosenCalendars.map { it.id }.toSet()) {
                 MonthWidgetPrefs.setPeople(context, widgetId, selected.map { it.id }.toSet(), chosenCalendars.map { it.id }.toSet())
             }
-            // Return the synchronous write result to the caller.
-            preferences(context).edit()
-                .putString("snapshot_$widgetId", gson.toJson(snapshot))
-                .commit()
+            persistSnapshot(context, widgetId, snapshot)
         }
+    }
+
+    @SuppressLint("UseKtx")
+    private fun persistSnapshot(context: Context, widgetId: Int, snapshot: MonthWidgetSnapshot): Boolean {
+        // KTX edit returns Unit; sync must return the Boolean from commit().
+        return preferences(context).edit()
+            .putString("snapshot_$widgetId", gson.toJson(snapshot))
+            .commit()
     }
 
     private fun <Value> ApiResponse<Value>.requireData(): Value {
