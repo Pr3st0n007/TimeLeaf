@@ -453,3 +453,19 @@ the requested fresh IDE inspection, and release/device checks were not run;
 release signing remains unavailable as recorded under #100. The historical
 IDE-only locale finding is therefore unverified rather than dismissed, so
 #103 remains open pending those checks.
+
+## Issue #104 follow-up — 2026-11-14
+
+No declarations were removed. The issue's candidate inventory comes from the
+local, gitignored historical IDE export; Android Studio is unavailable here,
+so a fresh Inspect Code run including test sources and generated/framework
+entry points could not be produced. The current Gradle lint report does not
+contain `UnusedSymbol` or `UnusedVariable` findings (and no longer reports
+`UnusedResources`), but that is not evidence that the IDE-only findings are
+stale or false positives.
+
+Removing declarations from the historical list without current source
+locations and usage analysis could break Retrofit, Hilt, Room migrations,
+reflection, manifests or test contracts. No broad inspection suppression was
+added. Issue #104 remains open pending a fresh Android Studio inspection so
+each current finding can be reviewed and verified individually.
