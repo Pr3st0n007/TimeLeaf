@@ -79,6 +79,12 @@ android {
         }
     }
 
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
     lint {
         // Workarounds for known lint detector crashes caused by a Kotlin 2.0
         // Analysis API ABI mismatch between AGP-bundled lint and the bundled
