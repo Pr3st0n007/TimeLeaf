@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
+import androidx.core.content.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,7 +88,7 @@ class PushRegistration @Inject constructor(
         var id = prefs.getString("instance_id", null)
         if (id == null) {
             id = UUID.randomUUID().toString()
-            prefs.edit().putString("instance_id", id).apply()
+            prefs.edit { putString("instance_id", id) }
         }
         return id
     }

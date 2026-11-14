@@ -3,6 +3,7 @@ package com.timeleaf.data.auth
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
@@ -69,12 +70,12 @@ object SessionStore {
         val legacy = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
         val entries = legacy.all
         if (entries.isEmpty()) return
-        val editor = secure.edit()
-        for ((key, value) in entries) {
-            if (value is String && !secure.contains(key)) editor.putString(key, value)
+        secure.edit {
+            for ((key, value) in entries) {
+                if (value is String && !secure.contains(key)) putString(key, value)
+            }
         }
-        editor.apply()
-        legacy.edit().clear().apply()
+        legacy.edit { clear() }
     }
 
     fun saveSession(
@@ -85,39 +86,35 @@ object SessionStore {
         userId: String? = null,
         refreshToken: String? = null,
     ) {
-        prefs(context).edit()
-            .putString(KEY_ACCESS_TOKEN, accessToken)
-            .putString(KEY_USER_DISPLAY_NAME, displayName)
-            .putString(KEY_USER_EMAIL, email)
-            .apply {
-                if (userId != null) putString(KEY_USER_ID, userId)
-                if (refreshToken != null) putString(KEY_REFRESH_TOKEN, refreshToken)
-            }
-            .apply()
+        prefs(context).edit {
+            putString(KEY_ACCESS_TOKEN, accessToken)
+            putString(KEY_USER_DISPLAY_NAME, displayName)
+            putString(KEY_USER_EMAIL, email)
+            if (userId != null) putString(KEY_USER_ID, userId)
+            if (refreshToken != null) putString(KEY_REFRESH_TOKEN, refreshToken)
+        }
     }
 
     /** Persists a rotated token pair after a successful refresh. */
     fun updateTokens(context: Context, accessToken: String, refreshToken: String?) {
-        prefs(context).edit()
-            .putString(KEY_ACCESS_TOKEN, accessToken)
-            .apply {
-                if (refreshToken != null) putString(KEY_REFRESH_TOKEN, refreshToken)
-            }
-            .apply()
+        prefs(context).edit {
+            putString(KEY_ACCESS_TOKEN, accessToken)
+            if (refreshToken != null) putString(KEY_REFRESH_TOKEN, refreshToken)
+        }
     }
 
     fun updateProfile(context: Context, displayName: String, email: String) {
-        prefs(context).edit()
-            .putString(KEY_USER_DISPLAY_NAME, displayName)
-            .putString(KEY_USER_EMAIL, email)
-            .apply()
+        prefs(context).edit {
+            putString(KEY_USER_DISPLAY_NAME, displayName)
+            putString(KEY_USER_EMAIL, email)
+        }
     }
 
     /** Cached server-side admin flag; refreshed whenever `/users/me` is loaded. */
     fun isAdmin(context: Context): Boolean = prefs(context).getBoolean(KEY_IS_ADMIN, false)
 
     fun setIsAdmin(context: Context, isAdmin: Boolean) {
-        prefs(context).edit().putBoolean(KEY_IS_ADMIN, isAdmin).apply()
+        prefs(context).edit { putBoolean(KEY_IS_ADMIN, isAdmin) }
     }
 
     fun accessToken(context: Context): String? =
@@ -142,9 +139,7 @@ object SessionStore {
         if (serverBaseUrl(context, com.timeleaf.BuildConfig.API_BASE_URL) != baseUrl) {
             com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
         }
-        prefs(context).edit()
-            .putString(KEY_SERVER_BASE_URL, baseUrl)
-            .apply()
+        prefs(context).edit { putString(KEY_SERVER_BASE_URL, baseUrl) }
     }
 
     fun themeMode(context: Context): ThemeMode =
@@ -153,29 +148,29 @@ object SessionStore {
         }.getOrDefault(ThemeMode.SYSTEM)
 
     fun setThemeMode(context: Context, mode: ThemeMode) {
-        prefs(context).edit().putString(KEY_THEME_MODE, mode.name).apply()
+        prefs(context).edit { putString(KEY_THEME_MODE, mode.name) }
     }
 
     fun hasSession(context: Context): Boolean = !accessToken(context).isNullOrBlank()
 
     /** Drops only the token pair (e.g. after a definitive 401 on refresh). */
     fun clearTokens(context: Context) {
-        prefs(context).edit()
-            .remove(KEY_ACCESS_TOKEN)
-            .remove(KEY_REFRESH_TOKEN)
-            .apply()
+        prefs(context).edit {
+            remove(KEY_ACCESS_TOKEN)
+            remove(KEY_REFRESH_TOKEN)
+        }
         com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
     }
 
     fun clear(context: Context) {
-        prefs(context).edit()
-            .remove(KEY_ACCESS_TOKEN)
-            .remove(KEY_REFRESH_TOKEN)
-            .remove(KEY_USER_DISPLAY_NAME)
-            .remove(KEY_USER_EMAIL)
-            .remove(KEY_USER_ID)
-            .remove(KEY_IS_ADMIN)
-            .apply()
+        prefs(context).edit {
+            remove(KEY_ACCESS_TOKEN)
+            remove(KEY_REFRESH_TOKEN)
+            remove(KEY_USER_DISPLAY_NAME)
+            remove(KEY_USER_EMAIL)
+            remove(KEY_USER_ID)
+            remove(KEY_IS_ADMIN)
+        }
         com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
     }
 }

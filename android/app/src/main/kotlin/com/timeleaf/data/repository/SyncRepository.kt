@@ -2,6 +2,7 @@ package com.timeleaf.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.WorkManager
 import com.timeleaf.data.db.TimeLeafDatabase
@@ -73,7 +74,7 @@ class SyncRepository @Inject constructor(
     suspend fun resetLocalStateForEnvironmentSwitch() {
         withContext(Dispatchers.IO) {
             db.clearAllTables()
-            prefs.edit().clear().apply()
+            prefs.edit { clear() }
             commentsRepository.clearAll()
             reactionsRepository.clearAll()
         }
@@ -163,7 +164,7 @@ class SyncRepository @Inject constructor(
         }
 
         notificationRepository.sync()
-        prefs.edit().putString(KEY_CURSOR, Instant.now().toString()).apply()
+        prefs.edit { putString(KEY_CURSOR, Instant.now().toString()) }
 
         // After every pull the upcoming-7-day window is re-armed so newly
         // synced events/tasks get their reminders even if the app was offline.
@@ -281,7 +282,6 @@ class SyncRepository @Inject constructor(
 }
 
 internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolean = false): EventEntity {
-    val now = syncedAt
     val disclosed = visibility?.takeIf { it in setOf("busy", "title", "full") } ?: "busy"
     return EventEntity(
         id = id,
@@ -289,14 +289,14 @@ internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boole
         createdBy = createdBy,
         title = if (disclosed == "busy") "Busy" else title,
         description = if (disclosed == "full") description else null,
-        startAt = parseInstant(startAt, now),
-        endAt = parseInstant(endAt, now.plusSeconds(3600)),
+        startAt = parseInstant(startAt, syncedAt),
+        endAt = parseInstant(endAt, syncedAt.plusSeconds(3600)),
         allDay = allDay,
         location = if (disclosed == "full") location else null,
         url = if (disclosed == "full") url else null,
         labelColor = if (disclosed == "full") labelColor else null,
         recurrenceRule = recurrenceRule,
-        recurrenceUntil = recurrenceUntil?.takeIf { it.isNotBlank() }?.let { parseInstant(it, now) }
+        recurrenceUntil = recurrenceUntil?.takeIf { it.isNotBlank() }?.let { parseInstant(it, syncedAt) }
             ?: RecurrenceRule.parseOrNull(recurrenceRule)?.until,
         parentEventId = parentEventId,
         reminderOffsets = reminderOffsets ?: emptyList(),
@@ -305,8 +305,8 @@ internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boole
         version = version,
         syncedAt = syncedAt,
         isDirty = isDirty,
-        createdAt = parseInstant(createdAt, now),
-        updatedAt = parseInstant(updatedAt, now),
+        createdAt = parseInstant(createdAt, syncedAt),
+        updatedAt = parseInstant(updatedAt, syncedAt),
         canEdit = canEdit && disclosed == "full",
         visibility = disclosed,
         attendeeGroupId = attendeeGroupId,

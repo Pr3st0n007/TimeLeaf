@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -128,7 +129,7 @@ class TaskListViewModel @Inject constructor(
      * the actual filter waits 250 ms.
      */
     private val debouncedQuery: StateFlow<String> = rawQuery
-        .debounce(250)
+        .debounce(250.milliseconds)
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 

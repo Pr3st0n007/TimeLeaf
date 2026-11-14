@@ -2,6 +2,8 @@ package com.timeleaf.util
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.core.graphics.scale
+import kotlin.math.roundToInt
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
@@ -20,8 +22,8 @@ object AvatarImage {
         if (longest <= maxDim) return srcW to srcH
         val scale = maxDim.toDouble() / longest
         // round() to avoid 1-pixel rounding biases at the limits.
-        val w = Math.max(1, Math.round(srcW * scale).toInt())
-        val h = Math.max(1, Math.round(srcH * scale).toInt())
+        val w = maxOf(1, (srcW * scale).roundToInt())
+        val h = maxOf(1, (srcH * scale).roundToInt())
         return w to h
     }
 
@@ -69,7 +71,7 @@ object AvatarImage {
         val scaled = if (tw == decoded.width && th == decoded.height) {
             decoded
         } else {
-            Bitmap.createScaledBitmap(decoded, tw, th, /* filter = */ true).also {
+            decoded.scale(tw, th, filter = true).also {
                 if (it !== decoded) decoded.recycle()
             }
         }

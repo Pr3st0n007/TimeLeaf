@@ -75,7 +75,7 @@ data class RecurrenceRule(
         zoneId: ZoneId = ZoneId.systemDefault()
     ): List<Instant> {
         val occurrences = mutableListOf<Instant>()
-        var current = baseStart.atZone(zoneId)
+        val current = baseStart.atZone(zoneId)
         val untilLimit = until?.atZone(zoneId)
         var countRemaining = count ?: Int.MAX_VALUE
 

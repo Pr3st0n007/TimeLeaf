@@ -2,6 +2,7 @@ package com.timeleaf.ui.widgets
 
 import android.annotation.SuppressLint
 import android.content.Context
+import androidx.core.content.edit
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -92,7 +93,7 @@ internal object MonthWidgetStore {
     @Synchronized
     fun clear(context: Context, widgetId: Int) {
         // Invalidate the persisted projection before a later render can read it.
-        preferences(context).edit().remove("snapshot_$widgetId").commit()
+        preferences(context).edit(commit = true) { remove("snapshot_$widgetId") }
     }
 
     @SuppressLint("ApplySharedPref")
@@ -101,7 +102,10 @@ internal object MonthWidgetStore {
         val preferences = preferences(context)
         val nextGeneration = preferences.getLong("generation", 0) + 1
         // Persist the generation bump so a process restart cannot revive an old-session snapshot.
-        preferences.edit().clear().putLong("generation", nextGeneration).commit()
+        preferences.edit(commit = true) {
+            clear()
+            putLong("generation", nextGeneration)
+        }
     }
 
     suspend fun sync(context: Context, widgetId: Int): Boolean = mutex.withLock {
@@ -161,7 +165,10 @@ internal object MonthWidgetStore {
                 MonthWidgetPrefs.getCalendars(context, widgetId) != chosenCalendars.map { it.id }.toSet()) {
                 MonthWidgetPrefs.setPeople(context, widgetId, selected.map { it.id }.toSet(), chosenCalendars.map { it.id }.toSet())
             }
-            preferences(context).edit().putString("snapshot_$widgetId", gson.toJson(snapshot)).commit()
+            // Return the synchronous write result to the caller.
+            preferences(context).edit()
+                .putString("snapshot_$widgetId", gson.toJson(snapshot))
+                .commit()
         }
     }
 

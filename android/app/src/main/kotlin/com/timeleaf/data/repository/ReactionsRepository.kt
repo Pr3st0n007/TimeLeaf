@@ -144,15 +144,11 @@ class ReactionsRepository @Inject constructor(
         ): List<Aggregate> {
             val existing = current.firstOrNull { it.emoji == emoji }
             val updated = if (add) {
-                if (existing == null) {
-                    Aggregate(emoji = emoji, count = 1, reactedByMe = true, users = listOf(viewerId))
-                } else {
-                    existing.copy(
+                existing?.copy(
                         count = existing.count + 1,
                         reactedByMe = true,
                         users = if (viewerId in existing.users) existing.users else existing.users + viewerId,
-                    )
-                }
+                    ) ?: Aggregate(emoji = emoji, count = 1, reactedByMe = true, users = listOf(viewerId))
             } else {
                 existing?.copy(
                     count = (existing.count - 1).coerceAtLeast(0),

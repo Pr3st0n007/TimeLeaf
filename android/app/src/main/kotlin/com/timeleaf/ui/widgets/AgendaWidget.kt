@@ -3,6 +3,7 @@ package com.timeleaf.ui.widgets
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,7 +101,7 @@ class AgendaWidget : GlanceAppWidget() {
                             androidx.glance.appwidget.action.actionStartActivity(
                                 Intent(
                                     Intent.ACTION_VIEW,
-                                    Uri.parse("timeleaf://calendar")
+                                    "timeleaf://calendar".toUri()
                                 ).apply {
                                     setPackage(context.packageName)
                                 }
@@ -136,7 +137,7 @@ class AgendaWidget : GlanceAppWidget() {
                             androidx.glance.appwidget.action.actionStartActivity(
                                 Intent(
                                     Intent.ACTION_VIEW,
-                                    Uri.parse("timeleaf://calendar")
+                                    "timeleaf://calendar".toUri()
                                 ).apply {
                                     setPackage(context.packageName)
                                 }
@@ -171,7 +172,7 @@ class AgendaWidget : GlanceAppWidget() {
                     androidx.glance.appwidget.action.actionStartActivity(
                         Intent(
                             Intent.ACTION_VIEW,
-                            Uri.parse("timeleaf://event/${event.id}")
+                            "timeleaf://event/${event.id}".toUri()
                         ).apply {
                             setPackage(context.packageName)
                         }

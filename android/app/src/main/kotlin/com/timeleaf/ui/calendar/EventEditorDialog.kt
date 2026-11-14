@@ -32,8 +32,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.Dialog
 import android.content.res.Resources
 import com.timeleaf.R
 import com.timeleaf.data.network.CalendarDto
@@ -53,7 +51,6 @@ import com.timeleaf.data.repository.EventDraft
 import com.timeleaf.data.repository.EventDeleteResult
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventEditScope
-import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.domain.usecase.CreateEventParams
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.util.RecurrenceRule
@@ -65,7 +62,6 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 import java.time.Instant
 import java.time.format.TextStyle
 import java.time.format.DateTimeFormatter
@@ -214,7 +210,7 @@ private fun recurrenceSummary(
     return core + suffix
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EventEditorDialog(
     initialDate: LocalDate,

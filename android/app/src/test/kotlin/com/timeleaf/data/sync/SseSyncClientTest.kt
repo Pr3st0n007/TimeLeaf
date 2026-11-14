@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -80,7 +81,7 @@ class SseSyncClientTest {
         client.configure(server.url("/").toString().trimEnd('/'), accessToken = "tok-abc")
         client.start()
 
-        val received = runBlocking { withTimeout(5_000L) { sink.events.receive() } }
+        val received = runBlocking { withTimeout(5.seconds) { sink.events.receive() } }
         assertEquals("evt-1", received.id)
 
         val request = server.takeRequest(2, TimeUnit.SECONDS)
@@ -111,7 +112,7 @@ class SseSyncClientTest {
         client.configure(server.url("/").toString().trimEnd('/'), accessToken = "tok")
         client.start()
 
-        val received = runBlocking { withTimeout(10_000L) { sink.events.receive() } }
+        val received = runBlocking { withTimeout(10.seconds) { sink.events.receive() } }
         assertEquals("evt-after-retry", received.id)
 
         // Two reconnect attempts happened before the successful frame:
@@ -132,14 +133,14 @@ class SseSyncClientTest {
     fun `parses calendar updated frame`() {
         server.enqueue(sseResponse(
             "data: {\"type\":\"connected\"}\n\n" +
-            "data: ${calendarFrame("cal-1")}\n\n"
+            "data: ${calendarFrame()}\n\n"
         ))
 
         client = newClient { 0L }
         client.configure(server.url("/").toString().trimEnd('/'), accessToken = "tok")
         client.start()
 
-        val received = runBlocking { withTimeout(5_000L) { sink.calendars.receive() } }
+        val received = runBlocking { withTimeout(5.seconds) { sink.calendars.receive() } }
         assertEquals("cal-1", received.id)
     }
 
@@ -149,7 +150,7 @@ class SseSyncClientTest {
         client = newClient { 0L }
         client.configure(server.url("/").toString().trimEnd('/'), accessToken = "tok")
         client.start()
-        val eventId = runBlocking { withTimeout(5_000L) { sink.discussions.receive() } }
+        val eventId = runBlocking { withTimeout(5.seconds) { sink.discussions.receive() } }
         assertEquals("evt-private", eventId)
     }
 
@@ -159,7 +160,7 @@ class SseSyncClientTest {
         client = newClient { 0L }
         client.configure(server.url("/").toString().trimEnd('/'), accessToken = "tok")
         client.start()
-        val force = runBlocking { withTimeout(5_000L) { sink.pulls.receive() } }
+        val force = runBlocking { withTimeout(5.seconds) { sink.pulls.receive() } }
         assertEquals(false, force)
         assertTrue(sink.taskDeletes.tryReceive().isFailure)
     }
@@ -181,11 +182,11 @@ class SseSyncClientTest {
     private fun eventDtoJson(id: String): String =
         """{"id":"$id","calendar_id":"cal-1","created_by":"u1","title":"Test","description":null,"start_at":"2026-05-01T10:00:00Z","end_at":"2026-05-01T11:00:00Z","all_day":false,"location":null,"recurrence_rule":null,"status":"confirmed","version":1,"created_at":"2026-05-01T09:00:00Z","updated_at":"2026-05-01T09:00:00Z"}"""
 
-    private fun calendarFrame(id: String): String =
-        "{\"type\":\"calendar_updated\",\"payload\":{\"calendar\":${calendarDtoJson(id)}}}"
+    private fun calendarFrame(): String =
+        "{\"type\":\"calendar_updated\",\"payload\":{\"calendar\":${calendarDtoJson()}}}"
 
-    private fun calendarDtoJson(id: String): String =
-        """{"id":"$id","owner_id":"u1","name":"Shared","color":"#2E6F40","description":null,"is_default":false,"created_at":"2026-05-01T09:00:00Z","updated_at":"2026-05-01T09:00:00Z","deleted_at":null}"""
+    private fun calendarDtoJson(): String =
+        """{"id":"cal-1","owner_id":"u1","name":"Shared","color":"#2E6F40","description":null,"is_default":false,"created_at":"2026-05-01T09:00:00Z","updated_at":"2026-05-01T09:00:00Z","deleted_at":null}"""
 
     private class RecordingSink : SseRemoteSink {
         val events = Channel<EventDto>(capacity = Channel.UNLIMITED)

@@ -10,7 +10,7 @@ import java.time.format.DateTimeFormatter
 /** Expand cached masters without storing virtual rows under their shared Room primary key. */
 fun taskOccurrenceDates(task: Task, from: LocalDate, to: LocalDate, limit: Int = Int.MAX_VALUE): List<LocalDate> {
     val due = task.dueDate ?: return emptyList()
-    if (task.recurrenceRule == null) return listOf(due).filter { it >= from && it <= to }
+    if (task.recurrenceRule == null) return listOf(due).filter { it in from..to }
     val rule = runCatching { RecurrenceRule.parseOrNull(task.recurrenceRule) }.getOrNull() ?: return emptyList()
     val originalStart = task.recurrenceRule.lineSequence().firstOrNull { it.startsWith("DTSTART:") }
         ?.substringAfter(":")?.let { value -> runCatching {
@@ -113,8 +113,10 @@ fun withTaskCompletion(tasks: List<Task>): List<Task> {
             seriesOrderDate = if (shifted && task.seriesOrderDate != null)
                 parseApiLocalDate(task.seriesOrderDate)?.plusDays(java.time.temporal.ChronoUnit.DAYS.between(task.dueDate, ownFirst))?.toString()
                 else task.seriesOrderDate,
-            canComplete = if (series in pendingSeries) false else if (standalone) task.status != TaskStatus.CANCELLED else
-            candidate?.second == task.id && (task.recurrenceRule != null || candidate.third == position),
+            canComplete = series !in pendingSeries && (
+                if (standalone) task.status != TaskStatus.CANCELLED
+                else candidate?.second == task.id && (task.recurrenceRule != null || candidate.third == position)
+            ),
             occurrenceDueDate = ownFirst?.toString() ?: task.occurrenceDueDate)
     }
 }

@@ -17,6 +17,8 @@ import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.util.Log
 import android.widget.RemoteViews
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.glance.color.ColorProvider
@@ -369,7 +371,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 widgetBroadcastPendingIntent(context, appWidgetId, ACTION_GO_TODAY, REQUEST_BASE_TODAY),
             )
 
-            val openCalendar = Intent(Intent.ACTION_VIEW, Uri.parse("timeleaf://calendar?date=$selectedDate")).apply {
+            val openCalendar = Intent(Intent.ACTION_VIEW, "timeleaf://calendar?date=$selectedDate".toUri()).apply {
                 setPackage(context.packageName)
             }
             views.setOnClickPendingIntent(
@@ -384,7 +386,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
 
             val quickAddIntent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
-                data = Uri.parse("timeleaf://calendar?date=$selectedDate&create=true")
+                data = "timeleaf://calendar?date=$selectedDate&create=true".toUri()
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -400,7 +402,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
             )
             val configure = Intent(context, MonthWidgetConfigureActivity::class.java).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                data = Uri.parse("timeleaf://widget/month/$appWidgetId/configure")
+                data = "timeleaf://widget/month/$appWidgetId/configure".toUri()
             }
             views.setOnClickPendingIntent(R.id.widget_month_people, PendingIntent.getActivity(context,
                 appWidgetId, configure, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
@@ -465,7 +467,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                         putExtra(EXTRA_SELECTED_EPOCH_DAY, epochDay)
                         // Unique data Uri per date so each cell's PendingIntent is distinct under
                         // Intent.filterEquals() (which ignores extras).
-                        data = Uri.parse("timeleaf://widget/month/$appWidgetId/select/$epochDay")
+                        data = "timeleaf://widget/month/$appWidgetId/select/$epochDay".toUri()
                     }
                     cell.setOnClickPendingIntent(
                         R.id.widget_day_click_target,
@@ -497,8 +499,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     putExtra("selected_date", model.selectedDate.toString())
                     putExtra("selection_version", MonthWidgetPrefs.getSelectionVersion(context, appWidgetId))
                     putExtra("month_density", model.monthDensity.name)
-                    data = Uri.parse("timeleaf://widget/month/$appWidgetId/list/${model.selectedDate}/" +
-                        "${MonthWidgetPrefs.getSelectionVersion(context, appWidgetId)}/${model.snapshot?.owner?.hashCode()}/${model.monthDensity.name}")
+                    data = ("timeleaf://widget/month/$appWidgetId/list/${model.selectedDate}/" +
+                        "${MonthWidgetPrefs.getSelectionVersion(context, appWidgetId)}/${model.snapshot?.owner?.hashCode()}/${model.monthDensity.name}").toUri()
                 }
                 views.setRemoteAdapter(R.id.widget_month_events, service)
             }
@@ -670,10 +672,10 @@ internal object MonthWidgetPrefs {
         // Same lock order as sync/render. Invalidate old generations without clearing data.
         synchronized(MonthWidgetStore) {
             synchronized(this) {
-                prefs(context).edit()
-                    .putBoolean(tasksKey(widgetId), !getShowTasks(context, widgetId))
-                    .putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
-                    .commit()
+                prefs(context).edit(commit = true) {
+                    putBoolean(tasksKey(widgetId), !getShowTasks(context, widgetId))
+                    putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
+                }
             }
         }
     }
@@ -693,16 +695,16 @@ internal object MonthWidgetPrefs {
         synchronized(MonthWidgetStore) {
             synchronized(this) {
                 val preferences = prefs(context)
-                preferences.edit()
-                    .putStringSet(peopleKey(widgetId), people.toSet())
-                    .apply { if (calendars != null) putStringSet(calendarsKey(widgetId), calendars.toSet()) }
-                    .apply { if (content != null) putBoolean(tasksKey(widgetId), content.includesTasks) }
-                    .putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
-                    .remove(cacheMonthOffsetKey(widgetId))
-                    .remove(cachePayloadKey(widgetId))
-                    .remove(cacheWrittenAtKey(widgetId))
+                preferences.edit(commit = true) {
+                    putStringSet(peopleKey(widgetId), people.toSet())
+                    if (calendars != null) putStringSet(calendarsKey(widgetId), calendars.toSet())
+                    if (content != null) putBoolean(tasksKey(widgetId), content.includesTasks)
+                    putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
+                    remove(cacheMonthOffsetKey(widgetId))
+                    remove(cachePayloadKey(widgetId))
+                    remove(cacheWrittenAtKey(widgetId))
                     // Commit the new filters and generation before invalidating their cached projection.
-                    .commit()
+                }
                 MonthWidgetStore.clear(context, widgetId)
             }
         }
@@ -717,7 +719,7 @@ internal object MonthWidgetPrefs {
     @SuppressLint("ApplySharedPref")
     fun setMonthOffset(context: Context, widgetId: Int, value: Int) {
         // Persist defaults before the first widget refresh reads its selection.
-        prefs(context).edit().putInt(monthOffsetKey(widgetId), value).commit()
+        prefs(context).edit(commit = true) { putInt(monthOffsetKey(widgetId), value) }
     }
 
     fun getSelectedEpochDay(context: Context, widgetId: Int): Long? {
@@ -729,16 +731,16 @@ internal object MonthWidgetPrefs {
     @SuppressLint("ApplySharedPref")
     fun setSelectedEpochDay(context: Context, widgetId: Int, value: Long) {
         // Persist defaults before the first widget refresh reads its selection.
-        prefs(context).edit().putLong(selectedEpochDayKey(widgetId), value).commit()
+        prefs(context).edit(commit = true) { putLong(selectedEpochDayKey(widgetId), value) }
     }
 
     @SuppressLint("ApplySharedPref")
     fun setDisplaySnapshot(context: Context, widgetId: Int, monthOffset: Int, epochDay: Long) {
         // Keep the last successfully rendered selection available after process recreation.
-        prefs(context).edit()
-            .putInt(displayMonthOffsetKey(widgetId), monthOffset)
-            .putLong(displayEpochDayKey(widgetId), epochDay)
-            .commit()
+        prefs(context).edit(commit = true) {
+            putInt(displayMonthOffsetKey(widgetId), monthOffset)
+            putLong(displayEpochDayKey(widgetId), epochDay)
+        }
     }
 
     /**
@@ -769,11 +771,11 @@ internal object MonthWidgetPrefs {
     fun setSelection(context: Context, widgetId: Int, monthOffset: Int, selectedEpochDay: Long): Long {
         val sp = prefs(context)
         val nextVersion = sp.getLong(selectionVersionKey(widgetId), 0L) + 1
-        sp.edit()
-            .putInt(monthOffsetKey(widgetId), monthOffset)
-            .putLong(selectedEpochDayKey(widgetId), selectedEpochDay)
-            .putLong(selectionVersionKey(widgetId), nextVersion)
-            .commit()
+        sp.edit(commit = true) {
+            putInt(monthOffsetKey(widgetId), monthOffset)
+            putLong(selectedEpochDayKey(widgetId), selectedEpochDay)
+            putLong(selectionVersionKey(widgetId), nextVersion)
+        }
         return nextVersion
     }
 
@@ -793,41 +795,41 @@ internal object MonthWidgetPrefs {
     }
 
     fun setCache(context: Context, widgetId: Int, monthOffset: Int, payload: String) {
-        prefs(context).edit()
-            .putInt(cacheMonthOffsetKey(widgetId), monthOffset)
-            .putString(cachePayloadKey(widgetId), payload)
-            .putLong(cacheWrittenAtKey(widgetId), System.currentTimeMillis())
-            .apply()
+        prefs(context).edit {
+            putInt(cacheMonthOffsetKey(widgetId), monthOffset)
+            putString(cachePayloadKey(widgetId), payload)
+            putLong(cacheWrittenAtKey(widgetId), System.currentTimeMillis())
+        }
     }
 
     fun clear(context: Context, widgetId: Int) {
         synchronized(MonthWidgetStore) {
             synchronized(this) {
-                prefs(context).edit()
-                    .remove(contentKey(widgetId))
-                    .remove(tasksKey(widgetId))
-                    .remove(peopleKey(widgetId))
-                    .remove(calendarsKey(widgetId))
-                    .remove(monthOffsetKey(widgetId))
-                    .remove(selectedEpochDayKey(widgetId))
+                prefs(context).edit(commit = true) {
+                    remove(contentKey(widgetId))
+                    remove(tasksKey(widgetId))
+                    remove(peopleKey(widgetId))
+                    remove(calendarsKey(widgetId))
+                    remove(monthOffsetKey(widgetId))
+                    remove(selectedEpochDayKey(widgetId))
                     // Monotonic tombstone: recreation cannot admit a pre-deletion render.
-                    .putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
-                    .remove(displayMonthOffsetKey(widgetId))
-                    .remove(displayEpochDayKey(widgetId))
-                    .remove(cacheMonthOffsetKey(widgetId))
-                    .remove(cachePayloadKey(widgetId))
-                    .remove(cacheWrittenAtKey(widgetId))
-                    .commit()
+                    putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
+                    remove(displayMonthOffsetKey(widgetId))
+                    remove(displayEpochDayKey(widgetId))
+                    remove(cacheMonthOffsetKey(widgetId))
+                    remove(cachePayloadKey(widgetId))
+                    remove(cacheWrittenAtKey(widgetId))
+                }
             }
         }
     }
 
     fun clearCache(context: Context, widgetId: Int) {
-        prefs(context).edit()
-            .remove(cacheMonthOffsetKey(widgetId))
-            .remove(cachePayloadKey(widgetId))
-            .remove(cacheWrittenAtKey(widgetId))
-            .apply()
+        prefs(context).edit {
+            remove(cacheMonthOffsetKey(widgetId))
+            remove(cachePayloadKey(widgetId))
+            remove(cacheWrittenAtKey(widgetId))
+        }
     }
 }
 
@@ -1020,7 +1022,7 @@ internal data class WidgetDayEvent(
 )
 
 internal fun WidgetDayEvent.deepLink(date: LocalDate): Uri = when {
-    busy -> Uri.parse("timeleaf://calendar?date=$date")
+    busy -> "timeleaf://calendar?date=$date".toUri()
     isTask -> Uri.Builder().scheme("timeleaf").authority("task").appendPath(id).build()
     else -> Uri.Builder().scheme("timeleaf").authority("event").appendPath(id)
         .appendQueryParameter("details", "true").build()

@@ -479,15 +479,18 @@ internal fun EventDetailContent(
             }
             items(comments.sortedBy { it.createdAt }, key = { "comment-${it.id}" }) { comment ->
                 LaunchedEffect(comment.id) { onLoadCommentReactions(comment.id) }
-                CommentRow(comment, comment.authorId == currentUserId,
-                    onEdit = { onEditComment(comment.id, it) }, onDelete = { onDeleteComment(comment.id) },
-                    reactionContent = {
-                        val reactions = commentReactions[comment.id] ?: ReactionsRepository.State(loading = true)
-                        ReactionsBar(reactions.aggregates, currentUserId != null && !reactions.loading && reactions.error == null,
-                            onToggle = { onToggleCommentReaction(comment.id, it) },
-                            onShowPeople = { onShowReactionPeople(comment.id, it) }, tagPrefix = "comment_${comment.id}_")
-                        ReactionFeedback(reactions, { onRetryCommentReactions(comment.id) })
-                    })
+                CommentRow(
+                    comment,
+                    comment.authorId == currentUserId,
+                    onEdit = { onEditComment(comment.id, it) },
+                    onDelete = { onDeleteComment(comment.id) },
+                ) {
+                    val reactions = commentReactions[comment.id] ?: ReactionsRepository.State(loading = true)
+                    ReactionsBar(reactions.aggregates, currentUserId != null && !reactions.loading && reactions.error == null,
+                        onToggle = { onToggleCommentReaction(comment.id, it) },
+                        onShowPeople = { onShowReactionPeople(comment.id, it) }, tagPrefix = "comment_${comment.id}_")
+                    ReactionFeedback(reactions, { onRetryCommentReactions(comment.id) })
+                }
             }
         }
     }
@@ -1197,7 +1200,6 @@ private fun ReactionFeedback(state: ReactionsRepository.State, onRetry: () -> Un
 /** Horizontal chip row rendered under the event-details section. Renders
  *  one chip per distinct emoji (`{emoji} {count}`) plus an "Add" chip at
  *  the end that opens the [ReactionPickerSheet]. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReactionsBar(
     aggregates: List<ReactionsRepository.Aggregate>,

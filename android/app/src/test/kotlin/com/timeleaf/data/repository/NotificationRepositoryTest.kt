@@ -7,7 +7,6 @@ import com.timeleaf.data.network.NotificationDto
 import com.timeleaf.data.network.PushDeviceDto
 import com.timeleaf.data.network.PushDeviceUpsertRequest
 import com.timeleaf.data.network.SyncChanges
-import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.UnreadCountDto
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,8 +41,8 @@ class NotificationRepositoryTest {
     fun `sync upserts notifications from api`() = runTest {
         api.notificationsResponse = ApiResponse(
             data = listOf(
-                dto(id = "n1", type = "invite", title = "Invite", read = null),
-                dto(id = "n2", type = "reminder", title = "Reminder", read = null),
+                dto(id = "n1", type = "invite", title = "Invite"),
+                dto(id = "n2", type = "reminder", title = "Reminder"),
             ),
             error = null,
         )
@@ -116,7 +115,7 @@ class NotificationRepositoryTest {
     @Test
     fun `dto without payload falls back to default title`() = runTest {
         api.notificationsResponse = ApiResponse(
-            data = listOf(dto(id = "n1", type = "update", title = null, read = null)),
+            data = listOf(dto(id = "n1", type = "update", title = null)),
             error = null,
         )
         repo.sync()
@@ -138,7 +137,7 @@ class NotificationRepositoryTest {
     @Test
     fun `calendar reminder state survives structured JSON cache roundtrip`() = runTest {
         val title = "Birthday \"Alex\"\nTomorrow"
-        api.notificationsResponse = ApiResponse(listOf(dto("n1", "reminder", title, null).copy(payload = mapOf(
+        api.notificationsResponse = ApiResponse(listOf(dto("n1", "reminder", title).copy(payload = mapOf(
             "title" to title, "calendar_reminder" to true, "confirmed_at" to null,
             "next_reminder_at" to "2026-10-18T09:00:00Z", "occurrence_start" to "2026-10-19T00:00:00Z",
         ))), null)
@@ -153,7 +152,7 @@ class NotificationRepositoryTest {
 
     @Test
     fun `confirm and snooze only update cache after server success`() = runTest {
-        api.notificationsResponse = ApiResponse(listOf(dto("n1", "reminder", "Birthday", null).copy(payload = mapOf(
+        api.notificationsResponse = ApiResponse(listOf(dto("n1", "reminder", "Birthday").copy(payload = mapOf(
             "calendar_reminder" to true, "confirmed_at" to "2026-10-17T09:00:00Z",
         ))), null)
         repo.confirm("n1")
@@ -175,7 +174,7 @@ class NotificationRepositoryTest {
         assertNull(dao.storage["n1"]?.readAt)
     }
 
-    private fun dto(id: String, type: String, title: String?, read: String?) = NotificationDto(
+    private fun dto(id: String, type: String, title: String?) = NotificationDto(
         id = id,
         userId = "u1",
         referenceType = "event",
@@ -185,7 +184,7 @@ class NotificationRepositoryTest {
         payload = if (title != null) mapOf("title" to title, "body" to "body") else emptyMap(),
         triggerAt = "2026-05-01T10:00:00Z",
         sentAt = null,
-        readAt = read,
+        readAt = null,
         createdAt = "2026-05-01T10:00:00Z",
         updatedAt = "2026-05-01T10:00:00Z",
     )

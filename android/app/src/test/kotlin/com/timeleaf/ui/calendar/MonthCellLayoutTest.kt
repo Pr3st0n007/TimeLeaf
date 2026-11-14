@@ -37,5 +37,12 @@ class MonthCellLayoutTest {
     }
 
     private fun span(lane: Int, start: Int = 0, end: Int = 7) =
-        CalendarEventSpan("event-$lane", start, end, lane, false, false)
+        CalendarEventSpan(
+            item = "event-$lane",
+            startDay = start,
+            endDayExclusive = end,
+            lane = lane,
+            continuesBefore = false,
+            continuesAfter = false,
+        )
 }

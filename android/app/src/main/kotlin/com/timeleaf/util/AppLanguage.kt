@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
+import androidx.core.content.edit
 import java.util.Locale
 
 /**
@@ -30,7 +31,9 @@ object AppLanguage {
     fun set(context: Context, tag: String): Boolean {
         val normalized = tag.takeIf { it in SUPPORTED } ?: SYSTEM
         val previous = current(context)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_TAG, normalized).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(KEY_TAG, normalized)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val manager = context.getSystemService(LocaleManager::class.java)
             manager?.applicationLocales = if (normalized == SYSTEM) {

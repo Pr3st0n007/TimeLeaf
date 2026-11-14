@@ -7,7 +7,6 @@ import com.timeleaf.data.db.entity.NotificationEntity
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.PushDeviceDto
 import com.timeleaf.data.network.PushDeviceUpsertRequest
-import com.timeleaf.data.network.TimeLeafApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking

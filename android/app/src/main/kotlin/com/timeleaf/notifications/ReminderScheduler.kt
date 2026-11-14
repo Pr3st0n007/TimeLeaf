@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
 import android.os.Build
+import androidx.core.net.toUri
 import androidx.core.app.NotificationManagerCompat
 import com.timeleaf.R
 import com.timeleaf.data.db.dao.EventDao
@@ -179,7 +180,7 @@ class ReminderScheduler @Inject constructor(
 
     private fun baseTaskIntent(taskId: String, offset: Int): Intent {
         return Intent(context, ReminderReceiver::class.java).apply {
-            data = android.net.Uri.parse("timeleaf://task-reminder/$taskId/$offset")
+            data = "timeleaf://task-reminder/$taskId/$offset".toUri()
             putExtra(EXTRA_TASK_ID, taskId)
             putExtra(EXTRA_OFFSET, offset)
             putExtra(EXTRA_IS_TASK, true)
@@ -209,11 +210,7 @@ class ReminderScheduler @Inject constructor(
      * surface a Settings deep-link from the profile screen.
      */
     fun canScheduleExactAlarms(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms()
-        } else {
-            true
-        }
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
     }
 
     private fun armAlarm(event: EventEntity, offset: Int, triggerAt: Instant) {
@@ -268,7 +265,7 @@ class ReminderScheduler @Inject constructor(
             // The data URI gives the system a stable identity per
             // (event, offset) so `filterEquals` lines up with the existing
             // PendingIntent for cancellation.
-            data = android.net.Uri.parse("timeleaf://reminder/$eventId/$offset")
+            data = "timeleaf://reminder/$eventId/$offset".toUri()
             putExtra(EXTRA_EVENT_ID, eventId)
             putExtra(EXTRA_OFFSET, offset)
         }
