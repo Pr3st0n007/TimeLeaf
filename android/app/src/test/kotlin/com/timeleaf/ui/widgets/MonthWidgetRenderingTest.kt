@@ -42,6 +42,7 @@ import io.mockk.mockkStatic
 import io.mockk.verify
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -316,8 +317,13 @@ class MonthWidgetRenderingTest {
         val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
         val output = File("build/reports/widget/$name.png")
-        requireNotNull(output.parentFile).mkdirs()
-        output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        runBlocking(Dispatchers.IO) {
+            val directory = requireNotNull(output.parentFile)
+            assertTrue("Create widget screenshot directory", directory.isDirectory || directory.mkdirs())
+            output.outputStream().use { stream ->
+                assertTrue("Encode widget screenshot PNG", bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+            }
+        }
         return root
     }
 
