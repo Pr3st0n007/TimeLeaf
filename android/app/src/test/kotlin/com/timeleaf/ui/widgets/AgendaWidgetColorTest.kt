@@ -20,4 +20,13 @@ class AgendaWidgetColorTest {
         assertEquals(0xFFE74C3C.toInt(), agendaEventColorProvider("#E74C3C").getColor(context).toArgb())
         assertEquals(0x80FF0000.toInt(), agendaEventColorProvider("#FF000080").getColor(context).toArgb())
     }
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `agenda color provider preserves opaque and alpha colors at night`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        assertEquals(0xFFE74C3C.toInt(), agendaEventColorProvider("#E74C3C").getColor(context).toArgb())
+        assertEquals(0x80FF0000.toInt(), agendaEventColorProvider("#FF000080").getColor(context).toArgb())
+    }
 }
