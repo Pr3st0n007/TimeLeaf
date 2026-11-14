@@ -156,10 +156,6 @@ class KeepViewModel @Inject constructor(
         }
     }
 
-    fun clearError() {
-        _ui.value = _ui.value.copy(error = null)
-    }
-
     fun loadDiscussion(memoId: String) {
         _discussion.value = MemoDiscussionState(memoId = memoId, isLoading = true)
         viewModelScope.launch {

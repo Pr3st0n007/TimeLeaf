@@ -1,9 +1,6 @@
 package com.timeleaf.ui.sync
 
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import com.timeleaf.data.repository.SyncRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -24,9 +21,3 @@ interface SyncRepositoryEntryPoint {
 fun Context.syncRepository(): SyncRepository =
     EntryPointAccessors.fromApplication(applicationContext, SyncRepositoryEntryPoint::class.java)
         .syncRepository()
-
-@Composable
-fun rememberSyncRepository(): SyncRepository {
-    val context = LocalContext.current
-    return remember(context.applicationContext) { context.syncRepository() }
-}

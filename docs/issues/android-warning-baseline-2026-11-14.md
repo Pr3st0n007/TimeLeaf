@@ -52,6 +52,31 @@ resolve packaged translations without downloads. Both pass, as do
 production Compose changes from the earlier #103 work are unchanged.
 Physical-device and signed-release checks remain unexecuted.
 
+### Issue #104: reviewed unused-declaration findings
+
+All 1,206 records across `.xml`, `unused.xml`, `UnusedSymbol.xml`, and
+`UnusedVariable.xml` received a per-record classification. Of these, 884 have
+verified dynamic/framework references and 259 have actual references or
+interface-contract uses. Retrofit parameters, Hilt accessors, manifest entry
+points, Room contracts, and test entry points were preserved.
+
+Eleven safe removals cover unused error-reset methods, settings-only helpers
+and color state, three Compose remember wrappers, widget constants and an
+unused enum property, plus an unused test binding whose initializer still
+executes. Enum names and task-inclusion behavior remain unchanged.
+
+The review still has 31 dead-code candidates and 21 unresolved records.
+These include dormant device-calendar/conflict UI, unregistered historical
+migrations, DI-only ViewModels, and result payload fields. Their removal is
+not approved merely by an IDE warning. #104 remains open for these decisions
+and a post-change IDE inspection; no complete clearance is claimed.
+
+The targeted removal check passed 270 tests across 13 suites. The final
+combined debug assembly, full unit-test and lint invocation passed in 4m 58s:
+**578 tests across 60 suites, zero failures/errors/skips; lint has zero errors
+and two toolchain-version warnings**. Release shrinking and physical-device
+checks were not executed.
+
 ### Issue #106: refreshed spelling and grammar cleanup
 
 All five grammar and ten American-English style records were reviewed.
