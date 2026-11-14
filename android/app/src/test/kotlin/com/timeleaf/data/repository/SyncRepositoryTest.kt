@@ -62,11 +62,11 @@ class SyncRepositoryTest {
         val api = mockk<com.timeleaf.data.network.TimeLeafApi>()
         val tasks = mockk<TaskDao>(relaxed = true)
         val dto = com.timeleaf.data.network.TaskDto(
-            id = "master", calendar_id = "calendar", created_by = "user", assigned_to = null,
-            title = "Routine", description = null, priority = "medium", due_date = "2020-01-01", status = "open",
-            version = 2, created_at = "2020-01-01T00:00:00Z", updated_at = "2020-01-01T00:00:00Z",
-            recurrence_rule = "FREQ=DAILY", recurrence_series_id = "series", occurrence_due_date = "2020-01-03",
-            recurrence_exceptions = listOf("2020-01-02T00:00:00Z"),
+            id = "master", calendarId = "calendar", createdBy = "user", assignedTo = null,
+            title = "Routine", description = null, priority = "medium", dueDate = "2020-01-01", status = "open",
+            version = 2, createdAt = "2020-01-01T00:00:00Z", updatedAt = "2020-01-01T00:00:00Z",
+            recurrenceRule = "FREQ=DAILY", recurrenceSeriesId = "series", occurrenceDueDate = "2020-01-03",
+            recurrenceExceptions = listOf("2020-01-02T00:00:00Z"),
         )
         coEvery { api.getChanges(any()) } returns com.timeleaf.data.network.ApiResponse(
             com.timeleaf.data.network.SyncChanges(emptyList(), emptyList(), listOf(dto), emptyList()), null)
@@ -75,7 +75,7 @@ class SyncRepositoryTest {
             mockk(relaxed = true), mockk(relaxed = true), mockk())
         repository.pullTasks()
         coVerify { tasks.upsertAll(match { rows -> rows.single().recurrenceSeriesId == "series" &&
-            rows.single().seriesOrderDate == "2020-01-03" && rows.single().recurrenceExceptions == dto.recurrence_exceptions }) }
+            rows.single().seriesOrderDate == "2020-01-03" && rows.single().recurrenceExceptions == dto.recurrenceExceptions }) }
     }
 
 }

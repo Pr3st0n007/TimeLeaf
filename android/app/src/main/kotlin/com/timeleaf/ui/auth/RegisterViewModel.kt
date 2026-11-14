@@ -84,11 +84,11 @@ class RegisterViewModel @Inject constructor(
             if (data != null) {
                 SessionStore.saveSession(
                     context = context,
-                    accessToken = data.access_token,
-                    displayName = data.user.display_name,
+                    accessToken = data.accessToken,
+                    displayName = data.user.displayName,
                     email = data.user.email.orEmpty(),
                     userId = data.user.id,
-                    refreshToken = data.refresh_token,
+                    refreshToken = data.refreshToken,
                 )
                 RegisterUiState.Success
             } else {

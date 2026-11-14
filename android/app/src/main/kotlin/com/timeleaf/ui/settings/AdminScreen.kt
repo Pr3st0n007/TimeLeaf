@@ -68,9 +68,9 @@ fun AdminScreen(navController: NavController) {
         val (settings, list) = withContext(Dispatchers.IO) {
             api.getAdminSettings().requiredData() to api.getAdminUsers().requiredData()
         }
-        if (selfRegDraft == selfRegBaseline) selfRegDraft = settings.allow_self_registration
-        selfRegBaseline = settings.allow_self_registration
-        users = list.items.sortedWith(compareByDescending<AdminUserDto> { it.is_admin }.thenBy { it.display_name.lowercase() })
+        if (selfRegDraft == selfRegBaseline) selfRegDraft = settings.allowSelfRegistration
+        selfRegBaseline = settings.allowSelfRegistration
+        users = list.items.sortedWith(compareByDescending<AdminUserDto> { it.isAdmin }.thenBy { it.displayName.lowercase() })
         loaded = true
     }
     fun load() = runner.run(retry = ::load) { refresh() }
@@ -83,8 +83,8 @@ fun AdminScreen(navController: NavController) {
         val next = selfRegDraft
         runner.run(resources.getString(if (next) R.string.admin_self_registration_enabled else R.string.admin_self_registration_disabled), tag = OperationRunner.SAVE_TAG) {
             val saved = withContext(Dispatchers.IO) { api.updateAdminSettings(AdminSettingsRequest(next)).requiredData() }
-            selfRegBaseline = saved.allow_self_registration
-            selfRegDraft = saved.allow_self_registration
+            selfRegBaseline = saved.allowSelfRegistration
+            selfRegDraft = saved.allowSelfRegistration
         }
         return true
     }
@@ -145,13 +145,13 @@ fun AdminScreen(navController: NavController) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    user.display_name,
+                                    user.displayName,
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
-                                if (user.is_admin) {
+                                if (user.isAdmin) {
                                     AssistChip(onClick = {}, enabled = false, label = { Text(stringResource(R.string.admin_badge)) })
                                 }
                                 if (isSelf) {
@@ -167,12 +167,12 @@ fun AdminScreen(navController: NavController) {
                             )
                         }
                         IconButton(onClick = { runner.clearStatus(); resetTarget = user }, enabled = editable) {
-                            Icon(Icons.Default.LockReset, contentDescription = stringResource(R.string.admin_reset_password_cd, user.display_name))
+                            Icon(Icons.Default.LockReset, contentDescription = stringResource(R.string.admin_reset_password_cd, user.displayName))
                         }
                         IconButton(onClick = { runner.clearStatus(); deleteTarget = user }, enabled = editable && !isSelf) {
                             Icon(
                                 Icons.Default.Delete,
-                                contentDescription = stringResource(R.string.admin_delete_user_cd, user.display_name),
+                                contentDescription = stringResource(R.string.admin_delete_user_cd, user.displayName),
                                 tint = if (isSelf) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                             )
                         }
@@ -194,7 +194,7 @@ fun AdminScreen(navController: NavController) {
             error = dialogError,
             onDismiss = { runner.clearStatus(); showCreate = false },
             onCreate = { request ->
-                runner.run(resources.getString(R.string.admin_user_created, request.display_name), refresh = ::refresh) {
+                runner.run(resources.getString(R.string.admin_user_created, request.displayName), refresh = ::refresh) {
                     withContext(Dispatchers.IO) { api.createAdminUser(request).requiredData() }
                     showCreate = false
                 }
@@ -209,7 +209,7 @@ fun AdminScreen(navController: NavController) {
             error = dialogError,
             onDismiss = { runner.clearStatus(); resetTarget = null },
             onReset = { password ->
-                runner.run(resources.getString(R.string.admin_password_reset_done, target.display_name)) {
+                runner.run(resources.getString(R.string.admin_password_reset_done, target.displayName)) {
                     withContext(Dispatchers.IO) { api.resetAdminUserPassword(target.id, AdminResetPasswordRequest(password)) }
                     resetTarget = null
                 }
@@ -223,7 +223,7 @@ fun AdminScreen(navController: NavController) {
             title = { Text(stringResource(R.string.admin_delete_user_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.admin_delete_user_body, target.display_name, target.username))
+                    Text(stringResource(R.string.admin_delete_user_body, target.displayName, target.username))
                     dialogError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
             },
@@ -232,7 +232,7 @@ fun AdminScreen(navController: NavController) {
                     enabled = !runner.busy,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     onClick = {
-                        runner.run(resources.getString(R.string.admin_user_deleted, target.display_name), refresh = ::refresh) {
+                        runner.run(resources.getString(R.string.admin_user_deleted, target.displayName), refresh = ::refresh) {
                             withContext(Dispatchers.IO) { api.deleteAdminUser(target.id) }
                             deleteTarget = null
                         }
@@ -336,8 +336,8 @@ private fun AdminCreateUserDialog(
                             username = username.trim(),
                             email = email.trim().ifBlank { null },
                             password = password,
-                            display_name = displayName.trim(),
-                            is_admin = isAdmin,
+                            displayName = displayName.trim(),
+                            isAdmin = isAdmin,
                         )
                     )
                 },
@@ -379,7 +379,7 @@ private fun AdminResetPasswordDialog(
         title = { Text(stringResource(R.string.admin_reset_password_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.admin_reset_password_body, user.display_name))
+                Text(stringResource(R.string.admin_reset_password_body, user.displayName))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 OutlinedTextField(
                     value = password, onValueChange = { password = it },

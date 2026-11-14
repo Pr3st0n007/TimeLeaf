@@ -59,22 +59,22 @@ class MonthWidgetDataTest {
         val gridStart = LocalDate.parse("2026-09-28")
         val zone = ZoneId.of("Europe/Berlin")
         val tasks = listOf(task, task, task.copy(id = "in-progress", status = "in_progress"),
-            task.copy(id = "calendar-task", assigned_to = null, calendar_id = "chosen"),
-            task.copy(id = "unassigned-authored", assigned_to = null),
-            task.copy(id = "other-person", assigned_to = "stranger"),
+            task.copy(id = "calendar-task", assignedTo = null, calendarId = "chosen"),
+            task.copy(id = "unassigned-authored", assignedTo = null),
+            task.copy(id = "other-person", assignedTo = "stranger"),
             task.copy(id = "done", status = "done"), task.copy(id = "cancelled", status = "cancelled"),
-            task.copy(id = "deleted", deleted_at = "2026-10-17T00:00:00Z"),
-            task.copy(id = "undated", due_date = null), task.copy(id = "invalid", due_date = "bad"),
-            task.copy(id = "before", due_date = gridStart.minusDays(1).toString()),
-            task.copy(id = "after", due_date = gridStart.plusDays(42).toString()))
+            task.copy(id = "deleted", deletedAt = "2026-10-17T00:00:00Z"),
+            task.copy(id = "undated", dueDate = null), task.copy(id = "invalid", dueDate = "bad"),
+            task.copy(id = "before", dueDate = gridStart.minusDays(1).toString()),
+            task.copy(id = "after", dueDate = gridStart.plusDays(42).toString()))
         val entries = projectMonthWidgetTasks(tasks, setOf("child"), setOf("chosen"), gridStart, zone)
         assertEquals(listOf("task", "in-progress", "calendar-task"), entries.map { it.id })
         assertTrue(entries.all { it.task && it.allDay && !it.busy && !it.pending })
         assertEquals("2026-10-16T22:00:00Z", entries.first().start)
         assertEquals("2026-10-17T22:00:00Z", entries.first().end)
         assertTrue(projectMonthWidgetTasks(tasks, emptySet(), emptySet(), gridStart, zone).isEmpty())
-        val boundaries = projectMonthWidgetTasks(listOf(task.copy(due_date = gridStart.toString()),
-            task.copy(due_date = gridStart.plusDays(41).toString())), setOf("child"), emptySet(), gridStart, zone)
+        val boundaries = projectMonthWidgetTasks(listOf(task.copy(dueDate = gridStart.toString()),
+            task.copy(dueDate = gridStart.plusDays(41).toString())), setOf("child"), emptySet(), gridStart, zone)
         assertEquals(2, boundaries.size)
     }
 
@@ -90,15 +90,15 @@ class MonthWidgetDataTest {
         """{"id":"master","calendar_id":"other","created_by":"self","assigned_to":"child",
             "title":"Routine","due_date":"2026-09-21","status":"open","priority":"medium","version":1,
             "created_at":"2026-09-01T00:00:00Z","updated_at":"2026-09-01T00:00:00Z"}""", TaskDto::class.java)
-        .copy(recurrence_rule = rule, recurrence_series_id = "series")
+        .copy(recurrenceRule = rule, recurrenceSeriesId = "series")
 
     @Test
     fun `masters before grid expand all 42 days and preserve weekly monthly and distinct occurrences`() {
         val start = LocalDate.parse("2026-09-28")
         val zone = ZoneId.of("Europe/Berlin")
         val daily = recurringTask()
-        val weekly = daily.copy(id = "weekly", recurrence_rule = "FREQ=WEEKLY")
-        val monthly = daily.copy(id = "monthly", due_date = "2026-08-05", recurrence_rule = "FREQ=MONTHLY")
+        val weekly = daily.copy(id = "weekly", recurrenceRule = "FREQ=WEEKLY")
+        val monthly = daily.copy(id = "monthly", dueDate = "2026-08-05", recurrenceRule = "FREQ=MONTHLY")
         val entries = projectMonthWidgetTasks(listOf(daily, daily, weekly, monthly), setOf("child"), emptySet(), start, zone)
         fun dates(id: String) = entries.filter { it.id == id }.map { java.time.Instant.parse(it.start).atZone(zone).toLocalDate() }
         assertEquals((0L..41L).map(start::plusDays), dates("master"))
@@ -108,7 +108,7 @@ class MonthWidgetDataTest {
         assertEquals(entries.size, entries.distinctBy { it.id to it.start }.size)
         val dstDay = entries.single { it.id == "master" && it.start == "2026-10-24T22:00:00Z" }
         assertEquals("2026-10-25T23:00:00Z", dstDay.end)
-        val west = projectMonthWidgetTasks(listOf(daily.copy(due_date = "2026-09-21T00:00:00Z")),
+        val west = projectMonthWidgetTasks(listOf(daily.copy(dueDate = "2026-09-21T00:00:00Z")),
             setOf("child"), emptySet(), start, ZoneId.of("America/Los_Angeles"))
         assertEquals("2026-09-28T07:00:00Z", west.first().start)
         assertEquals("2026-11-09T08:00:00Z", west.last().end)
@@ -118,11 +118,11 @@ class MonthWidgetDataTest {
     fun `recurring tasks retain people OR calendars and explicit empty assignee roster semantics`() {
         val start = LocalDate.parse("2026-09-28")
         val task = recurringTask("FREQ=WEEKLY")
-        val tasks = listOf(task.copy(assigned_to = "stranger", assignee_ids = listOf("stranger", "child")),
-            task.copy(id = "calendar", calendar_id = "chosen", assignee_ids = emptyList()),
-            task.copy(id = "cleared", assignee_ids = emptyList()),
-            task.copy(id = "creator-only", assigned_to = null),
-            task.copy(id = "account-not-person", assigned_to = "account"))
+        val tasks = listOf(task.copy(assignedTo = "stranger", assigneeIds = listOf("stranger", "child")),
+            task.copy(id = "calendar", calendarId = "chosen", assigneeIds = emptyList()),
+            task.copy(id = "cleared", assigneeIds = emptyList()),
+            task.copy(id = "creator-only", assignedTo = null),
+            task.copy(id = "account-not-person", assignedTo = "account"))
         val entries = projectMonthWidgetTasks(tasks, setOf("child"), setOf("chosen"), start, ZoneId.of("UTC"))
         assertEquals(mapOf("master" to 6, "calendar" to 6), entries.groupingBy { it.id }.eachCount())
         assertTrue(projectMonthWidgetTasks(tasks, emptySet(), emptySet(), start, ZoneId.of("UTC")).isEmpty())
@@ -132,14 +132,14 @@ class MonthWidgetDataTest {
     fun `exceptions moved overrides COUNT DTSTART and until survive API mapping`() {
         val start = LocalDate.parse("2026-09-28")
         val task = recurringTask("DTSTART:20260921T000000Z\nRRULE:FREQ=DAILY;COUNT=12").copy(
-            due_date = "2026-09-27T00:00:00Z",
-            recurrence_exceptions = listOf("2026-09-29T00:00:00.000Z", "2026-09-30"))
-        val moved = task.copy(id = "moved", recurrence_rule = null, parent_task_id = "master",
-            due_date = "2026-10-05", occurrence_due_date = "2026-09-29")
-        val limited = task.copy(id = "until", recurrence_exceptions = emptyList(),
-            recurrence_until = "2026-09-30T00:00:00Z")
-        val ruleUntil = task.copy(id = "rule-until", recurrence_rule = "FREQ=DAILY;UNTIL=20260929T000000Z",
-            recurrence_exceptions = emptyList())
+            dueDate = "2026-09-27T00:00:00Z",
+            recurrenceExceptions = listOf("2026-09-29T00:00:00.000Z", "2026-09-30"))
+        val moved = task.copy(id = "moved", recurrenceRule = null, parentTaskId = "master",
+            dueDate = "2026-10-05", occurrenceDueDate = "2026-09-29")
+        val limited = task.copy(id = "until", recurrenceExceptions = emptyList(),
+            recurrenceUntil = "2026-09-30T00:00:00Z")
+        val ruleUntil = task.copy(id = "rule-until", recurrenceRule = "FREQ=DAILY;UNTIL=20260929T000000Z",
+            recurrenceExceptions = emptyList())
         val entries = projectMonthWidgetTasks(listOf(task, moved, moved, limited, ruleUntil), setOf("child"), emptySet(), start, ZoneId.of("UTC"))
         fun dates(id: String) = entries.filter { it.id == id }.map { it.start.substringBefore('T') }
         assertEquals(listOf("2026-09-28", "2026-10-01", "2026-10-02"), dates("master"))
@@ -151,17 +151,17 @@ class MonthWidgetDataTest {
     @Test
     fun `deleted cancelled completed undated and exhausted masters never generate previews`() {
         val task = recurringTask()
-        val tasks = listOf(task.copy(deleted_at = "2026-09-22T00:00:00Z"),
+        val tasks = listOf(task.copy(deletedAt = "2026-09-22T00:00:00Z"),
             task.copy(id = "cancelled", status = "cancelled"), task.copy(id = "done", status = "done"),
-            task.copy(id = "count", recurrence_rule = "FREQ=DAILY;COUNT=2"),
-            task.copy(id = "until", recurrence_until = "2026-09-22T00:00:00Z"),
-            task.copy(id = "undated", due_date = null), task.copy(id = "invalid", due_date = "bad"))
+            task.copy(id = "count", recurrenceRule = "FREQ=DAILY;COUNT=2"),
+            task.copy(id = "until", recurrenceUntil = "2026-09-22T00:00:00Z"),
+            task.copy(id = "undated", dueDate = null), task.copy(id = "invalid", dueDate = "bad"))
         assertTrue(projectMonthWidgetTasks(tasks, setOf("child"), emptySet(), LocalDate.parse("2026-09-28"), ZoneId.of("UTC")).isEmpty())
     }
 
     @Test
     fun `busy projection cannot expose title color names or invitation status`() {
-        val result = projectMonthWidgetEntries(listOf(event("busy").copy(label_color = "#ff0000")), people,
+        val result = projectMonthWidgetEntries(listOf(event("busy").copy(labelColor = "#ff0000")), people,
             mapOf("event" to listOf(EventAttendeeDto("attendance", "event", "child", "pending"))),
             mapOf("calendar" to "#00ff00")).single()
         assertEquals("Belegt", result.title)
@@ -173,16 +173,16 @@ class MonthWidgetDataTest {
 
     @Test
     fun `full event projection prefers label color and preserves alpha per occurrence`() {
-        val master = event().copy(label_color = "#FF000080")
+        val master = event().copy(labelColor = "#FF000080")
         val occurrence = event(start = "2026-10-18T10:00:00Z").copy(
             id = "occurrence",
-            parent_event_id = "event",
-            label_color = "#0000FF40",
+            parentEventId = "event",
+            labelColor = "#0000FF40",
         )
         val allDay = event(start = "2026-10-19T00:00:00Z").copy(
             id = "all-day",
-            all_day = true,
-            label_color = "#00FF00",
+            allDay = true,
+            labelColor = "#00FF00",
         )
         val result = projectMonthWidgetEntries(listOf(master, occurrence, allDay), people, emptyMap(),
             mapOf("calendar" to "#00ff00"))
@@ -192,7 +192,7 @@ class MonthWidgetDataTest {
         assertEquals("#00FF00", result.single { it.id == "all-day" }.color)
         assertEquals(0x80FF0000.toInt(), parseCalendarColorInt(result.first().color))
 
-        val fallback = projectMonthWidgetEntries(listOf(event().copy(label_color = null)), people,
+        val fallback = projectMonthWidgetEntries(listOf(event().copy(labelColor = null)), people,
             emptyMap(), mapOf("calendar" to "#00ff00")).single()
         assertEquals("#00ff00", fallback.color)
     }
@@ -201,7 +201,7 @@ class MonthWidgetDataTest {
     fun `limited visibility projection never exposes label color`() {
         for (visibility in listOf("busy", "title")) {
             val result = projectMonthWidgetEntries(
-                listOf(event(visibility).copy(label_color = "#FF0000")),
+                listOf(event(visibility).copy(labelColor = "#FF0000")),
                 people,
                 emptyMap(),
                 mapOf("calendar" to "#00ff00"),
@@ -232,7 +232,7 @@ class MonthWidgetDataTest {
         assertFalse(result.pending)
         assertEquals("#00ff00", result.color)
         val declined = projectMonthWidgetEntries(listOf(event()), people,
-            mapOf("event" to attendees.map { it.copy(response_status = "declined") }), emptyMap()).single()
+            mapOf("event" to attendees.map { it.copy(responseStatus = "declined") }), emptyMap()).single()
         assertEquals("", declined.people)
         assertFalse(declined.pending)
     }
@@ -252,9 +252,9 @@ class MonthWidgetDataTest {
 
     @Test
     fun `recurring override uses parent attendance and normalized occurrence keys`() {
-        val occurrence = event().copy(parent_event_id = "parent")
+        val occurrence = event().copy(parentEventId = "parent")
         val entry = projectMonthWidgetEntries(listOf(occurrence,
-            occurrence.copy(start_at = "2026-10-17T12:00:00+02:00")), people,
+            occurrence.copy(startAt = "2026-10-17T12:00:00+02:00")), people,
             mapOf("event" to listOf(EventAttendeeDto("1", "parent", "child", "pending"))), emptyMap()).single()
         assertEquals("Emma (Offen)", entry.people)
         assertTrue(entry.pending)
@@ -268,7 +268,7 @@ class MonthWidgetDataTest {
             TaskDto::class.java)
         assertTrue(projectMonthWidgetTasks(listOf(task), setOf("self"), emptySet(),
             LocalDate.parse("2026-09-28"), ZoneId.of("UTC")).isEmpty())
-        assertEquals(1, projectMonthWidgetTasks(listOf(task.copy(assigned_to = "self")), setOf("self"), emptySet(),
+        assertEquals(1, projectMonthWidgetTasks(listOf(task.copy(assignedTo = "self")), setOf("self"), emptySet(),
             LocalDate.parse("2026-09-28"), ZoneId.of("UTC")).size)
     }
 
@@ -287,7 +287,7 @@ class MonthWidgetDataTest {
             "title":"Shared task","due_date":"$day","status":"open","priority":"medium",
             "created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}""", TaskDto::class.java)
         val result = projectMonthWidgetTasks(listOf(task,
-            task.copy(id = "cleared", assigned_to = "child", assignee_ids = emptyList())),
+            task.copy(id = "cleared", assignedTo = "child", assigneeIds = emptyList())),
             setOf("child"), emptySet(), day, zone)
         assertEquals(listOf("multi"), result.map { it.id })
         assertEquals(day.atStartOfDay(zone).toInstant().toString(), result.single().start)

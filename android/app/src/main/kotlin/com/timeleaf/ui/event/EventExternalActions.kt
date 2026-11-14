@@ -41,7 +41,7 @@ internal suspend fun downloadEventFile(
     api: TimeLeafApi,
     attachment: EventAttachmentDto,
 ): DownloadedEventFile = withContext(Dispatchers.IO) {
-    val response = api.downloadEventAttachment(attachment.event_id, attachment.id)
+    val response = api.downloadEventAttachment(attachment.eventId, attachment.id)
     if (!response.isSuccessful) {
         response.errorBody()?.close()
         throw IOException(context.getString(R.string.event_file_download_error))
@@ -52,7 +52,7 @@ internal suspend fun downloadEventFile(
         root.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86_400_000L }
             ?.forEach { it.deleteRecursively() }
         val directory = File(root, UUID.randomUUID().toString()).apply { mkdirs() }
-        val name = attachment.original_name.substringAfterLast('/').substringAfterLast('\\')
+        val name = attachment.originalName.substringAfterLast('/').substringAfterLast('\\')
             .replace(Regex("[\\p{Cntrl}]"), "_").take(180).takeUnless { it.isBlank() || it == "." || it == ".." } ?: "attachment"
         val file = File(directory, name)
         try {

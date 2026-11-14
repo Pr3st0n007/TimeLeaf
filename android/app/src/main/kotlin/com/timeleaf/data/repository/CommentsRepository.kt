@@ -64,8 +64,8 @@ class CommentsRepository @Inject constructor(
         val mapped = page.items.map { it.toDomain() }
         flow.value = State(
             comments = mapped.sortedByDescending { it.createdAt },
-            nextCursor = page.next_cursor,
-            hasMore = page.next_cursor != null,
+            nextCursor = page.nextCursor,
+            hasMore = page.nextCursor != null,
             loading = false,
             error = null,
         )
@@ -89,8 +89,8 @@ class CommentsRepository @Inject constructor(
         val mapped = page.items.map { it.toDomain() }
         flow.value = flow.value.copy(
             comments = mergeOlder(flow.value.comments, mapped),
-            nextCursor = page.next_cursor,
-            hasMore = page.next_cursor != null,
+            nextCursor = page.nextCursor,
+            hasMore = page.nextCursor != null,
             loading = false,
         )
     }
@@ -229,12 +229,12 @@ class CommentsRepository @Inject constructor(
 
 private fun EventCommentDto.toDomain(): EventComment = EventComment(
     id = id,
-    eventId = event_id,
-    authorId = author_id,
+    eventId = eventId,
+    authorId = authorId,
     body = body,
-    createdAt = Instant.parse(created_at),
-    updatedAt = Instant.parse(updated_at),
-    deletedAt = deleted_at?.let(Instant::parse),
+    createdAt = Instant.parse(createdAt),
+    updatedAt = Instant.parse(updatedAt),
+    deletedAt = deletedAt?.let(Instant::parse),
 )
 
 private fun mergeOlder(existing: List<EventComment>, older: List<EventComment>): List<EventComment> {

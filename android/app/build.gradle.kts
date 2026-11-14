@@ -32,8 +32,8 @@ val releaseTaskRequested = gradle.startParameter.taskNames.any {
     it.contains("release", ignoreCase = true)
 }
 
-val DEBUG_API_BASE_URL = "http://10.0.2.2:3000/"
-val RELEASE_API_BASE_URL = ""
+val debugApiBaseUrl = "http://10.0.2.2:3000/"
+val releaseApiBaseUrl = ""
 
 if (releaseTaskRequested && releaseSigningValues.any { it == null }) {
     throw GradleException(
@@ -52,7 +52,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "API_BASE_URL", "\"$RELEASE_API_BASE_URL\"")
+        buildConfigField("String", "API_BASE_URL", "\"$releaseApiBaseUrl\"")
     }
 
     signingConfigs {
@@ -68,10 +68,10 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField("String", "API_BASE_URL", "\"$DEBUG_API_BASE_URL\"")
+            buildConfigField("String", "API_BASE_URL", "\"$debugApiBaseUrl\"")
         }
         release {
-            buildConfigField("String", "API_BASE_URL", "\"$RELEASE_API_BASE_URL\"")
+            buildConfigField("String", "API_BASE_URL", "\"$releaseApiBaseUrl\"")
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true

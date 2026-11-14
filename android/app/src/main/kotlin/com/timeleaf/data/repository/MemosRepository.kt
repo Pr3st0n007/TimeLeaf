@@ -49,13 +49,13 @@ class MemosRepository @Inject constructor(
 
     private fun MemoDto.toDomain() = Memo(
         id = id,
-        calendarId = calendar_id,
-        authorId = author_id,
-        authorName = author_name,
+        calendarId = calendarId,
+        authorId = authorId,
+        authorName = authorName,
         body = body,
-        createdAt = parseInstant(created_at),
-        updatedAt = parseInstant(updated_at),
-        commentsCount = comments_count,
+        createdAt = parseInstant(createdAt),
+        updatedAt = parseInstant(updatedAt),
+        commentsCount = commentsCount,
     )
 
     private fun parseInstant(value: String): Instant =

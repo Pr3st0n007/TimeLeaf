@@ -103,12 +103,12 @@ class MutationQueue @Inject constructor(
                         calendarDao.upsert(
                             calendar.copy(
                                 id = created.id,
-                                ownerId = created.owner_id,
+                                ownerId = created.ownerId,
                                 color = created.color,
                                 syncedAt = java.time.Instant.now(),
                                 isDirty = false,
-                                createdAt = java.time.Instant.parse(created.created_at),
-                                updatedAt = java.time.Instant.parse(created.updated_at),
+                                createdAt = java.time.Instant.parse(created.createdAt),
+                                updatedAt = java.time.Instant.parse(created.updatedAt),
                             )
                         )
                     }
@@ -126,7 +126,7 @@ class MutationQueue @Inject constructor(
                         calendarDao.upsert(
                             calendar.copy(
                                 isDirty = false,
-                                updatedAt = java.time.Instant.parse(response.data.updated_at),
+                                updatedAt = java.time.Instant.parse(response.data.updatedAt),
                             )
                         )
                     }
@@ -180,13 +180,13 @@ class MutationQueue @Inject constructor(
                         eventDao.upsert(
                             event.copy(
                                 id = created.id,
-                                createdBy = created.created_by,
+                                createdBy = created.createdBy,
                                 version = created.version,
                                 syncedAt = java.time.Instant.now(),
                                 isDirty = false,
-                                createdAt = java.time.Instant.parse(created.created_at),
-                                updatedAt = java.time.Instant.parse(created.updated_at),
-                                attendeeGroupId = created.attendee_group_id,
+                                createdAt = java.time.Instant.parse(created.createdAt),
+                                updatedAt = java.time.Instant.parse(created.updatedAt),
+                                attendeeGroupId = created.attendeeGroupId,
                             )
                         )
                         conflictEventBus.clearEventPermissionError(event.id)
@@ -312,19 +312,19 @@ class MutationQueue @Inject constructor(
                                 (task.isDeleted && task.pendingScope != "all")
                             val syncedTask = task.copy(
                                     id = created.id,
-                                    createdBy = created.created_by,
+                                    createdBy = created.createdBy,
                                     version = created.version,
                                     syncedAt = java.time.Instant.now(),
                                     isDirty = pendingMutation,
-                                    createdAt = java.time.Instant.parse(created.created_at),
-                                    updatedAt = java.time.Instant.parse(created.updated_at),
-                                    recurrenceRule = created.recurrence_rule,
-                                    recurrenceSeriesId = created.recurrence_series_id,
-                                    occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(if (created.recurrence_rule != null) created.due_date else created.occurrence_due_date),
-                                    seriesOrderDate = com.timeleaf.util.normalizeApiLocalDate(created.series_order_date ?: if (created.recurrence_rule != null) created.occurrence_due_date else null),
-                                    recurrenceExceptions = created.recurrence_exceptions ?: emptyList(),
-                                    recurrenceUntil = created.recurrence_until?.let { java.time.Instant.parse(it) },
-                                    reminderOffsets = created.reminder_offsets ?: emptyList(),
+                                    createdAt = java.time.Instant.parse(created.createdAt),
+                                    updatedAt = java.time.Instant.parse(created.updatedAt),
+                                    recurrenceRule = created.recurrenceRule,
+                                    recurrenceSeriesId = created.recurrenceSeriesId,
+                                    occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(if (created.recurrenceRule != null) created.dueDate else created.occurrenceDueDate),
+                                    seriesOrderDate = com.timeleaf.util.normalizeApiLocalDate(created.seriesOrderDate ?: if (created.recurrenceRule != null) created.occurrenceDueDate else null),
+                                    recurrenceExceptions = created.recurrenceExceptions ?: emptyList(),
+                                    recurrenceUntil = created.recurrenceUntil?.let { java.time.Instant.parse(it) },
+                                    reminderOffsets = created.reminderOffsets ?: emptyList(),
                                 )
                             taskDao.upsert(syncedTask)
                             if (pendingMutation) dirty.add(syncedTask)
@@ -408,18 +408,18 @@ class MutationQueue @Inject constructor(
                                 description = saved.description,
                                 priority = saved.priority,
                                 status = saved.status,
-                                dueDate = com.timeleaf.util.normalizeApiLocalDate(saved.due_date),
-                                assignedTo = saved.assigned_to,
-                                assigneeIds = saved.assignee_ids ?: listOfNotNull(saved.assigned_to),
-                                assigneeGroupId = saved.assignee_group_id,
-                                recurrenceRule = saved.recurrence_rule,
-                                recurrenceSeriesId = saved.recurrence_series_id,
-                                occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(if (saved.recurrence_rule != null) saved.due_date else saved.occurrence_due_date),
-                                seriesOrderDate = com.timeleaf.util.normalizeApiLocalDate(saved.series_order_date ?: if (saved.recurrence_rule != null) saved.occurrence_due_date else null),
-                                recurrenceExceptions = saved.recurrence_exceptions ?: emptyList(),
-                                recurrenceUntil = saved.recurrence_until?.let { java.time.Instant.parse(it) },
-                                parentTaskId = saved.parent_task_id,
-                                reminderOffsets = saved.reminder_offsets ?: emptyList(),
+                                dueDate = com.timeleaf.util.normalizeApiLocalDate(saved.dueDate),
+                                assignedTo = saved.assignedTo,
+                                assigneeIds = saved.assigneeIds ?: listOfNotNull(saved.assignedTo),
+                                assigneeGroupId = saved.assigneeGroupId,
+                                recurrenceRule = saved.recurrenceRule,
+                                recurrenceSeriesId = saved.recurrenceSeriesId,
+                                occurrenceDueDate = com.timeleaf.util.normalizeApiLocalDate(if (saved.recurrenceRule != null) saved.dueDate else saved.occurrenceDueDate),
+                                seriesOrderDate = com.timeleaf.util.normalizeApiLocalDate(saved.seriesOrderDate ?: if (saved.recurrenceRule != null) saved.occurrenceDueDate else null),
+                                recurrenceExceptions = saved.recurrenceExceptions ?: emptyList(),
+                                recurrenceUntil = saved.recurrenceUntil?.let { java.time.Instant.parse(it) },
+                                parentTaskId = saved.parentTaskId,
+                                reminderOffsets = saved.reminderOffsets ?: emptyList(),
                                 syncedAt = java.time.Instant.now(),
                                 isDirty = false,
                                 pendingScope = "this",
@@ -427,7 +427,7 @@ class MutationQueue @Inject constructor(
                                 pendingTaskChanges = null,
                                 version = saved.version,
                             ))
-                            saved.next_task?.let { taskDao.upsert(it.toEntity()) }
+                            saved.nextTask?.let { taskDao.upsert(it.toEntity()) }
                         }
                     }
                 }
@@ -459,11 +459,11 @@ class MutationQueue @Inject constructor(
             if (remote != null) {
                 state = mapOf(
                     "id" to remote.id,
-                    "calendar_id" to remote.calendar_id,
+                    "calendar_id" to remote.calendarId,
                     "title" to remote.title,
                     "description" to remote.description,
                     "priority" to remote.priority,
-                    "due_date" to remote.due_date,
+                    "due_date" to remote.dueDate,
                     "status" to remote.status,
                     "version" to remote.version,
                 )
@@ -494,8 +494,8 @@ class MutationQueue @Inject constructor(
             val root = changed.parentTaskId ?: changed.id
             val seriesId = changed.recurrenceSeriesId ?: changed.parentTaskId ?: changed.id
             val family = remote.filter {
-                it.id == root || it.parent_task_id == root || it.id == changed.id ||
-                    it.recurrence_series_id == seriesId
+                it.id == root || it.parentTaskId == root || it.id == changed.id ||
+                    it.recurrenceSeriesId == seriesId
             }
             val local = taskDao.getActiveTasks()
             for (task in family) {

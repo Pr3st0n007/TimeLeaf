@@ -53,7 +53,7 @@ fun SplashScreen(navController: NavController) {
             val resp = withContext(Dispatchers.IO) { context.uiDeps().api().getMe() }
             val user = resp.data
             if (user != null) {
-                SessionStore.setIsAdmin(context, user.is_admin)
+                SessionStore.setIsAdmin(context, user.isAdmin)
                 null
             } else {
                 resp.error?.let { resources.getString(apiErrorMessageResource(it.code)) }

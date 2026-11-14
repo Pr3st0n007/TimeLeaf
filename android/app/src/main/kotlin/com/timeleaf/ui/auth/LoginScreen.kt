@@ -81,8 +81,8 @@ fun LoginScreen(navController: NavController) {
             runCatching { createApiClient(normalized) { null }.getSetupStatus().data }.getOrNull()
         }
         if (status != null) {
-            needsSetup = status.needs_setup
-            allowSelfRegistration = status.allow_self_registration
+            needsSetup = status.needsSetup
+            allowSelfRegistration = status.allowSelfRegistration
         }
     }
 
@@ -256,11 +256,11 @@ fun LoginScreen(navController: NavController) {
                                 }
                                 SessionStore.saveSession(
                                     context = context,
-                                    accessToken = auth.access_token,
-                                    displayName = auth.user.display_name,
+                                    accessToken = auth.accessToken,
+                                    displayName = auth.user.displayName,
                                     email = auth.user.email.orEmpty(),
                                     userId = auth.user.id,
-                                    refreshToken = auth.refresh_token,
+                                    refreshToken = auth.refreshToken,
                                 )
                                 syncRepository.schedulePeriodicSync()
 

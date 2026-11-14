@@ -49,21 +49,21 @@ class ProfileViewModel @Inject constructor(
     fun setDateFormat(value: String) {
         viewModelScope.launch {
             prefs.setDateFormat(value)
-            patch(UpdateUserRequest(date_format = value))
+            patch(UpdateUserRequest(dateFormat = value))
         }
     }
 
     fun setTimeFormat(value: String) {
         viewModelScope.launch {
             prefs.setTimeFormat(value)
-            patch(UpdateUserRequest(time_format = value))
+            patch(UpdateUserRequest(timeFormat = value))
         }
     }
 
     fun setWeekStart(value: Int) {
         viewModelScope.launch {
             prefs.setWeekStart(value)
-            patch(UpdateUserRequest(week_start = value))
+            patch(UpdateUserRequest(weekStart = value))
         }
     }
 
@@ -94,13 +94,13 @@ class ProfileViewModel @Inject constructor(
             try {
                 val res = api.getUsersMe()
                 val user = res.data ?: return@launch
-                prefs.setTimezone(user.timezone, user.use_browser_timezone)
+                prefs.setTimezone(user.timezone, user.useBrowserTimezone)
                 prefs.applyFromServer(
-                    dateFormat = user.date_format,
-                    timeFormat = user.time_format,
-                    weekStart = user.week_start,
-                    avatarUrl = user.avatar_url,
-                    displayName = user.display_name,
+                    dateFormat = user.dateFormat,
+                    timeFormat = user.timeFormat,
+                    weekStart = user.weekStart,
+                    avatarUrl = user.avatarUrl,
+                    displayName = user.displayName,
                 )
             } catch (_: Throwable) {
                 // Offline / unauthenticated: keep local cache.

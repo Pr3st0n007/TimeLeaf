@@ -128,7 +128,7 @@ class CalendarDetailViewModel @Inject constructor(
 
     fun updateMemberRole(memberId: String, role: String) {
         viewModelScope.launch {
-            val result = membersRepository.updateRole(calendarId, memberId, role, _state.value.calendar?.group_id)
+            val result = membersRepository.updateRole(calendarId, memberId, role, _state.value.calendar?.groupId)
             if (result is MemberMutationResult.Failure) {
                 _state.update { it.copy(errorCode = result.code) }
             }
@@ -140,8 +140,8 @@ class CalendarDetailViewModel @Inject constructor(
     fun saveMemberRoles(changes: List<Pair<CalendarMemberDto, String>>, onResult: (StagedSaveOutcome) -> Unit) {
         viewModelScope.launch {
             val outcome = applyStagedChanges(changes.map { (member, role) ->
-                StagedChange(member.display_name ?: member.email ?: member.id) {
-                    val result = membersRepository.updateRole(calendarId, member.id, role, _state.value.calendar?.group_id)
+                StagedChange(member.displayName ?: member.email ?: member.id) {
+                    val result = membersRepository.updateRole(calendarId, member.id, role, _state.value.calendar?.groupId)
                     if (result is MemberMutationResult.Failure) throw com.timeleaf.data.network.ApiFailureException(result.code)
                 }
             })
@@ -152,7 +152,7 @@ class CalendarDetailViewModel @Inject constructor(
 
     fun removeMember(memberId: String) {
         viewModelScope.launch {
-            val result = membersRepository.removeMember(calendarId, memberId, _state.value.calendar?.group_id)
+            val result = membersRepository.removeMember(calendarId, memberId, _state.value.calendar?.groupId)
             if (result is MemberMutationResult.Failure) {
                 _state.update { it.copy(errorCode = result.code) }
             }
@@ -191,7 +191,7 @@ class CalendarDetailViewModel @Inject constructor(
                             name = result.calendar.name,
                             color = result.calendar.color,
                             description = result.calendar.description,
-                            updatedAt = runCatching { Instant.parse(result.calendar.updated_at) }.getOrDefault(local.updatedAt),
+                            updatedAt = runCatching { Instant.parse(result.calendar.updatedAt) }.getOrDefault(local.updatedAt),
                         ),
                     )
                 }
@@ -203,9 +203,9 @@ class CalendarDetailViewModel @Inject constructor(
 
     fun leaveCalendar(onDone: () -> Unit) {
         val me = currentUserId ?: return
-        val myMember = _state.value.members.firstOrNull { it.user_id == me } ?: return
+        val myMember = _state.value.members.firstOrNull { it.userId == me } ?: return
         viewModelScope.launch {
-            val groupId = _state.value.calendar?.group_id
+            val groupId = _state.value.calendar?.groupId
             val result = if (groupId != null) membersRepository.removeMember(calendarId, myMember.id, groupId)
             else membersRepository.leaveCalendar(calendarId)
             if (result is MemberMutationResult.Failure) _state.update { it.copy(errorCode = result.code) }
@@ -247,11 +247,11 @@ fun inferCurrentUserRole(
     userId: String?,
 ): String? {
     val uid = userId ?: return null
-    members.firstOrNull { it.user_id == uid }?.let {
-        return if (it.accepted_at == null) null else calendar.role ?: it.role
+    members.firstOrNull { it.userId == uid }?.let {
+        return if (it.acceptedAt == null) null else calendar.role ?: it.role
     }
     calendar.role?.takeIf { it in setOf("owner", "member", "reader") }?.let { return it }
-    return if (calendar.owner_id == uid) "owner" else null
+    return if (calendar.ownerId == uid) "owner" else null
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -263,7 +263,7 @@ fun CalendarDetailScreen(navController: NavController) {
     val state by vm.state.collectAsState()
     val cal = state.calendar
     val isOwner = state.currentUserRole == "owner"
-    val isPersonal = cal?.personal_user_id != null
+    val isPersonal = cal?.personalUserId != null
     var pendingMemberRemoval by remember { mutableStateOf<CalendarMemberDto?>(null) }
     var showReminders by remember { mutableStateOf(false) }
     var roleDrafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -320,7 +320,7 @@ fun CalendarDetailScreen(navController: NavController) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (isOwner && cal != null && cal.group_id == null && state.members.isNotEmpty()) {
+            if (isOwner && cal != null && cal.groupId == null && state.members.isNotEmpty()) {
                 SettingsSaveBar(isDirty = rolesDirty, saving = savingRoles, onSave = { saveRoles() }, onDiscard = ::discardRoles)
             }
         },
@@ -343,7 +343,7 @@ fun CalendarDetailScreen(navController: NavController) {
                 actions = {
                     if (isOwner) {
                         if (cal != null) IconButton(onClick = {
-                            val groupId = cal.group_id
+                            val groupId = cal.groupId
                             if (groupId != null) unsavedChangesGuard.requestLeave { navController.navigate(com.timeleaf.ui.Screen.GroupDetail.route(groupId)) }
                             else vm.openInviteDialog()
                         }) {
@@ -439,7 +439,7 @@ fun CalendarDetailScreen(navController: NavController) {
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                     )
-                    if (isOwner && cal.group_id == null && state.members.size > 1) {
+                    if (isOwner && cal.groupId == null && state.members.size > 1) {
                         Text(
                             stringResource(R.string.calendar_detail_roles_hint),
                             style = MaterialTheme.typography.bodySmall,
@@ -453,9 +453,9 @@ fun CalendarDetailScreen(navController: NavController) {
                         member = m,
                         draftRole = roleDrafts[m.id]?.takeIf { it != m.role },
                         showOwnerActions = isOwner,
-                        canChangeRole = cal.group_id == null,
-                        canTransferOwnership = !isPersonal && cal.group_id == null,
-                        canRemoveMember = !isPersonal || m.user_id != cal.personal_user_id,
+                        canChangeRole = cal.groupId == null,
+                        canTransferOwnership = !isPersonal && cal.groupId == null,
+                        canRemoveMember = !isPersonal || m.userId != cal.personalUserId,
                         onRoleChange = { newRole -> roleDrafts = roleDrafts + (m.id to newRole) },
                         onRemove = { pendingMemberRemoval = m },
                     )
@@ -554,7 +554,7 @@ private fun MemberRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Avatar circle with monogram
-        val monogram = (member.display_name ?: member.email ?: "?").trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+        val monogram = (member.displayName ?: member.email ?: "?").trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -567,7 +567,7 @@ private fun MemberRow(
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                member.display_name ?: member.email ?: "?",
+                member.displayName ?: member.email ?: "?",
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Medium,
             )
@@ -590,7 +590,7 @@ private fun MemberRow(
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
                         Icons.Default.MoreVert,
-                        contentDescription = stringResource(R.string.member_actions_label) + ": " + (member.display_name ?: member.email ?: "?"),
+                        contentDescription = stringResource(R.string.member_actions_label) + ": " + (member.displayName ?: member.email ?: "?"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -749,19 +749,19 @@ private fun EditCalendarDialog(
     val initialColor = remember(calendar.id) { calendar.color.ifBlank { CALENDAR_COLOR_PRESETS.first() } }
     var color by remember { mutableStateOf(initialColor) }
     var description by remember { mutableStateOf(calendar.description ?: "") }
-    var duration by remember { mutableStateOf((calendar.default_event_duration_minutes ?: 60).toString()) }
-    var startHour by remember { mutableStateOf((calendar.default_event_start_hour ?: 12).toString()) }
-    var visibility by remember { mutableStateOf(calendar.default_visibility ?: "full") }
-    var eventAssignment by remember { mutableStateOf(calendar.default_event_assignment ?: if (calendar.personal_user_id != null) "creator" else "all") }
-    var taskAssignment by remember { mutableStateOf(calendar.default_task_assignment ?: if (calendar.personal_user_id != null) "creator" else "all") }
+    var duration by remember { mutableStateOf((calendar.defaultEventDurationMinutes ?: 60).toString()) }
+    var startHour by remember { mutableStateOf((calendar.defaultEventStartHour ?: 12).toString()) }
+    var visibility by remember { mutableStateOf(calendar.defaultVisibility ?: "full") }
+    var eventAssignment by remember { mutableStateOf(calendar.defaultEventAssignment ?: if (calendar.personalUserId != null) "creator" else "all") }
+    var taskAssignment by remember { mutableStateOf(calendar.defaultTaskAssignment ?: if (calendar.personalUserId != null) "creator" else "all") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val originalDescription = calendar.description.orEmpty()
-    val originalDuration = (calendar.default_event_duration_minutes ?: 60).toString()
-    val originalStartHour = (calendar.default_event_start_hour ?: 12).toString()
-    val originalVisibility = calendar.default_visibility ?: "full"
-    val originalEventAssignment = calendar.default_event_assignment ?: if (calendar.personal_user_id != null) "creator" else "all"
-    val originalTaskAssignment = calendar.default_task_assignment ?: if (calendar.personal_user_id != null) "creator" else "all"
+    val originalDuration = (calendar.defaultEventDurationMinutes ?: 60).toString()
+    val originalStartHour = (calendar.defaultEventStartHour ?: 12).toString()
+    val originalVisibility = calendar.defaultVisibility ?: "full"
+    val originalEventAssignment = calendar.defaultEventAssignment ?: if (calendar.personalUserId != null) "creator" else "all"
+    val originalTaskAssignment = calendar.defaultTaskAssignment ?: if (calendar.personalUserId != null) "creator" else "all"
     val isDirty = name != calendar.name || color != initialColor || description != originalDescription ||
         duration != originalDuration || startHour != originalStartHour || visibility != originalVisibility ||
         eventAssignment != originalEventAssignment || taskAssignment != originalTaskAssignment
@@ -876,7 +876,7 @@ private fun EditCalendarDialog(
                 val nobodyLabel = stringResource(R.string.edit_dialog_assign_none)
                 val assignmentChoices = buildList {
                     add("creator" to creatorLabel)
-                    if (calendar.personal_user_id == null) add("all" to allLabel)
+                    if (calendar.personalUserId == null) add("all" to allLabel)
                     add("none" to nobodyLabel)
                 }
                 SettingChoice(stringResource(R.string.edit_dialog_default_attendees), eventAssignment, assignmentChoices) { eventAssignment = it }

@@ -51,7 +51,7 @@ import com.timeleaf.ui.uiDeps
 internal data class MemberRoleDraft(val role: String, val calendarRole: String)
 
 internal fun List<GroupMemberDto>.roleDrafts(): Map<String, MemberRoleDraft> =
-    associate { it.id to MemberRoleDraft(it.role, it.calendar_role) }
+    associate { it.id to MemberRoleDraft(it.role, it.calendarRole) }
 
 /**
  * One group: the name and member roles are staged and saved together. Inviting,
@@ -79,13 +79,13 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
     var confirmation by remember { mutableStateOf<PendingConfirmation?>(null) }
 
     val group = groups.firstOrNull { it.id == groupId }
-    val isAdmin = group?.role == "admin" && group.accepted_at != null
-    val selfPersonId = remember(people) { people.firstOrNull { it.user_id == SessionStore.userId(context) }?.id }
+    val isAdmin = group?.role == "admin" && group.acceptedAt != null
+    val selfPersonId = remember(people) { people.firstOrNull { it.userId == SessionStore.userId(context) }?.id }
 
     suspend fun refresh() {
         val nextGroups = api.getGroups().requiredData()
         val nextGroup = nextGroups.firstOrNull { it.id == groupId }
-        val nextMembers = if (nextGroup?.accepted_at != null) api.getGroupMembers(groupId).requiredData() else emptyList()
+        val nextMembers = if (nextGroup?.acceptedAt != null) api.getGroupMembers(groupId).requiredData() else emptyList()
         val nextPeople = api.getPeople().requiredData()
         val nextName = nextGroup?.name.orEmpty()
         val nextRoles = nextMembers.roleDrafts()
@@ -121,7 +121,7 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
             })
             changedRoles.forEach { (memberId, draft) ->
                 val baseline = rolesBaseline[memberId] ?: return@forEach
-                val memberName = members.firstOrNull { it.id == memberId }?.display_name ?: memberId
+                val memberName = members.firstOrNull { it.id == memberId }?.displayName ?: memberId
                 if (draft.role != baseline.role) add(StagedChange(resources.getString(R.string.people_management_role_for, memberName)) {
                     api.changeGroupRole(target.id, memberId, mapOf("role" to draft.role)).requiredData()
                     rolesBaseline = rolesBaseline + (memberId to (rolesBaseline.getValue(memberId).copy(role = draft.role)))
@@ -175,7 +175,7 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
                 return@Column
             }
 
-            if (group.accepted_at == null) {
+            if (group.acceptedAt == null) {
                 SettingsSection(title = stringResource(R.string.group_invitation_title)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.people_invitation_body, groupRoleLabel(group.role)))
@@ -222,29 +222,29 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
                 if (members.isEmpty()) Text(stringResource(R.string.people_management_no_members), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 members.forEachIndexed { index, member ->
                     if (index > 0) HorizontalDivider()
-                    val self = member.person_id == selfPersonId
+                    val self = member.personId == selfPersonId
                     val lastAdmin = isLastAcceptedAdmin(member, members)
-                    val draft = rolesDraft[member.id] ?: MemberRoleDraft(member.role, member.calendar_role)
+                    val draft = rolesDraft[member.id] ?: MemberRoleDraft(member.role, member.calendarRole)
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            if (self) stringResource(R.string.people_management_member_is_you, member.display_name) else member.display_name,
+                            if (self) stringResource(R.string.people_management_member_is_you, member.displayName) else member.displayName,
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
                             stringResource(
                                 R.string.people_management_invitation_or_joined,
                                 groupRoleLabel(member.role),
-                                stringResource(if (member.accepted_at == null) R.string.people_management_invitation_pending_status else R.string.people_management_joined_status),
+                                stringResource(if (member.acceptedAt == null) R.string.people_management_invitation_pending_status else R.string.people_management_joined_status),
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (lastAdmin) Text(stringResource(R.string.people_management_last_admin), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                         if (isAdmin) {
-                            SettingChoice(stringResource(R.string.people_management_role_for, member.display_name), draft.role, groupRoleChoices(), editable && !lastAdmin) { role ->
+                            SettingChoice(stringResource(R.string.people_management_role_for, member.displayName), draft.role, groupRoleChoices(), editable && !lastAdmin) { role ->
                                 rolesDraft = rolesDraft + (member.id to draft.copy(role = role))
                             }
-                            if (draft.role == "member" && member.accepted_at != null) {
+                            if (draft.role == "member" && member.acceptedAt != null) {
                                 SettingChoice(stringResource(R.string.people_management_calendar_role), draft.calendarRole, groupCalendarRoleChoices(), editable) { calendarRole ->
                                     rolesDraft = rolesDraft + (member.id to draft.copy(calendarRole = calendarRole))
                                 }
@@ -252,7 +252,7 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
                         }
                         if (isAdmin || self) {
                             val action = when {
-                                member.accepted_at == null -> stringResource(R.string.people_management_cancel_invitation)
+                                member.acceptedAt == null -> stringResource(R.string.people_management_cancel_invitation)
                                 self -> stringResource(R.string.people_management_leave_group)
                                 else -> stringResource(R.string.people_management_remove_member)
                             }
@@ -262,8 +262,8 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
                                 onClick = {
                                     confirmation = PendingConfirmation(
                                         action,
-                                        if (member.accepted_at == null) resources.getString(R.string.people_management_cancel_invitation_body, member.display_name)
-                                        else resources.getString(R.string.people_management_remove_member_body, member.display_name),
+                                        if (member.acceptedAt == null) resources.getString(R.string.people_management_cancel_invitation_body, member.displayName)
+                                        else resources.getString(R.string.people_management_remove_member_body, member.displayName),
                                         action,
                                         destructive = true,
                                     ) {
@@ -304,11 +304,11 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.group_send_invitation))
                         }
-                        val candidates = people.filter { it.can_manage && members.none { member -> member.person_id == it.id } }
+                        val candidates = people.filter { it.canManage && members.none { member -> member.personId == it.id } }
                         if (candidates.isNotEmpty()) {
                             HorizontalDivider()
-                            SettingChoice(stringResource(R.string.people_management_add_managed_person), "", candidates.map { it.id to it.display_name }, editable) { id ->
-                                val personName = candidates.first { it.id == id }.display_name
+                            SettingChoice(stringResource(R.string.people_management_add_managed_person), "", candidates.map { it.id to it.displayName }, editable) { id ->
+                                val personName = candidates.first { it.id == id }.displayName
                                 confirmation = PendingConfirmation(
                                     resources.getString(R.string.group_add_person_title, personName),
                                     resources.getString(R.string.group_add_person_body, personName, group.name),

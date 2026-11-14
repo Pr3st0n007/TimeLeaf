@@ -250,7 +250,7 @@ fun EventDetailScreen(
         AlertDialog(
             onDismissRequest = { deleteAttachment = null },
             title = { Text(stringResource(R.string.event_file_delete)) },
-            text = { Text(stringResource(R.string.event_file_delete_confirm, attachment.original_name)) },
+            text = { Text(stringResource(R.string.event_file_delete_confirm, attachment.originalName)) },
             confirmButton = { TextButton(onClick = {
                 deleteAttachment = null
                 scope.launch {
@@ -268,7 +268,7 @@ fun EventDetailScreen(
             title = { Text(people.emoji + " " + stringResource(R.string.event_detail_section_reactions)) },
             text = {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(people.people, key = { it.id }) { Text(it.display_name, style = MaterialTheme.typography.bodyLarge) }
+                    items(people.people, key = { it.id }) { Text(it.displayName, style = MaterialTheme.typography.bodyLarge) }
                     if (people.loading) item { CircularProgressIndicator(Modifier.size(24.dp)) }
                     if (people.error) item {
                         Text(stringResource(R.string.reaction_error), color = MaterialTheme.colorScheme.error)
@@ -361,7 +361,7 @@ fun EventDetailScreen(
             attachmentsError = attachmentsError,
             onRetryAttachments = viewModel::refreshAttachments,
             busyAttachmentId = downloadingAttachment ?: deletingAttachment,
-            canDeleteAttachment = { it.uploaded_by == currentUserId || currentUserId in attachmentOwners },
+            canDeleteAttachment = { it.uploadedBy == currentUserId || currentUserId in attachmentOwners },
             onOpenAttachment = { openAttachment(it, false) },
             onShareAttachment = { openAttachment(it, true) },
             onDeleteAttachment = { deleteAttachment = it },
@@ -631,7 +631,7 @@ private fun EventAttendees(
             }
         }
         if (attendees.isNotEmpty()) Text(responses.mapNotNull { (status, label) ->
-            val count = attendees.count { (it.response_status ?: "pending") == status }
+            val count = attendees.count { (it.responseStatus ?: "pending") == status }
             if (count == 0) null else "$count ${stringResource(label)}"
         }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = TextMid)
         if (loading) CircularProgressIndicator(Modifier.size(24.dp))
@@ -640,16 +640,16 @@ private fun EventAttendees(
             TextButton(onClick = onRetry, enabled = !loading) { Text(stringResource(R.string.event_file_retry)) }
         } else if (!loading && attendees.isEmpty()) Text(stringResource(R.string.event_attendees_empty), color = TextMid)
         (if (expanded) attendees else attendees.take(5)).forEach { attendee ->
-            androidx.compose.runtime.key(attendee.user_id) {
+            androidx.compose.runtime.key(attendee.userId) {
                 var menu by remember { mutableStateOf(false) }
-                Row(Modifier.fillMaxWidth().testTag("attendee_${attendee.user_id}"),
+                Row(Modifier.fillMaxWidth().testTag("attendee_${attendee.userId}"),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AvatarCircle(attendee.display_name ?: stringResource(R.string.event_participant))
+                    AvatarCircle(attendee.displayName ?: stringResource(R.string.event_participant))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(attendee.display_name ?: stringResource(R.string.event_participant), style = MaterialTheme.typography.bodyLarge)
-                        if (attendee.is_optional) Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.labelMedium, color = TextMid)
-                        val label = stringResource(responses.firstOrNull { it.first == attendee.response_status }?.second ?: R.string.event_rsvp_pending)
-                        if (attendee.user_id in manageablePeople) Row(
+                        Text(attendee.displayName ?: stringResource(R.string.event_participant), style = MaterialTheme.typography.bodyLarge)
+                        if (attendee.isOptional) Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.labelMedium, color = TextMid)
+                        val label = stringResource(responses.firstOrNull { it.first == attendee.responseStatus }?.second ?: R.string.event_rsvp_pending)
+                        if (attendee.userId in manageablePeople) Row(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .clickable(
@@ -657,7 +657,7 @@ private fun EventAttendees(
                                     onClickLabel = stringResource(R.string.event_response),
                                     role = androidx.compose.ui.semantics.Role.Button,
                                 ) { menu = true }
-                                .testTag("attendee_response_${attendee.user_id}"),
+                                .testTag("attendee_response_${attendee.userId}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(label, style = MaterialTheme.typography.bodyMedium, color = TextMid)
@@ -671,7 +671,7 @@ private fun EventAttendees(
                                 responses.filter { it.first != "pending" }.forEach { (status, resource) ->
                                     DropdownMenuItem(text = { Text(stringResource(resource)) }, onClick = {
                                         menu = false
-                                        onRespond(attendee.user_id, status)
+                                        onRespond(attendee.userId, status)
                                     })
                                 }
                             }
@@ -836,12 +836,12 @@ private fun AttachmentRow(
             Icon(Icons.Default.AttachFile, contentDescription = null, tint = TimeTreeGreen)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = attachment.original_name,
+                    text = attachment.originalName,
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextHigh,
                 )
                 Text(
-                    text = "${attachment.mime_type} · ${formatBytes(attachment.size_bytes)}",
+                    text = "${attachment.mimeType} · ${formatBytes(attachment.sizeBytes)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMid,
                 )
@@ -849,7 +849,7 @@ private fun AttachmentRow(
             if (busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             Box {
                 IconButton(onClick = { menuOpen = true }, enabled = !disabled) {
-                    Icon(Icons.Default.MoreVert, contentDescription = attachment.original_name)
+                    Icon(Icons.Default.MoreVert, contentDescription = attachment.originalName)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.event_file_open)) },

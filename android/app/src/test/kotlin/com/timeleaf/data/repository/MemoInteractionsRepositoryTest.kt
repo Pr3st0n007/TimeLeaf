@@ -34,12 +34,12 @@ class MemoInteractionsRepositoryTest {
 
     private fun commentDto(id: String, minute: Int) = MemoCommentDto(
         id = id,
-        memo_id = "memo-1",
-        author_id = "user-1",
-        author_name = "User",
+        memoId = "memo-1",
+        authorId = "user-1",
+        authorName = "User",
         body = "Comment $minute",
-        created_at = "2026-05-01T10:${minute.toString().padStart(2, '0')}:00Z",
-        updated_at = "2026-05-01T10:${minute.toString().padStart(2, '0')}:00Z",
-        deleted_at = null,
+        createdAt = "2026-05-01T10:${minute.toString().padStart(2, '0')}:00Z",
+        updatedAt = "2026-05-01T10:${minute.toString().padStart(2, '0')}:00Z",
+        deletedAt = null,
     )
 }

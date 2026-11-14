@@ -240,7 +240,7 @@ class SettingsFlowsTest {
         coEvery { api.getPeople() } returns ApiResponse(listOf(PersonDto("p-alex", "user-alex", "Alex", true), child, other), null)
         coEvery { api.getPersonManagers("p-child") } returns ApiResponse(emptyList(), null)
         coEvery { api.getPersonShares("p-child") } returns ApiResponse(emptyList(), null)
-        coEvery { api.renamePerson("p-child", any()) } returns ApiResponse(child.copy(display_name = "Kimberly"), null)
+        coEvery { api.renamePerson("p-child", any()) } returns ApiResponse(child.copy(displayName = "Kimberly"), null)
         val guard = UnsavedChangesGuard()
         var left = 0
         content(guard) { PersonDetailScreen(rememberNavController(), "p-child") }

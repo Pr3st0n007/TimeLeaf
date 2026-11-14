@@ -74,11 +74,11 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                     check(response.error == null)
                     people = checkNotNull(response.data)
                     selected = MonthWidgetPrefs.getPeople(this@MonthWidgetConfigureActivity, widgetId)
-                        ?: people.filter { it.user_id == SessionStore.userId(this@MonthWidgetConfigureActivity) }.map { it.id }.toSet()
+                        ?: people.filter { it.userId == SessionStore.userId(this@MonthWidgetConfigureActivity) }.map { it.id }.toSet()
                     selected = selected.intersect(people.map { it.id }.toSet())
                     val calendarResponse = widgetDeps().api().getCalendars()
                     check(calendarResponse.error == null)
-                    calendars = checkNotNull(calendarResponse.data).filter { it.deleted_at == null }
+                    calendars = checkNotNull(calendarResponse.data).filter { it.deletedAt == null }
                     selectedCalendars = selectedCalendars.intersect(calendars.map { it.id }.toSet())
                 }
             } catch (cancelled: CancellationException) {
@@ -114,7 +114,7 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                             onValueChange = { checked -> selected = if (checked) selected + person.id else selected - person.id }
                         ).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = person.id in selected, onCheckedChange = null)
-                            Text(person.display_name, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                            Text(person.displayName, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                     if (calendars.isNotEmpty()) item(key = "calendars-title") {

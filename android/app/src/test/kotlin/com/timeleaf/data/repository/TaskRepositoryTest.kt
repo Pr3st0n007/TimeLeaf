@@ -15,28 +15,28 @@ import org.mockito.Mockito
 
 class TaskRepositoryTest {
     private fun taskDto() = TaskDto(
-        id = "task-1", calendar_id = "calendar-1", created_by = "user-1", assigned_to = null,
-        assignee_ids = listOf("person-1"),
-        title = "Routine", description = null, priority = "medium", due_date = "2026-10-17",
-        status = "open", version = 3, created_at = "2026-10-01T00:00:00Z", updated_at = "2026-10-01T00:00:00Z",
-        recurrence_rule = "DTSTART:20261001T000000Z\nRRULE:FREQ=DAILY;COUNT=30",
-        recurrence_until = "2026-10-30T00:00:00Z", parent_task_id = "parent-1", reminder_offsets = listOf(15),
+        id = "task-1", calendarId = "calendar-1", createdBy = "user-1", assignedTo = null,
+        assigneeIds = listOf("person-1"),
+        title = "Routine", description = null, priority = "medium", dueDate = "2026-10-17",
+        status = "open", version = 3, createdAt = "2026-10-01T00:00:00Z", updatedAt = "2026-10-01T00:00:00Z",
+        recurrenceRule = "DTSTART:20261001T000000Z\nRRULE:FREQ=DAILY;COUNT=30",
+        recurrenceUntil = "2026-10-30T00:00:00Z", parentTaskId = "parent-1", reminderOffsets = listOf(15),
     )
 
     @Test
     fun `remote and observed tasks retain recurrence metadata`() = runTest {
         val dto = taskDto()
         val entity = dto.toEntity()
-        assertEquals(dto.recurrence_rule, entity.recurrenceRule)
-        assertEquals(dto.recurrence_until, entity.recurrenceUntil.toString())
+        assertEquals(dto.recurrenceRule, entity.recurrenceRule)
+        assertEquals(dto.recurrenceUntil, entity.recurrenceUntil.toString())
         assertEquals(listOf(15), entity.reminderOffsets)
         val dao = Mockito.mock(TaskDao::class.java)
         Mockito.`when`(dao.getAllTasks()).thenReturn(flowOf(listOf(entity)))
         val repository = TaskRepository(dao, Mockito.mock(TimeLeafApi::class.java), Mockito.mock(MutationQueue::class.java))
         val task = repository.getAllTasks().first().single()
-        assertEquals(dto.recurrence_rule, task.recurrenceRule)
-        assertEquals(dto.parent_task_id, task.parentTaskId)
-        assertEquals(dto.assignee_ids, task.assigneeIds)
+        assertEquals(dto.recurrenceRule, task.recurrenceRule)
+        assertEquals(dto.parentTaskId, task.parentTaskId)
+        assertEquals(dto.assigneeIds, task.assigneeIds)
     }
 
     @Test
@@ -104,8 +104,8 @@ class TaskRepositoryTest {
             "recurrence_rule" to existing.recurrenceRule, "recurrence_until" to existing.recurrenceUntil.toString(),
             "parent_task_id" to existing.parentTaskId, "reminder_offsets" to existing.reminderOffsets, "version" to existing.version,
         )
-        val following = taskDto().copy(id = "next-task", due_date = "2026-10-18")
-        val completed = taskDto().copy(status = "done", recurrence_rule = null, recurrence_until = null, next_task = following)
+        val following = taskDto().copy(id = "next-task", dueDate = "2026-10-18")
+        val completed = taskDto().copy(status = "done", recurrenceRule = null, recurrenceUntil = null, nextTask = following)
         Mockito.`when`(api.updateTask(existing.id, "this", existing.pendingOccurrenceDueDate, changes))
             .thenReturn(com.timeleaf.data.network.ApiResponse(completed, null))
         val queue = MutationQueue(
@@ -129,7 +129,7 @@ class TaskRepositoryTest {
     fun `future preview completion is rejected locally before changing the cached master`() = runTest {
         val dao = Mockito.mock(TaskDao::class.java)
         val queue = Mockito.mock(MutationQueue::class.java)
-        val existing = taskDto().copy(parent_task_id = null, recurrence_series_id = "series").toEntity()
+        val existing = taskDto().copy(parentTaskId = null, recurrenceSeriesId = "series").toEntity()
         Mockito.`when`(dao.getTaskById(existing.id)).thenReturn(existing)
         Mockito.`when`(dao.getActiveTasks()).thenReturn(listOf(existing))
         val repository = TaskRepository(dao, Mockito.mock(TimeLeafApi::class.java), queue)
@@ -164,7 +164,7 @@ class TaskRepositoryTest {
     fun `offline future edit retains the earliest master cursor and persists a separate mutation payload`() = runTest {
         val dao = Mockito.mock(TaskDao::class.java)
         val queue = Mockito.mock(MutationQueue::class.java)
-        val existing = taskDto().copy(parent_task_id = null).toEntity()
+        val existing = taskDto().copy(parentTaskId = null).toEntity()
         Mockito.`when`(dao.getTaskById(existing.id)).thenReturn(existing)
         TaskRepository(dao, Mockito.mock(TimeLeafApi::class.java), queue).updateTask(
             existing.id, "Future title", existing.description, com.timeleaf.domain.model.TaskPriority.HIGH,
@@ -183,7 +183,7 @@ class TaskRepositoryTest {
     fun `second offline scoped edit is rejected while the first is pending`() = runTest {
         val dao = Mockito.mock(TaskDao::class.java)
         val queue = Mockito.mock(MutationQueue::class.java)
-        val existing = taskDto().copy(parent_task_id = null).toEntity().copy(
+        val existing = taskDto().copy(parentTaskId = null).toEntity().copy(
             isDirty = true,
             pendingTaskChanges = """{"title":"First edit"}""",
         )
@@ -206,7 +206,7 @@ class TaskRepositoryTest {
     fun `offline scoped delete of an unsynced series retains a queued deletion`() = runTest {
         val dao = Mockito.mock(TaskDao::class.java)
         val queue = Mockito.mock(MutationQueue::class.java)
-        val existing = taskDto().copy(parent_task_id = null).toEntity().copy(
+        val existing = taskDto().copy(parentTaskId = null).toEntity().copy(
             syncedAt = null,
             isDirty = true,
         )
@@ -225,7 +225,7 @@ class TaskRepositoryTest {
     @Test
     fun `offline recurring edit replays after creation with the server id and version`() = runTest {
         val dao = Mockito.mock(TaskDao::class.java)
-        val created = taskDto().copy(id = "server-task", version = 11, parent_task_id = null)
+        val created = taskDto().copy(id = "server-task", version = 11, parentTaskId = null)
         val api = Mockito.mock(TimeLeafApi::class.java) { invocation ->
             when (invocation.method.name) {
                 "createTask" -> com.timeleaf.data.network.ApiResponse(created, null)
@@ -233,7 +233,7 @@ class TaskRepositoryTest {
                 else -> Mockito.RETURNS_DEFAULTS.answer(invocation)
             }
         }
-        val existing = taskDto().copy(parent_task_id = null).toEntity().copy(
+        val existing = taskDto().copy(parentTaskId = null).toEntity().copy(
             id = "local-task",
             syncedAt = null,
             isDirty = true,
@@ -266,7 +266,7 @@ class TaskRepositoryTest {
     @Test
     fun `offline scoped delete replays after task creation with its server version`() = runTest {
         val dao = Mockito.mock(TaskDao::class.java)
-        val created = taskDto().copy(id = "server-task", version = 11, parent_task_id = null)
+        val created = taskDto().copy(id = "server-task", version = 11, parentTaskId = null)
         val api = Mockito.mock(TimeLeafApi::class.java) { invocation ->
             when (invocation.method.name) {
                 "createTask" -> com.timeleaf.data.network.ApiResponse(created, null)
@@ -276,7 +276,7 @@ class TaskRepositoryTest {
                 else -> Mockito.RETURNS_DEFAULTS.answer(invocation)
             }
         }
-        val existing = taskDto().copy(parent_task_id = null).toEntity().copy(
+        val existing = taskDto().copy(parentTaskId = null).toEntity().copy(
             id = "local-task",
             syncedAt = null,
             isDirty = true,
@@ -339,7 +339,7 @@ class TaskRepositoryTest {
     @Test
     fun `series delete refresh removes cached detached segments`() = runTest {
         val dao = Mockito.mock(TaskDao::class.java)
-        val root = taskDto().copy(parent_task_id = null, recurrence_series_id = "series").toEntity().copy(
+        val root = taskDto().copy(parentTaskId = null, recurrenceSeriesId = "series").toEntity().copy(
             id = "root-task",
             recurrenceSeriesId = "series",
             isDeleted = true,

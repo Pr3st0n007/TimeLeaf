@@ -93,13 +93,13 @@ class CalendarsViewModel @Inject constructor(
                     .map { entity ->
                         CalendarDto(
                             id = entity.id,
-                            owner_id = entity.ownerId,
+                            ownerId = entity.ownerId,
                             name = entity.name,
                             color = entity.color,
                             description = entity.description,
-                            is_default = entity.isDefault,
-                            created_at = entity.createdAt.toString(),
-                            updated_at = entity.updatedAt.toString(),
+                            isDefault = entity.isDefault,
+                            createdAt = entity.createdAt.toString(),
+                            updatedAt = entity.updatedAt.toString(),
                         )
                     }
                 
@@ -112,9 +112,9 @@ class CalendarsViewModel @Inject constructor(
                 // Owner choices are optional extras; failing to load them must not fail the screen.
                 val owners = runCatching {
                     val me = api.getMe().data?.id
-                    val people = api.getPeople().data.orEmpty().filter { it.can_manage && it.user_id != me }
-                    val groups = api.getGroups().data.orEmpty().filter { it.accepted_at != null && it.role == "admin" }
-                    people.map { CalendarOwnerOption("person:${it.id}", it.display_name, isGroup = false) } +
+                    val people = api.getPeople().data.orEmpty().filter { it.canManage && it.userId != me }
+                    val groups = api.getGroups().data.orEmpty().filter { it.acceptedAt != null && it.role == "admin" }
+                    people.map { CalendarOwnerOption("person:${it.id}", it.displayName, isGroup = false) } +
                         groups.map { CalendarOwnerOption("group:${it.id}", it.name, isGroup = true) }
                 }.getOrDefault(emptyList())
                 _state.value = CalendarsUiState(
@@ -319,11 +319,11 @@ fun CalendarsScreen(navController: NavController) {
                     }
 
                     items(state.calendars, key = { it.id }) { cal ->
-                        val hasPending = state.pendingInvites.any { it.calendar_id == cal.id }
+                        val hasPending = state.pendingInvites.any { it.calendarId == cal.id }
                         CalendarRow(
                             calendar = cal,
                             hasPendingInvite = hasPending,
-                            canDelete = cal.personal_user_id == null && currentUserId != null && (cal.role == "owner" || cal.owner_id == currentUserId),
+                            canDelete = cal.personalUserId == null && currentUserId != null && (cal.role == "owner" || cal.ownerId == currentUserId),
                             onClick = { navController.navigate("calendar_detail/${cal.id}") },
                             onDelete = { pendingDeleteCalendar = cal },
                         )
@@ -425,7 +425,7 @@ private fun CalendarRow(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         stringResource(
-                            if (calendar.is_default) R.string.calendars_label_default
+                            if (calendar.isDefault) R.string.calendars_label_default
                             else R.string.calendars_label_custom,
                         ),
                         style = MaterialTheme.typography.labelSmall,

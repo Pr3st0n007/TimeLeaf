@@ -272,15 +272,15 @@ fun CalendarScreen(
                 val entities = dtos.map { dto ->
                     CalendarEntity(
                         id = dto.id,
-                        ownerId = dto.owner_id,
+                        ownerId = dto.ownerId,
                         name = dto.name,
                         color = dto.color,
                         description = dto.description,
-                        isDefault = dto.is_default,
+                        isDefault = dto.isDefault,
                         syncedAt = now,
                         isDirty = false,
-                        createdAt = runCatching { Instant.parse(dto.created_at) }.getOrDefault(now),
-                        updatedAt = runCatching { Instant.parse(dto.updated_at) }.getOrDefault(now),
+                        createdAt = runCatching { Instant.parse(dto.createdAt) }.getOrDefault(now),
+                        updatedAt = runCatching { Instant.parse(dto.updatedAt) }.getOrDefault(now),
                     )
                 }
                 withContext(Dispatchers.IO) { deps.calendarDao().upsertAll(entities) }
@@ -423,7 +423,7 @@ fun CalendarScreen(
                                     selectedPeople = if (person.id in selectedPeople) selectedPeople - person.id else selectedPeople + person.id
                                     CalendarFilterPrefs.setSelectedPeople(context, selectedPeople)
                                 },
-                                label = { Text(person.display_name, maxLines = 1) },
+                                label = { Text(person.displayName, maxLines = 1) },
                                 leadingIcon = {
                                     Icon(if (person.id in selectedPeople) Icons.Default.Check else Icons.Default.PersonOutline,
                                         contentDescription = null, modifier = Modifier.size(16.dp))
@@ -611,8 +611,8 @@ fun CalendarScreen(
             onDismiss = { showSearch = false },
             onEventSelected = { dto ->
                 showSearch = false
-                runCatching { Instant.parse(dto.start_at) }.getOrNull()?.let { start ->
-                    selectedDate = start.atZone(if (dto.all_day) java.time.ZoneOffset.UTC else zone).toLocalDate()
+                runCatching { Instant.parse(dto.startAt) }.getOrNull()?.let { start ->
+                    selectedDate = start.atZone(if (dto.allDay) java.time.ZoneOffset.UTC else zone).toLocalDate()
                 }
                 navController.navigate(eventDetailRoute(dto.id))
             },
@@ -1588,8 +1588,8 @@ internal fun formatDayEventAttendeeSummary(
     attendees: List<EventAttendeeDto>,
     optionalSuffix: String,
 ): String? = attendees.mapNotNull { attendee ->
-    val name = attendee.display_name?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-    if (attendee.is_optional) "$name$optionalSuffix" else name
+    val name = attendee.displayName?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+    if (attendee.isOptional) "$name$optionalSuffix" else name
 }.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 
 private sealed interface EventAttendeeLoad {
@@ -1723,11 +1723,11 @@ private fun EventSearchDialog(
                         )
                     }
                     else -> LazyColumn(modifier = Modifier.weight(1f)) {
-                        items(results, key = { "${it.id}-${it.start_at}" }) { dto ->
+                        items(results, key = { "${it.id}-${it.startAt}" }) { dto ->
                             SearchResultRow(
                                 dto = dto,
                                 accentColor = parseHexColor(
-                                    calendarsById[dto.calendar_id]?.color,
+                                    calendarsById[dto.calendarId]?.color,
                                     fallbackColor,
                                 ),
                                 zone = zone,
@@ -1752,12 +1752,12 @@ private fun SearchResultRow(
     zone: ZoneId,
     onClick: () -> Unit,
 ) {
-    val start = remember(dto.start_at, dto.all_day, zone) {
-        runCatching { Instant.parse(dto.start_at).atZone(if (dto.all_day) java.time.ZoneOffset.UTC else zone) }.getOrNull()
+    val start = remember(dto.startAt, dto.allDay, zone) {
+        runCatching { Instant.parse(dto.startAt).atZone(if (dto.allDay) java.time.ZoneOffset.UTC else zone) }.getOrNull()
     }
     val dateLabel = when {
         start == null -> ""
-        dto.all_day -> start.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy"))
+        dto.allDay -> start.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy"))
         else -> start.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy · HH:mm"))
     }
 

@@ -22,7 +22,7 @@ class BackendCompatibilityTest {
             org.junit.Assert.assertEquals(listOf(PersonShareDto("recipient", "busy")), details.shares)
             org.junit.Assert.assertEquals("/api/v1/people/selected/managers", server.takeRequest().path)
             org.junit.Assert.assertEquals("/api/v1/people/selected/shares", server.takeRequest().path)
-            val revoked = com.timeleaf.ui.settings.loadPersonManagementDetails(api, profile.copy(can_manage = false))
+            val revoked = com.timeleaf.ui.settings.loadPersonManagementDetails(api, profile.copy(canManage = false))
             org.junit.Assert.assertEquals("selected", revoked.profileId)
             assertTrue(revoked.managers.isEmpty())
             assertTrue(revoked.shares.isEmpty())
@@ -66,7 +66,7 @@ class BackendCompatibilityTest {
         try {
             val api = createApiClient(server.url("/").toString()) { null }
             server.enqueue(MockResponse().setBody("""{"data":{"id":"person","display_name":"Renamed","user_id":null,"can_manage":true},"error":null}"""))
-            org.junit.Assert.assertEquals("Renamed", api.renamePerson("person", mapOf("display_name" to "Renamed")).data?.display_name)
+            org.junit.Assert.assertEquals("Renamed", api.renamePerson("person", mapOf("display_name" to "Renamed")).data?.displayName)
             val profileRequest = server.takeRequest()
             org.junit.Assert.assertEquals("PATCH", profileRequest.method)
             org.junit.Assert.assertEquals("/api/v1/people/person", profileRequest.path)
@@ -112,6 +112,6 @@ class BackendCompatibilityTest {
     fun `an unconfirmed legacy event delta cannot replace an authoritative snapshot`() {
         val changes = SyncChanges(emptyList(), emptyList(), emptyList(), emptyList())
         assertTrue(runCatching { changes.requireEventSnapshot() }.exceptionOrNull() is BackendCompatibilityException)
-        changes.copy(event_snapshot = true).requireEventSnapshot()
+        changes.copy(eventSnapshot = true).requireEventSnapshot()
     }
 }

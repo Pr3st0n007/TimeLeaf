@@ -94,8 +94,8 @@ class MonthWidgetSyncTest {
         val busy = event("busy", "busy")
         val title = event("title", "title")
         val hiddenRoster = event("hidden-roster")
-        val override = event("override").copy(parent_event_id = "parent")
-        val redactedOverride = event("redacted-override", "title").copy(parent_event_id = "parent")
+        val override = event("override").copy(parentEventId = "parent")
+        val redactedOverride = event("redacted-override", "title").copy(parentEventId = "parent")
         // The backend query counts non-declined parent attendance, not created_by/owner_id.
         // Creator-only, owned-calendar-only and unrelated events are absent from this API;
         // the widget must not query owned calendars to add them back.
@@ -137,11 +137,11 @@ class MonthWidgetSyncTest {
         coEvery { api.getEvents("chosen", any(), any()) } returns ApiResponse(listOf(full, full,
             event("unrelated"), event("busy", "busy"), event("title", "title"), event("hidden", "none"),
             event("unknown", "unknown"), event("cancelled").copy(status = "cancelled"),
-            event("deleted").copy(deleted_at = "2026-01-01T00:00:00Z")), null)
+            event("deleted").copy(deletedAt = "2026-01-01T00:00:00Z")), null)
         coEvery { api.getTasks() } returns ApiResponse(listOf(task("unassigned", calendar = "chosen"),
             task("unrelated-assignment", "stranger", "chosen"), task("not-chosen", "self"),
             task("done", calendar = "chosen").copy(status = "done"),
-            task("undated", calendar = "chosen").copy(due_date = null)), null)
+            task("undated", calendar = "chosen").copy(dueDate = null)), null)
 
         assertTrue(MonthWidgetStore.sync(context, widgetId))
         assertEquals(setOf("creator-only", "unrelated", "busy", "title", "unassigned", "unrelated-assignment"),
@@ -202,8 +202,8 @@ class MonthWidgetSyncTest {
         MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"))
         coEvery { api.getPeopleEvents(any(), any(), any(), any()) } returns ApiResponse(emptyList(), null)
         val gridStart = month.minusDays((month.dayOfWeek.value - 1).toLong())
-        val master = task("recurring", "child").copy(due_date = gridStart.minusWeeks(2).toString(),
-            recurrence_rule = "FREQ=DAILY")
+        val master = task("recurring", "child").copy(dueDate = gridStart.minusWeeks(2).toString(),
+            recurrenceRule = "FREQ=DAILY")
         coEvery { api.getTasks() } returns ApiResponse(listOf(master, master), null)
 
         assertTrue(MonthWidgetStore.sync(context, widgetId))
@@ -228,8 +228,8 @@ class MonthWidgetSyncTest {
         MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"))
         val old = MonthWidgetSnapshot(MonthWidgetStore.owner(context)!!, month.toString(), zone.id,
             listOf("child"), listOf(MonthWidgetPerson("child", "Emma")), listOf(
-                MonthWidgetEntry("old-creator-only", "Must disappear", event("old").start_at,
-                    event("old").end_at, false, null, false, "", false)), 1L)
+                MonthWidgetEntry("old-creator-only", "Must disappear", event("old").startAt,
+                    event("old").endAt, false, null, false, "", false)), 1L)
         val preferences = context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
         for (version in listOf<Int?>(null, MONTH_WIDGET_PROJECTION_VERSION - 1, MONTH_WIDGET_PROJECTION_VERSION + 1)) {
             val json = gson.toJsonTree(old).asJsonObject

@@ -94,11 +94,11 @@ class SyncRepository @Inject constructor(
         // Remove tasks deleted on the server (deleted_at set). Skip dirty rows
         // so pending offline edits are not clobbered.
         changes.tasks
-            .filter { it.deleted_at != null && it.id !in dirtyIds }
+            .filter { it.deletedAt != null && it.id !in dirtyIds }
             .forEach { taskDao.delete(it.id) }
 
         val entities = changes.tasks
-            .filter { it.deleted_at == null && it.id !in dirtyIds }
+            .filter { it.deletedAt == null && it.id !in dirtyIds }
             .map { dto -> dto.toEntity(syncedAt = now) }
         if (entities.isNotEmpty()) {
             taskDao.upsertAll(entities)
@@ -123,26 +123,26 @@ class SyncRepository @Inject constructor(
         val calendarSnapshot = calendarResponse.data
             ?: throw IllegalStateException("Calendar refresh returned no data")
 
-        if (changes.event_snapshot) {
-            val visibleIds = changes.events.filter { it.deleted_at == null }.map { it.id }.toSet()
+        if (changes.eventSnapshot) {
+            val visibleIds = changes.events.filter { it.deletedAt == null }.map { it.id }.toSet()
             eventDao.getSyncedEvents().filter { it.id !in visibleIds }.forEach {
                 reminderScheduler.cancel(it.id, it.reminderOffsets)
                 eventDao.delete(it.id)
             }
         }
 
-        reconcileCalendarSnapshot(calendarSnapshot, changes.events.filter { it.deleted_at == null }.map { it.id }.toSet())
+        reconcileCalendarSnapshot(calendarSnapshot, changes.events.filter { it.deletedAt == null }.map { it.id }.toSet())
         applyCalendarChanges(changes.calendars)
 
         // The /sync/changes endpoint returns soft-deleted rows too (deleted_at
         // set, updated_at bumped). Partition them so deletions are applied
         // locally instead of being re-inserted as visible rows.
         val dirtyEventIds = eventDao.getDirtyEvents().map { it.id }.toSet()
-        val (deletedEvents, activeEvents) = changes.events.partition { it.deleted_at != null }
+        val (deletedEvents, activeEvents) = changes.events.partition { it.deletedAt != null }
         deletedEvents
             .filter { it.id !in dirtyEventIds }
             .forEach { eventDao.delete(it.id) }
-        val activeEntities = activeEvents.filter { !it.can_edit || it.id !in dirtyEventIds }.map { it.toEntity() }
+        val activeEntities = activeEvents.filter { !it.canEdit || it.id !in dirtyEventIds }.map { it.toEntity() }
         activeEntities.filter { it.visibility != "full" }.forEach { redacted ->
             eventDao.getEventById(redacted.id)?.let { previous -> reminderScheduler.cancel(previous.id, previous.reminderOffsets) }
         }
@@ -151,7 +151,7 @@ class SyncRepository @Inject constructor(
         }
 
         val dirtyTaskIds = taskDao.getDirtyTasks().map { it.id }.toSet()
-        val (deletedTasks, activeTasks) = changes.tasks.partition { it.deleted_at != null }
+        val (deletedTasks, activeTasks) = changes.tasks.partition { it.deletedAt != null }
         deletedTasks
             .filter { it.id !in dirtyTaskIds }
             .forEach { taskDao.delete(it.id) }
@@ -177,11 +177,11 @@ class SyncRepository @Inject constructor(
 
         val dirtyIds = calendarDao.getDirtyCalendars().map { it.id }.toSet()
         calendars
-            .filter { it.deleted_at != null && it.id !in dirtyIds }
+            .filter { it.deletedAt != null && it.id !in dirtyIds }
             .forEach { calendarDao.delete(it.id) }
 
         val activeEntities = calendars
-            .filter { it.deleted_at == null && it.id !in dirtyIds }
+            .filter { it.deletedAt == null && it.id !in dirtyIds }
             .map { it.toEntity() }
         if (activeEntities.isNotEmpty()) {
             calendarDao.upsertAll(activeEntities)
@@ -190,7 +190,7 @@ class SyncRepository @Inject constructor(
 
     internal suspend fun reconcileCalendarSnapshot(calendars: List<CalendarDto>, visibleEventIds: Set<String>) {
         val dirtyIds = calendarDao.getDirtyCalendars().map { it.id }.toSet()
-        val authoritativeIds = calendars.filter { it.deleted_at == null }.map { it.id }.toSet()
+        val authoritativeIds = calendars.filter { it.deletedAt == null }.map { it.id }.toSet()
 
         calendarDao.getAllCalendarsOnce()
             .filter { !it.isDirty && it.id !in authoritativeIds }
@@ -209,7 +209,7 @@ class SyncRepository @Inject constructor(
             }
 
         val activeEntities = calendars
-            .filter { it.deleted_at == null && it.id !in dirtyIds }
+            .filter { it.deletedAt == null && it.id !in dirtyIds }
             .map { it.toEntity() }
         if (activeEntities.isNotEmpty()) {
             calendarDao.upsertAll(activeEntities)
@@ -285,31 +285,31 @@ internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boole
     val disclosed = visibility?.takeIf { it in setOf("busy", "title", "full") } ?: "busy"
     return EventEntity(
         id = id,
-        calendarId = calendar_id,
-        createdBy = created_by,
+        calendarId = calendarId,
+        createdBy = createdBy,
         title = if (disclosed == "busy") "Busy" else title,
         description = if (disclosed == "full") description else null,
-        startAt = parseInstant(start_at, now),
-        endAt = parseInstant(end_at, now.plusSeconds(3600)),
-        allDay = all_day,
+        startAt = parseInstant(startAt, now),
+        endAt = parseInstant(endAt, now.plusSeconds(3600)),
+        allDay = allDay,
         location = if (disclosed == "full") location else null,
         url = if (disclosed == "full") url else null,
-        labelColor = if (disclosed == "full") label_color else null,
-        recurrenceRule = recurrence_rule,
-        recurrenceUntil = recurrence_until?.takeIf { it.isNotBlank() }?.let { parseInstant(it, now) }
-            ?: RecurrenceRule.parseOrNull(recurrence_rule)?.until,
-        parentEventId = parent_event_id,
-        reminderOffsets = reminder_offsets ?: emptyList(),
+        labelColor = if (disclosed == "full") labelColor else null,
+        recurrenceRule = recurrenceRule,
+        recurrenceUntil = recurrenceUntil?.takeIf { it.isNotBlank() }?.let { parseInstant(it, now) }
+            ?: RecurrenceRule.parseOrNull(recurrenceRule)?.until,
+        parentEventId = parentEventId,
+        reminderOffsets = reminderOffsets ?: emptyList(),
         pinned = pinned,
         status = status,
         version = version,
         syncedAt = syncedAt,
         isDirty = isDirty,
-        createdAt = parseInstant(created_at, now),
-        updatedAt = parseInstant(updated_at, now),
-        canEdit = can_edit && disclosed == "full",
+        createdAt = parseInstant(createdAt, now),
+        updatedAt = parseInstant(updatedAt, now),
+        canEdit = canEdit && disclosed == "full",
         visibility = disclosed,
-        attendeeGroupId = attendee_group_id,
+        attendeeGroupId = attendeeGroupId,
     )
 }
 
@@ -328,50 +328,50 @@ internal fun TaskDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolea
     val now = Instant.now()
     return TaskEntity(
         id = id,
-        calendarId = calendar_id,
-        createdBy = created_by,
-        assignedTo = assigned_to,
-        assigneeIds = assignee_ids ?: listOfNotNull(assigned_to),
-        assigneeGroupId = assignee_group_id,
+        calendarId = calendarId,
+        createdBy = createdBy,
+        assignedTo = assignedTo,
+        assigneeIds = assigneeIds ?: listOfNotNull(assignedTo),
+        assigneeGroupId = assigneeGroupId,
         title = title,
         description = description,
         priority = priority,
-        dueDate = normalizeApiLocalDate(due_date),
+        dueDate = normalizeApiLocalDate(dueDate),
         status = status,
         version = version,
         syncedAt = syncedAt,
         isDirty = isDirty,
-        createdAt = parseInstant(created_at, now),
-        updatedAt = parseInstant(updated_at, now),
-        recurrenceRule = recurrence_rule,
-        recurrenceSeriesId = recurrence_series_id,
-        occurrenceDueDate = normalizeApiLocalDate(if (recurrence_rule != null) due_date else occurrence_due_date),
-        seriesOrderDate = normalizeApiLocalDate(series_order_date ?: if (recurrence_rule != null) occurrence_due_date else null),
-        recurrenceExceptions = recurrence_exceptions ?: emptyList(),
-        recurrenceUntil = recurrence_until?.let { Instant.parse(it) },
-        parentTaskId = parent_task_id,
-        reminderOffsets = reminder_offsets ?: emptyList(),
+        createdAt = parseInstant(createdAt, now),
+        updatedAt = parseInstant(updatedAt, now),
+        recurrenceRule = recurrenceRule,
+        recurrenceSeriesId = recurrenceSeriesId,
+        occurrenceDueDate = normalizeApiLocalDate(if (recurrenceRule != null) dueDate else occurrenceDueDate),
+        seriesOrderDate = normalizeApiLocalDate(seriesOrderDate ?: if (recurrenceRule != null) occurrenceDueDate else null),
+        recurrenceExceptions = recurrenceExceptions ?: emptyList(),
+        recurrenceUntil = recurrenceUntil?.let { Instant.parse(it) },
+        parentTaskId = parentTaskId,
+        reminderOffsets = reminderOffsets ?: emptyList(),
     )
 }
 
 internal fun CalendarDto.toEntity(): CalendarEntity = CalendarEntity(
     id = id,
-    ownerId = owner_id,
+    ownerId = ownerId,
     name = name,
     color = color,
     description = description,
-    isDefault = is_default,
+    isDefault = isDefault,
     syncedAt = Instant.now(),
-    createdAt = Instant.parse(created_at),
-    updatedAt = Instant.parse(updated_at),
+    createdAt = Instant.parse(createdAt),
+    updatedAt = Instant.parse(updatedAt),
 )
 
 internal fun NotificationDto.toEntity(): NotificationEntity {
-    val createdMs = Instant.parse(created_at).toEpochMilli()
-    val readMs = read_at?.let { Instant.parse(it).toEpochMilli() }
+    val createdMs = Instant.parse(createdAt).toEpochMilli()
+    val readMs = readAt?.let { Instant.parse(it).toEpochMilli() }
     val payloadStr = payload?.toString() ?: "{}"
-    val eventId = if (reference_type == "event") reference_id else null
-    val calendarId = if (reference_type == "calendar") reference_id else null
+    val eventId = if (referenceType == "event") referenceId else null
+    val calendarId = if (referenceType == "calendar") referenceId else null
     return NotificationEntity(
         id = id,
         type = type,

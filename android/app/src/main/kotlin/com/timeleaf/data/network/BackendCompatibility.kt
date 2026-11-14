@@ -20,5 +20,5 @@ class BackendCompatibilityInterceptor : Interceptor {
 }
 
 internal fun SyncChanges.requireEventSnapshot() {
-    if (!event_snapshot) throw BackendCompatibilityException()
+    if (!eventSnapshot) throw BackendCompatibilityException()
 }

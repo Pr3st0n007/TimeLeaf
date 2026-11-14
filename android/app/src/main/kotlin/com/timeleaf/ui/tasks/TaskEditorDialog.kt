@@ -191,14 +191,14 @@ fun TaskEditorDialog(
                 calendars = list
                 selectedCalendar = if (existingTask?.calendarId != null) {
                     list.firstOrNull { it.id == existingTask.calendarId }
-                        ?: list.firstOrNull { it.id == defaults?.default_task_calendar_id }
-                        ?: list.firstOrNull { it.personal_user_id == defaults?.id }
-                        ?: list.firstOrNull { it.is_default }
+                        ?: list.firstOrNull { it.id == defaults?.defaultTaskCalendarId }
+                        ?: list.firstOrNull { it.personalUserId == defaults?.id }
+                        ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 } else {
-                    list.firstOrNull { it.id == defaults?.default_task_calendar_id }
-                        ?: list.firstOrNull { it.personal_user_id == defaults?.id }
-                        ?: list.firstOrNull { it.is_default }
+                    list.firstOrNull { it.id == defaults?.defaultTaskCalendarId }
+                        ?: list.firstOrNull { it.personalUserId == defaults?.id }
+                        ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 }
                 if (list.isEmpty()) {
@@ -213,7 +213,7 @@ fun TaskEditorDialog(
         if (visible && !isEdit && sharedDraft != null && calendars.isNotEmpty()) {
             val sharedCalendar = sharedDraft.calendarId?.let { id -> calendars.firstOrNull { it.id == id } }
             if (sharedDraft.calendarId != null && sharedCalendar == null) sharedDraft.calendarFallback = true
-            val selected = sharedCalendar ?: selectedCalendar ?: calendars.firstOrNull { it.is_default } ?: calendars.firstOrNull()
+            val selected = sharedCalendar ?: selectedCalendar ?: calendars.firstOrNull { it.isDefault } ?: calendars.firstOrNull()
             selectedCalendar = selected
             sharedDraft.calendarId = selected?.id
         }
@@ -236,10 +236,10 @@ fun TaskEditorDialog(
                     val eligibleIds = invitees.mapTo(mutableSetOf()) { it.id }
                     if (!assignmentTouched) {
                         selectedAssigneeIds = com.timeleaf.ui.shared.defaultCalendarParticipantIds(
-                            selectedCalendar?.default_task_assignment, selectedCalendar?.group_id != null, currentUserId, invitees,
+                            selectedCalendar?.defaultTaskAssignment, selectedCalendar?.groupId != null, currentUserId, invitees,
                         )
                     } else {
-                        if (!assignmentInitialized && existingTask?.assigneeGroupId != null && existingTask.assigneeGroupId == selectedCalendar?.group_id) selectedAssigneeIds = invitees.map { it.id }
+                        if (!assignmentInitialized && existingTask?.assigneeGroupId != null && existingTask.assigneeGroupId == selectedCalendar?.groupId) selectedAssigneeIds = invitees.map { it.id }
                         if (selectedAssigneeIds.any { it !in eligibleIds }) assignmentNotice = "People outside the selected calendar were removed."
                         selectedAssigneeIds = selectedAssigneeIds.filter(eligibleIds::contains)
                     }
@@ -513,7 +513,7 @@ fun TaskEditorDialog(
                                 assignmentTouched = true
                                 selectedAssigneeIds = people.map { it.id }
                             }) {
-                                Text(stringResource(if (selectedCalendar?.group_id != null) R.string.tasks_add_all_group_members else R.string.tasks_add_all_calendar_members))
+                                Text(stringResource(if (selectedCalendar?.groupId != null) R.string.tasks_add_all_group_members else R.string.tasks_add_all_calendar_members))
                             }
                             assignmentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                             inviteesError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -547,7 +547,7 @@ fun TaskEditorDialog(
                                                 }
                                             },
                                         )
-                                        Text(person.display_name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(person.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -713,16 +713,16 @@ fun TaskEditorDialog(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    comment.author_display_name ?: stringResource(R.string.tasks_field_unknown),
+                                                    comment.authorDisplayName ?: stringResource(R.string.tasks_field_unknown),
                                                     style = MaterialTheme.typography.labelMedium
                                                 )
                                                 Text(
-                                                    formatRelativeTime(comment.created_at),
+                                                    formatRelativeTime(comment.createdAt),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
-                                            if (comment.created_by == commentsState?.value?.currentUserId) {
+                                            if (comment.createdBy == commentsState?.value?.currentUserId) {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     IconButton(
                                                         onClick = {

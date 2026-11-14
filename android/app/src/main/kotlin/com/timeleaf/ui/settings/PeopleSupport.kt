@@ -79,29 +79,29 @@ internal fun SettingChoice(label: String, value: String, choices: List<Pair<Stri
     }
 }
 
-internal fun canEditManagedProfile(person: PersonDto): Boolean = person.can_manage && person.user_id == null
+internal fun canEditManagedProfile(person: PersonDto): Boolean = person.canManage && person.userId == null
 
 internal fun isLastAcceptedAdmin(member: GroupMemberDto, members: List<GroupMemberDto>): Boolean =
-    member.role == "admin" && member.accepted_at != null &&
-        members.count { it.role == "admin" && it.accepted_at != null } <= 1
+    member.role == "admin" && member.acceptedAt != null &&
+        members.count { it.role == "admin" && it.acceptedAt != null } <= 1
 
 internal fun selectedManagementGroup(groups: List<GroupDto>, selectedId: String): String =
-    groups.firstOrNull { it.id == selectedId && it.accepted_at != null }?.id
-        ?: groups.firstOrNull { it.accepted_at != null }?.id.orEmpty()
+    groups.firstOrNull { it.id == selectedId && it.acceptedAt != null }?.id
+        ?: groups.firstOrNull { it.acceptedAt != null }?.id.orEmpty()
 
 internal fun selectedManagementProfile(people: List<PersonDto>, selectedId: String): String =
-    people.firstOrNull { it.id == selectedId && it.can_manage }?.id
-        ?: people.firstOrNull { it.can_manage }?.id
+    people.firstOrNull { it.id == selectedId && it.canManage }?.id
+        ?: people.firstOrNull { it.canManage }?.id
         ?: people.firstOrNull { it.id == selectedId }?.id
         ?: people.firstOrNull()?.id.orEmpty()
 
 internal fun availablePersonManagers(people: List<PersonDto>, profileId: String, managers: List<PersonManagerDto>): List<PersonDto> =
-    people.filter { person -> person.id != profileId && person.user_id != null && managers.none { it.manager_id == person.id } }
+    people.filter { person -> person.id != profileId && person.userId != null && managers.none { it.managerId == person.id } }
 
 internal data class PersonManagementDetails(val profileId: String, val shares: List<PersonShareDto>, val managers: List<PersonManagerDto>)
 
 internal suspend fun loadPersonManagementDetails(api: TimeLeafApi, person: PersonDto?): PersonManagementDetails {
-    if (person == null || !person.can_manage) return PersonManagementDetails(person?.id.orEmpty(), emptyList(), emptyList())
+    if (person == null || !person.canManage) return PersonManagementDetails(person?.id.orEmpty(), emptyList(), emptyList())
     val managers = api.getPersonManagers(person.id).requiredData()
     return PersonManagementDetails(person.id, api.getPersonShares(person.id).requiredData(), managers)
 }

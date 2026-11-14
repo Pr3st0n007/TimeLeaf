@@ -9,6 +9,6 @@ fun defaultCalendarParticipantIds(
     people: List<PersonDto>,
 ): List<String> = when (mode ?: if (isGroupCalendar) "all" else "creator") {
     "all" -> people.map { it.id }.distinct()
-    "creator" -> if (creatorId == null) emptyList() else listOfNotNull(people.firstOrNull { it.user_id == creatorId }?.id)
+    "creator" -> if (creatorId == null) emptyList() else listOfNotNull(people.firstOrNull { it.userId == creatorId }?.id)
     else -> emptyList()
 }

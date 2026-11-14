@@ -150,24 +150,24 @@ fun ProfileScreen(navController: NavController) {
         try {
             calendars = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars().requiredData() }
             val user = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().requiredData() }
-            preferencesRepository.setTimezone(user.timezone, user.use_browser_timezone)
-            SessionStore.setIsAdmin(context, user.is_admin)
+            preferencesRepository.setTimezone(user.timezone, user.useBrowserTimezone)
+            SessionStore.setIsAdmin(context, user.isAdmin)
             username = user.username
             email = user.email.orEmpty()
-            val fallbackId = calendars.firstOrNull { calendar -> calendar.personal_user_id == user.id }?.id
-                ?: calendars.firstOrNull { calendar -> calendar.is_default }?.id.orEmpty()
+            val fallbackId = calendars.firstOrNull { calendar -> calendar.personalUserId == user.id }?.id
+                ?: calendars.firstOrNull { calendar -> calendar.isDefault }?.id.orEmpty()
             val loadedValues = ProfileDraftValues(
-                displayName = user.display_name,
+                displayName = user.displayName,
                 timezone = user.timezone,
-                useDeviceTimezone = user.use_browser_timezone,
-                dateFormat = user.date_format,
-                timeFormat = user.time_format,
-                weekStart = user.week_start,
+                useDeviceTimezone = user.useBrowserTimezone,
+                dateFormat = user.dateFormat,
+                timeFormat = user.timeFormat,
+                weekStart = user.weekStart,
                 // A local override wins until the user explicitly saves a different language.
                 language = AppLanguage.current(context).takeIf { it != AppLanguage.SYSTEM } ?: AppLanguage.fromServer(user.language),
-                defaultEventCalendarId = user.default_event_calendar_id ?: fallbackId,
-                defaultTaskCalendarId = user.default_task_calendar_id ?: fallbackId,
-                defaultMemoCalendarId = user.default_memo_calendar_id ?: fallbackId,
+                defaultEventCalendarId = user.defaultEventCalendarId ?: fallbackId,
+                defaultTaskCalendarId = user.defaultTaskCalendarId ?: fallbackId,
+                defaultMemoCalendarId = user.defaultMemoCalendarId ?: fallbackId,
                 biometricEnabled = savedBiometric,
             )
             draft = loadedValues
@@ -213,12 +213,12 @@ fun ProfileScreen(navController: NavController) {
                 }
                 val saved = resp.data
                 if (saved != null) {
-                    SessionStore.updateProfile(context, saved.display_name, saved.email.orEmpty())
-                    preferencesRepository.setTimezone(saved.timezone, saved.use_browser_timezone)
-                    preferencesRepository.setDateFormat(saved.date_format)
-                    preferencesRepository.setTimeFormat(saved.time_format)
-                    preferencesRepository.setWeekStart(saved.week_start)
-                    preferencesRepository.setDisplayName(saved.display_name)
+                    SessionStore.updateProfile(context, saved.displayName, saved.email.orEmpty())
+                    preferencesRepository.setTimezone(saved.timezone, saved.useBrowserTimezone)
+                    preferencesRepository.setDateFormat(saved.dateFormat)
+                    preferencesRepository.setTimeFormat(saved.timeFormat)
+                    preferencesRepository.setWeekStart(saved.weekStart)
+                    preferencesRepository.setDisplayName(saved.displayName)
                     if (values.biometricEnabled != current.biometricEnabled) viewModel.setBiometricEnabled(values.biometricEnabled)
                     baseline = values
                     status = FormStatus.Success(resources.getString(R.string.profile_updated))

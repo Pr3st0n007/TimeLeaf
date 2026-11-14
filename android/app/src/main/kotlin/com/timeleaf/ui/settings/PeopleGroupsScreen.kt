@@ -113,7 +113,7 @@ fun PeopleGroupsScreen(navController: NavController) {
             LeavePendingBanner(guard, Modifier.padding(horizontal = 12.dp))
             SettingsStatusBanner(runner.status, Modifier.padding(horizontal = 12.dp))
 
-            val invitations = groups.filter { it.accepted_at == null }
+            val invitations = groups.filter { it.acceptedAt == null }
             if (invitations.isNotEmpty()) {
                 SettingsSection(title = stringResource(R.string.people_section_invitations)) {
                     invitations.forEachIndexed { index, invitation ->
@@ -152,11 +152,11 @@ fun PeopleGroupsScreen(navController: NavController) {
                 people.forEach { person ->
                     SettingsNavRow(
                         icon = Icons.Default.Person,
-                        title = person.display_name,
+                        title = person.displayName,
                         subtitle = stringResource(
                             when {
-                                !person.can_manage -> R.string.people_management_read_only
-                                person.user_id == null -> R.string.people_management_managed_profile
+                                !person.canManage -> R.string.people_management_read_only
+                                person.userId == null -> R.string.people_management_managed_profile
                                 else -> R.string.people_management_login_active
                             },
                         ),
@@ -180,7 +180,7 @@ fun PeopleGroupsScreen(navController: NavController) {
                 title = stringResource(R.string.people_management_groups_tab),
                 description = stringResource(R.string.people_section_groups_hint),
             ) {
-                val joined = groups.filter { it.accepted_at != null }
+                val joined = groups.filter { it.acceptedAt != null }
                 if (loaded && joined.isEmpty()) {
                     Text(stringResource(R.string.people_management_no_groups), modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

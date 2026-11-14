@@ -39,7 +39,7 @@ class TaskOccurrencesTest {
         assertEquals(listOf(true, false), withTaskCompletion(listOf(master, split)).map { it.canComplete })
     }
 
-    @Test fun `exceptions and preserved DTSTART honor COUNT and recurrence_until`() {
+    @Test fun `exceptions and preserved DTSTART honor COUNT and recurrenceUntil`() {
         val task = task(due = "2020-01-02", rule = "DTSTART:20200101T000000Z\nRRULE:FREQ=DAILY;COUNT=4")
             .copy(recurrenceExceptions = listOf("2020-01-03T00:00:00Z"), recurrenceUntil = java.time.Instant.parse("2020-01-04T00:00:00Z"))
         assertEquals(listOf("2020-01-02", "2020-01-04"),

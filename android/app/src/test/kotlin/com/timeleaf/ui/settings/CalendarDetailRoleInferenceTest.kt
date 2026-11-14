@@ -16,21 +16,21 @@ class CalendarDetailRoleInferenceTest {
 
     private val calendar = CalendarDto(
         id = "c1",
-        owner_id = "u1",
+        ownerId = "u1",
         name = "Familie",
         color = "#2E6F40",
         description = null,
-        is_default = true,
-        default_event_duration_minutes = 60,
-        default_event_start_hour = 12,
-        created_at = "2026-01-01T00:00:00Z",
-        updated_at = "2026-01-01T00:00:00Z",
+        isDefault = true,
+        defaultEventDurationMinutes = 60,
+        defaultEventStartHour = 12,
+        createdAt = "2026-01-01T00:00:00Z",
+        updatedAt = "2026-01-01T00:00:00Z",
     )
 
     private fun member(userId: String, role: String) = CalendarMemberDto(
-        id = "m-$userId", calendar_id = "c1", user_id = userId, role = role,
-        invited_at = "2026-01-01T00:00:00Z", accepted_at = "2026-01-01T00:00:00Z",
-        display_name = userId, email = "$userId@x.de", avatar_url = null,
+        id = "m-$userId", calendarId = "c1", userId = userId, role = role,
+        invitedAt = "2026-01-01T00:00:00Z", acceptedAt = "2026-01-01T00:00:00Z",
+        displayName = userId, email = "$userId@x.de", avatarUrl = null,
     )
 
     @Test
@@ -52,19 +52,19 @@ class CalendarDetailRoleInferenceTest {
     }
 
     @Test
-    fun `inferRole falls back to owner_id when user is owner but no membership row was returned yet`() {
+    fun `inferRole falls back to ownerId when user is owner but no membership row was returned yet`() {
         val role = inferCurrentUserRole(calendar, emptyList(), "u1")
         assertEquals("owner", role)
     }
 
     @Test
     fun `managed and group calendars use the effective server role without a personal owner`() {
-        assertEquals("owner", inferCurrentUserRole(calendar.copy(owner_id = null, group_id = "group", role = "owner"), emptyList(), "manager"))
+        assertEquals("owner", inferCurrentUserRole(calendar.copy(ownerId = null, groupId = "group", role = "owner"), emptyList(), "manager"))
     }
 
     @Test
     fun `unknown users and pending memberships never inherit owner actions`() {
         assertNull(inferCurrentUserRole(calendar, listOf(member("u1", "owner")), null))
-        assertNull(inferCurrentUserRole(calendar.copy(role = "owner"), listOf(member("u1", "owner").copy(accepted_at = null)), "u1"))
+        assertNull(inferCurrentUserRole(calendar.copy(role = "owner"), listOf(member("u1", "owner").copy(acceptedAt = null)), "u1"))
     }
 }
