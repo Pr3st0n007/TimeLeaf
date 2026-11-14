@@ -73,7 +73,7 @@ enum class LockState {
  * Pure Kotlin: no Android framework types, so it is unit-testable with
  * fake clocks. The Compose gate calls [onUnlockStarted] / [onUnlockSucceeded]
  * / [onUnlockFailed] in response to BiometricPrompt callbacks, and the
- * application-wide lifecycle observer ([attachToProcessLifecycle]) calls
+ * application-wide lifecycle observer calls
  * [onAppBackgrounded] / [onAppForegrounded] so the app re-locks after
  * [backgroundTimeoutMs] of inactivity.
  *
@@ -184,7 +184,7 @@ object BiometricLockModule {
 /**
  * Wraps [content] with the biometric lock screen. When the controller is in
  * [LockState.UNLOCKED] or [LockState.DISABLED] the content is rendered as-is.
- * Otherwise a dark TimeTree-styled lock screen is shown with an "Entsperren"
+ * Otherwise, a dark TimeTree-styled lock screen is shown with an "Entsperren"
  * button that opens [BiometricPrompt].
  *
  * The host activity MUST be a [FragmentActivity] — required by `BiometricPrompt`.

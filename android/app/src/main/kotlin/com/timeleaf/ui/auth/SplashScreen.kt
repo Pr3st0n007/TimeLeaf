@@ -41,7 +41,7 @@ import java.io.IOException
  * - On success: navigate to Calendar.
  * - On a recoverable API/network error: keep the cached session and open Calendar.
  * - If token refresh definitively fails, the refresh coordinator clears the session and
- *   this screen navigates to Login.
+ *   this screen navigates to the login screen.
  */
 @Composable
 fun SplashScreen(navController: NavController) {

@@ -58,9 +58,10 @@ import javax.inject.Inject
  * UI state for the calendar detail screen.
  *
  * Visibility of owner actions (rename role, remove, delete calendar) is
- * derived from [currentUserRole] which is computed by [CalendarDetailViewModel]
- * after the member list arrives. Until [currentUserId] is wired through
- * authentication, role inference falls back to matching the calendar owner.
+ * derived from [currentUserRole], which is computed by [CalendarDetailViewModel]
+ * after the member list arrives. The view model fetches the current user from
+ * `/auth/me`; if that user is unavailable, role inference falls back to
+ * matching the calendar owner.
  */
 data class CalendarDetailUiState(
     val calendar: CalendarDto? = null,

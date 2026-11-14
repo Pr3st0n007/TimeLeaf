@@ -59,7 +59,7 @@ internal fun MonthDensity.labelRes(): Int = when (this) {
 
 /**
  * Theme and month density. The theme previews app-wide while editing (via
- * [onThemeModePreview]) but is only persisted on Save; leaving without saving
+ * [onThemeModeChange]) but is only persisted on Save; leaving without saving
  * restores the saved theme.
  */
 @Composable
