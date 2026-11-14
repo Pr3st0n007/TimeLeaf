@@ -74,7 +74,7 @@ class ReminderReceiver : BroadcastReceiver() {
             putExtra(ReminderScheduler.EXTRA_EVENT_ID, eventId)
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            PendingIntent.FLAG_IMMUTABLE
         // Each event gets its own request code so tapping different
         // reminders opens the correct event.
         return PendingIntent.getActivity(context, eventId.hashCode(), launch, flags)

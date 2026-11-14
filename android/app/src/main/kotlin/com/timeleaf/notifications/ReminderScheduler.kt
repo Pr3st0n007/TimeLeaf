@@ -275,7 +275,7 @@ class ReminderScheduler @Inject constructor(
     }
 
     private fun pendingIntentImmutableFlag(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        PendingIntent.FLAG_IMMUTABLE
 
     /** [NotificationManagerCompat] view, exposed for the receiver. */
     internal fun notificationManagerCompat(): NotificationManagerCompat =

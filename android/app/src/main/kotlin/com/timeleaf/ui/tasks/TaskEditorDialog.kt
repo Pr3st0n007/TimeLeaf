@@ -1207,7 +1207,7 @@ private fun summarizeTaskRecurrence(
 ): String {
     val core = when (frequency) {
         TaskRecurrenceFrequency.DAILY -> if (interval == 1) resources.getString(R.string.event_recurrence_daily)
-            else resources.getString(R.string.event_recurrence_days, interval)
+            else resources.getQuantityString(R.plurals.event_recurrence_days, interval, interval)
         TaskRecurrenceFrequency.WEEKLY -> {
             val days = weekdays.ifEmpty {
                 listOf(RecurrenceRule.Weekday.fromJava(startDate.dayOfWeek))
@@ -1215,7 +1215,12 @@ private fun summarizeTaskRecurrence(
                 it.javaDay.getDisplayName(TextStyle.SHORT, Locale.getDefault())
             }
             if (interval == 1) resources.getString(R.string.tasks_recurrence_weekly_on, days)
-            else resources.getString(R.string.tasks_recurrence_every_weeks_on, interval, days)
+            else resources.getQuantityString(
+                R.plurals.tasks_recurrence_every_weeks_on,
+                interval,
+                interval,
+                days,
+            )
         }
         TaskRecurrenceFrequency.MONTHLY, TaskRecurrenceFrequency.YEARLY -> {
             val ordinal = resources.getString(when ((startDate.dayOfMonth + 6) / 7) {
@@ -1228,11 +1233,24 @@ private fun summarizeTaskRecurrence(
             val weekday = startDate.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
             if (frequency == TaskRecurrenceFrequency.MONTHLY) {
                 if (interval == 1) resources.getString(R.string.tasks_recurrence_monthly_on, ordinal, weekday)
-                else resources.getString(R.string.tasks_recurrence_every_months_on, interval, ordinal, weekday)
+                else resources.getQuantityString(
+                    R.plurals.tasks_recurrence_every_months_on,
+                    interval,
+                    interval,
+                    ordinal,
+                    weekday,
+                )
             } else {
                 val month = startDate.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
                 if (interval == 1) resources.getString(R.string.tasks_recurrence_yearly_on, ordinal, weekday, month)
-                else resources.getString(R.string.tasks_recurrence_every_years_on, interval, ordinal, weekday, month)
+                else resources.getQuantityString(
+                    R.plurals.tasks_recurrence_every_years_on,
+                    interval,
+                    interval,
+                    ordinal,
+                    weekday,
+                    month,
+                )
             }
         }
     }

@@ -146,3 +146,32 @@ The requested Gradle command completed `:app:testDebugUnitTest` successfully. Th
 - Re-run Inspect Code in Android Studio using the intended `Project Default` profile and record its product version, scope, generated/test source inclusion, and fresh results before assigning dispositions to the historical-only rows.
 - No finding has been dismissed solely because Gradle lint does not report it.
 - No glossary or ADR change is relevant to this baseline-only task.
+
+## Issue #94 follow-up — 2026-11-14
+
+Issue #94's listed UI, resource and localization findings were checked against
+the current source and the ignored local inspection export. After implementation,
+a forced `:app:lintDebug --rerun-tasks` completed with **79 warnings and no
+errors**. None of the issue's Gradle lint IDs remain in that report:
+`ConstantLocale`, `ModifierParameter`, `MonochromeLauncherIcon`,
+`NestedWeights`, `ObsoleteSdkInt`, `PluralsCandidate`, `RtlSymmetry`,
+`TypographyDashes`, `UnusedAttribute`, and `ViewConstructor`. The unrelated
+existing warnings are `AndroidGradlePluginVersion` (1), `GradleDependency` (13),
+`NewerVersionAvailable` (10), `UnusedResources` (3), `UseKtx` (48), and
+`UseTomlInstead` (4). These counts are from the forced Gradle lint report, not a
+fresh Android Studio inspection.
+
+The changes add Android plurals and quantity-aware formatting in English,
+German and Spanish; use the current Compose locale for event timestamps; add
+adaptive launcher monochrome assets; fix the listed widget layout symmetry and
+nested weight; remove obsolete SDK guards and namespace usage; and document
+compatibility-only resource attributes with narrow lint suppressions. The
+runtime locale implementation already disables bundle language splits, so no
+Play Core language-download code was added.
+
+Validation completed: 53 focused unit tests passed (0 failures, errors or
+skips), `:app:lintDebug` passed, and `:app:assembleDebug` passed. Resource-key
+parity was verified across the three locale files. Android Studio Inspect Code
+and device/emulator checks were not available, so IDE-only freshness and device
+rendering/accessibility remain unverified. The Gradle lint configuration still
+excludes test sources and disables the detectors documented above.

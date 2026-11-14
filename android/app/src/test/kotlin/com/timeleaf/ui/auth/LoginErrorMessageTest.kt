@@ -39,7 +39,11 @@ class LoginErrorMessageTest {
     @Test
     fun `429 reports rounded up retry delay`() {
         assertEquals(
-            LoginErrorMessage(R.string.login_error_rate_limited_minutes, listOf(12L)),
+            LoginErrorMessage(
+                R.plurals.login_error_rate_limited_minutes,
+                args = listOf(12),
+                pluralQuantity = 12,
+            ),
             loginHttpErrorMessage(429, 701, "http://10.0.0.3:3000/"),
         )
     }

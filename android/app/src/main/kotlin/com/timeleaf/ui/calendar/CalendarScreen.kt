@@ -1185,12 +1185,12 @@ private fun MonthDayCell(
     isToday: Boolean,
     events: List<Event>,
     tasks: List<Task>,
-    spanRows: Int = 0,
-    hiddenSpans: Int = 0,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    spanRows: Int = 0,
+    hiddenSpans: Int = 0,
 ) {
     val accent = weekdayAccent(date.dayOfWeek, MaterialTheme.colorScheme.onSurface)
     val overflowLineHeight = monthOverflowHeight()

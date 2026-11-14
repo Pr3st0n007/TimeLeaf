@@ -84,6 +84,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -397,6 +398,7 @@ internal fun EventDetailContent(
     event: Event?,
     attachments: List<EventAttachmentDto>,
     attachmentsLoading: Boolean,
+    modifier: Modifier = Modifier,
     comments: List<EventComment> = emptyList(),
     commentReactions: Map<String, ReactionsRepository.State> = emptyMap(),
     onLoadCommentReactions: (String) -> Unit = {},
@@ -430,7 +432,6 @@ internal fun EventDetailContent(
     onRespond: (String, String) -> Unit = { _, _ -> },
     onOpenCollaboration: () -> Unit = {},
     onOpenReminders: () -> Unit = {},
-    modifier: Modifier = Modifier,
     eventActions: @Composable () -> Unit = {},
 ) {
     LazyColumn(
@@ -766,12 +767,16 @@ internal fun recurrenceSummary(event: Event): String {
         parts += stringResource(R.string.event_recurrence_custom)
     } else {
         val frequencyLabel = when (parsed.frequency) {
-            RecurrenceRule.Frequency.DAILY -> if (parsed.interval == 1) R.string.event_recurrence_daily else R.string.event_recurrence_days
-            RecurrenceRule.Frequency.WEEKLY -> if (parsed.interval == 1) R.string.event_recurrence_weekly else R.string.event_recurrence_weeks
-            RecurrenceRule.Frequency.MONTHLY -> if (parsed.interval == 1) R.string.event_recurrence_monthly else R.string.event_recurrence_months
-            RecurrenceRule.Frequency.YEARLY -> if (parsed.interval == 1) R.string.event_recurrence_yearly else R.string.event_recurrence_years
+            RecurrenceRule.Frequency.DAILY -> if (parsed.interval == 1) R.string.event_recurrence_daily else R.plurals.event_recurrence_days
+            RecurrenceRule.Frequency.WEEKLY -> if (parsed.interval == 1) R.string.event_recurrence_weekly else R.plurals.event_recurrence_weeks
+            RecurrenceRule.Frequency.MONTHLY -> if (parsed.interval == 1) R.string.event_recurrence_monthly else R.plurals.event_recurrence_months
+            RecurrenceRule.Frequency.YEARLY -> if (parsed.interval == 1) R.string.event_recurrence_yearly else R.plurals.event_recurrence_years
         }
-        parts += stringResource(frequencyLabel, parsed.interval)
+        parts += if (parsed.interval == 1) {
+            stringResource(frequencyLabel)
+        } else {
+            pluralStringResource(frequencyLabel, parsed.interval, parsed.interval)
+        }
         val days = parsed.byDay.ifEmpty {
             if (parsed.frequency == RecurrenceRule.Frequency.WEEKLY) listOf(RecurrenceRule.Weekday.fromJava(start.dayOfWeek)) else emptyList()
         }.map { it.javaDay.getDisplayName(java.time.format.TextStyle.FULL, locale) }
@@ -1162,15 +1167,16 @@ private fun CommentInputBar(
 
 // ---- formatters ---------------------------------------------------------
 
-private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
-private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM. HH:mm", Locale.getDefault())
-
 @Composable
 private fun formatTimestamp(at: Instant): String {
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val (timeFormatter, dateFormatter) = remember(locale) {
+        DateTimeFormatter.ofPattern("HH:mm", locale) to DateTimeFormatter.ofPattern("dd.MM. HH:mm", locale)
+    }
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     val zoned = at.atZone(zone)
     val today = Instant.now().atZone(zone).toLocalDate()
-    return if (zoned.toLocalDate() == today) TIME_FMT.format(zoned) else DATE_FMT.format(zoned)
+    return if (zoned.toLocalDate() == today) timeFormatter.format(zoned) else dateFormatter.format(zoned)
 }
 
 // ---- T-D2: reactions bar -------------------------------------------------
@@ -1236,7 +1242,12 @@ private fun ReactionChip(
     val container = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
     val border = if (mine) TimeTreeGreen else Divider
     val textColor = if (mine) TimeTreeGreen else TextHigh
-    val cd = stringResource(R.string.reaction_chip_cd, aggregate.emoji, aggregate.count)
+    val cd = pluralStringResource(
+        R.plurals.reaction_chip_cd,
+        aggregate.count,
+        aggregate.emoji,
+        aggregate.count,
+    )
     Row(
         modifier = Modifier
             .heightIn(min = 48.dp)

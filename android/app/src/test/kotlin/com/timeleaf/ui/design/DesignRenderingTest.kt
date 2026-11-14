@@ -281,6 +281,7 @@ class DesignRenderingTest {
                     attendeeSummaries = displayedAttendeeSummary.value?.let { mapOf(event.id to it) }.orEmpty(),
                 )
             }
+
         }
         fun render(labelColor: String?, calendarColor: String) = compose.runOnIdle {
             displayedEvent.value = event.copy(labelColor = labelColor)
@@ -299,6 +300,27 @@ class DesignRenderingTest {
 
         render(null, "invalid")
         assertEquals(0xFF0000FF.toInt(), renderedAccentPixel())
+    }
+
+    @Test
+    fun `recurrence plurals use localized singular and plural forms`() {
+        val context = compose.activity
+        val english = context.resources
+        val germanConfig = Configuration(english.configuration).apply {
+            setLocales(android.os.LocaleList.forLanguageTags("de"))
+        }
+        val spanishConfig = Configuration(english.configuration).apply {
+            setLocales(android.os.LocaleList.forLanguageTags("es"))
+        }
+        val german = context.createConfigurationContext(germanConfig).resources
+        val spanish = context.createConfigurationContext(spanishConfig).resources
+
+        assertEquals("Daily", english.getQuantityString(R.plurals.event_recurrence_days, 1, 1))
+        assertEquals("Every 2 days", english.getQuantityString(R.plurals.event_recurrence_days, 2, 2))
+        assertEquals("Täglich", german.getQuantityString(R.plurals.event_recurrence_days, 1, 1))
+        assertEquals("Alle 2 Tage", german.getQuantityString(R.plurals.event_recurrence_days, 2, 2))
+        assertEquals("Diariamente", spanish.getQuantityString(R.plurals.event_recurrence_days, 1, 1))
+        assertEquals("Cada 2 días", spanish.getQuantityString(R.plurals.event_recurrence_days, 2, 2))
     }
 
     @Test
@@ -596,7 +618,7 @@ class DesignRenderingTest {
             EventEditorDialog(LocalDate.of(2026, 10, 21), onDismiss = {}, onSaved = {}, existingEvent = event)
         }
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("1 required · 1 optional").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Required (1) · Optional (1)").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Find people").assertDoesNotExist()
         // Populated optional sections must be visible without first choosing a chip.
@@ -612,7 +634,7 @@ class DesignRenderingTest {
         compose.onNodeWithContentDescription("Include Morgan with a very long display name").performScrollTo().assertIsOn()
         compose.onNodeWithContentDescription("Morgan with a very long display name is optional")
             .performScrollTo().assertIsOn().performClick().assertIsOff()
-        compose.onNodeWithText("2 required · 0 optional").assertExists()
+        compose.onNodeWithText("Required (2) · Optional (0)").assertExists()
         compose.onNodeWithText("No attendees").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Include Alex").assertIsOff()
         compose.onNodeWithText("Add all calendar members").performScrollTo().performClick()
@@ -1806,7 +1828,10 @@ class DesignRenderingTest {
         compose.onNodeWithTag("attendee_person-7").assertDoesNotExist()
         detailNode(hasTestTag("event_detail_recurrence")).assertIsDisplayed()
         compose.onNodeWithText(event.recurrenceRule!!, substring = true).assertDoesNotExist()
-        compose.onNodeWithText(compose.activity.getString(R.string.event_recurrence_weeks, 2), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(
+            compose.activity.resources.getQuantityString(R.plurals.event_recurrence_weeks, 2, 2),
+            substring = true,
+        ).assertIsDisplayed()
         compose.onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.event_recurrence_occurrences, 10, 10), substring = true).assertIsDisplayed()
         detailNode(hasTestTag("event_detail_location")).performClick()
         detailNode(hasTestTag("event_detail_description")).assertIsDisplayed()
@@ -1942,7 +1967,10 @@ class DesignRenderingTest {
         val displayed = mutableStateOf(detailEvent().copy(recurrenceRule = "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;COUNT=10"))
         content(false, 1.3f) { Text(recurrenceSummary(displayed.value)) }
         val res = compose.activity.resources
-        compose.onNodeWithText(res.getString(R.string.event_recurrence_weeks, 2), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(
+            res.getQuantityString(R.plurals.event_recurrence_weeks, 2, 2),
+            substring = true,
+        ).assertIsDisplayed()
         compose.onNodeWithText(res.getQuantityString(R.plurals.event_recurrence_occurrences, 10, 10), substring = true).assertIsDisplayed()
         val tuesday = java.time.DayOfWeek.TUESDAY.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
         val thursday = java.time.DayOfWeek.THURSDAY.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())

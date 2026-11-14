@@ -438,8 +438,14 @@ internal fun AuthBrand() {
 }
 
 /** Localizable login error: a string resource plus its format arguments. */
-internal data class LoginErrorMessage(val resId: Int, val args: List<Any> = emptyList()) {
-    fun resolve(resources: Resources): String = resources.getString(resId, *args.toTypedArray())
+internal data class LoginErrorMessage(
+    val resId: Int,
+    val args: List<Any> = emptyList(),
+    val pluralQuantity: Int? = null,
+) {
+    fun resolve(resources: Resources): String =
+        pluralQuantity?.let { resources.getQuantityString(resId, it, *args.toTypedArray()) }
+            ?: resources.getString(resId, *args.toTypedArray())
 }
 
 internal fun loginHttpErrorMessage(
@@ -450,9 +456,18 @@ internal fun loginHttpErrorMessage(
     400 -> LoginErrorMessage(R.string.login_error_bad_request)
     401 -> LoginErrorMessage(R.string.login_error_invalid_credentials)
     429 -> {
-        val waitMinutes = retryAfterSeconds?.let { (it + 59) / 60 }
+        val waitMinutes = retryAfterSeconds?.let {
+            val seconds = it.coerceAtLeast(0)
+            (seconds / 60 + if (seconds % 60 == 0L) 0 else 1)
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
+        }
         if (waitMinutes != null) {
-            LoginErrorMessage(R.string.login_error_rate_limited_minutes, listOf(waitMinutes))
+            LoginErrorMessage(
+                R.plurals.login_error_rate_limited_minutes,
+                args = listOf(waitMinutes),
+                pluralQuantity = waitMinutes,
+            )
         } else {
             LoginErrorMessage(R.string.login_error_rate_limited)
         }

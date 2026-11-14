@@ -214,7 +214,7 @@ class SettingsFlowsTest {
         compose.onNodeWithText("Discard").assertIsDisplayed()
 
         compose.onNodeWithText("Save changes").assertIsEnabled().performClick()
-        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Saved 1 of 2 changes", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Settings saved (1/2)", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Calendar role for Mia", substring = true).assertExists()
         assertTrue("the failed change stays staged", guard.hasUnsavedChanges)
         compose.onNodeWithText("Save changes").assertIsEnabled()
