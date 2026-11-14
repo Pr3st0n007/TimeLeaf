@@ -42,6 +42,26 @@ The generated screenshot PNG signatures and dimensions were also checked.
 A post-change IDE rerun is still needed to verify its inference result;
 Gradle lint is not represented as an IDE rerun.
 
+### Issue #104: third unused-code reconciliation
+
+The **1,191** current unused records reconcile to 1,184 matches and seven
+new records. All **17** removals from the previous pass are absent. The
+seven new findings are six JUnit entry points and one generated Hilt
+interface contract, all verified and retained.
+
+Current dispositions: **895 framework/dynamic contracts**, **259 actual
+references/interface contracts**, **18 deferred dead-code candidates** and
+**19 unresolved records**. The seven historical migrations remain explicitly
+preserved for unknown deployed-schema compatibility, not falsely described
+as dynamically used. The existing dormant-feature/public-contract and
+unverified-consumer decisions remain open.
+
+No new safe removal surfaced, so this pass makes no additional production
+changes for #104. Repeatedly deleting or suppressing the same unresolved
+contracts would not provide the required evidence. The per-record session
+review was refreshed; #104 stays open rather than claiming all 1,191
+records are cleared.
+
 ## Second refreshed IDE export (after `7394ddb`)
 
 The user supplied another Android Studio export on 2026-11-14 after the
