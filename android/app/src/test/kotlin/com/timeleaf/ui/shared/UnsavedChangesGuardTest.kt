@@ -28,7 +28,7 @@ class UnsavedChangesGuardTest {
     @Test
     fun leaveWithoutChangesNavigatesImmediately() {
         val guard = UnsavedChangesGuard()
-        val screen = Screen(guard).apply { compose() }
+        Screen(guard).apply { compose() }
         var left = 0
         guard.requestLeave { left++ }
         assertEquals(1, left)

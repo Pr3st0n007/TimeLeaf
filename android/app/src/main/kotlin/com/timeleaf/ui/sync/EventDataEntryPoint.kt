@@ -1,9 +1,6 @@
 package com.timeleaf.ui.sync
 
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.repository.EventRepository
 import dagger.hilt.EntryPoint
@@ -26,15 +23,3 @@ interface EventDataEntryPoint {
 
 fun Context.eventDataEntryPoint(): EventDataEntryPoint =
     EntryPointAccessors.fromApplication(applicationContext, EventDataEntryPoint::class.java)
-
-@Composable
-fun rememberCalendarDao(): CalendarDao {
-    val context = LocalContext.current
-    return remember(context.applicationContext) { context.eventDataEntryPoint().calendarDao() }
-}
-
-@Composable
-fun rememberEventRepository(): EventRepository {
-    val context = LocalContext.current
-    return remember(context.applicationContext) { context.eventDataEntryPoint().eventRepository() }
-}

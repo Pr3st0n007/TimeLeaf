@@ -176,8 +176,6 @@ class MonthCalendarWidget : AppWidgetProvider() {
         internal const val ACTION_TOGGLE_TASKS = "com.timeleaf.widget.month.TOGGLE_TASKS"
 
         internal const val EXTRA_SELECTED_EPOCH_DAY = "selected_epoch_day"
-        internal const val EXTRA_MONTH_OFFSET = "month_offset"
-        internal const val EXTRA_APP_WIDGET_ID = "widget_id"
 
         private const val REQUEST_BASE_PREV = 0x4D10
         private const val REQUEST_BASE_NEXT = 0x4D20
@@ -639,8 +637,8 @@ internal data class WidgetGridLayout(
     }
 }
 
-internal enum class MonthWidgetContent(val includesEvents: Boolean, val includesTasks: Boolean) {
-    EVENTS(true, false), TASKS(false, true), BOTH(true, true),
+internal enum class MonthWidgetContent(val includesTasks: Boolean) {
+    EVENTS(false), TASKS(true), BOTH(true),
 }
 
 internal object MonthWidgetPrefs {
