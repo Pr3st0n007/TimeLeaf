@@ -677,7 +677,3 @@ private fun DayColumn(
         }
     }
 }
-
-/** Test-only utility kept here to avoid a separate file. */
-@Suppress("unused")
-private fun stableMarker(): Dp = HOUR_HEIGHT_DP

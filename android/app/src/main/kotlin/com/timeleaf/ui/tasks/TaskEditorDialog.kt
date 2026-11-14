@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,8 +28,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.timeleaf.R
 import com.timeleaf.ui.calendar.CreationDraftState
@@ -42,7 +39,6 @@ import com.timeleaf.data.db.entity.SubtaskEntity
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
-import com.timeleaf.data.repository.SubtaskRepository
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus

@@ -22,7 +22,6 @@ import com.timeleaf.data.network.UserDto
 import com.timeleaf.domain.model.EventEditScope
 import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.notifications.ReminderScheduler
-import com.timeleaf.util.RecurrenceRule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first

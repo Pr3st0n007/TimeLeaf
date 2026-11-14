@@ -274,16 +274,16 @@ class EventDetailViewModel @Inject constructor(
         if (_event.value?.visibility != "full") return
         val current = _commentReactions.value[commentId]
         if (current?.loading == true || (current != null && !retry)) return
-        _commentReactions.value = _commentReactions.value + (commentId to (current ?: ReactionsRepository.State()).copy(loading = true, error = null))
+        _commentReactions.value += (commentId to (current ?: ReactionsRepository.State()).copy(loading = true, error = null))
         viewModelScope.launch {
             try {
                 val data = api.getCommentReactions(eventId, commentId).requiredData()
-                _commentReactions.value = _commentReactions.value + (commentId to ReactionsRepository.State(
+                _commentReactions.value += (commentId to ReactionsRepository.State(
                     aggregates = data.map { ReactionsRepository.Aggregate(it.emoji, it.count, it.reactedByMe, it.users) }))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                _commentReactions.value = _commentReactions.value + (commentId to (current ?: ReactionsRepository.State()).copy(error = "load_failed"))
+                _commentReactions.value += (commentId to (current ?: ReactionsRepository.State()).copy(error = "load_failed"))
             }
         }
     }
@@ -292,18 +292,18 @@ class EventDetailViewModel @Inject constructor(
         if (_event.value?.visibility != "full" || _currentUserId.value == null || emoji.isBlank() || emoji.length > 16) return
         val snapshot = _commentReactions.value[commentId] ?: return
         if (snapshot.loading) return
-        _commentReactions.value = _commentReactions.value + (commentId to snapshot.copy(loading = true, error = null))
+        _commentReactions.value += (commentId to snapshot.copy(loading = true, error = null))
         viewModelScope.launch {
             try {
                 val data = if (snapshot.aggregates.any { it.emoji == emoji && it.reactedByMe }) {
                     api.removeCommentReaction(eventId, commentId, emoji).requiredData()
                 } else api.addCommentReaction(eventId, commentId, AddReactionRequest(emoji)).requiredData()
-                _commentReactions.value = _commentReactions.value + (commentId to ReactionsRepository.State(
+                _commentReactions.value += (commentId to ReactionsRepository.State(
                     aggregates = data.map { ReactionsRepository.Aggregate(it.emoji, it.count, it.reactedByMe, it.users) }))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                _commentReactions.value = _commentReactions.value + (commentId to snapshot.copy(error = "toggle_failed"))
+                _commentReactions.value += (commentId to snapshot.copy(error = "toggle_failed"))
             }
         }
     }

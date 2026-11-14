@@ -7,6 +7,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,7 +24,7 @@ class UserPreferencesTest {
         assertEquals(MonthDensity.STANDARD, repository.prefsFlow.first().monthDensity)
         try {
             val updated = async {
-                withTimeout(5_000) { repository.prefsFlow.first { it.monthDensity == MonthDensity.COMPACT } }
+                withTimeout(5.seconds) { repository.prefsFlow.first { it.monthDensity == MonthDensity.COMPACT } }
             }
             repository.setMonthDensity(MonthDensity.COMPACT)
             assertEquals(MonthDensity.COMPACT, updated.await().monthDensity)

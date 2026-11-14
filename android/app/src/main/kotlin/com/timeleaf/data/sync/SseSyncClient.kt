@@ -24,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -151,7 +152,7 @@ class SseSyncClient internal constructor(
     private suspend fun runLoop() {
         attemptCount = 0
         while (true) {
-            if (attemptCount > 0) delay(backoff(attemptCount))
+            if (attemptCount > 0) delay(backoff(attemptCount).milliseconds)
             val outcome = connectOnce()
             when (outcome) {
                 ConnectOutcome.RECEIVED -> attemptCount = 0

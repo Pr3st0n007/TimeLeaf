@@ -56,7 +56,6 @@ import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.EventDeleteResult
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.Task
-import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.util.expandTaskOccurrences
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.eventDetailRoute
@@ -75,6 +74,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -93,7 +93,6 @@ private val NullableLocalTimeStateSaver = Saver<LocalTime?, String>(
     restore = { value -> value.takeIf(String::isNotEmpty)?.let(LocalTime::parse) },
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarScreen(
     navController: NavController,
@@ -1645,7 +1644,7 @@ private fun EventSearchDialog(
         }
         searching = true
         searchError = null
-        delay(300)
+        delay(300.milliseconds)
         try {
             val response = withContext(Dispatchers.IO) {
                 deps.api().searchEvents(query = trimmed, limit = 30)

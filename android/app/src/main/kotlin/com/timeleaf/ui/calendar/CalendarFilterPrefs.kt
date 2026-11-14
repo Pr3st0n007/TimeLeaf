@@ -1,6 +1,7 @@
 package com.timeleaf.ui.calendar
 
 import android.content.Context
+import androidx.core.content.edit
 
 /**
  * SharedPreferences-backed calendar view filters. Kept intentionally tiny —
@@ -18,9 +19,7 @@ internal object CalendarFilterPrefs {
 
     fun setSelectedPeople(context: Context, people: Set<String>) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putStringSet(KEY_SELECTED_PEOPLE, people.toSet())
-            .apply()
+            .edit { putStringSet(KEY_SELECTED_PEOPLE, people.toSet()) }
     }
 
     fun getShowTasks(context: Context): Boolean =
@@ -29,7 +28,7 @@ internal object CalendarFilterPrefs {
 
     fun setShowTasks(context: Context, showTasks: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putBoolean("show_tasks", showTasks).apply()
+            .edit { putBoolean("show_tasks", showTasks) }
     }
 
     fun getHiddenIds(context: Context): Set<String> =
@@ -39,8 +38,6 @@ internal object CalendarFilterPrefs {
 
     fun setHiddenIds(context: Context, ids: Set<String>) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putStringSet(KEY_HIDDEN_IDS, ids)
-            .apply()
+            .edit { putStringSet(KEY_HIDDEN_IDS, ids) }
     }
 }

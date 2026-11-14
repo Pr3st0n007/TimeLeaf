@@ -89,7 +89,7 @@ class CalendarsViewModel @Inject constructor(
                 
                 // Load local dirty calendars (offline-created or pending sync)
                 val localDirtyCals = calendarDao.getDirtyCalendars()
-                    .filter { it.isDeleted == false }
+                    .filterNot { it.isDeleted }
                     .map { entity ->
                         CalendarDto(
                             id = entity.id,

@@ -4,7 +4,6 @@ import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.db.entity.TaskEntity
-import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 

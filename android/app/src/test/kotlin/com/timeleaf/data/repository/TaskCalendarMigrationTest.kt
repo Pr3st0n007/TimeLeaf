@@ -11,7 +11,6 @@ import com.timeleaf.data.db.MIGRATION_11_12
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -78,8 +77,8 @@ class TaskCalendarMigrationTest {
         }).build()
         val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
 
-        try {
-            val database = helper.writableDatabase
+        helper.use { databaseHelper ->
+            val database = databaseHelper.writableDatabase
             MIGRATION_10_11.migrate(database)
 
             database.query("SELECT id, calendarId, version, isDirty, reminderOffsets, personAssigneeIds FROM tasks").use { cursor ->
@@ -111,8 +110,6 @@ class TaskCalendarMigrationTest {
                     hasViolation,
                 )
             }
-        } finally {
-            helper.close()
         }
     }
 
@@ -175,8 +172,8 @@ class TaskCalendarMigrationTest {
         }).build()
         val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
 
-        try {
-            val database = helper.writableDatabase
+        helper.use { databaseHelper ->
+            val database = databaseHelper.writableDatabase
             MIGRATION_11_12.migrate(database)
 
             database.query("SELECT assigneeIds FROM tasks WHERE id = 'task-1'").use { cursor ->
@@ -201,8 +198,6 @@ class TaskCalendarMigrationTest {
                     hasViolation,
                 )
             }
-        } finally {
-            helper.close()
         }
     }
 }

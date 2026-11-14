@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import com.timeleaf.R
 import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.network.TimeLeafApi
@@ -20,7 +21,7 @@ import kotlinx.coroutines.withContext
 internal fun openEventLocation(context: Context, location: String) {
     val query = Uri.encode(location.trim())
     try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$query")))
+        context.startActivity(Intent(Intent.ACTION_VIEW, "geo:0,0?q=$query".toUri()))
     } catch (_: ActivityNotFoundException) {
         openEventLink(context, "https://www.openstreetmap.org/search?query=$query")
     }
@@ -30,7 +31,7 @@ internal fun openEventLink(context: Context, value: String) {
     val link = value.trim()
     val hostWithPort = Regex("^[^/:?#]+:[0-9]+(?:[/?#].*)?$").matches(link)
     val hasScheme = Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(link) && !hostWithPort
-    val uri = Uri.parse(if (hasScheme) link else "https://${link.removePrefix("//")}").normalizeScheme()
+    val uri = (if (hasScheme) link else "https://${link.removePrefix("//")}").toUri().normalizeScheme()
     context.startActivity(Intent(Intent.ACTION_VIEW, uri))
 }
 
@@ -53,7 +54,7 @@ internal suspend fun downloadEventFile(
             ?.forEach { it.deleteRecursively() }
         val directory = File(root, UUID.randomUUID().toString()).apply { mkdirs() }
         val name = attachment.originalName.substringAfterLast('/').substringAfterLast('\\')
-            .replace(Regex("[\\p{Cntrl}]"), "_").take(180).takeUnless { it.isBlank() || it == "." || it == ".." } ?: "attachment"
+            .replace(Regex("\\p{Cntrl}"), "_").take(180).takeUnless { it.isBlank() || it == "." || it == ".." } ?: "attachment"
         val file = File(directory, name)
         try {
             body.byteStream().use { input ->

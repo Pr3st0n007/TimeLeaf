@@ -3,7 +3,6 @@ package com.timeleaf.data.devicecal
 import android.database.MatrixCursor
 import android.provider.CalendarContract
 import androidx.test.core.app.ApplicationProvider
-import com.timeleaf.data.devicecal.DeviceCalendarImporter
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import org.junit.Assert.assertEquals

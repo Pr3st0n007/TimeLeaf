@@ -154,7 +154,6 @@ internal fun EventComposerSchedule(
 }
 
 /** Date and time wrap instead of squeezing at large font sizes. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EventComposerDateRow(
     label: String,
@@ -212,7 +211,6 @@ internal fun EventComposerDisclosure(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EventComposerDetails(
     locationVisible: Boolean,

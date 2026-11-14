@@ -26,6 +26,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
@@ -210,10 +211,10 @@ class TaskListViewModelTest {
         // Debounce window is 250 ms — before the window expires the query should
         // already be reflected in the UI state (raw value) but the repository
         // should not have been called with the new query yet.
-        advanceTimeBy(50)
+        advanceTimeBy(50.milliseconds)
         assertThat(vm.uiState.value.query).isEqualTo("foo")
 
-        advanceTimeBy(300)
+        advanceTimeBy(300.milliseconds)
         advanceUntilIdle()
         // MockK verifies this Flow-returning call; the ViewModel collects the configured Flow.
         verify { taskRepository.observeTasks(setOf(TaskStatus.OPEN), "foo") }

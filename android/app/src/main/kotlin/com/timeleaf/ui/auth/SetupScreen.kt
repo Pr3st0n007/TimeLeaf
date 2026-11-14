@@ -14,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -37,7 +36,6 @@ import com.timeleaf.ui.shared.isValidCalendarColor
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.BootstrapRequest
 import com.timeleaf.data.network.createApiClient
-import com.timeleaf.data.repository.toApiError
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.util.apiErrorMessageResource

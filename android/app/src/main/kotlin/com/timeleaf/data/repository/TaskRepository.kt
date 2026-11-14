@@ -2,7 +2,6 @@ package com.timeleaf.data.repository
 
 import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.TaskEntity
-import com.timeleaf.data.network.TaskDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.domain.model.Task
@@ -10,7 +9,6 @@ import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.util.withTaskCompletion
 import com.timeleaf.util.expandTaskOccurrences
-import com.timeleaf.util.normalizeApiLocalDate
 import com.timeleaf.util.parseApiLocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -213,7 +211,7 @@ class TaskRepository @Inject constructor(
             val preview = expandTaskOccurrences(all, date, date).firstOrNull { it.id == existing.id }
             require(preview?.canComplete == true) { "Only the earliest unfinished occurrence can be completed" }
         }
-        return checkNotNull(candidate)
+        return candidate
     }
 
     /** Get a task from the local database by ID. */

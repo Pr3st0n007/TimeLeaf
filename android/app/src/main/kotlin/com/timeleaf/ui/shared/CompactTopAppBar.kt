@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** A compact title row that can grow for wrapped titles and larger accessibility text. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CompactTopAppBar(
     title: @Composable () -> Unit,

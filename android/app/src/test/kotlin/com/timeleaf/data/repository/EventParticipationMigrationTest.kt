@@ -28,8 +28,8 @@ class EventParticipationMigrationTest {
                 override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
             }).build()
         val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
-        try {
-            val database = helper.writableDatabase
+        helper.use { databaseHelper ->
+            val database = databaseHelper.writableDatabase
             MIGRATION_7_8.migrate(database)
             database.query("SELECT title, participantIds, participantsVisible FROM events WHERE id = 'draft'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
@@ -39,8 +39,6 @@ class EventParticipationMigrationTest {
             }
             val converters = Converters()
             assertEquals(listOf("first", "second"), converters.toStringList(converters.fromStringList(listOf("first", "second"))))
-        } finally {
-            helper.close()
         }
     }
 
@@ -78,8 +76,8 @@ class EventParticipationMigrationTest {
                 override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
             }).build()
         val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
-        try {
-            val database = helper.writableDatabase
+        helper.use { databaseHelper ->
+            val database = databaseHelper.writableDatabase
             MIGRATION_8_9.migrate(database)
             database.query("SELECT title, participantIds FROM events WHERE id = 'draft'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
@@ -91,8 +89,6 @@ class EventParticipationMigrationTest {
                 while (cursor.moveToNext()) columns += cursor.getString(1)
                 assertFalse("participantsVisible" in columns)
             }
-        } finally {
-            helper.close()
         }
     }
 }

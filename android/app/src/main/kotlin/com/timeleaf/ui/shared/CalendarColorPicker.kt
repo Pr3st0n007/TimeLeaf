@@ -60,7 +60,6 @@ fun parseCalendarColorOrNull(value: String): Color? = parsePickerHex(value)
  * Preset swatches plus a free hex field, mirroring the web `<input type="color">`.
  * [value] is a `#RRGGBB` or `#RRGGBBAA` string (possibly partially typed).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CalendarColorPicker(
     value: String,
