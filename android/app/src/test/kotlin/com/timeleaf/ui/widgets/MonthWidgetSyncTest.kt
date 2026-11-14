@@ -3,6 +3,7 @@ package com.timeleaf.ui.widgets
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.core.content.edit
 import com.google.gson.Gson
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.ApiResponse
@@ -234,7 +235,7 @@ class MonthWidgetSyncTest {
         for (version in listOf<Int?>(null, MONTH_WIDGET_PROJECTION_VERSION - 1, MONTH_WIDGET_PROJECTION_VERSION + 1)) {
             val json = gson.toJsonTree(old).asJsonObject
             if (version == null) json.remove("projectionVersion") else json.addProperty("projectionVersion", version)
-            preferences.edit().putString("snapshot_$widgetId", json.toString()).commit()
+            preferences.edit(commit = true) { putString("snapshot_$widgetId", json.toString()) }
             assertNull(MonthWidgetStore.read(context, widgetId, month))
             assertTrue(model().selectedEvents.isEmpty())
             MonthWidgetPrefs.toggleTasks(context, widgetId)

@@ -23,6 +23,10 @@ import com.timeleaf.data.preferences.MonthDensity
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import android.widget.ImageButton
 import androidx.test.core.app.ApplicationProvider
+import androidx.core.content.edit
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
+import androidx.core.view.isVisible
 import com.google.gson.Gson
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
@@ -90,8 +94,8 @@ class MonthWidgetRenderingTest {
                     day.plusDays(2).atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
                     true, "#6B7280", false, "", false, task = true)), System.currentTimeMillis(),
             projectionVersion = MONTH_WIDGET_PROJECTION_VERSION)
-        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
-            .putString("snapshot_$widgetId", Gson().toJson(snapshot)).commit()
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+            .edit(commit = true) { putString("snapshot_$widgetId", Gson().toJson(snapshot)) }
     }
 
     @After
@@ -171,8 +175,10 @@ class MonthWidgetRenderingTest {
                 day.plusDays(3).atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
                 true, "#368F6A", false, "", false)
         }
-        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
-            .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + spans))).commit()
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+            .edit(commit = true) {
+                putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + spans)))
+            }
         for (scale in listOf(1f, 1.3f)) {
             context = baseContext.createConfigurationContext(Configuration(baseContext.resources.configuration).apply { fontScale = scale })
             val rowHeights = mutableListOf<Int>()
@@ -227,8 +233,10 @@ class MonthWidgetRenderingTest {
         val entry = MonthWidgetEntry("trip", "Family trip across several dates", start.toString(),
             day.plusDays(3).atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
             false, "#368F6A", false, "Alex", false)
-        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
-            .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry))).commit()
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+            .edit(commit = true) {
+                putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry)))
+            }
         val tripColor = parseCalendarColorInt("#368F6A")
         val cells = model().dayCells
         for (offset in listOf(-2L, -1L, 1L, 2L, 3L)) {
@@ -267,8 +275,10 @@ class MonthWidgetRenderingTest {
             day.atTime(6, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
             day.atTime(7, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
             false, customHex, false, "", false)
-        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
-            .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry))).commit()
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+            .edit(commit = true) {
+                putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry)))
+            }
 
         val model = model()
         assertEquals(customHex, model.selectedEvents.first { it.id == "custom-color" }.let {
@@ -290,9 +300,9 @@ class MonthWidgetRenderingTest {
     }
 
     private fun renderedPixelAtCenter(view: View): Int {
-        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
-        return bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
+        return bitmap[bitmap.width / 2, bitmap.height / 2]
     }
 
     private fun render(height: Int, name: String, width: Int = 360): View {
@@ -303,7 +313,7 @@ class MonthWidgetRenderingTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
         root.layout(0, 0, width, height)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
         val output = File("build/reports/widget/$name.png")
         requireNotNull(output.parentFile).mkdirs()
@@ -401,8 +411,10 @@ class MonthWidgetRenderingTest {
                         end = Instant.parse(entry.end).atZone(ZoneId.of(snapshot.zone)).plusDays(dateShift).toInstant().toString(),
                     )
                 }
-                context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
-                    .putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(month = month.toString(), entries = entries))).commit()
+                context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+                    .edit(commit = true) {
+                        putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(month = month.toString(), entries = entries)))
+                    }
                 val cells = model().dayCells
                 assertEquals(weeks * 7, cells.size)
                 assertEquals(month.minusDays((month.dayOfWeek.value - 1).toLong()), cells.first().date)
@@ -452,14 +464,14 @@ class MonthWidgetRenderingTest {
                     assertTrue(number.textSize >= minimumTextSize - 0.5f)
                     listOf(R.id.widget_day_dot_1, R.id.widget_day_dot_2, R.id.widget_day_dot_3).forEach { id ->
                         val dot = cell.findViewById<ImageView>(id)
-                        if (dot.visibility == View.VISIBLE) {
+                        if (dot.isVisible) {
                             visibleDots++
                             assertNotNull(dot.colorFilter)
                             assertTrue(dot.width >= 5 && dot.height >= 5)
                         }
                     }
                     val more = cell.findViewById<TextView>(R.id.widget_day_more)
-                    if (more.visibility == View.VISIBLE) {
+                    if (more.isVisible) {
                         visibleMore++
                         assertTrue(more.text.startsWith("+"))
                         assertTrue(more.textSize >= minimumTextSize - 0.5f)
@@ -476,8 +488,8 @@ class MonthWidgetRenderingTest {
         val configured = model().snapshot!!.copy(selectedCalendars = listOf("shared-calendar"),
             calendarNames = listOf("Shared"))
         MonthWidgetPrefs.setPeople(context, widgetId, setOf("self", "child"), setOf("shared-calendar"))
-        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
-            .putString("snapshot_$widgetId", Gson().toJson(configured)).commit()
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+            .edit(commit = true) { putString("snapshot_$widgetId", Gson().toJson(configured)) }
         val before = model()
         val snapshot = before.snapshot
         val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
@@ -559,7 +571,7 @@ class MonthWidgetRenderingTest {
             events.add(it)
         }
         json.add("entries", events)
-        projection.edit().putString("snapshot_$widgetId", json.toString()).commit()
+        projection.edit(commit = true) { putString("snapshot_$widgetId", json.toString()) }
         assertEquals(12, model().selectedEvents.size)
         MonthWidgetPrefs.toggleTasks(context, widgetId)
         assertEquals(12, model().selectedEvents.size)
@@ -778,8 +790,8 @@ class MonthWidgetRenderingTest {
             })
             listOf(MonthWidgetContent.EVENTS, MonthWidgetContent.BOTH).forEach { content ->
                 MonthWidgetPrefs.setPeople(context, widgetId, setOf("self", "child"), content = content)
-                context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
-                    .putString("snapshot_$widgetId", Gson().toJson(snapshot)).commit()
+                context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+                    .edit(commit = true) { putString("snapshot_$widgetId", Gson().toJson(snapshot)) }
                 val model = model()
                 assertEquals(12, model.selectedEvents.count { !it.isTask })
                 assertEquals(if (content.includesTasks) 1 else 0, model.selectedEvents.count { it.isTask })
@@ -818,8 +830,8 @@ class MonthWidgetRenderingTest {
         val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1))).copy(entries = emptyList())
         listOf(MonthWidgetContent.EVENTS, MonthWidgetContent.BOTH).forEach { content ->
             MonthWidgetPrefs.setPeople(context, widgetId, setOf("self", "child"), content = content)
-            context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE).edit()
-                .putString("snapshot_$widgetId", Gson().toJson(snapshot)).commit()
+            context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+                .edit(commit = true) { putString("snapshot_$widgetId", Gson().toJson(snapshot)) }
             val root = render(320, "month-empty-${content.name.lowercase()}")
             assertEquals(View.GONE, root.findViewById<View>(R.id.widget_month_events).visibility)
             val empty = root.findViewById<TextView>(R.id.widget_month_empty)

@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import android.annotation.SuppressLint
 import androidx.test.core.app.ApplicationProvider
 import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
@@ -233,7 +234,9 @@ class ForegroundSyncObserverTest {
     }
 
     @Test
+    @SuppressLint("RestrictedApi")
     fun `periodic fallback uses Android minimum interval and connected network`() {
+        // WorkInfo does not expose the schedule interval or constraints.
         val spec = SyncWorker.periodicRequest().workSpec
         assertEquals(TimeUnit.MINUTES.toMillis(15), spec.intervalDuration)
         assertEquals(androidx.work.NetworkType.CONNECTED, spec.constraints.requiredNetworkType)

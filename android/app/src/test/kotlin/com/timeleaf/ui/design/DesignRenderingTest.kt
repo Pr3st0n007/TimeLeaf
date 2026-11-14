@@ -37,6 +37,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -98,6 +100,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.content.edit
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -444,9 +449,9 @@ class DesignRenderingTest {
         val bounds = compose.onNodeWithTag("event-accent-color-event", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         val root = compose.activity.window.decorView
-        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
-        return bitmap.getPixel(bounds.center.x.toInt(), bounds.center.y.toInt())
+        return bitmap[bounds.center.x.toInt(), bounds.center.y.toInt()]
     }
 
     @Test
@@ -1238,7 +1243,7 @@ class DesignRenderingTest {
         )
         val routes = listOf(Screen.Tasks.route, Screen.Keep.route, Screen.Notifications.route, Screen.Settings.route)
         val readAll = compose.activity.getString(R.string.reminder_read_all)
-        var selected by mutableStateOf(0)
+        var selected by mutableIntStateOf(0)
         var clicks = 0
         content(dark, fontScale) {
             // Use deterministic status-bar insets even though the rendering host hides system bars.
@@ -2778,9 +2783,9 @@ class DesignRenderingTest {
 
     @Test
     fun memoComposerKeepsEnteredTextVisibleAndSubmits() {
-        var text by mutableStateOf("")
         var submitted: String? = null
         content(dark = true, fontScale = 1f) {
+            var text by remember { mutableStateOf("") }
             Scaffold(
                 bottomBar = {
                     MemoComposer(
@@ -2789,7 +2794,7 @@ class DesignRenderingTest {
                         enabled = true,
                         isSending = false,
                         onAdd = { submitted = text },
-                        focusRequester = FocusRequester(),
+                        focusRequester = remember { FocusRequester() },
                     )
                 },
             ) { contentPadding ->
@@ -3002,7 +3007,7 @@ class DesignRenderingTest {
     private fun widgetContentPicker(dark: Boolean, width: Int, height: Int) {
         content(dark, 1f) {
             var selected by remember { mutableStateOf(MonthWidgetContent.EVENTS) }
-            var fontScale by remember { mutableStateOf(1f) }
+            var fontScale by remember { mutableFloatStateOf(1f) }
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                 Column(Modifier.fillMaxSize().padding(24.dp)) {
                     Text("Monatswidget", style = MaterialTheme.typography.headlineSmall)
@@ -3024,13 +3029,14 @@ class DesignRenderingTest {
     private fun calendarTaskFilter(dark: Boolean, width: Int, height: Int) {
         val context = compose.activity
         var hasCalendars by mutableStateOf(true)
-        context.getSharedPreferences("timeleaf_calendar_filter", 0).edit().clear().commit()
+        context.getSharedPreferences("timeleaf_calendar_filter", Context.MODE_PRIVATE)
+            .edit(commit = true) { clear() }
         assertTrue(CalendarFilterPrefs.getShowTasks(context))
         content(dark, 1f) {
             var showTasks by remember { mutableStateOf(CalendarFilterPrefs.getShowTasks(context)) }
             var selectedPerson by remember { mutableStateOf(false) }
             var hiddenCalendars by remember { mutableStateOf(emptySet<String>()) }
-            var fontScale by remember { mutableStateOf(1f) }
+            var fontScale by remember { mutableFloatStateOf(1f) }
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                 Column(Modifier.fillMaxSize()) {
                     CalendarSelectionPanel(
@@ -3142,7 +3148,8 @@ class DesignRenderingTest {
             screenshot("calendar-task-filter-empty", dark, width, height, scale)
             filter.performClick().assertIsSelected()
         }
-        context.getSharedPreferences("timeleaf_calendar_filter", 0).edit().clear().commit()
+        context.getSharedPreferences("timeleaf_calendar_filter", Context.MODE_PRIVATE)
+            .edit(commit = true) { clear() }
     }
 
     private fun calendar(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
@@ -3182,7 +3189,7 @@ class DesignRenderingTest {
         } else {
             compose.runOnIdle {
                 val view = compose.activity.findViewById<View>(android.R.id.content)
-                bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
                 view.draw(Canvas(bitmap))
             }
         }

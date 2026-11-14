@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.graphics.createBitmap
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.navigation.compose.rememberNavController
 import com.timeleaf.data.auth.SessionStore
@@ -278,7 +279,7 @@ class SettingsFlowsTest {
         lateinit var bitmap: Bitmap
         compose.runOnIdle {
             val view = compose.activity.findViewById<View>(android.R.id.content)
-            bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
         }
         assertEquals(width, bitmap.width)
