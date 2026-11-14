@@ -1,5 +1,6 @@
 package com.timeleaf.ui.widgets
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -87,15 +88,19 @@ internal object MonthWidgetStore {
         }
     }.getOrNull()
 
+    @SuppressLint("ApplySharedPref")
     @Synchronized
     fun clear(context: Context, widgetId: Int) {
+        // Invalidate the persisted projection before a later render can read it.
         preferences(context).edit().remove("snapshot_$widgetId").commit()
     }
 
+    @SuppressLint("ApplySharedPref")
     @Synchronized
     fun clearAll(context: Context) {
         val preferences = preferences(context)
         val nextGeneration = preferences.getLong("generation", 0) + 1
+        // Persist the generation bump so a process restart cannot revive an old-session snapshot.
         preferences.edit().clear().putLong("generation", nextGeneration).commit()
     }
 

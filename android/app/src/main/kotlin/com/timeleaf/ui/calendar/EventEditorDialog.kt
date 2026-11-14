@@ -175,7 +175,6 @@ private fun recurrenceSummary(
     count: Int,
     dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d. MMM yyyy", locale),
 ): String {
-    if (mode == RecurrenceMode.NONE) return res.getString(R.string.event_editor_repeat_none)
     val everyN = interval.coerceAtLeast(1)
     val core = when (mode) {
         RecurrenceMode.DAILY -> {
@@ -708,14 +707,11 @@ fun EventEditorDialog(
                     }
                     response.error?.let { throw ApiFailureException(it.code) }
                 }
-                val attendeeConfigurationChanged = optionalityChanged || participantsChanged
-                if (attendeeConfigurationChanged) {
-                    for (personId in participantIds) {
-                        val response = withContext(Dispatchers.IO) {
-                            api.respondEvent(updatedEventId, personId, mapOf("is_optional" to (personId in optionalParticipantIds)))
-                        }
-                        response.error?.let { throw ApiFailureException(it.code) }
+                for (personId in participantIds) {
+                    val response = withContext(Dispatchers.IO) {
+                        api.respondEvent(updatedEventId, personId, mapOf("is_optional" to (personId in optionalParticipantIds)))
                     }
+                    response.error?.let { throw ApiFailureException(it.code) }
                 }
             }
             existingEvent.id
@@ -1339,7 +1335,7 @@ fun EventEditorDialog(
                 }
 
             }
-            if (isEdit && existingEvent != null) {
+            if (isEdit) {
                 HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
                 Text(stringResource(R.string.event_editor_more_actions), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))

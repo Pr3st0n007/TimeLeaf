@@ -45,6 +45,7 @@ class TaskRepositoryTest {
         val queue = Mockito.mock(MutationQueue::class.java)
         val existing = taskDto().toEntity().copy(pendingScope = "all")
         Mockito.`when`(dao.getTaskById(existing.id)).thenReturn(existing)
+        Mockito.`when`(dao.getActiveTasks()).thenReturn(emptyList())
         val repository = TaskRepository(dao, Mockito.mock(TimeLeafApi::class.java), queue)
         repository.updateStatus(existing.id, TaskStatus.DONE)
         val queued = Mockito.mockingDetails(queue).invocations.single { it.method.name == "enqueueTaskUpdate" }

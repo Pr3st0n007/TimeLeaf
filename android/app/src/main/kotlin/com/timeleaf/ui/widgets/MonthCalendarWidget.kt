@@ -1,5 +1,6 @@
 package com.timeleaf.ui.widgets
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -686,6 +687,7 @@ internal object MonthWidgetPrefs {
         prefs(context).getStringSet(calendarsKey(widgetId), null)?.toSet().orEmpty()
 
     // calendars == null keeps the stored calendar selection.
+    @SuppressLint("ApplySharedPref")
     fun setPeople(context: Context, widgetId: Int, people: Set<String>, calendars: Set<String>? = null,
         content: MonthWidgetContent? = null) {
         synchronized(MonthWidgetStore) {
@@ -699,6 +701,7 @@ internal object MonthWidgetPrefs {
                     .remove(cacheMonthOffsetKey(widgetId))
                     .remove(cachePayloadKey(widgetId))
                     .remove(cacheWrittenAtKey(widgetId))
+                    // Commit the new filters and generation before invalidating their cached projection.
                     .commit()
                 MonthWidgetStore.clear(context, widgetId)
             }
@@ -711,7 +714,9 @@ internal object MonthWidgetPrefs {
     fun getMonthOffset(context: Context, widgetId: Int): Int =
         prefs(context).getInt(monthOffsetKey(widgetId), 0)
 
+    @SuppressLint("ApplySharedPref")
     fun setMonthOffset(context: Context, widgetId: Int, value: Int) {
+        // Persist defaults before the first widget refresh reads its selection.
         prefs(context).edit().putInt(monthOffsetKey(widgetId), value).commit()
     }
 
@@ -721,11 +726,15 @@ internal object MonthWidgetPrefs {
         return prefs(context).getLong(key, LocalDate.now().toEpochDay())
     }
 
+    @SuppressLint("ApplySharedPref")
     fun setSelectedEpochDay(context: Context, widgetId: Int, value: Long) {
+        // Persist defaults before the first widget refresh reads its selection.
         prefs(context).edit().putLong(selectedEpochDayKey(widgetId), value).commit()
     }
 
+    @SuppressLint("ApplySharedPref")
     fun setDisplaySnapshot(context: Context, widgetId: Int, monthOffset: Int, epochDay: Long) {
+        // Keep the last successfully rendered selection available after process recreation.
         prefs(context).edit()
             .putInt(displayMonthOffsetKey(widgetId), monthOffset)
             .putLong(displayEpochDayKey(widgetId), epochDay)
@@ -755,6 +764,7 @@ internal object MonthWidgetPrefs {
      * Synchronous + atomic so an immediate read-back during refresh always sees a consistent,
      * up-to-date selection and a strictly increasing version for last-write-wins gating.
      */
+    @SuppressLint("ApplySharedPref")
     @Synchronized
     fun setSelection(context: Context, widgetId: Int, monthOffset: Int, selectedEpochDay: Long): Long {
         val sp = prefs(context)

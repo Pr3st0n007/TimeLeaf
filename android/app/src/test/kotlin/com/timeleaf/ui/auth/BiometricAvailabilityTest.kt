@@ -63,14 +63,10 @@ class BiometricAvailabilityTest {
 
     @Test
     fun `allowed authenticators include strong biometric and device credential`() {
-        val mask = BiometricAvailability.ALLOWED_AUTHENTICATORS
-        assertTrue(
-            (mask and BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
-                BiometricManager.Authenticators.BIOMETRIC_STRONG,
-        )
-        assertTrue(
-            (mask and BiometricManager.Authenticators.DEVICE_CREDENTIAL) ==
+        assertEquals(
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+            BiometricAvailability.ALLOWED_AUTHENTICATORS,
         )
     }
 }

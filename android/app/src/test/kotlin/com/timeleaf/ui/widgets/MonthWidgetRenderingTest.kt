@@ -104,6 +104,9 @@ class MonthWidgetRenderingTest {
 
     private fun model(): MonthWidgetModel = runBlocking { MonthWidgetDataSource.getModel(context, widgetId) }
 
+    private suspend fun modelInCoroutine(): MonthWidgetModel =
+        MonthWidgetDataSource.getModel(context, widgetId)
+
     @Test
     fun `standard restores density when a launcher recycles a compact agenda row`() {
         val event = model().selectedEvents.first()
@@ -131,7 +134,6 @@ class MonthWidgetRenderingTest {
             every { manager.getAppWidgetOptions(any()) } returns Bundle()
             every { manager.updateAppWidget(any<Int>(), any<RemoteViews>()) } answers {
                 updates[firstArg<Int>()] = secondArg<RemoteViews>()
-                Unit
             }
             UserPreferencesRepository(context).setMonthDensity(MonthDensity.COMPACT)
             MonthCalendarWidget.refreshAll(context, fetch = false)
@@ -694,21 +696,21 @@ class MonthWidgetRenderingTest {
             "priority":"medium","version":1}""", com.timeleaf.data.network.TaskDto::class.java)
         coEvery { api.getTasks() } returns ApiResponse(listOf(task), null)
         assertTrue(MonthWidgetStore.sync(context, widgetId))
-        assertTrue(model().selectedEvents.isEmpty())
-        val snapshot = model().snapshot!!
+        assertTrue(modelInCoroutine().selectedEvents.isEmpty())
+        val snapshot = modelInCoroutine().snapshot!!
         assertTrue(snapshot.entries.single().task)
         MonthWidgetPrefs.toggleTasks(context, widgetId)
-        assertEquals("authorized-task", model().selectedEvents.single().id)
+        assertEquals("authorized-task", modelInCoroutine().selectedEvents.single().id)
         MonthWidgetPrefs.toggleTasks(context, widgetId)
-        assertTrue(model().selectedEvents.isEmpty())
-        assertEquals(snapshot, model().snapshot)
+        assertTrue(modelInCoroutine().selectedEvents.isEmpty())
+        assertEquals(snapshot, modelInCoroutine().snapshot)
         coVerify(exactly = 1) { api.getTasks() }
     }
 
     @Test
     fun `two toggles while syncing invalidate the old generation but preserve its usable snapshot`() = runBlocking {
         val api = api()
-        val snapshot = model().snapshot
+        val snapshot = modelInCoroutine().snapshot
         val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
         coEvery { api.getPeopleEvents(any(), any(), any(), any()) } returns ApiResponse(emptyList(), null)
         coEvery { api.getTasks() } coAnswers {
@@ -719,8 +721,8 @@ class MonthWidgetRenderingTest {
         assertFalse(MonthWidgetStore.sync(context, widgetId))
         assertFalse(MonthWidgetPrefs.getShowTasks(context, widgetId))
         assertTrue(MonthWidgetPrefs.getSelectionVersion(context, widgetId) >= version + 2)
-        assertEquals(snapshot, model().snapshot)
-        assertEquals(day, model().selectedDate)
+        assertEquals(snapshot, modelInCoroutine().snapshot)
+        assertEquals(day, modelInCoroutine().selectedDate)
     }
 
     @Test

@@ -497,7 +497,7 @@ class MutationQueue @Inject constructor(
                 it.id == root || it.parent_task_id == root || it.id == changed.id ||
                     it.recurrence_series_id == seriesId
             }
-            val local = taskDao.getActiveTasks().orEmpty()
+            val local = taskDao.getActiveTasks()
             for (task in family) {
                 val cached = local.firstOrNull { it.id == task.id }
                 if (cached?.isDirty != true || task.id == changed.id) taskDao.upsert(task.toEntity())

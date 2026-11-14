@@ -26,7 +26,9 @@ class PushRegistrationTest {
         bridge = FakeBridge()
     }
 
-    private fun newRegistration() = PushRegistration(ctx).apply { this.bridge = bridge }
+    private fun newRegistration() = PushRegistration(ctx).apply {
+        this.bridge = this@PushRegistrationTest.bridge
+    }
 
     @Test
     fun `no distributors installed yields NoDistributor`() {
@@ -43,13 +45,8 @@ class PushRegistrationTest {
         val reg = newRegistration()
         reg.ensureRegistered()
         val state = reg.statusFlow.value
-        assertTrue(
-            "status should be Registering when distributor is available, otherwise NoDistributor",
-            state == PushRegistration.Status.Registering || state == PushRegistration.Status.NoDistributor,
-        )
-        if (state == PushRegistration.Status.Registering) {
-            assertTrue("registerApp was called", bridge.registerCalls.isNotEmpty())
-        }
+        assertEquals(PushRegistration.Status.Registering, state)
+        assertTrue("registerApp was called", bridge.registerCalls.isNotEmpty())
     }
 
     @Test

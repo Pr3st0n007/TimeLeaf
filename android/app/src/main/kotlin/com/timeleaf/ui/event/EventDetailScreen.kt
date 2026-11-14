@@ -335,7 +335,7 @@ fun EventDetailScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (event?.visibility == "full") CommentInputBar(
-                enabled = currentUserId != null && event?.visibility == "full",
+                enabled = currentUserId != null,
                 onSend = { viewModel.send(it) },
             )
         },
@@ -514,7 +514,7 @@ private fun LazyListScope.eventDetails(
         item {
             Text(stringResource(if (loading) R.string.event_detail_loading else if (offline) R.string.event_offline else R.string.event_detail_not_found), color = TextMid)
             if (loading) CircularProgressIndicator(Modifier.padding(top = 12.dp).size(24.dp))
-            else TextButton(onClick = onRetry, enabled = !loading) { Text(stringResource(R.string.event_file_retry)) }
+            else TextButton(onClick = onRetry) { Text(stringResource(R.string.event_file_retry)) }
         }
         return
     }
