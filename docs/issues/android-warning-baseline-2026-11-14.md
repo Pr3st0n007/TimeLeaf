@@ -175,6 +175,20 @@ not globally suppressed or hidden. Zero **build** warnings cannot be claimed;
 storage/widget API migration and manifest behavior require their own verified
 compatibility work rather than an unused-code cleanup.
 
+### Issue #102: test-source coverage reverified
+
+The second export includes test modules and explicitly enables
+`AndroidLintThreadConstraint`, `AndroidLintWrongConstant`,
+`AndroidLintRememberInComposition`, and `AndroidLintRestrictedApi`.
+None has a result in this run. Gradle still uses `checkTestSources = true`
+and `ignoreTestSources = false`; the final invocation executed both main and
+unit-test lint analysis and passed all 583 unit tests.
+
+The first three implementation criteria are verified, but the combined
+main/test lint result still contains the two build-configuration advisories.
+Its required zero-warning result is therefore not met. #102 remains open,
+with the compatibility recheck and remaining action recorded above.
+
 ## Refreshed IDE export supplied on 2026-11-14
 
 The user supplied a new Android Studio run after revision `298f4ca`.
