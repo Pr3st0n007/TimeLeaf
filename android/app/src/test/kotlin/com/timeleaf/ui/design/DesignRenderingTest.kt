@@ -1096,7 +1096,7 @@ class DesignRenderingTest {
 
     @Test
     fun eventLinksLaunchBrowserWithoutValidation() {
-        val context = mockk<android.content.Context>()
+        val context = mockk<Context>()
         val launched = io.mockk.slot<Intent>()
         every { context.startActivity(capture(launched)) } returns Unit
         for ((input, expected) in listOf(
