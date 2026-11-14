@@ -187,6 +187,6 @@ dependencies {
     testImplementation(libs.mockwebserver)
     testImplementation(libs.retrofit)
     testImplementation(libs.retrofit.gson)
-    testImplementation("org.mockito:mockito-core:5.11.0")
-    testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
+    testImplementation(libs.mockitoCore)
+    testImplementation(libs.mockitoKotlin)
 }
