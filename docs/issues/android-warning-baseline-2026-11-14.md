@@ -197,3 +197,41 @@ changed.
 
 Validation completed: `:app:lintDebug` passed with 30 warnings and no errors;
 `:app:testDebugUnitTest` passed all 576 tests with no failures, errors, or skips.
+
+## Issue #97 follow-up — 2026-11-14
+
+The Android lint version checks suggested newer stable versions for AndroidX
+Core KTX, the Compose BOM/UI, Navigation Compose, Room, WorkManager, DataStore,
+OkHttp/MockWebServer, Robolectric, MockK, and the UnifiedPush connector. Those
+library versions were updated together in the version catalog so related
+components remain aligned. The resolved dependency graph was checked after the
+updates, including the version-catalog-managed Mockito dependencies.
+
+The Gradle wrapper suggestion is for Gradle 9.9.1 (the lint ID is
+`AndroidGradlePluginVersion`, but its finding is in
+`gradle-wrapper.properties`, not the AGP declaration). It was deferred: the
+current Gradle 9.7.0 build is verified, while 9.9.1 is outside the tested
+Gradle range in Kotlin's compatibility guidance, and this repository's
+AGP/Kotlin Compose/KSP combination has not been verified against 9.9.1. The
+Kotlin Compose plugin suggestion (2.4.21) was likewise deferred because it is a
+toolchain change coupled to AGP and KSP; the available compatibility guidance
+does not establish this AGP 9.5.1 pairing. Mockito-Kotlin 6.4.0 is a major
+upgrade and remains deferred. The resolved graph showed Mockito Core 5.11.0
+being raised to 5.12.0 by Mockito-Kotlin, so the direct Mockito Core
+dependency was updated to 5.24.0 within the existing major version. Both
+Mockito dependencies are now managed through the version catalog.
+
+The final debug build, unit-test, and lint gate completed successfully. All 576
+unit tests passed with no failures, errors, or skips.
+
+The five `UnstableApiUsage` records were reviewed individually by source. The
+`bundle.language.enableSplit = false` setting is retained because language
+splits would change the established locale-resource packaging behavior.
+`RepositoriesMode.FAIL_ON_PROJECT_REPOS` and the settings-level repository
+declaration are retained to enforce the root Google/Maven Central repository
+policy; Gradle marks these settings APIs incubating, and there is no equivalent
+stable API that preserves the same enforcement. Direct official release-note
+fetches were unavailable through the environment proxy, so no additional
+release-note or device-runtime compatibility is claimed beyond the validation
+below. Release signing is not configured and no Android device is attached, so
+release-build and device-runtime checks were unavailable.
