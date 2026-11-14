@@ -66,13 +66,13 @@ class AgendaWidget : GlanceAppWidget() {
     @Composable
     fun AgendaContent(context: Context, events: List<AgendaEvent>) {
         val colorScheme = ColorScheme(
-            primary = ColorProvider(androidx.compose.ui.graphics.Color(0xFF3B8752)),
-            onPrimary = ColorProvider(androidx.compose.ui.graphics.Color.White),
-            surface = ColorProvider(androidx.compose.ui.graphics.Color.White),
-            onSurface = ColorProvider(androidx.compose.ui.graphics.Color(0xFF1A1C1E)),
-            onSurfaceVariant = ColorProvider(androidx.compose.ui.graphics.Color(0xFF6B7280)),
-            selectedDay = ColorProvider(androidx.compose.ui.graphics.Color(0xFFE8F5E9)),
-            selectedDetailsSurface = ColorProvider(androidx.compose.ui.graphics.Color(0xFFF6F7F9))
+            primary = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color(0xFF3B8752)),
+            onPrimary = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color.White),
+            surface = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color.White),
+            onSurface = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color(0xFF1A1C1E)),
+            onSurfaceVariant = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color(0xFF6B7280)),
+            selectedDay = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color(0xFFE8F5E9)),
+            selectedDetailsSurface = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color(0xFFF6F7F9))
         )
         
         Column(
@@ -258,4 +258,4 @@ data class AgendaEvent(
 // Helper to parse hex color strings — delegates to the shared widget helper.
 private fun parseColor(hex: String): androidx.compose.ui.graphics.Color = parseCalendarColor(hex)
 
-internal fun agendaEventColorProvider(hex: String): ColorProvider = ColorProvider(parseColor(hex))
+internal fun agendaEventColorProvider(hex: String): ColorProvider = fixedWidgetColorProvider(parseColor(hex))

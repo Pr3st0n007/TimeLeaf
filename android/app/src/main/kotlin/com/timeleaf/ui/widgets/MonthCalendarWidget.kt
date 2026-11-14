@@ -18,6 +18,7 @@ import android.util.Log
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.glance.color.ColorProvider
 import androidx.glance.unit.ColorProvider
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
@@ -1027,9 +1028,11 @@ data class ColorScheme(
     val surface: ColorProvider,
     val onSurface: ColorProvider,
     val onSurfaceVariant: ColorProvider,
-    val selectedDay: ColorProvider = ColorProvider(Color(0xFFE8F5E9)),
-    val selectedDetailsSurface: ColorProvider = ColorProvider(Color(0xFFF6F7F9)),
+    val selectedDay: ColorProvider = fixedWidgetColorProvider(Color(0xFFE8F5E9)),
+    val selectedDetailsSurface: ColorProvider = fixedWidgetColorProvider(Color(0xFFF6F7F9)),
 )
+
+internal fun fixedWidgetColorProvider(color: Color): ColorProvider = ColorProvider(day = color, night = color)
 
 internal fun parseCalendarColor(hex: String?): Color {
     return parsePickerHex(hex.orEmpty()) ?: Color(0xFF3B8752)
