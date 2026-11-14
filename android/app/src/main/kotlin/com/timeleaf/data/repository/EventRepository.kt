@@ -79,10 +79,10 @@ class EventRepository @Inject constructor(
      * single (non-recurring) event in the window that the server no longer
      * returns has been deleted remotely and is removed. This prevents events
      * that were resurrected by an in-flight refresh (whose upsert landed after a
-     * delete) from lingering forever in the UI. Local dirty events and
+     * deletion) from lingering forever in the UI. Local dirty events and
      * recurring masters are never touched; events synced after this refresh
-     * started (e.g. via SSE) are excluded from deletion to avoid a create/refresh
-     * race removing a freshly created event.
+     * started (e.g. via SSE) are excluded from deletion to avoid a
+     * creation/refresh race removing a freshly created event.
      */
     suspend fun refresh(calendarIds: List<String>, from: Instant, to: Instant) {
         if (calendarIds.isEmpty()) return

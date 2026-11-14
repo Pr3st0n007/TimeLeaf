@@ -3,7 +3,8 @@ package com.timeleaf.data.devicecal
 import java.time.Instant
 
 /**
- * Read-only descriptor of a system calendar exposed by [CalendarContract.Calendars].
+ * Read-only descriptor of a system calendar exposed by
+ * `CalendarContract.Calendars`.
  *
  * SECURITY (T-C5): instances of this type are produced exclusively by
  * [DeviceCalendarImporter] and consumed by the calendar UI overlay. They are

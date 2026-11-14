@@ -19,8 +19,8 @@ import kotlinx.coroutines.flow.map
 
 /**
  * Persistence for the device-calendar overlay preferences:
- *  * [enabledFlow]: master toggle for the overlay.
- *  * [selectedIdsFlow]: subset of system calendars the user opted in.
+ *  * `enabledFlow`: master toggle for the overlay.
+ *  * `selectedIdsFlow`: subset of system calendars the user opted in.
  *
  * Kept in a dedicated DataStore so the device calendar feature stays
  * orthogonal to user profile prefs and cannot accidentally be persisted via

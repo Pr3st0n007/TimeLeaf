@@ -93,7 +93,7 @@ internal data class TimedEventLayout(
  *
  * The algorithm sorts events by start time then end time, and assigns each
  * event the lowest-numbered free column. A cluster of mutually overlapping
- * events shares the same [columnCount].
+ * events shares the same [TimedEventLayout.columnCount].
  */
 internal fun layoutDayEvents(
     events: List<Event>,

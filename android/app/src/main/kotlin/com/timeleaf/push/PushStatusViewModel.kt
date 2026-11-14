@@ -14,7 +14,7 @@ class PushStatusViewModel @Inject constructor(
     val status: StateFlow<PushRegistration.Status> = pushRegistration.statusFlow
 
     fun register(activity: Activity) {
-        // If a distributor is saved, just re-register. Otherwise pick.
+        // If a distributor is saved, just re-register. Otherwise, pick one.
         if (pushRegistration.currentDistributor() != null) {
             pushRegistration.ensureRegistered()
         } else {

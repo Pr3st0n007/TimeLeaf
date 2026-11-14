@@ -175,3 +175,25 @@ parity was verified across the three locale files. Android Studio Inspect Code
 and device/emulator checks were not available, so IDE-only freshness and device
 rendering/accessibility remain unverified. The Gradle lint configuration still
 excludes test sources and disables the detectors documented above.
+
+## Issue #96 follow-up — 2026-11-14
+
+The supplied IDE export is still historical; Android Studio is not installed in
+this environment, so no fresh IDE inspection or claim that all 163 spelling
+entries are current is made. The source-backed KDoc and grammar findings were
+triaged against the current files: broken links were changed to code references
+or corrected to the actual API, stale calendar-detail documentation was
+updated, and awkward repository/push-status comments were clarified.
+
+A project dictionary now covers the TimeLeaf name, iCalendar recurrence
+properties, and Android/Compose terminology. Other export entries were retained
+as valid text or identifiers: German and Spanish translations; the deliberate
+partial-name test input; API/test fixture values; Windows wrapper and Android
+platform tokens; Kotlin and Compose terms; and valid dialect variants such as
+“afterwards,” “colour,” “cancelled,” and “centre.” The `0..Int.MAX_VALUE`
+range, the `save` callback name, and the natural phrase “ever changing” are
+also intentional. No translated string values or format placeholders were
+changed.
+
+Validation completed: `:app:lintDebug` passed with 30 warnings and no errors;
+`:app:testDebugUnitTest` passed all 576 tests with no failures, errors, or skips.
