@@ -1,5 +1,6 @@
 package com.timeleaf.ui.calendar
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.view.ViewGroup
@@ -82,6 +83,8 @@ internal fun MonthYearPickerDialog(
     )
 }
 
+// Compose supplies the required picker state; this view is never inflated from XML.
+@SuppressLint("ViewConstructor")
 internal class MonthYearWheels(
     context: Context,
     initialDate: LocalDate,

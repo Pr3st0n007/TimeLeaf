@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">TimeLeaf</string>
 
     <!-- Common -->
@@ -46,7 +46,10 @@
     <string name="login_backend_unreachable">Server not reachable: %1$s</string>
     <string name="login_error_bad_request">The sign-in data has an invalid format.</string>
     <string name="login_error_invalid_credentials">Username or password is incorrect.</string>
-    <string name="login_error_rate_limited_minutes">Too many sign-in attempts. Please try again in %1$d minute(s).</string>
+    <plurals name="login_error_rate_limited_minutes">
+        <item quantity="one">Too many sign-in attempts. Please try again in %1$d minute.</item>
+        <item quantity="other">Too many sign-in attempts. Please try again in %1$d minutes.</item>
+    </plurals>
     <string name="login_error_rate_limited">Too many sign-in attempts. Please try again later.</string>
     <string name="login_error_server">Server error %1$d at %2$s</string>
     <string name="login_error_http">Sign-in failed (HTTP %1$d).</string>
@@ -80,7 +83,7 @@
     <string name="register_button">Create account</string>
     <string name="register_have_account">Already have an account? Sign in</string>
     <string name="register_error_username_required">Please choose a username.</string>
-    <string name="register_error_username_invalid">Username must be 3-40 chars and use only letters, numbers, dot, underscore or hyphen.</string>
+    <string name="register_error_username_invalid">Username must be 3–40 chars and use only letters, numbers, dot, underscore or hyphen.</string>
     <string name="register_error_username_taken">That username is already registered.</string>
     <string name="register_error_email_invalid">Please enter a valid email address.</string>
     <string name="register_error_password_required">Please choose a password.</string>
@@ -173,7 +176,7 @@
     <string name="settings_save_changes">Save changes</string>
     <string name="settings_discard_changes">Discard</string>
     <string name="settings_saved">Saved</string>
-    <string name="settings_partial_save">Saved %1$d of %2$d changes. “%3$s” failed: %4$s The rest is still unsaved – tap Save to try again.</string>
+    <string name="settings_partial_save">Settings saved (%1$d/%2$d). “%3$s” failed: %4$s The rest is still unsaved – tap Save to try again.</string>
     <string name="settings_nothing_to_save">Everything is saved</string>
     <string name="settings_section_danger">Remove</string>
     <string name="settings_appearance">Appearance</string>
@@ -233,7 +236,7 @@
     <string name="profile_section_format">Formats</string>
     <string name="profile_date_format">Date format</string>
     <string name="profile_date_auto">Automatic (device)</string>
-    <string name="profile_date_iso">2026-10-21 (ISO)</string>
+    <string name="profile_date_iso" tools:ignore="TypographyDashes">2026-10-21 (ISO)</string>
     <string name="profile_date_eu_dot">21.10.2026</string>
     <string name="profile_date_eu_slash">21/10/2026</string>
     <string name="profile_date_us_slash">10/21/2026</string>
@@ -397,7 +400,7 @@
     <string name="calendar_filters_show">Show people, task and calendar filters</string>
     <string name="calendar_filters_expanded">Filters shown</string>
     <string name="calendar_filters_collapsed">Filters hidden</string>
-    <string name="calendar_filters_summary">People: %1$d · Calendars: %2$d hidden · Tasks: %3$s</string>
+    <string name="calendar_filters_summary">People (%1$d) · Hidden calendars (%2$d) · Tasks: %3$s</string>
     <string name="calendar_filters_people">People</string>
     <string name="calendar_filters_calendars">Calendars</string>
     <string name="calendar_filters_tasks">Tasks</string>
@@ -487,11 +490,20 @@
     <string name="tasks_recurrence_months">months</string>
     <string name="tasks_recurrence_years">years</string>
     <string name="tasks_recurrence_weekly_on">Weekly on %1$s</string>
-    <string name="tasks_recurrence_every_weeks_on">Every %1$d weeks on %2$s</string>
+    <plurals name="tasks_recurrence_every_weeks_on">
+        <item quantity="one">Every week on %2$s</item>
+        <item quantity="other">Every %1$d weeks on %2$s</item>
+    </plurals>
     <string name="tasks_recurrence_monthly_on">Monthly on the %1$s %2$s</string>
-    <string name="tasks_recurrence_every_months_on">Every %1$d months on the %2$s %3$s</string>
+    <plurals name="tasks_recurrence_every_months_on">
+        <item quantity="one">Monthly on the %2$s %3$s</item>
+        <item quantity="other">Every %1$d months on the %2$s %3$s</item>
+    </plurals>
     <string name="tasks_recurrence_yearly_on">Yearly on the %1$s %2$s of %3$s</string>
-    <string name="tasks_recurrence_every_years_on">Every %1$d years on the %2$s %3$s of %4$s</string>
+    <plurals name="tasks_recurrence_every_years_on">
+        <item quantity="one">Yearly on the %2$s %3$s of %4$s</item>
+        <item quantity="other">Every %1$d years on the %2$s %3$s of %4$s</item>
+    </plurals>
     <string name="tasks_recurrence_until">until %1$s</string>
     <string name="tasks_recurrence_first">first</string>
     <string name="tasks_recurrence_second">second</string>
@@ -685,10 +697,22 @@
     <string name="event_recurrence_monthly">Monthly</string>
     <string name="event_recurrence_yearly">Yearly</string>
     <string name="event_recurrence_custom">Custom repeat</string>
-    <string name="event_recurrence_days">Every %1$d days</string>
-    <string name="event_recurrence_weeks">Every %1$d weeks</string>
-    <string name="event_recurrence_months">Every %1$d months</string>
-    <string name="event_recurrence_years">Every %1$d years</string>
+    <plurals name="event_recurrence_days">
+        <item quantity="one">Daily</item>
+        <item quantity="other">Every %1$d days</item>
+    </plurals>
+    <plurals name="event_recurrence_weeks">
+        <item quantity="one">Weekly</item>
+        <item quantity="other">Every %1$d weeks</item>
+    </plurals>
+    <plurals name="event_recurrence_months">
+        <item quantity="one">Monthly</item>
+        <item quantity="other">Every %1$d months</item>
+    </plurals>
+    <plurals name="event_recurrence_years">
+        <item quantity="one">Yearly</item>
+        <item quantity="other">Every %1$d years</item>
+    </plurals>
     <string name="event_recurrence_on_days">On %1$s</string>
     <string name="event_recurrence_join_days">%1$s and %2$s</string>
     <string name="event_recurrence_ordinal_day">On the %1$s %2$s</string>
@@ -719,11 +743,20 @@
     <string name="event_editor_select_end_date">Select end date</string>
     <string name="event_editor_occurrences">Occurrences</string>
     <string name="event_editor_weekly_on">Weekly on %1$s</string>
-    <string name="event_editor_every_weeks_on">Every %1$d weeks on %2$s</string>
+    <plurals name="event_editor_every_weeks_on">
+        <item quantity="one">Weekly on %2$s</item>
+        <item quantity="other">Every %1$d weeks on %2$s</item>
+    </plurals>
     <string name="event_editor_monthly_on">Monthly on the %1$s %2$s</string>
-    <string name="event_editor_every_months_on">Every %1$d months on the %2$s %3$s</string>
+    <plurals name="event_editor_every_months_on">
+        <item quantity="one">Monthly on the %2$s %3$s</item>
+        <item quantity="other">Every %1$d months on the %2$s %3$s</item>
+    </plurals>
     <string name="event_editor_yearly_on">Yearly on the %1$s %2$s of %3$s</string>
-    <string name="event_editor_every_years_on">Every %1$d years on the %2$s %3$s of %4$s</string>
+    <plurals name="event_editor_every_years_on">
+        <item quantity="one">Yearly on the %2$s %3$s of %4$s</item>
+        <item quantity="other">Every %1$d years on the %2$s %3$s of %4$s</item>
+    </plurals>
     <string name="event_editor_until_suffix">\u0020until %1$s</string>
     <plurals name="event_editor_times_suffix">
         <item quantity="one">, %1$d time</item>
@@ -738,7 +771,7 @@
     <string name="event_editor_retry_participants">Retry</string>
     <string name="event_editor_no_attendees">No attendees</string>
     <string name="event_editor_no_attendees_hint">Add people from this calendar or search by name.</string>
-    <string name="event_editor_attendee_summary">%1$d required · %2$d optional</string>
+    <string name="event_editor_attendee_summary">Required (%1$d) · Optional (%2$d)</string>
     <string name="event_editor_add_all_group_members">Add all group members</string>
     <string name="event_editor_add_all_calendar_members">Add all calendar members</string>
     <string name="event_editor_include_person">Include %1$s</string>
@@ -924,7 +957,10 @@
     <string name="reaction_people_title">Show people who reacted</string>
     <string name="reaction_people_empty">No reactions yet.</string>
     <string name="reaction_people_more">Load more people</string>
-    <string name="reaction_chip_cd">%1$s, %2$d reactions</string>
+    <plurals name="reaction_chip_cd">
+        <item quantity="one">%1$s, %2$d reaction</item>
+        <item quantity="other">%1$s, %2$d reactions</item>
+    </plurals>
     <string name="reaction_sheet_title">Choose reaction</string>
     <string name="reaction_sheet_more">More…</string>
     <string name="reaction_sheet_custom_hint">Enter your own emoji</string>

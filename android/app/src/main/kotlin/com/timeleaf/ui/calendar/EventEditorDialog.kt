@@ -172,7 +172,7 @@ private fun recurrenceSummary(
     val core = when (mode) {
         RecurrenceMode.DAILY -> {
             if (everyN == 1) res.getString(R.string.event_recurrence_daily)
-            else res.getString(R.string.event_recurrence_days, everyN)
+            else res.getQuantityString(R.plurals.event_recurrence_days, everyN, everyN)
         }
         RecurrenceMode.WEEKLY -> {
             val selected = if (weeklyDays.isEmpty()) {
@@ -184,20 +184,20 @@ private fun recurrenceSummary(
                 it.javaDay.getDisplayName(TextStyle.SHORT, locale)
             }
             if (everyN == 1) res.getString(R.string.event_editor_weekly_on, labels)
-            else res.getString(R.string.event_editor_every_weeks_on, everyN, labels)
+            else res.getQuantityString(R.plurals.event_editor_every_weeks_on, everyN, everyN, labels)
         }
         RecurrenceMode.MONTHLY -> {
             val weekday = startDate.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
             val ordinal = ordinalLabel(res, startDate.dayOfMonth)
             if (everyN == 1) res.getString(R.string.event_editor_monthly_on, ordinal, weekday)
-            else res.getString(R.string.event_editor_every_months_on, everyN, ordinal, weekday)
+            else res.getQuantityString(R.plurals.event_editor_every_months_on, everyN, everyN, ordinal, weekday)
         }
         RecurrenceMode.YEARLY -> {
             val weekday = startDate.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
             val ordinal = ordinalLabel(res, startDate.dayOfMonth)
             val month = startDate.month.getDisplayName(TextStyle.FULL, locale)
             if (everyN == 1) res.getString(R.string.event_editor_yearly_on, ordinal, weekday, month)
-            else res.getString(R.string.event_editor_every_years_on, everyN, ordinal, weekday, month)
+            else res.getQuantityString(R.plurals.event_editor_every_years_on, everyN, everyN, ordinal, weekday, month)
         }
         RecurrenceMode.NONE -> res.getString(R.string.event_editor_repeat_none)
     }

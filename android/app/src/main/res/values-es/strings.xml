@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">TimeLeaf</string>
 
     <!-- Common -->
@@ -46,7 +46,11 @@
     <string name="login_backend_unreachable">Servidor no disponible: %1$s</string>
     <string name="login_error_bad_request">Los datos de acceso tienen un formato no válido.</string>
     <string name="login_error_invalid_credentials">Usuario o contraseña incorrectos.</string>
-    <string name="login_error_rate_limited_minutes">Demasiados intentos. Inténtalo de nuevo en %1$d minuto(s).</string>
+    <plurals name="login_error_rate_limited_minutes">
+        <item quantity="one">Demasiados intentos. Inténtalo de nuevo en %1$d minuto.</item>
+        <item quantity="other">Demasiados intentos. Inténtalo de nuevo en %1$d minutos.</item>
+        <item quantity="many">Demasiados intentos. Inténtalo de nuevo en %1$d minutos.</item>
+    </plurals>
     <string name="login_error_rate_limited">Demasiados intentos. Inténtalo más tarde.</string>
     <string name="login_error_server">Error del servidor %1$d en %2$s</string>
     <string name="login_error_http">Error al iniciar sesión (HTTP %1$d).</string>
@@ -174,7 +178,7 @@
     <string name="settings_save_changes">Guardar cambios</string>
     <string name="settings_discard_changes">Descartar</string>
     <string name="settings_saved">Guardado</string>
-    <string name="settings_partial_save">Se guardaron %1$d de %2$d cambios. «%3$s» falló: %4$s El resto sigue sin guardar: toca Guardar para intentarlo de nuevo.</string>
+    <string name="settings_partial_save">Ajustes guardados (%1$d/%2$d). «%3$s» falló: %4$s El resto sigue sin guardar: toca Guardar para intentarlo de nuevo.</string>
     <string name="settings_nothing_to_save">Todo está guardado</string>
     <string name="settings_section_danger">Eliminar</string>
     <string name="settings_appearance">Apariencia</string>
@@ -234,7 +238,7 @@
     <string name="profile_section_format">Formatos</string>
     <string name="profile_date_format">Formato de fecha</string>
     <string name="profile_date_auto">Automático (dispositivo)</string>
-    <string name="profile_date_iso">2026-10-21 (ISO)</string>
+    <string name="profile_date_iso" tools:ignore="TypographyDashes">2026-10-21 (ISO)</string>
     <string name="profile_date_eu_dot">21.10.2026</string>
     <string name="profile_date_eu_slash">21/10/2026</string>
     <string name="profile_date_us_slash">10/21/2026</string>
@@ -400,7 +404,7 @@
     <string name="calendar_filters_show">Mostrar filtros de personas, tareas y calendarios</string>
     <string name="calendar_filters_expanded">Filtros visibles</string>
     <string name="calendar_filters_collapsed">Filtros ocultos</string>
-    <string name="calendar_filters_summary">Personas: %1$d · Calendarios: %2$d ocultos · Tareas: %3$s</string>
+    <string name="calendar_filters_summary">Personas (%1$d) · Calendarios ocultos (%2$d) · Tareas: %3$s</string>
     <string name="calendar_filters_people">Personas</string>
     <string name="calendar_filters_calendars">Calendarios</string>
     <string name="calendar_filters_tasks">Tareas</string>
@@ -490,11 +494,23 @@
     <string name="tasks_recurrence_months">meses</string>
     <string name="tasks_recurrence_years">años</string>
     <string name="tasks_recurrence_weekly_on">Semanalmente: %1$s</string>
-    <string name="tasks_recurrence_every_weeks_on">Cada %1$d semanas: %2$s</string>
+    <plurals name="tasks_recurrence_every_weeks_on">
+        <item quantity="one">Cada semana: %2$s</item>
+        <item quantity="other">Cada %1$d semanas: %2$s</item>
+        <item quantity="many">Cada %1$d semanas: %2$s</item>
+    </plurals>
     <string name="tasks_recurrence_monthly_on">Mensualmente: %1$s %2$s</string>
-    <string name="tasks_recurrence_every_months_on">Cada %1$d meses: %2$s %3$s</string>
+    <plurals name="tasks_recurrence_every_months_on">
+        <item quantity="one">Cada mes: %2$s %3$s</item>
+        <item quantity="other">Cada %1$d meses: %2$s %3$s</item>
+        <item quantity="many">Cada %1$d meses: %2$s %3$s</item>
+    </plurals>
     <string name="tasks_recurrence_yearly_on">Anualmente: %1$s %2$s de %3$s</string>
-    <string name="tasks_recurrence_every_years_on">Cada %1$d años: %2$s %3$s de %4$s</string>
+    <plurals name="tasks_recurrence_every_years_on">
+        <item quantity="one">Cada año: %2$s %3$s de %4$s</item>
+        <item quantity="other">Cada %1$d años: %2$s %3$s de %4$s</item>
+        <item quantity="many">Cada %1$d años: %2$s %3$s de %4$s</item>
+    </plurals>
     <string name="tasks_recurrence_until">hasta %1$s</string>
     <string name="tasks_recurrence_first">primera</string>
     <string name="tasks_recurrence_second">segunda</string>
@@ -690,10 +706,26 @@
     <string name="event_recurrence_monthly">Mensual</string>
     <string name="event_recurrence_yearly">Anual</string>
     <string name="event_recurrence_custom">Repetición personalizada</string>
-    <string name="event_recurrence_days">Cada %1$d días</string>
-    <string name="event_recurrence_weeks">Cada %1$d semanas</string>
-    <string name="event_recurrence_months">Cada %1$d meses</string>
-    <string name="event_recurrence_years">Cada %1$d años</string>
+    <plurals name="event_recurrence_days">
+        <item quantity="one">Diariamente</item>
+        <item quantity="other">Cada %1$d días</item>
+        <item quantity="many">Cada %1$d días</item>
+    </plurals>
+    <plurals name="event_recurrence_weeks">
+        <item quantity="one">Semanalmente</item>
+        <item quantity="other">Cada %1$d semanas</item>
+        <item quantity="many">Cada %1$d semanas</item>
+    </plurals>
+    <plurals name="event_recurrence_months">
+        <item quantity="one">Mensualmente</item>
+        <item quantity="other">Cada %1$d meses</item>
+        <item quantity="many">Cada %1$d meses</item>
+    </plurals>
+    <plurals name="event_recurrence_years">
+        <item quantity="one">Anualmente</item>
+        <item quantity="other">Cada %1$d años</item>
+        <item quantity="many">Cada %1$d años</item>
+    </plurals>
     <string name="event_recurrence_on_days">Los %1$s</string>
     <string name="event_recurrence_join_days">%1$s y %2$s</string>
     <string name="event_recurrence_ordinal_day">El %1$s %2$s</string>
@@ -725,11 +757,23 @@
     <string name="event_editor_select_end_date">Seleccionar fecha de fin</string>
     <string name="event_editor_occurrences">Repeticiones</string>
     <string name="event_editor_weekly_on">Semanal los %1$s</string>
-    <string name="event_editor_every_weeks_on">Cada %1$d semanas los %2$s</string>
+    <plurals name="event_editor_every_weeks_on">
+        <item quantity="one">Cada semana los %2$s</item>
+        <item quantity="other">Cada %1$d semanas los %2$s</item>
+        <item quantity="many">Cada %1$d semanas los %2$s</item>
+    </plurals>
     <string name="event_editor_monthly_on">Mensual el %1$s %2$s</string>
-    <string name="event_editor_every_months_on">Cada %1$d meses el %2$s %3$s</string>
+    <plurals name="event_editor_every_months_on">
+        <item quantity="one">Cada mes el %2$s %3$s</item>
+        <item quantity="other">Cada %1$d meses el %2$s %3$s</item>
+        <item quantity="many">Cada %1$d meses el %2$s %3$s</item>
+    </plurals>
     <string name="event_editor_yearly_on">Anual el %1$s %2$s de %3$s</string>
-    <string name="event_editor_every_years_on">Cada %1$d años el %2$s %3$s de %4$s</string>
+    <plurals name="event_editor_every_years_on">
+        <item quantity="one">Cada año el %2$s %3$s de %4$s</item>
+        <item quantity="other">Cada %1$d años el %2$s %3$s de %4$s</item>
+        <item quantity="many">Cada %1$d años el %2$s %3$s de %4$s</item>
+    </plurals>
     <string name="event_editor_until_suffix">\u0020hasta %1$s</string>
     <plurals name="event_editor_times_suffix">
         <item quantity="one">, %1$d vez</item>
@@ -745,7 +789,7 @@
     <string name="event_editor_retry_participants">Reintentar</string>
     <string name="event_editor_no_attendees">Sin asistentes</string>
     <string name="event_editor_no_attendees_hint">Añade personas de este calendario o busca por nombre.</string>
-    <string name="event_editor_attendee_summary">%1$d obligatorios · %2$d opcionales</string>
+    <string name="event_editor_attendee_summary">Obligatorios (%1$d) · Opcionales (%2$d)</string>
     <string name="event_editor_add_all_group_members">Añadir todos los miembros del grupo</string>
     <string name="event_editor_add_all_calendar_members">Añadir todos los miembros del calendario</string>
     <string name="event_editor_include_person">Incluir a %1$s</string>
@@ -936,7 +980,11 @@
     <string name="reaction_people_title">Ver quién reaccionó</string>
     <string name="reaction_people_empty">Aún no hay reacciones.</string>
     <string name="reaction_people_more">Cargar más personas</string>
-    <string name="reaction_chip_cd">%1$s, %2$d reacciones</string>
+    <plurals name="reaction_chip_cd">
+        <item quantity="one">%1$s, %2$d reacción</item>
+        <item quantity="other">%1$s, %2$d reacciones</item>
+        <item quantity="many">%1$s, %2$d reacciones</item>
+    </plurals>
     <string name="reaction_sheet_title">Elegir reacción</string>
     <string name="reaction_sheet_more">Más…</string>
     <string name="reaction_sheet_custom_hint">Introduce tu propio emoji</string>

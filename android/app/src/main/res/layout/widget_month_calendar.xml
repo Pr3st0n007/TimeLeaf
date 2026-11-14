@@ -149,61 +149,56 @@
         android:background="@color/widget_divider" />
 
     <LinearLayout
+        android:id="@+id/widget_month_selected_header"
+        android:layout_width="match_parent"
+        android:layout_height="24dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="4dp">
+
+        <TextView
+            android:id="@+id/widget_month_selected_date"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textSize="13sp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/widget_text" />
+
+        <TextView
+            android:id="@+id/widget_month_selected_count"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="8dp"
+            android:maxLines="1"
+            android:textSize="11sp"
+            android:textColor="@color/widget_secondary" />
+    </LinearLayout>
+
+    <ListView
+        android:id="@+id/widget_month_events"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:orientation="vertical"
-        android:paddingHorizontal="4dp">
+        android:paddingHorizontal="4dp"
+        android:divider="@color/widget_divider"
+        android:dividerHeight="1dp"
+        android:footerDividersEnabled="false"
+        android:scrollbars="vertical" />
 
-        <LinearLayout
-            android:id="@+id/widget_month_selected_header"
-            android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <TextView
-                android:id="@+id/widget_month_selected_date"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textSize="13sp"
-                android:fontFamily="sans-serif-medium"
-                android:textColor="@color/widget_text" />
-
-            <TextView
-                android:id="@+id/widget_month_selected_count"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
-                android:paddingStart="8dp"
-                android:maxLines="1"
-                android:textSize="11sp"
-                android:textColor="@color/widget_secondary" />
-        </LinearLayout>
-
-        <ListView
-            android:id="@+id/widget_month_events"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:divider="@color/widget_divider"
-            android:dividerHeight="1dp"
-            android:footerDividersEnabled="false"
-            android:scrollbars="vertical" />
-
-        <TextView
-            android:id="@+id/widget_month_empty"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="12sp"
-            android:paddingVertical="10dp"
-            android:textColor="@color/widget_secondary"
-            android:visibility="gone" />
-    </LinearLayout>
+    <TextView
+        android:id="@+id/widget_month_empty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="12sp"
+        android:paddingHorizontal="4dp"
+        android:paddingVertical="10dp"
+        android:textColor="@color/widget_secondary"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/widget_month_sync"
