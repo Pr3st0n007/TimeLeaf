@@ -52,6 +52,29 @@ resolve packaged translations without downloads. Both pass, as do
 production Compose changes from the earlier #103 work are unchanged.
 Physical-device and signed-release checks remain unexecuted.
 
+### Issue #106: refreshed spelling and grammar cleanup
+
+All five grammar and ten American-English style records were reviewed.
+Natural-language comments now use color/canceled/modeled/center, the setup
+message uses "afterward", and the ambiguous cursor/height/save wording was
+clarified. API status strings such as `"cancelled"` remain unchanged.
+
+All 167 spelling records are valid technical tokens, language fixtures, or
+generated-wrapper fragments, not misspelled user-facing English.
+Examples include RFC recurrence keys, `REMOTEVIEWS`, `SPDX`, Unicode surrogate
+fragments, German/Spanish test text, and `"berly"` appended to `"Kim"` in the
+rename test. No generated wrapper was edited.
+
+The dictionary previously lived at repository-root `.idea`, but this export
+identifies `$PROJECT_DIR$/app`, i.e. the Android project rooted at `android/`.
+The dictionary is now located in `android/.idea/dictionaries/TimeLeaf.xml`
+and includes the verified fixture/technical tokens. A case-insensitive audit
+finds no uncovered token in the supplied spelling report. Inspection
+categories remain enabled. Locale and settings-flow tests and lint pass.
+Android Studio must reload this project dictionary and rerun the three
+inspections before claiming a clean post-change IDE report; #106 remains open
+until that validation.
+
 ## Scope and traceability
 
 - Baseline revision: `c76c2d99e79a2253f89671afb3b26a085259e1aa`.

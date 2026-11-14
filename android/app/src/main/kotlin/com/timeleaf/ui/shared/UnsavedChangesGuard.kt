@@ -53,7 +53,7 @@ class UnsavedChangesGuard {
     private var saveJustRequested = false
 
     /**
-     * @param save starts the screen's save synchronously (so `saving` is true on the next composition) and returns
+     * @param save starts saving the screen synchronously (so `saving` is true on the next composition) and returns
      *   `false` when nothing was started (e.g. validation failed).
      * @param failed true when the request that just finished did not succeed; keeps the user on the screen.
      * @param leaveWhenDone queue leave requests made while [saving] instead of blocking them.

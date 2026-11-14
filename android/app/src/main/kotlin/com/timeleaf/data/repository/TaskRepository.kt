@@ -156,7 +156,7 @@ class TaskRepository @Inject constructor(
             updatedAt = Instant.now(),
         )
         val queued = if (existing.recurrenceRule != null && editScope != "all" && status != TaskStatus.DONE) {
-            // Keep the master/earliest cursor intact while a preview edit waits
+            // Keep the master task's earliest cursor intact while a preview edit waits
             // offline. The queue sends these changes, not the displayed master.
             val changes = mapOf("calendar_id" to calendarId, "title" to title,
                 "description" to description, "priority" to priority.toApi(), "status" to status.toApi(),

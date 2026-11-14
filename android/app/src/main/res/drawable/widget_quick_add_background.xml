@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Rounded dark TimeTree card background for the quick-add widget body.
-  Colour #1B2024 matches `CardBg` in EventEditorDialog.kt.
+  Color #1B2024 matches `CardBg` in EventEditorDialog.kt.
 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">

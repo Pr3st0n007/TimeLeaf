@@ -138,7 +138,7 @@ fun CalendarScreen(
     var peopleError by remember { mutableStateOf<String?>(null) }
 
     // Calendars observed from the local DB so events from every calendar can be
-    // shown in their own colour. The DB is populated by the refresh effect below.
+    // shown in their own color. The DB is populated by the refresh effect below.
     val calendarFlow = remember(deps) { deps.calendarDao().getAllCalendars() }
     val calendars by calendarFlow.collectAsState(initial = emptyList())
     val calendarsById = remember(calendars) { calendars.associateBy { it.id } }
@@ -260,7 +260,7 @@ fun CalendarScreen(
     }
 
     // Refresh from API whenever the window changes or a save/refresh is requested.
-    // Also persists the calendar list into the local DB so we have colours/names
+    // Also persists the calendar list into the local DB so we have colors/names
     // available for rendering and filtering.
     LaunchedEffect(window, refreshTick) {
         try {

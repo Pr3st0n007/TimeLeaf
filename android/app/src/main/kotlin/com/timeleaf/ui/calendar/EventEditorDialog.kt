@@ -78,7 +78,7 @@ internal enum class RecurrenceMode(val labelRes: Int, val frequency: RecurrenceR
 /** Reminder lead times offered in the editor, in minutes before the event (mirrors the web editor). */
 internal val EVENT_REMINDER_OPTIONS = listOf(5, 15, 30, 60, 1440, 10080)
 
-/** Label colours offered for custom event colours; the first one is the web default. */
+/** Label colors offered for custom event colors; the first one is the web default. */
 internal val EVENT_LABEL_COLORS = CALENDAR_COLOR_PRESETS
 
 internal fun reminderOffsetLabel(res: Resources, minutes: Int): String = when {

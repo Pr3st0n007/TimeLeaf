@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.asSharedFlow
  * calendar UI, which subsequently shows the event editor with pre-filled
  * start/end values.
  *
- * Modelled as a singleton with `replay = 1` so a late subscriber (e.g. the
+ * Modeled as a singleton with `replay = 1` so a late subscriber (e.g. the
  * calendar screen that is still composing when the activity intent fires on
  * cold start) still observes the pending request.
  *
