@@ -469,3 +469,15 @@ locations and usage analysis could break Retrofit, Hilt, Room migrations,
 reflection, manifests or test contracts. No broad inspection suppression was
 added. Issue #104 remains open pending a fresh Android Studio inspection so
 each current finding can be reviewed and verified individually.
+
+## Issue #105 follow-up — 2026-11-14
+
+No source or suppression changes were made. The listed categories are IDE/Kotlin
+inspections, and the only detailed candidates come from the historical local
+export. Gradle lint does not provide a fresh result for those inspections;
+the successful `:app:compileDebugKotlin`, unit-test, and `:app:lintDebug` runs
+therefore cannot establish whether each old candidate remains current.
+
+No required suppression was removed and no API/style change was made based on
+stale line locations. Issue #105 remains open until a fresh Android Studio
+inspection identifies current candidates for individual review.
