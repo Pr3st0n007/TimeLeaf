@@ -822,7 +822,7 @@ class MonthWidgetRenderingTest {
         assertTrue(MonthWidgetStore.sync(context, widgetId))
         assertEquals("account", MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1))!!.people.single().userId)
         assertTrue(MonthWidgetPrefs.getShowTasks(context, widgetId))
-        io.mockk.coVerify(exactly = 1) { api.getPeopleEvents("self", any(), any(), "any") }
+        coVerify(exactly = 1) { api.getPeopleEvents("self", any(), any(), "any") }
     }
 
     @Test

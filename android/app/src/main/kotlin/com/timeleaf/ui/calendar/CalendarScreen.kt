@@ -121,8 +121,8 @@ fun CalendarScreen(
     // sheet with that day's events instead of switching the view mode.
     var daySheetDate by remember { mutableStateOf<LocalDate?>(null) }
     // Pre-filled times for new events created via long-press on the week view.
-    var creatingStartTime by rememberSaveable(stateSaver = NullableLocalTimeStateSaver) { mutableStateOf<LocalTime?>(null) }
-    var creatingEndTime by rememberSaveable(stateSaver = NullableLocalTimeStateSaver) { mutableStateOf<LocalTime?>(null) }
+    var creatingStartTime by rememberSaveable(stateSaver = NullableLocalTimeStateSaver) { mutableStateOf(null) }
+    var creatingEndTime by rememberSaveable(stateSaver = NullableLocalTimeStateSaver) { mutableStateOf(null) }
 
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -611,7 +611,7 @@ fun CalendarScreen(
             onEventSelected = { dto ->
                 showSearch = false
                 runCatching { Instant.parse(dto.startAt) }.getOrNull()?.let { start ->
-                    selectedDate = start.atZone(if (dto.allDay) java.time.ZoneOffset.UTC else zone).toLocalDate()
+                    selectedDate = start.atZone(if (dto.allDay) ZoneOffset.UTC else zone).toLocalDate()
                 }
                 navController.navigate(eventDetailRoute(dto.id))
             },
@@ -1752,7 +1752,7 @@ private fun SearchResultRow(
     onClick: () -> Unit,
 ) {
     val start = remember(dto.startAt, dto.allDay, zone) {
-        runCatching { Instant.parse(dto.startAt).atZone(if (dto.allDay) java.time.ZoneOffset.UTC else zone) }.getOrNull()
+        runCatching { Instant.parse(dto.startAt).atZone(if (dto.allDay) ZoneOffset.UTC else zone) }.getOrNull()
     }
     val dateLabel = when {
         start == null -> ""

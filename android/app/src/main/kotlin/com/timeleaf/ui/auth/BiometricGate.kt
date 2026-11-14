@@ -95,7 +95,7 @@ enum class LockState {
 open class BiometricLockController @Inject constructor() {
 
     /** Re-lock threshold in milliseconds. 60 s per spec. */
-    open val backgroundTimeoutMs: Long get() = DEFAULT_TIMEOUT_MS
+    open val backgroundTimeoutMs: Long = DEFAULT_TIMEOUT_MS
 
     /** Pluggable clock for tests. */
     internal var nowMs: () -> Long = { System.currentTimeMillis() }

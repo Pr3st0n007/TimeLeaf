@@ -164,8 +164,8 @@ data class RecurrenceRule(
     private fun fastForwardToRangeStart(iter: ZonedDateTime, rangeStart: ZonedDateTime): ZonedDateTime {
         if (!iter.toInstant().isBefore(rangeStart.toInstant())) return iter
 
-        return when {
-            frequency == Frequency.WEEKLY && byDay.isNotEmpty() -> {
+        return when (frequency) {
+            Frequency.WEEKLY if byDay.isNotEmpty() -> {
                 val baseWeekStart = iter.with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).toLocalDate()
                 val targetWeekStart = rangeStart.with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).toLocalDate()
                 val weeksBetween = ChronoUnit.WEEKS.between(baseWeekStart, targetWeekStart).coerceAtLeast(0)
@@ -173,43 +173,42 @@ data class RecurrenceRule(
                 if (intervalsToSkip > 0) iter.plusWeeks(intervalsToSkip * interval.toLong()) else iter
             }
 
-            frequency == Frequency.MONTHLY && bySetPos != null && byDay.isNotEmpty() -> {
+            Frequency.MONTHLY if bySetPos != null && byDay.isNotEmpty() -> {
                 val monthsBetween = ChronoUnit.MONTHS.between(YearMonth.from(iter), YearMonth.from(rangeStart)).coerceAtLeast(0)
                 val intervalsToSkip = monthsBetween / interval
                 if (intervalsToSkip > 0) iter.plusMonths(intervalsToSkip * interval.toLong()) else iter
             }
 
-            frequency == Frequency.YEARLY && bySetPos != null && byDay.isNotEmpty() && byMonth != null -> {
+            Frequency.YEARLY if bySetPos != null && byDay.isNotEmpty() && byMonth != null -> {
                 val yearsBetween = ChronoUnit.YEARS.between(iter.toLocalDate(), rangeStart.toLocalDate()).coerceAtLeast(0)
                 val intervalsToSkip = yearsBetween / interval
                 if (intervalsToSkip > 0) iter.plusYears(intervalsToSkip * interval.toLong()) else iter
             }
 
-            frequency == Frequency.DAILY -> {
+            Frequency.DAILY -> {
                 val daysBetween = ChronoUnit.DAYS.between(iter.toLocalDate(), rangeStart.toLocalDate()).coerceAtLeast(0)
                 val intervalsToSkip = daysBetween / interval
                 if (intervalsToSkip > 0) iter.plusDays(intervalsToSkip * interval.toLong()) else iter
             }
 
-            frequency == Frequency.WEEKLY -> {
+            Frequency.WEEKLY -> {
                 val weeksBetween = ChronoUnit.WEEKS.between(iter.toLocalDate(), rangeStart.toLocalDate()).coerceAtLeast(0)
                 val intervalsToSkip = weeksBetween / interval
                 if (intervalsToSkip > 0) iter.plusWeeks(intervalsToSkip * interval.toLong()) else iter
             }
 
-            frequency == Frequency.MONTHLY -> {
+            Frequency.MONTHLY -> {
                 val monthsBetween = ChronoUnit.MONTHS.between(YearMonth.from(iter), YearMonth.from(rangeStart)).coerceAtLeast(0)
                 val intervalsToSkip = monthsBetween / interval
                 if (intervalsToSkip > 0) iter.plusMonths(intervalsToSkip * interval.toLong()) else iter
             }
 
-            frequency == Frequency.YEARLY -> {
+            Frequency.YEARLY -> {
                 val yearsBetween = ChronoUnit.YEARS.between(iter.toLocalDate(), rangeStart.toLocalDate()).coerceAtLeast(0)
                 val intervalsToSkip = yearsBetween / interval
                 if (intervalsToSkip > 0) iter.plusYears(intervalsToSkip * interval.toLong()) else iter
             }
 
-            else -> iter
         }
     }
 
@@ -261,7 +260,7 @@ data class RecurrenceRule(
             val byMonth = parts["BYMONTH"]?.toIntOrNull()
             val count = parts["COUNT"]?.toIntOrNull()
             val until = parts["UNTIL"]?.let { runCatching {
-                UTC_BASIC.parse(it).let { ta -> Instant.from(java.time.ZonedDateTime.of(
+                UTC_BASIC.parse(it).let { ta -> Instant.from(ZonedDateTime.of(
                     ta.get(java.time.temporal.ChronoField.YEAR),
                     ta.get(java.time.temporal.ChronoField.MONTH_OF_YEAR),
                     ta.get(java.time.temporal.ChronoField.DAY_OF_MONTH),

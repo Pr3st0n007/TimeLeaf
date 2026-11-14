@@ -84,7 +84,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -489,7 +488,7 @@ internal fun EventDetailContent(
                     ReactionsBar(reactions.aggregates, currentUserId != null && !reactions.loading && reactions.error == null,
                         onToggle = { onToggleCommentReaction(comment.id, it) },
                         onShowPeople = { onShowReactionPeople(comment.id, it) }, tagPrefix = "comment_${comment.id}_")
-                    ReactionFeedback(reactions, { onRetryCommentReactions(comment.id) })
+                    ReactionFeedback(reactions) { onRetryCommentReactions(comment.id) }
                 }
             }
         }
@@ -1176,7 +1175,7 @@ private fun formatTimestamp(at: Instant): String {
     val (timeFormatter, dateFormatter) = remember(locale) {
         DateTimeFormatter.ofPattern("HH:mm", locale) to DateTimeFormatter.ofPattern("dd.MM. HH:mm", locale)
     }
-    val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
+    val zone = LocalUserPreferences.current.displayZone()
     val zoned = at.atZone(zone)
     val today = Instant.now().atZone(zone).toLocalDate()
     return if (zoned.toLocalDate() == today) timeFormatter.format(zoned) else dateFormatter.format(zoned)

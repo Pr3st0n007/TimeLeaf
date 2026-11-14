@@ -448,7 +448,7 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     override suspend fun getCalendars(): ApiResponse<List<CalendarDto>> = unsupported()
     override suspend fun createCalendar(calendar: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<CalendarDto> = unsupported()
     override suspend fun updateCalendar(id: String, changes: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<CalendarDto> = unsupported()
-    override suspend fun deleteCalendar(id: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+    override suspend fun deleteCalendar(id: String): Response<Unit> = Response.success(null)
 
     override suspend fun getEvents(calendarId: String, start: String, end: String): ApiResponse<List<EventDto>> =
         ApiResponse(emptyList(), null)
@@ -511,7 +511,7 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     override suspend fun getChanges(updatedAfter: String): ApiResponse<SyncChanges> = unsupported()
     override suspend fun getCalendarMembers(id: String): ApiResponse<com.timeleaf.data.network.MembersResponse> = unsupported()
     override suspend fun updateMemberRole(id: String, memberId: String, body: Map<String, String>): ApiResponse<com.timeleaf.data.network.CalendarMemberDto> = unsupported()
-    override suspend fun removeMember(id: String, memberId: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+    override suspend fun removeMember(id: String, memberId: String): Response<Unit> = Response.success(null)
     override suspend fun inviteUser(id: String, body: Map<String, String>): ApiResponse<com.timeleaf.data.network.CalendarMemberDto> = unsupported()
     override suspend fun getPendingInvites(): ApiResponse<com.timeleaf.data.network.PendingInvitesResponse> = unsupported()
     override suspend fun respondToInvite(id: String, inviteId: String, body: Map<String, String>): ApiResponse<com.timeleaf.data.network.CalendarMemberDto> = unsupported()
@@ -520,7 +520,7 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     override suspend fun markAllNotificationsRead(): ApiResponse<Map<String, Any?>> = unsupported()
     override suspend fun getUnreadNotificationCount(): ApiResponse<UnreadCountDto> = unsupported()
     override suspend fun putPushDevice(request: PushDeviceUpsertRequest): ApiResponse<PushDeviceDto> = unsupported()
-    override suspend fun deletePushDevice(instanceId: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+    override suspend fun deletePushDevice(instanceId: String): Response<Unit> = Response.success(null)
     override suspend fun getEventComments(eventId: String, cursor: String?, limit: Int?): ApiResponse<com.timeleaf.data.network.EventCommentPageDto> = unsupported()
     override suspend fun createEventComment(eventId: String, request: com.timeleaf.data.network.CreateEventCommentRequest): ApiResponse<com.timeleaf.data.network.EventCommentDto> = unsupported()
     override suspend fun updateEventComment(eventId: String, commentId: String, request: com.timeleaf.data.network.UpdateEventCommentRequest): ApiResponse<com.timeleaf.data.network.EventCommentDto> = unsupported()
@@ -531,7 +531,7 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     override suspend fun getMemos(calendarId: String): ApiResponse<List<com.timeleaf.data.network.MemoDto>> = unsupported()
     override suspend fun createMemo(calendarId: String, request: com.timeleaf.data.network.CreateMemoRequest): ApiResponse<com.timeleaf.data.network.MemoDto> = unsupported()
     override suspend fun updateMemo(id: String, request: com.timeleaf.data.network.UpdateMemoRequest): ApiResponse<com.timeleaf.data.network.MemoDto> = unsupported()
-    override suspend fun deleteMemo(id: String): retrofit2.Response<Unit> = retrofit2.Response.success(null)
+    override suspend fun deleteMemo(id: String): Response<Unit> = Response.success(null)
 
     private fun <T> unsupported(): ApiResponse<T> = throw UnsupportedOperationException("not used in tests")
 }

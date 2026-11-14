@@ -100,10 +100,10 @@ class TaskListViewModel @Inject constructor(
     private val syncRepository: SyncRepository,
     private val conflictEventBus: ConflictEventBus,
     private val conflictResolver: ConflictResolver,
-    private val calendarDao: CalendarDao,
+    calendarDao: CalendarDao,
 ) : ViewModel() {
 
-    private val filter = MutableStateFlow<Set<TaskStatus>>(setOf(TaskStatus.OPEN))
+    private val filter = MutableStateFlow(setOf(TaskStatus.OPEN))
     private val dueDateFilter = MutableStateFlow(TaskDueDateFilter.ALL)
     private val customRange = MutableStateFlow(CustomDueDateRange())
     private val priorityFilter = MutableStateFlow<Set<TaskPriority>>(emptySet())
