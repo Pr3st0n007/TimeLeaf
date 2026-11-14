@@ -15,6 +15,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -196,6 +197,7 @@ class TaskListViewModelTest {
         assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("end", "after", "no-date")
     }
 
+    @Suppress("UnusedFlow")
     @Test
     fun `setQuery propagates after debounce`() = runTest(testDispatcher) {
         val flow = MutableStateFlow(listOf(sampleTask()))
@@ -213,7 +215,8 @@ class TaskListViewModelTest {
 
         advanceTimeBy(300)
         advanceUntilIdle()
-        coVerify { taskRepository.observeTasks(setOf(TaskStatus.OPEN), "foo") }
+        // MockK verifies this Flow-returning call; the ViewModel collects the configured Flow.
+        verify { taskRepository.observeTasks(setOf(TaskStatus.OPEN), "foo") }
     }
 
     @Test

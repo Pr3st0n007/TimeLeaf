@@ -115,13 +115,13 @@ class SyncRepository @Inject constructor(
     override suspend fun pullAll(force: Boolean) {
         val cursor = if (force) EPOCH else (prefs.getString(KEY_CURSOR, null) ?: EPOCH)
         val response = api.getChanges(cursor)
-        check(response.error == null) { response.error?.message.orEmpty() }
-        val changes = response.data ?: throw IllegalStateException(response.error?.message ?: "Sync returned no data")
+        response.error?.let { throw IllegalStateException(it.message) }
+        val changes = response.data ?: throw IllegalStateException("Sync returned no data")
         changes.requireEventSnapshot()
         val calendarResponse = api.getCalendars()
-        check(calendarResponse.error == null) { calendarResponse.error?.message.orEmpty() }
+        calendarResponse.error?.let { throw IllegalStateException(it.message) }
         val calendarSnapshot = calendarResponse.data
-            ?: throw IllegalStateException(calendarResponse.error?.message ?: "Calendar refresh returned no data")
+            ?: throw IllegalStateException("Calendar refresh returned no data")
 
         if (changes.event_snapshot) {
             val visibleIds = changes.events.filter { it.deleted_at == null }.map { it.id }.toSet()

@@ -205,7 +205,7 @@ class TaskRepository @Inject constructor(
     }
 
     private suspend fun requireCompletable(existing: TaskEntity, occurrence: String?): Task {
-        val all = taskDao.getActiveTasks().orEmpty().ifEmpty { listOf(existing) }.map { it.toDomain() }
+        val all = taskDao.getActiveTasks().ifEmpty { listOf(existing) }.map { it.toDomain() }
         val candidate = withTaskCompletion(all).firstOrNull { it.id == existing.id }
         require(candidate?.canComplete == true) { "Only the earliest unfinished occurrence can be completed" }
         if (occurrence != null && existing.recurrenceRule != null) {
