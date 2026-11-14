@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -259,7 +258,6 @@ fun inferCurrentUserRole(
 @Composable
 fun CalendarDetailScreen(navController: NavController) {
     val vm: CalendarDetailViewModel = hiltViewModel()
-    val context = LocalContext.current
     val resources = LocalResources.current
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val state by vm.state.collectAsState()
@@ -657,7 +655,6 @@ private fun InviteDialog(
     onSubmit: (String, String, (InviteSendResult) -> Unit) -> Unit,
     validateUsername: (String) -> Boolean,
 ) {
-    val context = LocalContext.current
     val resources = LocalResources.current
     var username by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("reader") }
@@ -746,7 +743,6 @@ private fun EditCalendarDialog(
     onDismiss: () -> Unit,
     onSubmit: (CalendarEditDraft, (CalendarUpdateResult) -> Unit) -> Unit,
 ) {
-    val context = LocalContext.current
     val resources = LocalResources.current
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     var name by remember { mutableStateOf(calendar.name) }
