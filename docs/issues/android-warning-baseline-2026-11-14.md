@@ -2,6 +2,26 @@
 
 This is the baseline requested by [issue #89](https://github.com/Pr3st0n007/TimeLeaf/issues/89). It records what could be verified in this environment; it does not mark historical IDE findings stale or intentional.
 
+## Eighth refreshed IDE export
+
+The supplied export contains **1,173 findings**: aggregate `.xml` 728,
+`unused` 433, `UnusedSymbol` 10, and two toolchain version advisories.
+Profile metadata is separate; the export does not identify a Git revision.
+
+- **#104:** `PushRegistration.currentDistributor` is absent after its
+  removal; the other reported `UnusedSymbol` findings remain. The avatar
+  module and its sole binding are consumed by the generated debug Hilt
+  component, which provides `LocalAvatarStore` to the binding. A scoped
+  `unused` suppression was added to this one module, not the inspection
+  category. Debug assembly, all 12 `ProfileViewModelTest` tests, and main/test
+  lint pass. A fresh IDE inspection is necessary to verify whether the
+  suppression addresses both reported IDE findings. The previously
+  documented disconnected feature paths and result-field decisions remain.
+- **#102 and #107:** ThreadConstraint is enabled without a supplied result
+  file. Lint still reports the two toolchain version advisories. The existing
+  compiler deprecation, remote-CI, release and device coverage limitations
+  remain; a zero-warning result is not claimed.
+
 ## Seventh refreshed IDE export
 
 The supplied export contains **1,174 findings**: aggregate `.xml` 728,
