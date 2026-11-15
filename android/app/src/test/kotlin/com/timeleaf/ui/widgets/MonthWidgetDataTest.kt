@@ -11,10 +11,24 @@ import com.timeleaf.ui.calendar.widgetSpanMetrics
 import com.timeleaf.data.network.TaskDto
 import java.time.LocalDate
 import java.time.ZoneId
+import java.io.IOException
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
 import org.junit.Test
+import retrofit2.HttpException
+import retrofit2.Response
 
 class MonthWidgetDataTest {
+    @Test
+    fun `widget retries transient failures but not permanent API errors`() {
+        assertTrue(isRetryableWidgetFailure(IOException("offline")))
+        assertTrue(isRetryableWidgetFailure(HttpException(Response.error<Any>(503, "{}".toResponseBody()))))
+        assertTrue(isRetryableWidgetFailure(WidgetRequestException("RATE_LIMITED")))
+        assertFalse(isRetryableWidgetFailure(HttpException(Response.error<Any>(403, "{}".toResponseBody()))))
+        assertFalse(isRetryableWidgetFailure(WidgetRequestException("FORBIDDEN")))
+        assertFalse(isRetryableWidgetFailure(IllegalStateException("invalid response")))
+    }
+
     @Test
     fun `compact fits more chips while overflow and large fonts consume real space`() {
         fun visible(density: MonthDensity, scale: Float, hiddenSpans: Int = 0, total: Int = 12): Int {

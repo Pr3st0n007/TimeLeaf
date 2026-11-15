@@ -3,8 +3,11 @@ package com.timeleaf.ui.widgets
 import android.annotation.SuppressLint
 import android.content.Context
 import androidx.core.content.edit
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -28,10 +31,15 @@ import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.flow.first
+import retrofit2.HttpException
 
 internal const val MONTH_WIDGET_PROJECTION_VERSION = 2
+
+internal enum class MonthWidgetSyncStatus { LOADING, RETRYING, FAILED }
 
 internal data class MonthWidgetPerson(val id: String, val name: String, val userId: String? = null)
 
@@ -84,6 +92,17 @@ internal object MonthWidgetStore {
             it.projectionVersion == MONTH_WIDGET_PROJECTION_VERSION &&
                 it.owner == owner(context) && it.month == month.toString() &&
                 ZoneId.of(it.zone).rules == zone.rules &&
+                it.selectedPeople.toSet() == MonthWidgetPrefs.getPeople(context, widgetId) &&
+                it.selectedCalendars.orEmpty().toSet() == MonthWidgetPrefs.getCalendars(context, widgetId)
+        }
+    }.getOrNull()
+
+    fun readSelection(context: Context, widgetId: Int): MonthWidgetSnapshot? = runCatching {
+        val snapshot = gson.fromJson(preferences(context).getString("snapshot_$widgetId", null), MonthWidgetSnapshot::class.java)
+            ?: return null
+        snapshot.takeIf {
+            it.projectionVersion == MONTH_WIDGET_PROJECTION_VERSION &&
+                it.owner == owner(context) &&
                 it.selectedPeople.toSet() == MonthWidgetPrefs.getPeople(context, widgetId) &&
                 it.selectedCalendars.orEmpty().toSet() == MonthWidgetPrefs.getCalendars(context, widgetId)
         }
@@ -178,7 +197,7 @@ internal object MonthWidgetStore {
     }
 
     private fun <Value> ApiResponse<Value>.requireData(): Value {
-        if (error != null) throw WidgetRequestException()
+        if (error != null) throw WidgetRequestException(error.code)
         return checkNotNull(data) { "Widget response missing" }
     }
 }
@@ -242,31 +261,64 @@ class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : Co
         val manager = android.appwidget.AppWidgetManager.getInstance(applicationContext)
         val provider = android.content.ComponentName(applicationContext, MonthCalendarWidget::class.java)
         if (manager.getAppWidgetInfo(widgetId)?.provider != provider) return Result.success()
+        val versionAtStart = MonthWidgetPrefs.getSelectionVersion(applicationContext, widgetId)
+        val ownerAtStart = MonthWidgetStore.owner(applicationContext)
         return try {
-            MonthWidgetStore.sync(applicationContext, widgetId)
+            val synced = MonthWidgetStore.sync(applicationContext, widgetId)
             if (manager.getAppWidgetInfo(widgetId)?.provider != provider) {
                 MonthWidgetStore.clear(applicationContext, widgetId)
                 return Result.success()
+            }
+            val hasSession = MonthWidgetStore.owner(applicationContext) != null
+            if (synced || !hasSession) {
+                MonthWidgetPrefs.clearSyncStatus(applicationContext, widgetId, versionAtStart)
+            } else if (MonthWidgetPrefs.getSelectionVersion(applicationContext, widgetId) == versionAtStart &&
+                MonthWidgetStore.owner(applicationContext) == ownerAtStart) {
+                MonthWidgetPrefs.setSyncStatus(applicationContext, widgetId, versionAtStart, MonthWidgetSyncStatus.RETRYING)
+                MonthCalendarWidget.refreshSingle(applicationContext, widgetId, fetch = false)
+                return Result.retry()
             }
             MonthCalendarWidget.refreshSingle(applicationContext, widgetId, fetch = false)
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if ((failure is retrofit2.HttpException && failure.code() in listOf(401, 403, 404)) || failure is WidgetRequestException) {
+            val retryable = isRetryableWidgetFailure(failure)
+            val isCurrentRequest = MonthWidgetPrefs.getSelectionVersion(applicationContext, widgetId) == versionAtStart &&
+                MonthWidgetStore.owner(applicationContext) == ownerAtStart
+            if (isCurrentRequest && ((failure is HttpException && failure.code() in listOf(401, 403, 404)) ||
+                (failure is WidgetRequestException && failure.errorCode in setOf("UNAUTHORIZED", "FORBIDDEN", "RESOURCE_NOT_FOUND")))) {
                 MonthWidgetStore.clear(applicationContext, widgetId)
             }
+            if (isCurrentRequest) {
+                MonthWidgetPrefs.setSyncStatus(applicationContext, widgetId, versionAtStart,
+                    if (retryable) MonthWidgetSyncStatus.RETRYING else MonthWidgetSyncStatus.FAILED)
+            }
             MonthCalendarWidget.refreshSingle(applicationContext, widgetId, fetch = false)
-            Result.failure()
+            if (retryable) Result.retry() else Result.failure()
         }
     }
 
     companion object {
         internal fun enqueue(context: Context, widgetId: Int) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
             WorkManager.getInstance(context).enqueueUniqueWork("month-widget-$widgetId", ExistingWorkPolicy.REPLACE,
-                OneTimeWorkRequestBuilder<MonthWidgetSyncWorker>().setInputData(workDataOf("widget_id" to widgetId)).build())
+                OneTimeWorkRequestBuilder<MonthWidgetSyncWorker>()
+                    .setInputData(workDataOf("widget_id" to widgetId))
+                    .setConstraints(constraints)
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    .build())
         }
     }
 }
 
-private class WidgetRequestException : IllegalStateException("Widget request rejected")
+internal fun isRetryableWidgetFailure(failure: Throwable): Boolean = when (failure) {
+    is IOException -> true
+    is HttpException -> failure.code() == 408 || failure.code() == 429 || failure.code() in 500..599
+    is WidgetRequestException -> failure.errorCode == "RATE_LIMITED"
+    else -> false
+}
+
+internal class WidgetRequestException(val errorCode: String) : IllegalStateException("Widget request rejected")
