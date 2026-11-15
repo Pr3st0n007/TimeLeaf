@@ -33,10 +33,6 @@ class PushRegistration @Inject constructor(
     @VisibleForTesting
     internal var bridge: UnifiedPushBridge = DefaultUnifiedPushBridge
 
-    fun currentDistributor(): String? {
-        return bridge.getDistributor(context).takeIf { it.isNotEmpty() }
-    }
-
     fun ensureRegistered() {
         if (_status.value is Status.Registered) return
 

@@ -2,6 +2,33 @@
 
 This is the baseline requested by [issue #89](https://github.com/Pr3st0n007/TimeLeaf/issues/89). It records what could be verified in this environment; it does not mark historical IDE findings stale or intentional.
 
+## Seventh refreshed IDE export
+
+The supplied export contains **1,174 findings**: aggregate `.xml` 728,
+`unused` 433, `UnusedSymbol` 11, and two toolchain version advisories.
+Profile metadata is separate; the export does not identify a Git revision.
+
+- **#104:** The earlier removed declarations no longer appear. The only new
+  `UnusedSymbol` is `PushRegistration.currentDistributor`, left without a
+  caller after the push ViewModel was removed. It has now been removed;
+  active registration still obtains the distributor through its bridge.
+  The reported avatar binding is a Hilt module and remains registered in
+  the generated debug component. Eight deferred candidates and nine
+  unresolved records from the previous review remain; a post-change IDE
+  export is needed for the new push cleanup.
+- **#106:** Spelling, grammar and style remain enabled with no supplied
+  result files. This is a second clean export for those inspections, within
+  the scope actually inspected.
+- **#102 and #107:** ThreadConstraint is enabled without a supplied result
+  file. The two build-tool advisories remain. On 2026-11-15, Kotlin's
+  [compatibility table](https://kotlinlang.org/docs/gradle-configure-project.html)
+  still lists Gradle 9.7.0 and AGP 9.3.1 as the fully supported maxima for
+  KGP 2.4.20–2.4.21; newer versions are possible but not fully supported.
+
+Debug assembly, main/test lint, and all seven `PushRegistrationTest` tests
+pass after the push cleanup. Lint still reports the two version advisories.
+The full 585-test run recorded below preceded this latest change.
+
 ## Sixth refreshed IDE export
 
 The supplied export contains **1,187 findings**: aggregate `.xml` 730,
