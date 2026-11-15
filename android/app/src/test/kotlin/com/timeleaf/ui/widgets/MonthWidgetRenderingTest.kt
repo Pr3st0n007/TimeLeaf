@@ -865,6 +865,18 @@ class MonthWidgetRenderingTest {
         assertEquals(View.VISIBLE, failedRoot.findViewById<View>(R.id.widget_month_sync).visibility)
         assertEquals("Alex · Emma", failedRoot.findViewById<TextView>(R.id.widget_month_people).text.toString())
         assertEquals(View.GONE, failedRoot.findViewById<ListView>(R.id.widget_month_events).visibility)
+
+        val cachedSnapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+            .copy(month = nextMonth.toString(), entries = emptyList())
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+            .edit(commit = true) { putString("snapshot_$widgetId", Gson().toJson(cachedSnapshot)) }
+        val cachedModel = model()
+        assertNotNull(cachedModel.snapshot)
+        MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.FAILED)
+        val cachedFailedRoot = MonthCalendarWidget.createViews(context, widgetId, cachedModel, 320)
+            .apply(context, AppWidgetHostView(context))
+        assertEquals(context.getString(R.string.widget_sync_failed),
+            cachedFailedRoot.findViewById<TextView>(R.id.widget_month_empty).text.toString())
     }
 
     @Test
