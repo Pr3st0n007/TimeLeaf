@@ -197,6 +197,17 @@ openssl rsa -in private.pem -pubout -out public.pem
 bash infrastructure/scripts/deploy.sh <git-sha>
 ```
 
+### Android Gradle Task Discovery
+
+```bash
+cd android
+./gradlew :app:tasks --all --console=plain
+```
+
+Release host unit tests are explicitly enabled because Compose Preview needs
+their resource APK when Gradle discovers preview tasks, including during VS Code
+project import. Task discovery does not require release signing credentials.
+
 ### Signed Android Release
 
 Create the TimeLeaf release key once and keep an encrypted backup. Every update for

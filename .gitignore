@@ -60,6 +60,7 @@ android/build/
 android/.kotlin/
 android/**/build/
 android/local.properties
+android/.idea/workspace.xml
 android/key.properties
 android/**/*.jks
 android/**/*.keystore
