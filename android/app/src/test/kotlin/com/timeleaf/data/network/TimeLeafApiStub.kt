@@ -1,7 +1,7 @@
 package com.timeleaf.data.network
 
 // Parameters in these fallback implementations are required by the API contract.
-@Suppress("unused")
+@Suppress("unused", "RedundantSuppression")
 abstract class TimeLeafApiStub : TimeLeafApi {
     override suspend fun getSetupStatus(): ApiResponse<SetupStatusDto> = error("Unexpected setup status request")
     override suspend fun bootstrap(request: BootstrapRequest): ApiResponse<AuthResponse> = error("Unexpected bootstrap request")

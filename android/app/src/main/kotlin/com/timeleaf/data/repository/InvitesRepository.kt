@@ -8,18 +8,18 @@ import javax.inject.Singleton
 
 sealed class InvitesListResult {
     data class Success(val invites: List<PendingInviteDto>) : InvitesListResult()
-    data class Failure(val code: String, val message: String) : InvitesListResult()
+    data class Failure(val code: String) : InvitesListResult()
 }
 
 sealed class InviteSendResult {
     object Success : InviteSendResult()
     object InvalidUsername : InviteSendResult()
-    data class Failure(val code: String, val message: String) : InviteSendResult()
+    data class Failure(val code: String) : InviteSendResult()
 }
 
 sealed class InviteRespondResult {
     object Success : InviteRespondResult()
-    data class Failure(val code: String, val message: String) : InviteRespondResult()
+    data class Failure(val code: String) : InviteRespondResult()
 }
 
 /**
@@ -44,13 +44,13 @@ class InvitesRepository @Inject constructor(
             val items = response.data?.items
             when {
                 items != null -> InvitesListResult.Success(items)
-                else -> InvitesListResult.Failure(response.error.code(), response.error.messageOrDefault())
+                else -> InvitesListResult.Failure(response.error.code())
             }
         } catch (e: HttpException) {
             val err = e.toApiError()
-            InvitesListResult.Failure(err.code, err.message)
-        } catch (t: Throwable) {
-            InvitesListResult.Failure("NETWORK_ERROR", t.message ?: "Network error")
+            InvitesListResult.Failure(err.code)
+        } catch (_: Throwable) {
+            InvitesListResult.Failure("NETWORK_ERROR")
         }
     }
 
@@ -60,12 +60,12 @@ class InvitesRepository @Inject constructor(
         return try {
             val response = api.inviteUser(calendarId, mapOf("username" to trimmed, "role" to role))
             if (response.data != null) InviteSendResult.Success
-            else InviteSendResult.Failure(response.error.code(), response.error.messageOrDefault())
+            else InviteSendResult.Failure(response.error.code())
         } catch (e: HttpException) {
             val err = e.toApiError()
-            InviteSendResult.Failure(err.code, err.message)
-        } catch (t: Throwable) {
-            InviteSendResult.Failure("NETWORK_ERROR", t.message ?: "Network error")
+            InviteSendResult.Failure(err.code)
+        } catch (_: Throwable) {
+            InviteSendResult.Failure("NETWORK_ERROR")
         }
     }
 
@@ -74,12 +74,12 @@ class InvitesRepository @Inject constructor(
         return try {
             val response = api.respondToInvite(calendarId, inviteId, mapOf("action" to action))
             if (response.data != null || response.error == null) InviteRespondResult.Success
-            else InviteRespondResult.Failure(response.error.code(), response.error.messageOrDefault())
+            else InviteRespondResult.Failure(response.error.code())
         } catch (e: HttpException) {
             val err = e.toApiError()
-            InviteRespondResult.Failure(err.code, err.message)
-        } catch (t: Throwable) {
-            InviteRespondResult.Failure("NETWORK_ERROR", t.message ?: "Network error")
+            InviteRespondResult.Failure(err.code)
+        } catch (_: Throwable) {
+            InviteRespondResult.Failure("NETWORK_ERROR")
         }
     }
 }

@@ -50,21 +50,21 @@ internal fun HttpException.toApiError(): ApiError {
 
 /**
  * Result of a members API call. Either [Success] with the calendar + members
- * snapshot, or [Failure] with a structured error code/message.
+ * snapshot, or [Failure] with a structured error code.
  */
 sealed class MembersResult {
     data class Success(val calendar: CalendarDto, val members: List<CalendarMemberDto>) : MembersResult()
-    data class Failure(val code: String, val message: String) : MembersResult()
+    data class Failure(val code: String) : MembersResult()
 }
 
 sealed class MemberMutationResult {
     object Success : MemberMutationResult()
-    data class Failure(val code: String, val message: String) : MemberMutationResult()
+    data class Failure(val code: String) : MemberMutationResult()
 }
 
 sealed class CalendarUpdateResult {
     data class Success(val calendar: CalendarDto) : CalendarUpdateResult()
-    data class Failure(val code: String, val message: String) : CalendarUpdateResult()
+    data class Failure(val code: String) : CalendarUpdateResult()
 }
 
 /**
@@ -85,16 +85,13 @@ class CalendarMembersRepository @Inject constructor(
             val data = response.data
             when {
                 data != null -> MembersResult.Success(data.calendar, data.members)
-                else -> MembersResult.Failure(
-                    response.error.code(),
-                    response.error.messageOrDefault(),
-                )
+                else -> MembersResult.Failure(response.error.code())
             }
         } catch (e: HttpException) {
             val err = e.toApiError()
-            MembersResult.Failure(err.code, err.message)
-        } catch (t: Throwable) {
-            MembersResult.Failure("NETWORK_ERROR", t.message ?: "Network error")
+            MembersResult.Failure(err.code)
+        } catch (_: Throwable) {
+            MembersResult.Failure("NETWORK_ERROR")
         }
     }
 
@@ -103,16 +100,16 @@ class CalendarMembersRepository @Inject constructor(
             if (groupId != null) {
                 val response = api.changeGroupRole(groupId, memberId, mapOf("role" to if (role == "owner") "admin" else "member"))
                 return if (response.error == null && response.data != null) MemberMutationResult.Success
-                else MemberMutationResult.Failure(response.error.code(), response.error.messageOrDefault())
+                else MemberMutationResult.Failure(response.error.code())
             }
             val response = api.updateMemberRole(calendarId, memberId, mapOf("role" to role))
             if (response.data != null) MemberMutationResult.Success
-            else MemberMutationResult.Failure(response.error.code(), response.error.messageOrDefault())
+            else MemberMutationResult.Failure(response.error.code())
         } catch (e: HttpException) {
             val err = e.toApiError()
-            MemberMutationResult.Failure(err.code, err.message)
-        } catch (t: Throwable) {
-            MemberMutationResult.Failure("NETWORK_ERROR", t.message ?: "Network error")
+            MemberMutationResult.Failure(err.code)
+        } catch (_: Throwable) {
+            MemberMutationResult.Failure("NETWORK_ERROR")
         }
     }
 
@@ -121,16 +118,16 @@ class CalendarMembersRepository @Inject constructor(
             if (groupId != null) {
                 val response = api.removeGroupMember(groupId, memberId)
                 return if (response.error == null && response.data != null) MemberMutationResult.Success
-                else MemberMutationResult.Failure(response.error.code(), response.error.messageOrDefault())
+                else MemberMutationResult.Failure(response.error.code())
             }
             val response = api.removeMember(calendarId, memberId)
             if (response.isSuccessful) MemberMutationResult.Success
             else {
                 val err = parseErrorBody(response.errorBody()?.string(), response.code())
-                MemberMutationResult.Failure(err.code, err.message)
+                MemberMutationResult.Failure(err.code)
             }
-        } catch (t: Throwable) {
-            MemberMutationResult.Failure("NETWORK_ERROR", t.message ?: "Network error")
+        } catch (_: Throwable) {
+            MemberMutationResult.Failure("NETWORK_ERROR")
         }
     }
 
@@ -156,17 +153,17 @@ class CalendarMembersRepository @Inject constructor(
             if (defaultTaskAssignment != null) put("default_task_assignment", defaultTaskAssignment)
         }
         if (body.isEmpty()) {
-            return CalendarUpdateResult.Failure("VALIDATION_ERROR", "No changes")
+            return CalendarUpdateResult.Failure("VALIDATION_ERROR")
         }
         return try {
             val response = api.updateCalendar(calendarId, body)
             response.data?.let { CalendarUpdateResult.Success(it) }
-                ?: CalendarUpdateResult.Failure(response.error.code(), response.error.messageOrDefault())
+                ?: CalendarUpdateResult.Failure(response.error.code())
         } catch (e: HttpException) {
             val err = e.toApiError()
-            CalendarUpdateResult.Failure(err.code, err.message)
-        } catch (t: Throwable) {
-            CalendarUpdateResult.Failure("NETWORK_ERROR", t.message ?: "Network error")
+            CalendarUpdateResult.Failure(err.code)
+        } catch (_: Throwable) {
+            CalendarUpdateResult.Failure("NETWORK_ERROR")
         }
     }
 
@@ -176,24 +173,23 @@ class CalendarMembersRepository @Inject constructor(
             if (response.isSuccessful) MemberMutationResult.Success
             else {
                 val err = parseErrorBody(response.errorBody()?.string(), response.code())
-                MemberMutationResult.Failure(err.code, err.message)
+                MemberMutationResult.Failure(err.code)
             }
-        } catch (t: Throwable) {
-            MemberMutationResult.Failure("NETWORK_ERROR", t.message ?: "Network error")
+        } catch (_: Throwable) {
+            MemberMutationResult.Failure("NETWORK_ERROR")
         }
     }
 
     suspend fun leaveCalendar(calendarId: String): MemberMutationResult = try {
         val response = api.leaveCalendar(calendarId)
         if (response.error == null && response.data != null) MemberMutationResult.Success
-        else MemberMutationResult.Failure(response.error.code(), response.error.messageOrDefault())
+        else MemberMutationResult.Failure(response.error.code())
     } catch (failure: HttpException) {
         val error = failure.toApiError()
-        MemberMutationResult.Failure(error.code, error.message)
-    } catch (failure: Exception) {
-        MemberMutationResult.Failure("NETWORK_ERROR", failure.message ?: "Network error")
+        MemberMutationResult.Failure(error.code)
+    } catch (_: Exception) {
+        MemberMutationResult.Failure("NETWORK_ERROR")
     }
 }
 
 internal fun ApiError?.code(): String = this?.code ?: "UNKNOWN_ERROR"
-internal fun ApiError?.messageOrDefault(): String = this?.message ?: "Unknown error"
