@@ -1083,3 +1083,23 @@ inspection gate therefore cannot be certified, and the dependent work in
 #102–#106 is not fully accepted. No CI suppression or workflow change was
 added to claim a zero-warning result. Issue #107 remains open until compatible
 toolchain versions and fresh IDE findings allow the complete gate to pass.
+
+## Toolchain upgrade — 2026-11-15
+
+At the user's request, Gradle was upgraded to 9.9.1 and AGP to 9.5.1 while
+Kotlin and the Compose compiler plugin remain on 2.4.21. This combination is
+outside the maximum fully supported Gradle and AGP versions in the
+[Kotlin compatibility table](https://kotlinlang.org/docs/gradle-configure-project.html#gradle),
+rechecked on 2026-11-15. Passing tests do not establish upstream support.
+
+A fresh `:app:lintDebug --rerun-tasks` reported zero findings, including test
+sources. `warningsAsErrors` is now enabled and the Android CI report check
+rejects all lint findings instead of allowing the two former version
+advisories. The combined `:app:assembleDebug :app:testDebugUnitTest
+:app:lintDebug --console=plain` run passed with 585 tests and zero lint
+findings. CI itself, release shrinking and device behavior were not verified.
+The build still emits Kotlin deprecation warnings, a unit-test manifest merge
+warning and JVM class-sharing warnings; these are not lint findings.
+
+The fresh Android Studio inspection remains outstanding, so #104 and the IDE
+coverage portion of #107 cannot be considered complete from this run.
