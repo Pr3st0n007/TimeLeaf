@@ -434,7 +434,7 @@ data class UpdateMemoRequest(val body: String)
 
 interface TimeLeafApi {
     @POST("api/v1/auth/register")
-    suspend fun register(@Body request: RegisterRequest): ApiResponse<AuthResponse>
+    suspend fun register(@Body @Suppress("unused") request: RegisterRequest): ApiResponse<AuthResponse>
 
     @POST("api/v1/auth/login")
     suspend fun login(@Body request: LoginRequest): ApiResponse<AuthResponse>

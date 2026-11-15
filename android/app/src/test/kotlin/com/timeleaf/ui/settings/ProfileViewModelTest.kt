@@ -289,7 +289,7 @@ class ProfileViewModelTest {
 
         // Unused stubs --------------------------------------------------
         private fun unsupported(): Nothing = throw NotImplementedError("not used in ProfileViewModelTest")
-        override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = unsupported()
+        override suspend fun register(@Suppress("unused") request: com.timeleaf.data.network.RegisterRequest) = unsupported()
         override suspend fun login(request: com.timeleaf.data.network.LoginRequest) = unsupported()
         override suspend fun refresh(request: com.timeleaf.data.network.RefreshRequest) = unsupported()
         override suspend fun logout(request: com.timeleaf.data.network.LogoutRequest) = unsupported()
