@@ -30,6 +30,8 @@ class LocalAvatarStore @Inject constructor(
 
 @Module
 @InstallIn(SingletonComponent::class)
+// Hilt consumes this binding through generated code.
+@Suppress("unused")
 abstract class AvatarStoreModule {
     @dagger.Binds
     @Singleton
