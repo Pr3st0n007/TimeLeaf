@@ -67,13 +67,6 @@ class MutationQueue @Inject constructor(
         flushCalendars()
     }
 
-    suspend fun enqueueCalendarUpdate(calendar: com.timeleaf.data.db.entity.CalendarEntity) {
-        if (!calendar.isDirty) {
-            calendarDao.upsert(calendar.copy(isDirty = true))
-        }
-        flushCalendars()
-    }
-
     suspend fun enqueueCalendarDelete(id: String) {
         calendarDao.softDelete(id)
         flushCalendars()

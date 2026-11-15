@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,7 +65,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -876,83 +874,6 @@ private fun formatBytes(bytes: Long): String {
         bytes < 1024 -> "$bytes B"
         bytes < 1024 * 1024 -> "${bytes / 1024} KB"
         else -> "${bytes / (1024 * 1024)} MB"
-    }
-}
-
-@Composable
-private fun CommentsSection(
-    comments: List<EventComment>,
-    currentUserId: String?,
-    hasMore: Boolean,
-    loading: Boolean,
-    onLoadMore: () -> Unit,
-    onEdit: (String, String) -> Unit,
-    onDelete: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val listState = rememberLazyListState()
-
-    // When the user scrolls to the *top* of the (reverse-rendered) list we
-    // ask for older comments. `reverseLayout=true` so the freshest message
-    // sits at the bottom of the visible area, just like TimeTree.
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val total = listState.layoutInfo.totalItemsCount
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            hasMore && !loading && total > 0 && last >= total - 1
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) onLoadMore()
-    }
-
-    if (comments.isEmpty() && !loading) {
-        Box(
-            modifier = modifier.padding(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = stringResource(R.string.comment_empty),
-                color = TextMid,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        return
-    }
-
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .background(SurfaceBg)
-            .testTag("comments_list"),
-        reverseLayout = true,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(comments, key = { it.id }) { comment ->
-            CommentRow(
-                comment = comment,
-                isOwn = comment.authorId == currentUserId,
-                onEdit = { newBody -> onEdit(comment.id, newBody) },
-                onDelete = { onDelete(comment.id) },
-            )
-        }
-        if (hasMore) {
-            item("load_more") {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (loading) {
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                    } else {
-                        TextButton(onClick = onLoadMore) {
-                            Text(stringResource(R.string.comment_load_more))
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

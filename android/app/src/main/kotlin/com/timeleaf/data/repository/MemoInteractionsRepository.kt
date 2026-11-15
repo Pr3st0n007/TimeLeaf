@@ -4,7 +4,6 @@ import com.timeleaf.data.network.AddReactionRequest
 import com.timeleaf.data.network.CreateEventCommentRequest
 import com.timeleaf.data.network.MemoCommentDto
 import com.timeleaf.data.network.TimeLeafApi
-import com.timeleaf.data.network.UpdateEventCommentRequest
 import com.timeleaf.domain.model.MemoComment
 import com.timeleaf.domain.model.MemoReaction
 import java.time.Instant
@@ -44,20 +43,6 @@ class MemoInteractionsRepository @Inject constructor(
         val comment = response.data
             ?: throw IllegalStateException(response.error?.message ?: "Failed to add comment")
         return comment.toDomain()
-    }
-
-    suspend fun updateComment(memoId: String, commentId: String, body: String): MemoComment {
-        val response = api.updateMemoComment(memoId, commentId, UpdateEventCommentRequest(body))
-        val comment = response.data
-            ?: throw IllegalStateException(response.error?.message ?: "Failed to update comment")
-        return comment.toDomain()
-    }
-
-    suspend fun deleteComment(memoId: String, commentId: String) {
-        val response = api.deleteMemoComment(memoId, commentId)
-        if (!response.isSuccessful) {
-            throw IllegalStateException("Failed to delete comment (HTTP ${response.code()})")
-        }
     }
 
     suspend fun toggleReaction(memoId: String, emoji: String, reactedByMe: Boolean): List<MemoReaction> {
