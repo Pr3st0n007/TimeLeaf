@@ -227,9 +227,6 @@ class TaskRepository @Inject constructor(
         return candidate
     }
 
-    /** Get a task from the local database by ID. */
-    suspend fun getTaskFromDb(id: String): TaskEntity? = taskDao.getTaskById(id)
-
     suspend fun resolveConflict(event: TaskConflictEvent, serverWins: Boolean): Boolean =
         mutationQueue.resolveTaskConflict(event, serverWins)
 

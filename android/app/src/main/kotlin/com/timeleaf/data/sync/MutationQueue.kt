@@ -536,13 +536,13 @@ class MutationQueue @Inject constructor(
                 val version = event.serverVersion ?: return@withLock false
                 val rebased = local.copy(version = version)
                 if (!taskDao.replaceIfUnchanged(local, rebased)) return@withLock false
-                retry = event.copy(localTask = rebased)
-                conflictEventBus.emitTaskConflict(requireNotNull(retry), generation)
+                val rebasedConflict = event.copy(localTask = rebased)
+                retry = rebasedConflict
+                conflictEventBus.emitTaskConflict(rebasedConflict, generation)
             }
             true
         }
-        if (!resolved) return false
-        return retry?.let { replayTasks(event.taskId, it, generation) } ?: true
+        return resolved && (retry?.let { replayTasks(event.taskId, it, generation) } ?: true)
     }
 
     private fun taskState(task: com.timeleaf.data.network.TaskDto): Map<String, Any?> = mapOf(
