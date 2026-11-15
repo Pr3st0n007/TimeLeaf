@@ -432,9 +432,11 @@ data class MemoDto(
 data class CreateMemoRequest(val body: String)
 data class UpdateMemoRequest(val body: String)
 
+// Retrofit consumes the annotated parameters at runtime.
+@Suppress("unused")
 interface TimeLeafApi {
     @POST("api/v1/auth/register")
-    suspend fun register(@Body @Suppress("unused", "RedundantSuppression") request: RegisterRequest): ApiResponse<AuthResponse>
+    suspend fun register(@Body request: RegisterRequest): ApiResponse<AuthResponse>
 
     @POST("api/v1/auth/login")
     suspend fun login(@Body request: LoginRequest): ApiResponse<AuthResponse>

@@ -1,6 +1,5 @@
 package com.timeleaf.data.repository
 
-import com.timeleaf.data.network.CalendarMemberDto
 import com.timeleaf.data.network.PendingInviteDto
 import com.timeleaf.data.network.TimeLeafApi
 import retrofit2.HttpException
@@ -13,7 +12,7 @@ sealed class InvitesListResult {
 }
 
 sealed class InviteSendResult {
-    data class Success(val member: CalendarMemberDto) : InviteSendResult()
+    object Success : InviteSendResult()
     object InvalidUsername : InviteSendResult()
     data class Failure(val code: String, val message: String) : InviteSendResult()
 }
@@ -60,8 +59,8 @@ class InvitesRepository @Inject constructor(
         if (!isValidUsername(trimmed)) return InviteSendResult.InvalidUsername
         return try {
             val response = api.inviteUser(calendarId, mapOf("username" to trimmed, "role" to role))
-            response.data?.let { InviteSendResult.Success(it) }
-                ?: InviteSendResult.Failure(response.error.code(), response.error.messageOrDefault())
+            if (response.data != null) InviteSendResult.Success
+            else InviteSendResult.Failure(response.error.code(), response.error.messageOrDefault())
         } catch (e: HttpException) {
             val err = e.toApiError()
             InviteSendResult.Failure(err.code, err.message)
