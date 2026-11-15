@@ -2,6 +2,38 @@
 
 This is the baseline requested by [issue #89](https://github.com/Pr3st0n007/TimeLeaf/issues/89). It records what could be verified in this environment; it does not mark historical IDE findings stale or intentional.
 
+## Sixth refreshed IDE export
+
+The supplied export contains **1,187 findings**: aggregate `.xml` 730,
+`unused` 433, `UnusedSymbol` 22, and two toolchain version advisories.
+Profile metadata is separate. The export does not identify a Git revision.
+
+- **#106:** Spelling, grammar and style are enabled and have no supplied
+  result files. This supports the disappearance of the prior findings in
+  this inspection, including after the dictionary update.
+- **#104:** Compared with the previous per-record review, the only new
+  aggregate finding is the JUnit `AppLanguageTest` test method, which is
+  retained as a test entry point. The seven previously removed historical
+  migrations remain absent. After this export, the uncalled private
+  `CommentsSection` was removed; the active event-detail comment list,
+  loading, editing, deletion and reactions remain in place. The debug build,
+  eight selected comment tests and main/test lint pass. A fresh IDE export
+  is needed to verify the removal. The user subsequently approved removing
+  uncalled feature code after verification. Legacy event and memo repository
+  methods, an unused calendar queue wrapper, an unused member-role wrapper,
+  an unused sync use case, and an unrequested push status ViewModel were
+  removed. The unused event-data Hilt entry point and widget task accessor
+  were also removed; active API methods, widget dependencies, queue flushes,
+  and staged member-role updates remain. Eight deferred candidates and nine
+  unresolved records remain for review, including the disconnected device
+  calendar and conflict flows. A post-cleanup inspection is still required.
+  Final debug assembly, all **585 tests in 61 suites**, and main/test lint
+  pass. Lint reports the two version advisories, and recompilation still
+  reports the previously documented Security and widget API deprecations.
+- **#102 and #107:** No ThreadConstraint result was supplied with that
+  inspection enabled. Lint still reports two toolchain advisories; prior
+  remote-CI, release and device coverage limitations remain.
+
 ## Fifth refreshed IDE export (after migration cleanup)
 
 The supplied export contains **1,204 findings**: aggregate `.xml` 729,

@@ -124,16 +124,6 @@ class CalendarDetailViewModel @Inject constructor(
         userId: String?,
     ): String? = inferCurrentUserRole(calendar, members, userId)
 
-    fun updateMemberRole(memberId: String, role: String) {
-        viewModelScope.launch {
-            val result = membersRepository.updateRole(calendarId, memberId, role, _state.value.calendar?.groupId)
-            if (result is MemberMutationResult.Failure) {
-                _state.update { it.copy(errorCode = result.code) }
-            }
-            if (result !is MemberMutationResult.Failure) refresh()
-        }
-    }
-
     /** Applies staged role changes one by one; stops at the first failure so the rest stay staged. */
     fun saveMemberRoles(changes: List<Pair<CalendarMemberDto, String>>, onResult: (StagedSaveOutcome) -> Unit) {
         viewModelScope.launch {
