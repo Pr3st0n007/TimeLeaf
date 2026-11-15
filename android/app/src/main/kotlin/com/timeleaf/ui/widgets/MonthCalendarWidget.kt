@@ -289,8 +289,9 @@ class MonthCalendarWidget : AppWidgetProvider() {
             val syncStatus = MonthWidgetPrefs.getSyncStatus(context, appWidgetId)
             val emptyMessage = when {
                 !SessionStore.hasSession(context) -> R.string.widget_sign_in
-                snapshot == null && syncStatus == MonthWidgetSyncStatus.RETRYING -> R.string.widget_sync_retrying
-                snapshot == null && syncStatus == MonthWidgetSyncStatus.FAILED -> R.string.widget_sync_failed
+                model.selectedEvents.isEmpty() && syncStatus == MonthWidgetSyncStatus.RETRYING -> R.string.widget_sync_retrying
+                model.selectedEvents.isEmpty() && syncStatus == MonthWidgetSyncStatus.FAILED -> R.string.widget_sync_failed
+                model.selectedEvents.isEmpty() && syncStatus == MonthWidgetSyncStatus.LOADING -> R.string.widget_sync_loading
                 snapshot == null -> R.string.widget_sync_loading
                 snapshot.selectedPeople.isEmpty() && snapshot.selectedCalendars.orEmpty().isEmpty() -> R.string.widget_choose_people
                 model.showTasks -> R.string.widget_month_no_items
