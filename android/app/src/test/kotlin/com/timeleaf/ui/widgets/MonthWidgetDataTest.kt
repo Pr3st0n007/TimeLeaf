@@ -12,6 +12,7 @@ import com.timeleaf.data.network.TaskDto
 import java.time.LocalDate
 import java.time.ZoneId
 import java.io.IOException
+import androidx.work.NetworkType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,6 +20,13 @@ import retrofit2.HttpException
 import retrofit2.Response
 
 class MonthWidgetDataTest {
+    @Test
+    fun `month sync request does not wait on blocked background network tracking`() {
+        val request = buildMonthWidgetSyncRequest(42)
+
+        assertEquals(NetworkType.NOT_REQUIRED, request.workSpec.constraints.requiredNetworkType)
+    }
+
     @Test
     fun `widget retries transient failures but not permanent API errors`() {
         assertTrue(isRetryableWidgetFailure(IOException("offline")))
