@@ -188,10 +188,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
         suspend fun refreshAll(context: Context, fetch: Boolean = true) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, MonthCalendarWidget::class.java))
-            ids.forEach {
-                refreshSingle(context, it, fetch = false)
-                if (fetch) MonthWidgetSyncWorker.enqueue(context, it)
-            }
+            ids.forEach { refreshSingle(context, it, fetch) }
         }
 
         fun clearSession(context: Context) {
@@ -217,13 +214,16 @@ class MonthCalendarWidget : AppWidgetProvider() {
             // revert the user's selection.
             val versionAtStart = MonthWidgetPrefs.getSelectionVersion(context, appWidgetId)
             val state = MonthWidgetDataSource.resolveWidgetState(context, appWidgetId)
+            val month = LocalDate.ofEpochDay(state.selectedEpochDay).withDayOfMonth(1)
+            val snapshot = MonthWidgetStore.read(context, appWidgetId, month)
+            val needsFetch = fetch && (snapshot == null || System.currentTimeMillis() - snapshot.syncedAt > 60_000)
+            if (needsFetch) {
+                MonthWidgetPrefs.setSyncStatus(context, appWidgetId, versionAtStart, MonthWidgetSyncStatus.LOADING)
+            }
             // One atomic push renders the label, the day grid and the event list together, so the
             // three surfaces can never display different selection generations.
             updateWidget(context, manager, appWidgetId, state, versionAtStart)
-            val snapshot = MonthWidgetStore.read(context, appWidgetId, LocalDate.ofEpochDay(state.selectedEpochDay).withDayOfMonth(1))
-            if (fetch && (snapshot == null || System.currentTimeMillis() - snapshot.syncedAt > 60_000)) {
-                MonthWidgetSyncWorker.enqueue(context, appWidgetId)
-            }
+            if (needsFetch) MonthWidgetSyncWorker.enqueue(context, appWidgetId)
         }
 
         private fun ensureDefaults(context: Context, appWidgetId: Int) {
@@ -286,9 +286,12 @@ class MonthCalendarWidget : AppWidgetProvider() {
             views.setContentDescription(R.id.widget_month_selected_header, context.getString(R.string.widget_selected_day_entries,
                 model.selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale)), selectedCountLabel))
             val snapshot = model.snapshot
+            val syncStatus = MonthWidgetPrefs.getSyncStatus(context, appWidgetId)
             val emptyMessage = when {
                 !SessionStore.hasSession(context) -> R.string.widget_sign_in
-                snapshot == null -> R.string.widget_sync_pending
+                snapshot == null && syncStatus == MonthWidgetSyncStatus.RETRYING -> R.string.widget_sync_retrying
+                snapshot == null && syncStatus == MonthWidgetSyncStatus.FAILED -> R.string.widget_sync_failed
+                snapshot == null -> R.string.widget_sync_loading
                 snapshot.selectedPeople.isEmpty() && snapshot.selectedCalendars.orEmpty().isEmpty() -> R.string.widget_choose_people
                 model.showTasks -> R.string.widget_month_no_items
                 else -> R.string.widget_month_no_events
@@ -301,19 +304,26 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 context.getColor(if (model.showTasks) R.color.widget_primary else R.color.widget_secondary))
             views.setContentDescription(R.id.widget_month_tasks, context.getString(
                 if (model.showTasks) R.string.widget_tasks_shown else R.string.widget_tasks_hidden))
-            val people = snapshot?.people.orEmpty().map { it.name } + snapshot?.calendarNames.orEmpty()
+            val selection = snapshot ?: MonthWidgetStore.readSelection(context, appWidgetId)
+            val people = selection?.people.orEmpty().map { it.name } + selection?.calendarNames.orEmpty()
             val contentLabel = context.getString(if (model.showTasks) R.string.widget_content_both else R.string.widget_content_events)
             val selectionLabel = if (people.isEmpty()) context.getString(R.string.widget_choose_people)
                 else people.take(2).joinToString(" · ") + if (people.size > 2) " +${people.size - 2}" else ""
             views.setTextViewText(R.id.widget_month_people, selectionLabel)
             views.setContentDescription(R.id.widget_month_people,
                 context.getString(R.string.widget_configure_content, contentLabel, selectionLabel))
-            views.setTextViewText(R.id.widget_month_sync, snapshot?.let {
-                context.getString(R.string.widget_sync_time, android.text.format.DateFormat.getDateFormat(context).format(it.syncedAt) + " " +
-                    android.text.format.DateFormat.getTimeFormat(context).format(it.syncedAt))
-            } ?: "")
+            val syncLabel = when (syncStatus) {
+                MonthWidgetSyncStatus.LOADING -> context.getString(R.string.widget_sync_loading)
+                MonthWidgetSyncStatus.RETRYING -> context.getString(R.string.widget_sync_retrying)
+                MonthWidgetSyncStatus.FAILED -> context.getString(R.string.widget_sync_failed)
+                null -> snapshot?.let {
+                    context.getString(R.string.widget_sync_time, android.text.format.DateFormat.getDateFormat(context).format(it.syncedAt) + " " +
+                        android.text.format.DateFormat.getTimeFormat(context).format(it.syncedAt))
+                } ?: ""
+            }
+            views.setTextViewText(R.id.widget_month_sync, syncLabel)
 
-            val layout = WidgetGridLayout.forHeight(height, fontScale, model.dayCells.size / 7)
+            val layout = WidgetGridLayout.forHeight(height, fontScale, model.dayCells.size / 7, syncStatus != null)
             views.setViewVisibility(R.id.widget_month_sync, if (layout.showSync) android.view.View.VISIBLE else android.view.View.GONE)
             val density = context.resources.displayMetrics.density
             val horizontalPadding = (10 * density).toInt()
@@ -599,13 +609,13 @@ internal data class WidgetGridLayout(
         /** One full two-line agenda row (56dp minimum plus text growth) must always stay visible. */
         private const val MIN_LIST_DP = 64f
 
-        fun forHeight(height: Int, fontScale: Float, weekCount: Int): WidgetGridLayout {
+        fun forHeight(height: Int, fontScale: Float, weekCount: Int, forceShowSync: Boolean = false): WidgetGridLayout {
             val compact = height < 380
             val legacy = Build.VERSION.SDK_INT < 31
             val subtitleHeight = if (compact) 16f else 20f
             val selectedHeaderHeight = if (compact && !legacy) 18f else 24f
             val rootVerticalPadding = if (compact) 6f else 8f
-            val showSync = height >= 440
+            val showSync = height >= 440 || forceShowSync
             val weekdayRow = kotlin.math.ceil(11f * fontScale * 1.2f) + 2f
             // Grid lines: one above each week plus the closing divider.
             val fixedChrome = rootVerticalPadding * 2 + 48f + subtitleHeight + weekdayRow + 7f + selectedHeaderHeight +
@@ -649,6 +659,8 @@ internal object MonthWidgetPrefs {
     private fun monthOffsetKey(widgetId: Int) = "month_offset_$widgetId"
     private fun selectedEpochDayKey(widgetId: Int) = "selected_epoch_day_$widgetId"
     private fun selectionVersionKey(widgetId: Int) = "selection_version_$widgetId"
+    private fun syncStatusKey(widgetId: Int) = "sync_status_$widgetId"
+    private fun syncStatusVersionKey(widgetId: Int) = "sync_status_version_$widgetId"
     private fun displayMonthOffsetKey(widgetId: Int) = "display_month_offset_$widgetId"
     private fun displayEpochDayKey(widgetId: Int) = "display_epoch_day_$widgetId"
     private fun cacheMonthOffsetKey(widgetId: Int) = "cache_month_offset_$widgetId"
@@ -736,6 +748,39 @@ internal object MonthWidgetPrefs {
     fun getSelectionVersion(context: Context, widgetId: Int): Long =
         prefs(context).getLong(selectionVersionKey(widgetId), 0L)
 
+    fun getSyncStatus(context: Context, widgetId: Int): MonthWidgetSyncStatus? {
+        val preferences = prefs(context)
+        if (preferences.getLong(syncStatusVersionKey(widgetId), -1L) != getSelectionVersion(context, widgetId)) return null
+        return preferences.getString(syncStatusKey(widgetId), null)?.let {
+            runCatching { MonthWidgetSyncStatus.valueOf(it) }.getOrNull()
+        }
+    }
+
+    fun setSyncStatus(context: Context, widgetId: Int, expectedVersion: Long, status: MonthWidgetSyncStatus) {
+        synchronized(MonthWidgetStore) {
+            synchronized(this) {
+                if (getSelectionVersion(context, widgetId) != expectedVersion) return
+                prefs(context).edit(commit = true) {
+                    putLong(syncStatusVersionKey(widgetId), expectedVersion)
+                    putString(syncStatusKey(widgetId), status.name)
+                }
+            }
+        }
+    }
+
+    fun clearSyncStatus(context: Context, widgetId: Int, expectedVersion: Long) {
+        synchronized(MonthWidgetStore) {
+            synchronized(this) {
+                val preferences = prefs(context)
+                if (preferences.getLong(syncStatusVersionKey(widgetId), -1L) != expectedVersion) return
+                preferences.edit(commit = true) {
+                    remove(syncStatusVersionKey(widgetId))
+                    remove(syncStatusKey(widgetId))
+                }
+            }
+        }
+    }
+
     /**
      * Atomically persists the selection (month offset + selected day) and bumps the monotonic
      * selection version in a single synchronous (committed) transaction. Returns the new version.
@@ -776,6 +821,8 @@ internal object MonthWidgetPrefs {
                     remove(calendarsKey(widgetId))
                     remove(monthOffsetKey(widgetId))
                     remove(selectedEpochDayKey(widgetId))
+                    remove(syncStatusKey(widgetId))
+                    remove(syncStatusVersionKey(widgetId))
                     // Monotonic tombstone: recreation cannot admit a pre-deletion render.
                     putLong(selectionVersionKey(widgetId), getSelectionVersion(context, widgetId) + 1)
                     remove(displayMonthOffsetKey(widgetId))

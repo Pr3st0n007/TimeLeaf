@@ -832,6 +832,42 @@ class MonthWidgetRenderingTest {
     }
 
     @Test
+    fun `month change keeps configured people visible without showing previous month entries`() {
+        val nextMonth = day.withDayOfMonth(1).plusMonths(1)
+        MonthWidgetPrefs.setSelection(context, widgetId, 1, nextMonth.toEpochDay())
+
+        val model = model()
+        assertNull(model.snapshot)
+        assertTrue(model.selectedEvents.isEmpty())
+
+        val root = MonthCalendarWidget.createViews(context, widgetId, model, 320)
+            .apply(context, AppWidgetHostView(context))
+        assertEquals("Alex · Emma", root.findViewById<TextView>(R.id.widget_month_people).text.toString())
+        assertEquals(View.GONE, root.findViewById<ListView>(R.id.widget_month_events).visibility)
+        assertEquals(context.getString(R.string.widget_sync_loading),
+            root.findViewById<TextView>(R.id.widget_month_empty).text.toString())
+
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.RETRYING)
+        val retryingRoot = MonthCalendarWidget.createViews(context, widgetId, model, 320)
+            .apply(context, AppWidgetHostView(context))
+        assertEquals(context.getString(R.string.widget_sync_retrying),
+            retryingRoot.findViewById<TextView>(R.id.widget_month_empty).text.toString())
+        assertEquals("Alex · Emma", retryingRoot.findViewById<TextView>(R.id.widget_month_people).text.toString())
+
+        MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.FAILED)
+        val failedRoot = MonthCalendarWidget.createViews(context, widgetId, model, 320)
+            .apply(context, AppWidgetHostView(context))
+        assertEquals(context.getString(R.string.widget_sync_failed),
+            failedRoot.findViewById<TextView>(R.id.widget_month_empty).text.toString())
+        assertEquals(context.getString(R.string.widget_sync_failed),
+            failedRoot.findViewById<TextView>(R.id.widget_month_sync).text.toString())
+        assertEquals(View.VISIBLE, failedRoot.findViewById<View>(R.id.widget_month_sync).visibility)
+        assertEquals("Alex · Emma", failedRoot.findViewById<TextView>(R.id.widget_month_people).text.toString())
+        assertEquals(View.GONE, failedRoot.findViewById<ListView>(R.id.widget_month_events).visibility)
+    }
+
+    @Test
     fun `empty state matches the selected content mode`() {
         val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1))).copy(entries = emptyList())
         listOf(MonthWidgetContent.EVENTS, MonthWidgetContent.BOTH).forEach { content ->

@@ -5,6 +5,7 @@ import com.timeleaf.ui.calendar.CalendarFilterPrefs
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -50,6 +51,21 @@ class MonthWidgetPrefsSelectionTest {
         assertTrue(v2 > v1)
         assertTrue(v3 > v2)
         assertEquals(v3, MonthWidgetPrefs.getSelectionVersion(context, widgetId))
+    }
+
+    @Test
+    fun `sync status is isolated per widget and invalidated by a new selection`() {
+        val version = MonthWidgetPrefs.setSelection(context, widgetId, 0, 19_000L)
+        val otherVersion = MonthWidgetPrefs.setSelection(context, widgetId + 1, 0, 19_000L)
+        MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.LOADING)
+        MonthWidgetPrefs.setSyncStatus(context, widgetId + 1, otherVersion, MonthWidgetSyncStatus.FAILED)
+
+        assertEquals(MonthWidgetSyncStatus.LOADING, MonthWidgetPrefs.getSyncStatus(context, widgetId))
+        assertEquals(MonthWidgetSyncStatus.FAILED, MonthWidgetPrefs.getSyncStatus(context, widgetId + 1))
+
+        MonthWidgetPrefs.setSelection(context, widgetId, 1, 19_031L)
+        assertNull(MonthWidgetPrefs.getSyncStatus(context, widgetId))
+        assertEquals(MonthWidgetSyncStatus.FAILED, MonthWidgetPrefs.getSyncStatus(context, widgetId + 1))
     }
 
     @Test
