@@ -203,6 +203,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                     onClick = {
                         showLogoutDialog = false
                         scope.launch {
+                            com.timeleaf.data.sync.ConflictSessionBoundary.invalidate()
                             context.uiDeps().foregroundSync().stop()
                             context.uiDeps().syncRepository().cancelSync()
                             // Best-effort server-side revocation of the refresh token.

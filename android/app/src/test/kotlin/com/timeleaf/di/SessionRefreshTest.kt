@@ -3,6 +3,9 @@ package com.timeleaf.di
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.sync.ConflictEventBus
+import com.timeleaf.data.sync.ConflictSessionBoundary
+import com.timeleaf.data.sync.TaskConflictEvent
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import okhttp3.mockwebserver.MockResponse
@@ -42,6 +45,7 @@ class SessionRefreshTest {
     @After
     fun tearDown() {
         SessionStore.clear(context)
+        ConflictSessionBoundary.activate()
         server.shutdown()
     }
 
@@ -104,5 +108,59 @@ class SessionRefreshTest {
         assertTrue(failure is IOException)
         assertTrue(failure !is HttpException)
         assertTrue(!SessionStore.hasSession(context))
+    }
+
+    @Test
+    fun `logout clears conflicts and rejects old and inactive emissions`() = runBlocking {
+        val bus = ConflictEventBus()
+        val generation = ConflictSessionBoundary.capture()
+        val old = TaskConflictEvent(mapOf("title" to "Private task"), mapOf("title" to "Server"), "task", 2)
+        bus.emitTaskConflict(old, generation)
+        bus.rejectTaskAssignment("task", "Private task", generation)
+        SessionStore.clear(context)
+        assertTrue(bus.taskConflicts.value.isEmpty())
+        assertTrue(bus.taskAssignmentErrors.value.isEmpty())
+        val current = old.copy(sessionGeneration = ConflictSessionBoundary.capture())
+        bus.emitTaskConflict(current, ConflictSessionBoundary.capture())
+        assertTrue(bus.taskConflicts.value.isEmpty())
+        SessionStore.saveSession(context, "new-token", "New user", "", "new-user")
+        bus.emitTaskConflict(old, generation)
+        assertTrue(bus.taskConflicts.value.isEmpty())
+    }
+
+    @Test
+    fun `server switch and token expiry clear retained state but token rotation does not`() = runBlocking {
+        val bus = ConflictEventBus()
+        val old = TaskConflictEvent(mapOf("title" to "Private"), emptyMap(), "task", 2)
+        val generation = ConflictSessionBoundary.capture()
+        bus.emitTaskConflict(old, generation)
+        SessionStore.updateTokens(context, "rotated", "rotated-refresh")
+        assertEquals(old, bus.taskConflict("task"))
+        SessionStore.setServerBaseUrl(context, "https://different.example")
+        assertTrue(bus.taskConflicts.value.isEmpty())
+        SessionStore.saveSession(context, "new-token", "User", "", "new-user")
+        bus.emitTaskConflict(old, generation)
+        assertTrue(bus.taskConflicts.value.isEmpty())
+        val current = old.copy(sessionGeneration = ConflictSessionBoundary.capture())
+        bus.emitTaskConflict(current, ConflictSessionBoundary.capture())
+        assertEquals(current, bus.taskConflict("task"))
+        SessionStore.clearTokens(context)
+        assertTrue(bus.taskConflicts.value.isEmpty())
+    }
+
+    @Test
+    fun `new login clears retained conflicts even for the same account`() = runBlocking {
+        val bus = ConflictEventBus()
+        val old = TaskConflictEvent(mapOf("title" to "Private"), emptyMap(), "task", 2)
+        bus.emitTaskConflict(old, ConflictSessionBoundary.capture())
+
+        SessionStore.saveSession(context, "new-token", "Test User", "test@example.com", "user")
+
+        assertTrue(bus.taskConflicts.value.isEmpty())
+        bus.emitTaskConflict(old, ConflictSessionBoundary.capture())
+        assertTrue(bus.taskConflicts.value.isEmpty())
+        val current = old.copy(sessionGeneration = ConflictSessionBoundary.capture())
+        bus.emitTaskConflict(current, ConflictSessionBoundary.capture())
+        assertEquals(current, bus.taskConflict("task"))
     }
 }

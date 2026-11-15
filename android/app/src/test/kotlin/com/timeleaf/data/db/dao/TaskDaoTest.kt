@@ -139,4 +139,34 @@ class TaskDaoTest {
 
         assertThat(result).isEmpty()
     }
+
+    @Test
+    fun conflictWritesDoNotReplaceNewerDirtyEdits() = runTest {
+        val original = task("a").copy(isDirty = true)
+        val edited = original.copy(title = "newer local edit")
+        val server = original.copy(title = "server", version = 2, isDirty = false)
+        dao.upsert(edited)
+        assertThat(dao.replaceIfUnchanged(original, server)).isFalse()
+        assertThat(dao.applySyncedUpdate(original, server, null)).isFalse()
+        assertThat(dao.deleteIfUnchanged(original)).isFalse()
+        assertThat(dao.getTaskByIdIncludingDeleted("a")).isEqualTo(edited)
+    }
+
+    @Test
+    fun conflictWriteRestoresDirtyTombstone() = runTest {
+        val deleted = task("a").copy(isDirty = true, isDeleted = true)
+        val server = task("a").copy(title = "server", version = 2)
+        dao.upsert(deleted)
+        assertThat(dao.replaceIfUnchanged(deleted, server)).isTrue()
+        assertThat(dao.getTaskByIdIncludingDeleted("a")).isEqualTo(server)
+    }
+
+    @Test
+    fun remotePullAndDeleteCannotOverwriteDirtyTask() = runTest {
+        val local = task("a").copy(isDirty = true, title = "offline")
+        dao.upsert(local)
+        assertThat(dao.upsertRemoteIfClean(task("a"))).isFalse()
+        assertThat(dao.deleteRemoteIfClean("a")).isFalse()
+        assertThat(dao.getTaskByIdIncludingDeleted("a")).isEqualTo(local)
+    }
 }

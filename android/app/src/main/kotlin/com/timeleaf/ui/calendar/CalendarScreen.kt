@@ -449,6 +449,10 @@ fun CalendarScreen(
                     },
                 )
             }
+            DeviceCalendarOverlay(
+                window = window.first..window.second,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
             peopleError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             when (viewMode) {

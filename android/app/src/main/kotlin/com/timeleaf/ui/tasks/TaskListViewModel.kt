@@ -7,7 +7,6 @@ import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.TaskRepository
 import com.timeleaf.data.sync.ConflictEventBus
-import com.timeleaf.data.sync.ConflictResolver
 import com.timeleaf.data.sync.TaskConflictEvent
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
@@ -99,7 +98,6 @@ class TaskListViewModel @Inject constructor(
     private val taskRepository: TaskRepository,
     private val syncRepository: SyncRepository,
     private val conflictEventBus: ConflictEventBus,
-    private val conflictResolver: ConflictResolver,
     calendarDao: CalendarDao,
 ) : ViewModel() {
 
@@ -120,8 +118,17 @@ class TaskListViewModel @Inject constructor(
     private val isLoading = MutableStateFlow(true)
     private val error = MutableStateFlow<Int?>(null)
 
-    private val _pendingConflict = MutableStateFlow<TaskConflictEvent?>(null)
-    val pendingConflict: StateFlow<TaskConflictEvent?> = _pendingConflict
+    private val dismissedConflict = MutableStateFlow<Set<String>>(emptySet())
+    private val resolvingConflict = MutableStateFlow(false)
+    val pendingConflict: StateFlow<TaskConflictEvent?> = combine(
+        conflictEventBus.taskConflicts, dismissedConflict,
+    ) { conflicts, dismissed -> conflicts.values.firstOrNull { it.taskId !in dismissed } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val hasDeferredConflict: StateFlow<Boolean> = combine(
+        conflictEventBus.taskConflicts, dismissedConflict,
+    ) { conflicts, dismissed -> conflicts.keys.any { it in dismissed } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isResolvingConflict: StateFlow<Boolean> = resolvingConflict
 
     /**
      * Debounced text query — feeds into the DB observation. Kept separate from
@@ -188,12 +195,6 @@ class TaskListViewModel @Inject constructor(
 
     init {
         refresh()
-        // Collect conflict events from MutationQueue and surface them to the UI
-        viewModelScope.launch {
-            conflictEventBus.taskConflicts.collect { event ->
-                _pendingConflict.value = event
-            }
-        }
     }
 
     fun refresh() {
@@ -210,26 +211,29 @@ class TaskListViewModel @Inject constructor(
     }
 
     fun clearPendingConflict() {
-        _pendingConflict.value = null
+        pendingConflict.value?.let { dismissedConflict.value = dismissedConflict.value + it.taskId }
     }
 
-    /**
-     * Resolve a task conflict. When [serverWins] the local dirty flag is cleared
-     * so the next pull overwrites. When client wins, the version is bumped and
-     * the mutation queue re-flushes.
-     */
-    fun resolveConflict(taskId: String, serverVersion: Int, serverWins: Boolean) {
+    fun showDeferredConflict() { dismissedConflict.value = emptySet() }
+
+    /** Resolve exactly the displayed snapshot; failed or stale choices stay pending. */
+    fun resolveConflict(event: TaskConflictEvent, serverWins: Boolean) {
+        if (resolvingConflict.value) return
+        resolvingConflict.value = true
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                val task = taskRepository.getTaskFromDb(taskId) ?: return@withContext
-                val strategy = if (serverWins) {
-                    ConflictResolver.ConflictStrategy.SERVER_WINS
-                } else {
-                    ConflictResolver.ConflictStrategy.CLIENT_WINS
+            try {
+                val resolved = withContext(Dispatchers.IO) {
+                    taskRepository.resolveConflict(event, serverWins)
                 }
-                conflictResolver.resolveTaskConflict(task, strategy, serverVersion)
+                if (!resolved) error.value = R.string.conflict_retry_error
+                else error.value = null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error.value = R.string.conflict_retry_error
+            } finally {
+                resolvingConflict.value = false
             }
-            _pendingConflict.value = null
         }
     }
 

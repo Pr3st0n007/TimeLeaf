@@ -22,6 +22,7 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.requireEventSnapshot
 import com.timeleaf.data.sync.SseRemoteSink
 import com.timeleaf.data.sync.SyncWorker
+import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.util.normalizeApiLocalDate
 import com.timeleaf.util.RecurrenceRule
@@ -72,6 +73,7 @@ class SyncRepository @Inject constructor(
      * This prevents data from one environment from leaking into another in the UI.
      */
     suspend fun resetLocalStateForEnvironmentSwitch() {
+        ConflictSessionBoundary.invalidate()
         withContext(Dispatchers.IO) {
             db.clearAllTables()
             prefs.edit { clear() }
@@ -89,20 +91,19 @@ class SyncRepository @Inject constructor(
         val cutoff = updatedAfter ?: Instant.EPOCH
         val response = api.getChanges(cutoff.toString())
         val changes = response.data ?: return
-        val dirtyIds = taskDao.getDirtyTasks().map { it.id }.toSet()
         val now = Instant.now()
 
         // Remove tasks deleted on the server (deleted_at set). Skip dirty rows
         // so pending offline edits are not clobbered.
         changes.tasks
-            .filter { it.deletedAt != null && it.id !in dirtyIds }
-            .forEach { taskDao.delete(it.id) }
+            .filter { it.deletedAt != null }
+            .forEach { taskDao.deleteRemoteIfClean(it.id) }
 
         val entities = changes.tasks
-            .filter { it.deletedAt == null && it.id !in dirtyIds }
+            .filter { it.deletedAt == null }
             .map { dto -> dto.toEntity(syncedAt = now) }
+            .filter { taskDao.upsertRemoteIfClean(it) }
         if (entities.isNotEmpty()) {
-            taskDao.upsertAll(entities)
             // Schedule reminders for updated tasks
             reminderScheduler.scheduleTaskReminders(entities)
         }
@@ -151,14 +152,10 @@ class SyncRepository @Inject constructor(
             eventDao.upsertAll(activeEntities)
         }
 
-        val dirtyTaskIds = taskDao.getDirtyTasks().map { it.id }.toSet()
         val (deletedTasks, activeTasks) = changes.tasks.partition { it.deletedAt != null }
-        deletedTasks
-            .filter { it.id !in dirtyTaskIds }
-            .forEach { taskDao.delete(it.id) }
-        val activeTaskEntities = activeTasks.filter { it.id !in dirtyTaskIds }.map { it.toEntity() }
+        deletedTasks.forEach { taskDao.deleteRemoteIfClean(it.id) }
+        val activeTaskEntities = activeTasks.map { it.toEntity() }.filter { taskDao.upsertRemoteIfClean(it) }
         if (activeTaskEntities.isNotEmpty()) {
-            taskDao.upsertAll(activeTaskEntities)
             // Schedule reminders for all pulled tasks
             reminderScheduler.scheduleTaskReminders(activeTaskEntities)
         }
@@ -226,11 +223,11 @@ class SyncRepository @Inject constructor(
     }
 
     override suspend fun applyRemoteTask(dto: TaskDto) {
-        if (taskDao.getTaskByIdIncludingDeleted(dto.id)?.isDirty != true) taskDao.upsert(dto.toEntity())
+        taskDao.upsertRemoteIfClean(dto.toEntity())
     }
 
     override suspend fun applyRemoteTaskDelete(taskId: String) {
-        if (taskDao.getTaskByIdIncludingDeleted(taskId)?.isDirty != true) taskDao.delete(taskId)
+        taskDao.deleteRemoteIfClean(taskId)
     }
 
     override suspend fun applyRemoteCalendar(dto: CalendarDto) {

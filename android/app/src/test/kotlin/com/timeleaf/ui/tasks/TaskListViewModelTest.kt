@@ -1,12 +1,16 @@
 package com.timeleaf.ui.tasks
 
+import androidx.lifecycle.viewModelScope
 import com.google.common.truth.Truth.assertThat
 import com.timeleaf.R
 import com.timeleaf.data.db.dao.CalendarDao
+import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.TaskRepository
 import com.timeleaf.data.sync.ConflictEventBus
-import com.timeleaf.data.sync.ConflictResolver
+import com.timeleaf.data.sync.ConflictSessionBoundary
+import com.timeleaf.data.sync.MutationQueue
+import com.timeleaf.data.sync.TaskConflictEvent
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
@@ -17,7 +21,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -39,7 +43,6 @@ class TaskListViewModelTest {
     private lateinit var taskRepository: TaskRepository
     private lateinit var syncRepository: SyncRepository
     private lateinit var conflictEventBus: ConflictEventBus
-    private lateinit var conflictResolver: ConflictResolver
     private lateinit var calendarDao: CalendarDao
 
     private fun sampleTask(
@@ -64,15 +67,15 @@ class TaskListViewModelTest {
 
     @Before
     fun setUp() {
+        ConflictSessionBoundary.activate()
         Dispatchers.setMain(testDispatcher)
         taskRepository = mockk(relaxed = true)
         syncRepository = mockk(relaxed = true)
         conflictEventBus = mockk(relaxed = true)
-        conflictResolver = mockk(relaxed = true)
         calendarDao = mockk(relaxed = true)
         every { calendarDao.getAllCalendars() } returns flowOf(emptyList())
         coEvery { syncRepository.pullTasks(any()) } returns Unit
-        every { conflictEventBus.taskConflicts } returns MutableSharedFlow()
+        every { conflictEventBus.taskConflicts } returns MutableStateFlow(emptyMap())
         every { conflictEventBus.taskAssignmentErrors } returns MutableStateFlow(emptyMap())
     }
 
@@ -85,7 +88,7 @@ class TaskListViewModelTest {
     fun `initial state has OPEN filter and empty query`() = runTest(testDispatcher) {
         coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
 
-        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
         advanceUntilIdle()
 
         val state = vm.uiState.value
@@ -94,10 +97,51 @@ class TaskListViewModelTest {
     }
 
     @Test
+    fun `conflicts emitted before screen are retained and can be deferred and reopened`() = runTest(testDispatcher) {
+        val bus = ConflictEventBus()
+        val first = TaskConflictEvent(mapOf("title" to "mine"), mapOf("version" to 2), "a", 2)
+        val second = TaskConflictEvent(mapOf("delete" to true), mapOf("version" to 3), "b", 3)
+        val generation = ConflictSessionBoundary.capture()
+        bus.emitTaskConflict(first, generation)
+        bus.emitTaskConflict(second, generation)
+        coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
+        val vm = TaskListViewModel(taskRepository, syncRepository, bus, calendarDao)
+        advanceUntilIdle()
+        assertThat(vm.pendingConflict.value).isEqualTo(first)
+        vm.clearPendingConflict()
+        advanceUntilIdle()
+        assertThat(vm.pendingConflict.value).isEqualTo(second)
+        vm.clearPendingConflict()
+        advanceUntilIdle()
+        assertThat(vm.pendingConflict.value).isNull()
+        assertThat(vm.hasDeferredConflict.value).isTrue()
+        assertThat(bus.taskConflicts.value).hasSize(2)
+        vm.showDeferredConflict()
+        advanceUntilIdle()
+        assertThat(vm.pendingConflict.value).isEqualTo(first)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `opening task board does not flush pending creates`() = runTest(testDispatcher) {
+        val dao = mockk<TaskDao>()
+        every { dao.getAllTasks() } returns flowOf(emptyList())
+        val queue = mockk<MutationQueue>(relaxed = true)
+        val repository = TaskRepository(dao, mockk(relaxed = true), queue)
+
+        val vm = TaskListViewModel(repository, syncRepository, ConflictEventBus(), calendarDao)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { queue.flushTasks() }
+        coVerify(exactly = 0) { queue.flush() }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
     fun `toggleFilter adds and removes a status`() = runTest(testDispatcher) {
         coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
 
-        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
         advanceUntilIdle()
 
         vm.toggleFilter(TaskStatus.DONE)
@@ -120,7 +164,7 @@ class TaskListViewModelTest {
             ),
         )
 
-        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
         advanceUntilIdle()
         vm.setDueDateFilter(TaskDueDateFilter.TODAY)
         advanceUntilIdle()
@@ -141,7 +185,7 @@ class TaskListViewModelTest {
             ),
         )
 
-        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
         advanceUntilIdle()
         vm.setDueDateFilter(TaskDueDateFilter.NEXT_7_DAYS)
         advanceUntilIdle()
@@ -161,7 +205,7 @@ class TaskListViewModelTest {
             ),
         )
 
-        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
         advanceUntilIdle()
         vm.setDueDateFilter(TaskDueDateFilter.OVERDUE)
         advanceUntilIdle()
@@ -185,7 +229,7 @@ class TaskListViewModelTest {
             ),
         )
 
-        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
         advanceUntilIdle()
         vm.setCustomDueDateRange(CustomDueDateRange(today.minusDays(2), today.plusDays(3)))
         advanceUntilIdle()
@@ -203,7 +247,7 @@ class TaskListViewModelTest {
         val flow = MutableStateFlow(listOf(sampleTask()))
         coEvery { taskRepository.observeTasks(any(), any()) } returns flow
 
-        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
         advanceUntilIdle()
 
         vm.setQuery("foo")
@@ -224,7 +268,7 @@ class TaskListViewModelTest {
         coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
         coEvery { taskRepository.updateStatus(any(), any()) } returns Unit
 
-        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
         advanceUntilIdle()
 
         vm.updateStatus("t1", TaskStatus.DONE)
@@ -237,7 +281,7 @@ class TaskListViewModelTest {
     fun `repository error surfaces in uiState`() = runTest(testDispatcher) {
         coEvery { taskRepository.observeTasks(any(), any()) } throws IllegalStateException("boom")
 
-        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
         advanceUntilIdle()
 
         assertThat(vm.uiState.value.error).isEqualTo(R.string.common_error_generic)
@@ -247,7 +291,7 @@ class TaskListViewModelTest {
     fun `clearError resets error state`() = runTest(testDispatcher) {
         coEvery { taskRepository.observeTasks(any(), any()) } throws IllegalStateException("boom")
 
-        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
         advanceUntilIdle()
         assertThat(vm.uiState.value.error).isNotNull()
 
@@ -266,7 +310,7 @@ class TaskListViewModelTest {
             ),
         )
 
-        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, conflictResolver, calendarDao)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
         advanceUntilIdle()
         assertThat(vm.uiState.value.hasActiveFilters).isFalse()
 

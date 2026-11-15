@@ -3,7 +3,6 @@ package com.timeleaf.data.sync
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.EventEntity
-import com.timeleaf.data.db.entity.TaskEntity
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,26 +32,6 @@ class ConflictResolver @Inject constructor(
                     localEvent.copy(
                         isDirty = true,
                         version = serverVersion ?: localEvent.version,
-                    )
-                )
-            }
-        }
-    }
-
-    suspend fun resolveTaskConflict(
-        localTask: TaskEntity,
-        strategy: ConflictStrategy = ConflictStrategy.SERVER_WINS,
-        serverVersion: Int? = null,
-    ) {
-        when (strategy) {
-            ConflictStrategy.SERVER_WINS -> {
-                taskDao.upsert(localTask.copy(isDirty = false))
-            }
-            ConflictStrategy.CLIENT_WINS -> {
-                taskDao.upsert(
-                    localTask.copy(
-                        isDirty = true,
-                        version = serverVersion ?: localTask.version,
                     )
                 )
             }

@@ -11,9 +11,12 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Before
 import org.mockito.Mockito
 
 class TaskRepositoryTest {
+    @Before
+    fun startSession() { com.timeleaf.data.sync.ConflictSessionBoundary.activate() }
     private fun taskDto() = TaskDto(
         id = "task-1", calendarId = "calendar-1", createdBy = "user-1", assignedTo = null,
         assigneeIds = listOf("person-1"),
@@ -116,8 +119,9 @@ class TaskRepositoryTest {
             Mockito.mock(com.timeleaf.data.sync.ConflictEventBus::class.java),
         )
         queue.enqueueTaskUpdate(existing)
-        val stored = Mockito.mockingDetails(dao).invocations.filter { it.method.name == "upsert" }
-            .map { it.arguments.first() as com.timeleaf.data.db.entity.TaskEntity }
+        val commit = Mockito.mockingDetails(dao).invocations.single { it.method.name == "applySyncedUpdate" }
+        val stored = listOf(commit.arguments[1], commit.arguments[2])
+            .map { it as com.timeleaf.data.db.entity.TaskEntity }
         assertEquals(listOf(existing.id, "next-task"), stored.map { it.id })
         assertEquals("done", stored.first().status)
         assertEquals(null, stored.first().recurrenceRule)
@@ -197,9 +201,23 @@ class TaskRepositoryTest {
                 occurrenceDueDate = "2026-10-20",
             )
         }
+
         assertTrue(result.exceptionOrNull() is IllegalStateException)
         assertTrue(Mockito.mockingDetails(queue).invocations.isEmpty())
         assertTrue(Mockito.mockingDetails(dao).invocations.none { it.method.name == "upsert" })
+    }
+
+    @Test
+    fun `pending scoped edit cannot be silently replaced by status or delete`() = runTest {
+        val dao = Mockito.mock(TaskDao::class.java)
+        val queue = Mockito.mock(MutationQueue::class.java)
+        val existing = taskDto().toEntity().copy(isDirty = true, pendingTaskChanges = """{"title":"First"}""")
+        Mockito.`when`(dao.getTaskById(existing.id)).thenReturn(existing)
+        Mockito.`when`(dao.getTaskByIdIncludingDeleted(existing.id)).thenReturn(existing)
+        val repository = TaskRepository(dao, Mockito.mock(TimeLeafApi::class.java), queue)
+        assertTrue(runCatching { repository.updateStatus(existing.id, TaskStatus.OPEN) }.isFailure)
+        assertTrue(runCatching { repository.deleteTask(existing.id) }.isFailure)
+        assertTrue(Mockito.mockingDetails(dao).invocations.none { it.method.name in listOf("upsert", "softDelete", "delete") })
     }
 
     @Test
@@ -257,10 +275,9 @@ class TaskRepositoryTest {
         assertEquals("this", replay.arguments[1])
         assertEquals("2026-10-20", replay.arguments[2])
         assertEquals(11, (replay.arguments[3] as Map<*, *>)["version"])
-        val saved = Mockito.mockingDetails(dao).invocations
-            .filter { it.method.name == "upsert" }
-            .map { it.arguments.first() as com.timeleaf.data.db.entity.TaskEntity }
-        assertTrue(saved.any { it.id == "server-task" && !it.isDirty && it.title == "Future title" })
+        val saved = Mockito.mockingDetails(dao).invocations.single { it.method.name == "applySyncedUpdate" }
+            .arguments[1] as com.timeleaf.data.db.entity.TaskEntity
+        assertTrue(saved.id == "server-task" && !saved.isDirty && saved.title == "Future title")
     }
 
     @Test
@@ -300,10 +317,9 @@ class TaskRepositoryTest {
         assertEquals("this", deletion.arguments[1])
         assertEquals("2026-10-20", deletion.arguments[2])
         assertEquals(11, deletion.arguments[3])
-        val saved = Mockito.mockingDetails(dao).invocations
-            .filter { it.method.name == "upsert" }
-            .map { it.arguments.first() as com.timeleaf.data.db.entity.TaskEntity }
-        assertTrue(saved.any { it.id == "server-task" && !it.isDeleted && !it.isDirty })
+        val saved = Mockito.mockingDetails(dao).invocations.single { it.method.name == "replaceIfUnchanged" }
+            .arguments[1] as com.timeleaf.data.db.entity.TaskEntity
+        assertTrue(saved.id == "server-task" && !saved.isDeleted && !saved.isDirty)
     }
 
     @Test
@@ -344,14 +360,17 @@ class TaskRepositoryTest {
             recurrenceSeriesId = "series",
             isDeleted = true,
             isDirty = true,
+            pendingScope = "all",
         )
         val detached = root.copy(
             id = "detached-segment",
             isDeleted = false,
             isDirty = false,
         )
+        val dirtyDetached = detached.copy(id = "dirty-segment", isDirty = true, title = "Offline edit")
         Mockito.`when`(dao.getDirtyTasks()).thenReturn(listOf(root))
-        Mockito.`when`(dao.getActiveTasks()).thenReturn(listOf(detached))
+        Mockito.`when`(dao.getActiveTasks()).thenReturn(listOf(detached, dirtyDetached))
+        Mockito.`when`(dao.deleteIfUnchanged(root)).thenReturn(true)
         val api = Mockito.mock(TimeLeafApi::class.java) { invocation ->
             when (invocation.method.name) {
                 "deleteTask" -> com.timeleaf.data.network.ApiResponse<Map<String, String>>(emptyMap(), null)
@@ -369,7 +388,54 @@ class TaskRepositoryTest {
 
         queue.enqueueTaskDelete(root.id)
 
-        Mockito.verify(dao).delete(detached.id)
+        Mockito.verify(api).deleteTask(root.id, "all", null, root.version)
+        Mockito.verify(dao).deleteIfUnchanged(root)
+        Mockito.verify(dao).deleteRemoteIfClean(detached.id)
+        Mockito.verify(dao, Mockito.never()).deleteRemoteIfClean(dirtyDetached.id)
+    }
+
+    @Test
+    fun `scoped series delete refreshes only after unchanged master is restored`() = runTest {
+        val dao = Mockito.mock(TaskDao::class.java)
+        val remote = taskDto().copy(id = "root-task", parentTaskId = null, recurrenceSeriesId = "series")
+        val root = remote.toEntity().copy(
+            isDeleted = true,
+            isDirty = true,
+            pendingScope = "this",
+            pendingOccurrenceDueDate = null,
+        )
+        val restored = root.copy(isDirty = false, isDeleted = false, pendingTaskChanges = null)
+        val detached = root.copy(id = "detached", isDeleted = false, isDirty = false)
+        Mockito.`when`(dao.getDirtyTasks()).thenReturn(listOf(root))
+        Mockito.`when`(dao.getActiveTasks()).thenReturn(listOf(detached))
+        Mockito.`when`(dao.replaceIfUnchanged(root, restored)).thenReturn(true)
+        val api = Mockito.mock(TimeLeafApi::class.java) { invocation ->
+            when (invocation.method.name) {
+                "deleteTask" -> com.timeleaf.data.network.ApiResponse<Map<String, String>>(emptyMap(), null)
+                "getTasks" -> com.timeleaf.data.network.ApiResponse(listOf(remote), null)
+                else -> Mockito.RETURNS_DEFAULTS.answer(invocation)
+            }
+        }
+        val queue = MutationQueue(
+            api, Mockito.mock(com.timeleaf.data.db.dao.EventDao::class.java), dao,
+            Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.CalendarDao::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictEventBus::class.java),
+        )
+
+        queue.enqueueTaskDelete(root.id)
+
+        Mockito.verify(api).deleteTask(root.id, "this", null, root.version)
+        Mockito.verify(dao).replaceIfUnchanged(root, restored)
+        Mockito.verify(dao, Mockito.never()).deleteIfUnchanged(root)
+        Mockito.verify(dao).deleteRemoteIfClean(detached.id)
+
+        // A newer local edit prevents the CAS; do not refresh over that edit.
+        Mockito.`when`(dao.replaceIfUnchanged(root, restored)).thenReturn(false)
+        queue.enqueueTaskDelete(root.id)
+        Mockito.verify(api, Mockito.times(1)).getTasks(null, null, null, null)
+        Mockito.verify(dao, Mockito.times(1)).deleteRemoteIfClean(detached.id)
     }
 
 }

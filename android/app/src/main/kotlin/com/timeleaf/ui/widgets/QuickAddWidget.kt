@@ -14,9 +14,7 @@ import com.timeleaf.ui.MainActivity
  *
  * A 1×1 cell with a centred round green "+" FAB on the TimeTree dark card
  * background. Tapping the FAB launches [MainActivity] with action
- * [ACTION_QUICK_ADD]; the activity in turn republishes the event onto
- * [com.timeleaf.ui.QuickAddBus] so the calendar screen can show the event
- * editor pre-filled with the next full hour as start time.
+ * [ACTION_QUICK_ADD]; the activity opens the calendar's event editor.
  */
 class QuickAddWidget : AppWidgetProvider() {
 

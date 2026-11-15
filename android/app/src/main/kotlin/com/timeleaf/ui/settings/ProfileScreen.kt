@@ -472,6 +472,8 @@ fun ProfileScreen(navController: NavController) {
                 }
             }
 
+            DeviceCalendarSection()
+
             SettingsSection(title = stringResource(R.string.profile_section_security)) {
                 val noneEnrolled = stringResource(R.string.biometric_unavailable_none_enrolled)
                 val unsupported = stringResource(R.string.biometric_unavailable_unsupported)
