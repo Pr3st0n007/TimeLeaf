@@ -91,7 +91,7 @@ android {
         checkTestSources = true
         ignoreTestSources = false
         abortOnError = true
-        warningsAsErrors = false
+        warningsAsErrors = true
     }
 
     compileOptions {
