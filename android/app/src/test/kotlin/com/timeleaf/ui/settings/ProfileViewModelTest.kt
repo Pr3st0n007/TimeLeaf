@@ -252,6 +252,8 @@ class ProfileViewModelTest {
         }
     }
 
+    // The fake retains API parameters even when a test does not inspect them.
+    @Suppress("unused")
     private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
         val calls = mutableListOf<UpdateUserRequest>()
         var shouldThrow = false
@@ -289,7 +291,6 @@ class ProfileViewModelTest {
 
         // Unused stubs --------------------------------------------------
         private fun unsupported(): Nothing = throw NotImplementedError("not used in ProfileViewModelTest")
-        //noinspection unused
         override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = unsupported()
         override suspend fun login(request: com.timeleaf.data.network.LoginRequest) = unsupported()
         override suspend fun refresh(request: com.timeleaf.data.network.RefreshRequest) = unsupported()

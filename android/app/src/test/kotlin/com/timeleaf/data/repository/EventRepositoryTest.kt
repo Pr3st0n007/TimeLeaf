@@ -421,6 +421,8 @@ private class FakeEventDao : EventDao {
     override suspend fun deleteByIds(ids: List<String>) { ids.forEach { storage.remove(it) } }
 }
 
+// The fake retains API parameters even when a test does not inspect them.
+@Suppress("unused")
 private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     var createResponse: ApiResponse<EventDto> = ApiResponse(null, ApiError("X", "x", null))
     var updateResponse: ApiResponse<EventDto> = ApiResponse(null, ApiError("X", "x", null))
