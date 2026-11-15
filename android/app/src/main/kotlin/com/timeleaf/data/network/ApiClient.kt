@@ -203,6 +203,8 @@ data class EventDto(
     @field:SerializedName("response_status") val responseStatus: String? = null,
     @field:SerializedName("private_note") val privateNote: String? = null,
     @field:SerializedName("attendee_group_id") val attendeeGroupId: String? = null,
+    @field:SerializedName("filter_person_ids") val filterPersonIds: List<String>? = null,
+    @field:SerializedName("recurrence_exceptions") val recurrenceExceptions: List<String>? = null,
 )
 
 data class EventAttachmentDto(

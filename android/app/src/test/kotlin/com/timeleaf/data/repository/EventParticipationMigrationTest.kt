@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.timeleaf.data.db.Converters
 import com.timeleaf.data.db.MIGRATION_7_8
 import com.timeleaf.data.db.MIGRATION_8_9
+import com.timeleaf.data.db.MIGRATION_14_15
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,6 +17,29 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], manifest = Config.NONE)
 class EventParticipationMigrationTest {
+    @Test
+    fun `filter person ids migration preserves existing events with an empty default`() {
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(ApplicationProvider.getApplicationContext())
+            .callback(object : SupportSQLiteOpenHelper.Callback(14) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE events (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL)")
+                    db.execSQL("INSERT INTO events (id, title) VALUES ('cached', 'Cached event')")
+                }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        helper.use { databaseHelper ->
+            val database = databaseHelper.writableDatabase
+            MIGRATION_14_15.migrate(database)
+            database.query("SELECT title, filterPersonIds, recurrenceExceptions FROM events WHERE id = 'cached'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Cached event", cursor.getString(0))
+                assertEquals("[]", cursor.getString(1))
+                assertEquals("[]", cursor.getString(2))
+            }
+        }
+    }
+
     @Test
     fun `participation columns preserve existing drafts and use empty safe defaults`() {
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(ApplicationProvider.getApplicationContext())

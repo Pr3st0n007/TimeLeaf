@@ -306,7 +306,9 @@ internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boole
         updatedAt = parseInstant(updatedAt, syncedAt),
         canEdit = canEdit && disclosed == "full",
         visibility = disclosed,
+        filterPersonIds = filterPersonIds.orEmpty(),
         attendeeGroupId = attendeeGroupId,
+        recurrenceExceptions = recurrenceExceptions.orEmpty(),
     )
 }
 

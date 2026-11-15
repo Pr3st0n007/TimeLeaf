@@ -258,3 +258,10 @@ val MIGRATION_13_14: Migration = object : Migration(13, 14) {
         db.execSQL("UPDATE events SET optionalParticipantIds = participantIds")
     }
 }
+
+val MIGRATION_14_15: Migration = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE events ADD COLUMN filterPersonIds TEXT NOT NULL DEFAULT '[]'")
+        db.execSQL("ALTER TABLE events ADD COLUMN recurrenceExceptions TEXT NOT NULL DEFAULT '[]'")
+    }
+}

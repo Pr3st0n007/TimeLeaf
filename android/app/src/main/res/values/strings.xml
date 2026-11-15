@@ -589,6 +589,9 @@
     <string name="widget_sync_loading">Loading month data...</string>
     <string name="widget_sync_retrying">Connection issue. Retrying automatically.</string>
     <string name="widget_sync_failed">Could not load month data.</string>
+    <string name="widget_sync_cached">Showing saved data; it may be out of date.</string>
+    <string name="widget_sync_cached_retrying">Showing saved data while retrying sync.</string>
+    <string name="widget_sync_cached_failed">Showing saved data; sync failed.</string>
     <string name="widget_sync_time">Updated: %1$s</string>
     <string name="widget_pending">Pending</string>
     <string name="widget_selected_day_entries">%1$s, %2$s</string>

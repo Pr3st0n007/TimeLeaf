@@ -42,6 +42,7 @@ export const EventSchema = z.object({
   response_status: z.enum(['accepted', 'declined', 'tentative', 'pending']).nullable().optional(),
   private_note: z.string().optional(),
   reminder_offsets: ReminderOffsetsSchema.default([]),
+  filter_person_ids: z.array(z.string().uuid()).optional(),
   version: z.number().int().positive(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),

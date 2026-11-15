@@ -91,6 +91,9 @@ describe('Event privacy and personal views', () => {
     expect(listed.statusCode).toBe(200);
     expect(listed.json().data).toHaveLength(1);
     expect(listed.json().data[0].response_status).toBe('pending');
+    const sync = await call(member.token, 'GET', '/sync/changes?event_snapshot=true&updated_after=2099-01-01T00:00:00Z');
+    const cachedEvent = sync.json().data.events.find((item: { id: string }) => item.id === created.id);
+    expect(cachedEvent.filter_person_ids).toEqual(expect.arrayContaining([owner.id, member.id]));
     const roster = await call(member.token, 'GET', `/events/${created.id}/attendees`);
     expect(roster.json().data).toHaveLength(2);
     expect(roster.json().data).toEqual(expect.arrayContaining([
@@ -139,13 +142,18 @@ describe('Event privacy and personal views', () => {
     await call(owner.token, 'POST', `/groups/${group.id}/members`, { username: viewer.username });
     await call(viewer.token, 'PATCH', `/groups/${group.id}/invitation`, { accept: true });
     const calendar = (await call(owner.token, 'POST', '/calendars', { name: 'Shared', group_id: group.id })).json().data;
-    const created = await event(owner.token, calendar.id, [participant.id]);
+    const created = await event(owner.token, calendar.id, [participant.id, viewer.id]);
     await call(owner.token, 'PUT', `/events/${created.id}/permissions`, { person_id: viewer.id, visibility: 'busy' });
 
-    expect((await call(viewer.token, 'GET', `/events/${created.id}`)).json().data.visibility).toBe('busy');
+    expect((await call(viewer.token, 'GET', `/events/${created.id}`)).json().data.visibility).toBe('title');
     const matchingEvents = await call(viewer.token, 'GET', `/events/people?person_ids=${participant.id}&${range}`);
     expect(matchingEvents.statusCode).toBe(200);
     expect(matchingEvents.json().data).toEqual([]);
+
+    const sync = await call(viewer.token, 'GET', '/sync/changes?event_snapshot=true&updated_after=2099-01-01T00:00:00Z');
+    const cachedEvent = sync.json().data.events.find((item: { id: string }) => item.id === created.id);
+    expect(cachedEvent.filter_person_ids).toEqual([viewer.id]);
+    expect(cachedEvent.filter_person_ids).not.toContain(participant.id);
   });
 
   it('limits event invitees to people on the selected calendar', async () => {

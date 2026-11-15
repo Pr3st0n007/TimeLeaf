@@ -6,6 +6,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.core.content.edit
 import com.google.gson.Gson
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.db.dao.CalendarDao
+import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.db.dao.TaskDao
+import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.EventAttendeeDto
@@ -13,6 +17,7 @@ import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TaskDto
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.repository.toEntity
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -29,6 +34,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -38,6 +44,9 @@ import java.time.ZoneId
 class MonthWidgetSyncTest {
     private lateinit var context: Context
     private lateinit var api: TimeLeafApi
+    private lateinit var eventDao: EventDao
+    private lateinit var taskDao: TaskDao
+    private lateinit var calendarDao: CalendarDao
     private val gson = Gson()
     private val widgetId = 42
     private val day = LocalDate.now().withDayOfMonth(17)
@@ -57,6 +66,9 @@ class MonthWidgetSyncTest {
             "assigned_to":${assignee?.let { "\"$it\"" } ?: "null"},"due_date":"$day","status":"open",
             "priority":"medium","created_at":"2026-10-01T00:00:00Z","updated_at":"2026-10-01T00:00:00Z"}""", TaskDto::class.java)
 
+    private fun calendarEntity(id: String) = CalendarEntity(id, "self", id, "#368F6A", null, false,
+        Instant.now(), createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)
+
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -68,10 +80,19 @@ class MonthWidgetSyncTest {
         MonthWidgetStore.clearAll(context)
         MonthWidgetPrefs.setSelection(context, widgetId, 0, day.toEpochDay())
         api = mockk()
+        eventDao = mockk(relaxed = true)
+        taskDao = mockk(relaxed = true)
+        calendarDao = mockk(relaxed = true)
+        coEvery { eventDao.getEventsBetween(any(), any(), any()) } returns emptyList()
+        coEvery { taskDao.getActiveTasks() } returns emptyList()
+        coEvery { calendarDao.getAllCalendarsOnce() } returns emptyList()
         val deps = mockk<WidgetEntryPoint>()
         mockkStatic("com.timeleaf.ui.widgets.WidgetEntryPointKt")
         every { any<Context>().widgetDeps() } returns deps
         every { deps.api() } returns api
+        every { deps.eventDao() } returns eventDao
+        every { deps.taskDao() } returns taskDao
+        every { deps.calendarDao() } returns calendarDao
         coEvery { api.getPeople() } returns ApiResponse(people, null)
         val calendars = listOf("chosen", "other").map { id ->
             gson.fromJson("""{"id":"$id","owner_id":"self","name":"$id","color":"#368F6A"}""", CalendarDto::class.java)
@@ -88,6 +109,61 @@ class MonthWidgetSyncTest {
 
     private fun snapshot() = checkNotNull(MonthWidgetStore.read(context, widgetId, month))
     private suspend fun model() = MonthWidgetDataSource.getModel(context, widgetId)
+
+    @Test
+    fun `missing month snapshot falls back to Room with widget filters`() = runBlocking {
+        val selectedDate = month.plusMonths(1).withDayOfMonth(17)
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("child"), setOf("chosen"))
+        MonthWidgetPrefs.toggleTasks(context, widgetId)
+        MonthWidgetPrefs.setSelection(context, widgetId, 1, selectedDate.toEpochDay())
+        val selection = MonthWidgetSnapshot(MonthWidgetStore.owner(context)!!, month.toString(), zone.id,
+            listOf("child"), listOf(MonthWidgetPerson("child", "Emma")), emptyList(), System.currentTimeMillis(),
+            listOf("chosen"), listOf("chosen"))
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+            .edit(commit = true) { putString("snapshot_$widgetId", gson.toJson(selection)) }
+
+        fun roomEvent(id: String, calendarId: String, visibility: String = "full") = event(id, visibility, calendarId)
+            .copy(startAt = selectedDate.atTime(10, 0).atZone(zone).toInstant().toString(),
+                endAt = selectedDate.atTime(11, 0).atZone(zone).toInstant().toString())
+            .toEntity()
+
+        coEvery { eventDao.getEventsBetween(any(), any(), any()) } returns listOf(
+            roomEvent("calendar-event", "chosen"),
+            roomEvent("person-event", "other").copy(filterPersonIds = listOf("child")),
+            roomEvent("other-person-event", "other").copy(filterPersonIds = listOf("stranger")),
+            roomEvent("busy-event", "chosen", "busy"),
+            roomEvent("deleted-event", "chosen").copy(isDeleted = true),
+        )
+        val assignedRoomTask = task("assigned-task", "child").copy(dueDate = selectedDate.toString()).toEntity()
+        coEvery { taskDao.getActiveTasks() } returns listOf(
+            assignedRoomTask,
+            task("calendar-task", null, "chosen").copy(dueDate = selectedDate.toString()).toEntity(),
+            task("unassigned-task", "stranger").copy(dueDate = selectedDate.toString()).toEntity(),
+        )
+        coEvery { calendarDao.getAllCalendarsOnce() } returns listOf(
+            calendarEntity("chosen"), calendarEntity("other"),
+        )
+
+        assertEquals(1, projectMonthWidgetRoomTasks(listOf(assignedRoomTask), setOf("child"), emptySet(),
+            month.plusMonths(1).minusDays(month.plusMonths(1).dayOfWeek.value - 1L), zone).size)
+        assertNotNull(MonthWidgetStore.readSelection(context, widgetId))
+        val model = model()
+        val offlineSnapshot = checkNotNull(model.snapshot)
+        assertTrue(model.offlineCache)
+        assertEquals(setOf("calendar-event", "person-event", "busy-event", "assigned-task", "calendar-task"),
+            offlineSnapshot.entries.map { it.id }.toSet())
+        val busy = offlineSnapshot.entries.single { it.id == "busy-event" }
+        assertEquals("Belegt", busy.title)
+        assertNull(busy.color)
+        assertTrue(busy.busy)
+        assertEquals(setOf("calendar-event", "person-event", "busy-event", "assigned-task", "calendar-task"),
+            model.selectedEvents.map { it.id }.toSet())
+        coVerify(exactly = 1) { taskDao.getActiveTasks() }
+        coVerify(exactly = 0) { api.getPeople() }
+        coVerify(exactly = 0) { api.getPeopleEvents(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { api.getCalendars() }
+        coVerify(exactly = 0) { api.getTasks() }
+    }
 
     @Test
     fun `people query uses Person ids and keeps attendance proof with redacted rosters`() = runBlocking {
