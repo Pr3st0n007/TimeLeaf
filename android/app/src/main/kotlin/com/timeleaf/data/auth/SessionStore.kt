@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.timeleaf.data.sync.ConflictSessionBoundary
 
 private const val TAG = "SessionStore"
 private const val LEGACY_PREFS_NAME = "timeleaf_session"
@@ -78,6 +79,7 @@ object SessionStore {
         legacy.edit { clear() }
     }
 
+    @Synchronized
     fun saveSession(
         context: Context,
         accessToken: String,
@@ -86,6 +88,7 @@ object SessionStore {
         userId: String? = null,
         refreshToken: String? = null,
     ) {
+        ConflictSessionBoundary.invalidate()
         prefs(context).edit {
             putString(KEY_ACCESS_TOKEN, accessToken)
             putString(KEY_USER_DISPLAY_NAME, displayName)
@@ -93,6 +96,7 @@ object SessionStore {
             if (userId != null) putString(KEY_USER_ID, userId)
             if (refreshToken != null) putString(KEY_REFRESH_TOKEN, refreshToken)
         }
+        ConflictSessionBoundary.activate()
     }
 
     /** Persists a rotated token pair after a successful refresh. */
@@ -135,8 +139,10 @@ object SessionStore {
     fun serverBaseUrl(context: Context, defaultBaseUrl: String): String =
         prefs(context).getString(KEY_SERVER_BASE_URL, null) ?: defaultBaseUrl
 
+    @Synchronized
     fun setServerBaseUrl(context: Context, baseUrl: String) {
         if (serverBaseUrl(context, com.timeleaf.BuildConfig.API_BASE_URL) != baseUrl) {
+            ConflictSessionBoundary.invalidate()
             com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
         }
         prefs(context).edit { putString(KEY_SERVER_BASE_URL, baseUrl) }
@@ -154,7 +160,9 @@ object SessionStore {
     fun hasSession(context: Context): Boolean = !accessToken(context).isNullOrBlank()
 
     /** Drops only the token pair (e.g. after a definitive 401 on refresh). */
+    @Synchronized
     fun clearTokens(context: Context) {
+        ConflictSessionBoundary.invalidate()
         prefs(context).edit {
             remove(KEY_ACCESS_TOKEN)
             remove(KEY_REFRESH_TOKEN)
@@ -162,7 +170,9 @@ object SessionStore {
         com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
     }
 
+    @Synchronized
     fun clear(context: Context) {
+        ConflictSessionBoundary.invalidate()
         prefs(context).edit {
             remove(KEY_ACCESS_TOKEN)
             remove(KEY_REFRESH_TOKEN)

@@ -4,6 +4,8 @@ import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.sync.MutationQueue
+import com.timeleaf.data.sync.TaskConflictEvent
+import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
@@ -130,9 +132,9 @@ class TaskRepository @Inject constructor(
         editScope: String = "this",
         occurrenceDueDate: String? = null,
     ) {
+        val generation = ConflictSessionBoundary.capture()
         val existing = taskDao.getTaskById(id) ?: return
-        if (existing.recurrenceRule != null && editScope != "all" && existing.isDirty &&
-            existing.pendingTaskChanges != null) {
+        if (existing.isDirty && existing.pendingTaskChanges != null) {
             error("A scoped task change is already waiting to sync")
         }
         if (status == TaskStatus.DONE && existing.status != "done") {
@@ -167,13 +169,18 @@ class TaskRepository @Inject constructor(
                 pendingOccurrenceDueDate = occurrenceDueDate ?: existing.occurrenceDueDate ?: existing.dueDate,
                 pendingTaskChanges = com.google.gson.GsonBuilder().serializeNulls().create().toJson(changes))
         } else updated
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
         taskDao.upsert(queued)
-        mutationQueue.enqueueTaskUpdate(queued)
+        mutationQueue.enqueueTaskUpdate(queued, generation)
     }
 
     /** Status-only update, used by the inline checkbox / chip toggles. */
     suspend fun updateStatus(id: String, status: TaskStatus) {
+        val generation = ConflictSessionBoundary.capture()
         val existing = taskDao.getTaskById(id) ?: return
+        check(!(existing.isDirty && existing.pendingTaskChanges != null)) {
+            "A scoped task change is already waiting to sync"
+        }
         val selected = if (status == TaskStatus.DONE && existing.status != "done") requireCompletable(existing, null) else null
         val updated = existing.copy(
             status = status.toApi(),
@@ -185,12 +192,18 @@ class TaskRepository @Inject constructor(
             isDirty = true,
             updatedAt = Instant.now(),
         )
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
         taskDao.upsert(updated)
-        mutationQueue.enqueueTaskUpdate(updated)
+        mutationQueue.enqueueTaskUpdate(updated, generation)
     }
 
     suspend fun deleteTask(id: String, scope: String = "all", occurrenceDueDate: String? = null) {
+        val generation = ConflictSessionBoundary.capture()
         val existing = taskDao.getTaskByIdIncludingDeleted(id) ?: return
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        check(!(existing.isDirty && existing.pendingTaskChanges != null)) {
+            "A scoped task change is already waiting to sync"
+        }
         if (existing.syncedAt == null && (scope == "all" || existing.recurrenceRule == null)) {
             // Never synced — drop locally.
             taskDao.delete(id)
@@ -199,7 +212,7 @@ class TaskRepository @Inject constructor(
         taskDao.upsert(existing.copy(pendingScope = scope, pendingTaskChanges = null,
             pendingOccurrenceDueDate = occurrenceDueDate ?: existing.occurrenceDueDate ?: existing.dueDate))
         taskDao.softDelete(id)
-        mutationQueue.enqueueTaskDelete(id)
+        mutationQueue.enqueueTaskDelete(id, generation)
     }
 
     private suspend fun requireCompletable(existing: TaskEntity, occurrence: String?): Task {
@@ -216,6 +229,9 @@ class TaskRepository @Inject constructor(
 
     /** Get a task from the local database by ID. */
     suspend fun getTaskFromDb(id: String): TaskEntity? = taskDao.getTaskById(id)
+
+    suspend fun resolveConflict(event: TaskConflictEvent, serverWins: Boolean): Boolean =
+        mutationQueue.resolveTaskConflict(event, serverWins)
 
     private fun TaskPriority.toApi(): String = when (this) {
         TaskPriority.LOW -> "low"

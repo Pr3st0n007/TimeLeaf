@@ -1,19 +1,18 @@
 package com.timeleaf.ui.calendar
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -22,30 +21,34 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.timeleaf.R
 import com.timeleaf.data.devicecal.DeviceCalendarEvent
 import com.timeleaf.data.devicecal.DeviceCalendarImporter
 import com.timeleaf.data.devicecal.DeviceCalendarPreferences
+import com.timeleaf.ui.settings.LocalUserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,7 +56,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
 
 /**
  * Exposes the read-only device-calendar overlay for the calendar UI.
@@ -72,6 +74,7 @@ class DeviceCalendarOverlayViewModel @Inject constructor(
     val events: StateFlow<List<DeviceCalendarEvent>> = _events
 
     private val window = MutableStateFlow<ClosedRange<Instant>?>(null)
+    private val refreshTick = MutableStateFlow(0)
 
     init {
         viewModelScope.launch {
@@ -79,36 +82,48 @@ class DeviceCalendarOverlayViewModel @Inject constructor(
                 preferences.enabledFlow,
                 preferences.selectedIdsFlow,
                 window,
-            ) { enabled, ids, w -> Triple(enabled, ids, w) }
-                .collect { (enabled, ids, w) ->
+                refreshTick,
+            ) { enabled, ids, range, _ -> Triple(enabled, ids, range) }
+                .collect { (enabled, ids, range) ->
                     importer.invalidate()
-                    refresh(enabled, ids, w)
+                    refresh(enabled, ids, range)
                 }
         }
     }
 
-    fun setWindow(w: ClosedRange<Instant>) {
-        window.value = w
+    fun setWindow(range: ClosedRange<Instant>) {
+        window.value = range
+    }
+
+    /** Re-check provider permission and events when returning to the foreground. */
+    fun refresh() {
+        refreshTick.value += 1
     }
 
     private suspend fun refresh(
         enabled: Boolean,
         ids: Set<String>,
-        w: ClosedRange<Instant>?,
+        range: ClosedRange<Instant>?,
     ) {
-        if (!enabled || ids.isEmpty() || w == null || !importer.hasPermission()) {
+        if (!enabled || ids.isEmpty() || range == null || !importer.hasPermission()) {
             _events.value = emptyList()
             return
         }
-        val loaded = withContext(Dispatchers.IO) { importer.loadEvents(w, ids) }
-        _events.value = loaded
+        _events.value = try {
+            withContext(Dispatchers.IO) { importer.loadEvents(range, ids) }
+        } catch (_: SecurityException) {
+            // Permission may be revoked while the provider query is in flight.
+            // Do not log the exception message/stack: provider details may be sensitive.
+            Log.w("DeviceCalendarOverlay", "Calendar read denied (SecurityException); clearing device events.")
+            emptyList()
+        }
     }
 }
 
 /**
- * Renders the visual overlay layer for device events. Shows a dashed,
- * dimmed TimeTree pill with a phone badge to make the events clearly
- * non-editable.
+ * Presents read-only device events for the calendar's visible date range.
+ * The bounded list keeps the main month/week/day view usable when the provider
+ * returns many events, while preserving access to the rest by scrolling.
  */
 @Composable
 fun DeviceCalendarOverlay(
@@ -116,43 +131,67 @@ fun DeviceCalendarOverlay(
     modifier: Modifier = Modifier,
     viewModel: DeviceCalendarOverlayViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(window) { viewModel.setWindow(window) }
-
-    // Force re-evaluation when permission state changes (e.g. on resume).
-    var permissionTick by remember { mutableIntStateOf(0) }
-    val granted by produceState(initialValue = hasReadCalendar(context), permissionTick) {
-        value = hasReadCalendar(context)
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { permissionTick++ }
-    LaunchedEffect(granted) {
-        if (granted) viewModel.setWindow(window)
-    }
-    // Permission request entry point — caller may also request via Settings.
-    @Suppress("UNUSED_EXPRESSION") permissionLauncher
 
-    val events by viewModel.events.collectAsState()
-    if (events.isEmpty()) return
+    val events by viewModel.events.collectAsStateWithLifecycle()
+    val visibleEvents = events
+        .asSequence()
+        .filter { it.startAt < window.endInclusive && it.endAt > window.start }
+        .sortedBy(DeviceCalendarEvent::startAt)
+        .toList()
+    if (visibleEvents.isEmpty()) return
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        events.forEach { event -> DeviceEventPill(event) }
+    LazyColumn(
+        modifier = modifier.fillMaxWidth().heightIn(max = 144.dp),
+        contentPadding = PaddingValues(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(
+            items = visibleEvents,
+            key = { "${it.calendarId}-${it.eventId}-${it.startAt}" },
+        ) { event ->
+            DeviceEventPill(event)
+        }
     }
 }
 
 @Composable
 fun DeviceEventPill(event: DeviceCalendarEvent) {
-    val dimmedGreen = Color(0xFF2F855A).copy(alpha = 0.60f)
-    val pillShape = RoundedCornerShape(16.dp)
+    val deviceTint = MaterialTheme.colorScheme.tertiary
     val badgeCd = stringResource(R.string.device_cal_event_badge_cd)
+    // CalendarContract all-day timestamps encode calendar dates at midnight UTC.
+    val zone = if (event.allDay) ZoneOffset.UTC else LocalUserPreferences.current.displayZone()
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val start = event.startAt.atZone(zone)
+    val end = event.endAt.atZone(zone)
+    val date = start.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+    val timeLabel = if (event.allDay) {
+        "$date · ${stringResource(R.string.event_all_day)}"
+    } else {
+        val startTime = start.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
+        val endTime = end.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
+        if (start.toLocalDate() == end.toLocalDate()) {
+            "$date · $startTime–$endTime"
+        } else {
+            val endDate = end.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+            "$date $startTime – $endDate $endTime"
+        }
+    }
     Surface(
-        shape = pillShape,
+        shape = RoundedCornerShape(16.dp),
         color = Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
             .drawBehind {
-                drawDashedBorder(color = dimmedGreen, cornerRadiusPx = 16.dp.toPx())
+                drawDashedBorder(color = deviceTint, cornerRadiusPx = 16.dp.toPx())
             },
     ) {
         Row(
@@ -162,34 +201,29 @@ fun DeviceEventPill(event: DeviceCalendarEvent) {
             Icon(
                 imageVector = Icons.Filled.PhoneAndroid,
                 contentDescription = badgeCd,
-                tint = dimmedGreen,
+                tint = deviceTint,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = event.title.ifBlank { "—" },
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
                 )
                 Text(
-                    text = event.startAt.toString(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    text = timeLabel,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .padding(start = 8.dp)
-                    .height(20.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.device_cal_event_badge),
-                    color = dimmedGreen,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
+            Text(
+                text = stringResource(R.string.device_cal_event_badge),
+                modifier = Modifier.padding(start = 8.dp),
+                color = deviceTint,
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
     }
 }
@@ -207,6 +241,3 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDashedBorder(
         ),
     )
 }
-
-private fun hasReadCalendar(context: android.content.Context): Boolean =
-    context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED

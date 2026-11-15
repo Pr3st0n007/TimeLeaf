@@ -23,12 +23,27 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.timeleaf.ui.widgets.QuickAddWidget
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 class DeepLinkRequestEffectTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun widgetAndNotificationIntentsChooseSafeDestinations() {
+        val today = LocalDate.of(2026, 11, 15)
+        val quickAdd = Intent(QuickAddWidget.ACTION_QUICK_ADD)
+        val reminder = Intent().putExtra(MainActivity.EXTRA_EVENT_ID, "event-123")
+        val malformed = Intent().putExtra(MainActivity.EXTRA_EVENT_ID, "../event")
+
+        assertEquals("calendar?date=2026-11-15&create=true", appIntentRoute(quickAdd, today))
+        assertEquals("event_detail/event-123", appIntentRoute(reminder, today))
+        assertEquals(null, appIntentRoute(malformed, today))
+        assertEquals(null, appIntentRoute(Intent(), today))
+    }
 
     @Test
     fun launchRequestWaitsForSplashThenOpensSelectedDateOnce() {
@@ -92,6 +107,36 @@ class DeepLinkRequestEffectTest {
         compose.runOnIdle {
             assertEquals(listOf(widgetIntent.data), handledUris)
         }
+    }
+
+    @Test
+    fun notificationRequestWaitsUntilAfterLogin() {
+        val requests = Channel<Intent>(Channel.BUFFERED)
+        var handled = 0
+        lateinit var finishLogin: () -> Unit
+        compose.setContent {
+            val navController = rememberNavController()
+            finishLogin = { navController.navigate(Screen.Calendar.route) }
+            NavHost(navController, startDestination = Screen.Login.route) {
+                composable(Screen.Login.route) { Text("Login") }
+                composable(Screen.Calendar.route) { Text("Calendar home") }
+                composable("event_detail/{eventId}") { Text("Event detail") }
+            }
+            DeepLinkRequestEffect(navController, requests.receiveAsFlow()) { request, controller ->
+                val route = appIntentRoute(request, LocalDate.of(2026, 11, 15))
+                if (route != null) {
+                    handled++
+                    controller.navigate(route)
+                }
+            }
+        }
+        compose.runOnIdle {
+            requests.trySend(Intent().putExtra(MainActivity.EXTRA_EVENT_ID, "event-123"))
+            assertEquals(0, handled)
+            finishLogin()
+        }
+        compose.onNodeWithText("Event detail").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, handled) }
     }
 
     private fun androidx.navigation.NavGraphBuilder.calendarDestination() {

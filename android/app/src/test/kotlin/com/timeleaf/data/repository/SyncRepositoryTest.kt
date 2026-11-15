@@ -9,14 +9,39 @@ import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.notifications.ReminderScheduler
+import com.timeleaf.data.sync.ConflictEventBus
+import com.timeleaf.data.sync.ConflictSessionBoundary
+import com.timeleaf.data.sync.TaskConflictEvent
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class SyncRepositoryTest {
+    @Test
+    fun `environment reset clears conflicts and fences prior work`() = runTest {
+        ConflictSessionBoundary.activate()
+        val bus = ConflictEventBus()
+        val generation = ConflictSessionBoundary.capture()
+        val conflict = TaskConflictEvent(mapOf("title" to "Private"), emptyMap(), "task", 2)
+        bus.emitTaskConflict(conflict, generation)
+        val context = mockk<Context>()
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { context.getSharedPreferences(any(), Context.MODE_PRIVATE) } returns prefs
+        val repository = SyncRepository(context, mockk(), mockk(relaxed = true), mockk(), mockk(),
+            mockk(), mockk(), mockk(), mockk(relaxed = true), mockk(relaxed = true), mockk())
+
+        repository.resetLocalStateForEnvironmentSwitch()
+
+        assertThat(bus.taskConflicts.value).isEmpty()
+        ConflictSessionBoundary.activate()
+        bus.emitTaskConflict(conflict, generation)
+        assertThat(bus.taskConflicts.value).isEmpty()
+    }
+
     @Test
     fun `revoked calendar removes dirty drafts tasks and reminders but preserves visible attendance`() = runTest {
         val context = mockk<Context>()
@@ -78,8 +103,8 @@ class SyncRepositoryTest {
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             mockk(relaxed = true), mockk(relaxed = true), mockk())
         repository.pullTasks()
-        coVerify { tasks.upsertAll(match { rows -> rows.single().recurrenceSeriesId == "series" &&
-            rows.single().seriesOrderDate == "2020-01-03" && rows.single().recurrenceExceptions == dto.recurrenceExceptions }) }
+        coVerify { tasks.upsertRemoteIfClean(match { row -> row.recurrenceSeriesId == "series" &&
+            row.seriesOrderDate == "2020-01-03" && row.recurrenceExceptions == dto.recurrenceExceptions }) }
     }
 
 }

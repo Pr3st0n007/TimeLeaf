@@ -31,6 +31,7 @@ import com.timeleaf.ui.calendar.CreationEntryType
 import com.timeleaf.ui.calendar.EventTaskCreationDialog
 import com.timeleaf.ui.calendar.TaskCreationCallback
 import com.timeleaf.ui.shared.CompactTopAppBar
+import com.timeleaf.ui.conflict.ConflictDialog
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -41,6 +42,9 @@ fun TaskBoardScreen(
     openTaskId: String? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingConflict by viewModel.pendingConflict.collectAsStateWithLifecycle()
+    val hasDeferredConflict by viewModel.hasDeferredConflict.collectAsStateWithLifecycle()
+    val resolvingConflict by viewModel.isResolvingConflict.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -164,11 +168,29 @@ fun TaskBoardScreen(
 
             HorizontalDivider()
 
+            if (hasDeferredConflict) {
+                TextButton(onClick = viewModel::showDeferredConflict) {
+                    Text(stringResource(R.string.conflict_review))
+                }
+            }
             uiState.error?.let { err ->
                 Text(
                     stringResource(err),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(16.dp),
+                )
+            }
+
+            pendingConflict?.let { conflict ->
+                ConflictDialog(
+                    yourChanges = conflict.localChanges,
+                    serverState = conflict.serverState,
+                    onAcceptServer = { viewModel.resolveConflict(conflict, true) },
+                    onKeepYours = { viewModel.resolveConflict(conflict, false) },
+                    onDismiss = viewModel::clearPendingConflict,
+                    isResolving = resolvingConflict,
+                    canKeepYours = conflict.serverVersion != null && conflict.serverSnapshotAvailable,
+                    error = uiState.error?.takeIf { it == R.string.conflict_retry_error },
                 )
             }
 

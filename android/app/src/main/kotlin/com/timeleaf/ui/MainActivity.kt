@@ -72,6 +72,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import java.time.LocalDate
 import javax.inject.Inject
 
 sealed class Screen(val route: String) {
@@ -137,8 +138,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Forward QuickAdd / reminder intent extras onto the in-app buses.
-        handleAppIntent(intent)
         intent?.let(deepLinkRequests::trySend)
         
         // Ensure periodic sync is scheduled if the user is logged in.
@@ -186,11 +185,13 @@ class MainActivity : FragmentActivity() {
             if (SessionStore.hasSession(context)) Screen.Splash.route else Screen.Login.route
         }
         val navController = rememberNavController()
-        DeepLinkRequestEffect(navController, deepLinkRequestFlow, ::handleDeepLink)
+        val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+        DeepLinkRequestEffect(navController, deepLinkRequestFlow) { request, controller ->
+            handleDeepLink(request, controller, unsavedChangesGuard)
+        }
 
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
-        val unsavedChangesGuard = LocalUnsavedChangesGuard.current
         BackHandler(enabled = unsavedChangesGuard.hasUnsavedChanges || unsavedChangesGuard.isSaving) {
             unsavedChangesGuard.requestLeave { navController.popBackStack() }
         }
@@ -301,7 +302,6 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleAppIntent(intent)
         deepLinkRequests.trySend(intent)
     }
 
@@ -314,47 +314,41 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /**
-     * Handles QuickAdd widget taps and reminder PendingIntents by republishing
-     * them onto the in-app buses ([QuickAddBus] / [DeepLinkBus]).
-     */
-    private fun handleAppIntent(intent: Intent?) {
-        if (intent == null) return
-        if (intent.action == QuickAddWidget.ACTION_QUICK_ADD) {
-            QuickAddBus.requestQuickAdd()
-            return
-        }
-        intent.getStringExtra(EXTRA_EVENT_ID)?.let { DeepLinkBus.requestOpenEvent(it) }
-    }
-
-    private fun handleDeepLink(intent: Intent?, navController: NavController?) {
+    private fun handleDeepLink(intent: Intent?, navController: NavController?, guard: UnsavedChangesGuard) {
         navController ?: return
-        val uri: Uri = intent?.data ?: return
-        if (uri.scheme != "timeleaf") return
+        intent ?: return
         if (!SessionStore.hasSession(this)) return
 
+        fun navigate(route: String) = guard.requestLeave { navController.navigate(route) }
+        appIntentRoute(intent, LocalDate.now())?.let {
+            navigate(it)
+            return
+        }
+        val uri: Uri = intent.data ?: return
+        if (uri.scheme != "timeleaf") return
+
         when (uri.host) {
-            "tasks" -> navController.navigate(Screen.Tasks.route)
+            "tasks" -> navigate(Screen.Tasks.route)
             "calendar" -> {
                 val rawDate = uri.getQueryParameter("date")
                 val safeDate = rawDate?.takeIf(::isIsoDate)
                 if (safeDate != null) {
                     val create = uri.getQueryParameter("create") == "true"
-                    navController.navigate("calendar?date=$safeDate&create=$create")
+                    navigate("calendar?date=$safeDate&create=$create")
                 } else {
-                    navController.navigate(Screen.Calendar.route)
+                    navigate(Screen.Calendar.route)
                 }
             }
             "task" -> {
                 uri.pathSegments.firstOrNull()?.takeIf(::isSafeEventId)?.let { taskId ->
-                    navController.navigate("task/$taskId")
+                    navigate("task/$taskId")
                 }
             }
             "event" -> {
                 val raw = uri.pathSegments.firstOrNull()
                 val safeId = raw?.takeIf(::isSafeEventId)
                 if (safeId != null) {
-                    navController.navigate(if (uri.getQueryParameter("details") == "true") eventDetailRoute(safeId) else "event/$safeId")
+                    navigate(if (uri.getQueryParameter("details") == "true") eventDetailRoute(safeId) else "event/$safeId")
                 }
             }
         }
@@ -365,17 +359,29 @@ class MainActivity : FragmentActivity() {
         value.length == 10 && java.time.LocalDate.parse(value) != null
     }.getOrDefault(false)
 
-    /** UUIDs or short slugs: only `[A-Za-z0-9-_]`, max 64 chars. */
-    private fun isSafeEventId(value: String): Boolean =
-        value.isNotEmpty() && value.length <= 64 && value.all { c ->
-            c.isLetterOrDigit() || c == '-' || c == '_'
-        }
-
     companion object {
         /** Intent extra used by reminder PendingIntents to deep-link to an event. */
         const val EXTRA_EVENT_ID = "event_id"
     }
 }
+
+internal fun appIntentRoute(intent: Intent, today: LocalDate): String? {
+    if (intent.action == QuickAddWidget.ACTION_QUICK_ADD) {
+        return "calendar?date=$today&create=true"
+    }
+    val eventId = intent.getStringExtra(MainActivity.EXTRA_EVENT_ID) ?: return null
+    if (!isSafeEventId(eventId)) {
+        android.util.Log.w("MainActivity", "Ignoring invalid event ID in app intent")
+        return null
+    }
+    return eventDetailRoute(eventId)
+}
+
+/** UUIDs or short slugs, maximum 64 characters. */
+private fun isSafeEventId(value: String): Boolean =
+    value.isNotEmpty() && value.length <= 64 && value.all { c ->
+        c.isLetterOrDigit() || c == '-' || c == '_'
+    }
 
 @Composable
 internal fun DeepLinkRequestEffect(
@@ -386,7 +392,12 @@ internal fun DeepLinkRequestEffect(
     LaunchedEffect(navController, requests) {
         requests.collect { request ->
             navController.currentBackStackEntryFlow.first {
-                it.destination.route != Screen.Splash.route
+                it.destination.route !in setOf(
+                    Screen.Splash.route,
+                    Screen.Login.route,
+                    Screen.Register.route,
+                    Screen.Setup.route,
+                )
             }
             handleRequest(request, navController)
         }

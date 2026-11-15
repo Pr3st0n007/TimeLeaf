@@ -299,6 +299,10 @@
     <string name="conflict_server_state">Estado del servidor</string>
     <string name="conflict_keep_mine">Conservar los míos</string>
     <string name="conflict_accept_server">Aceptar versión del servidor</string>
+    <string name="conflict_later">Decidir más tarde</string>
+    <string name="conflict_review">Revisar conflicto de tarea</string>
+    <string name="conflict_retry_error">No se pudo resolver el conflicto. Tus cambios siguen guardados; revísalos e inténtalo de nuevo.</string>
+    <string name="conflict_version_unavailable">Estado completo del servidor no disponible. Acepta el servidor para actualizar la comparación o decide más tarde.</string>
     <string name="people_management_people_tab">Personas</string>
     <string name="people_management_groups_tab">Grupos</string>
     <string name="people_management_refresh">Actualizar</string>

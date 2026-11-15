@@ -65,6 +65,47 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(tasks: List<TaskEntity>)
 
+    /** Do not overwrite edits made while a conflict dialog or network request was open. */
+    @Transaction
+    suspend fun replaceIfUnchanged(expected: TaskEntity, replacement: TaskEntity): Boolean {
+        if (getTaskByIdIncludingDeleted(expected.id) != expected) return false
+        upsert(replacement)
+        return true
+    }
+
+    @Transaction
+    suspend fun deleteIfUnchanged(expected: TaskEntity): Boolean {
+        if (getTaskByIdIncludingDeleted(expected.id) != expected) return false
+        delete(expected.id)
+        return true
+    }
+
+    @Transaction
+    suspend fun upsertRemoteIfClean(task: TaskEntity): Boolean {
+        if (getTaskByIdIncludingDeleted(task.id)?.isDirty == true) return false
+        upsert(task)
+        return true
+    }
+
+    @Transaction
+    suspend fun deleteRemoteIfClean(id: String): Boolean {
+        if (getTaskByIdIncludingDeleted(id)?.isDirty == true) return false
+        delete(id)
+        return true
+    }
+
+    @Transaction
+    suspend fun applySyncedUpdate(expected: TaskEntity, saved: TaskEntity, next: TaskEntity?): Boolean {
+        if (getTaskByIdIncludingDeleted(expected.id) != expected) return false
+        if (saved.id != expected.id) {
+            upsert(expected.copy(isDirty = false, pendingTaskChanges = null))
+            if (getTaskByIdIncludingDeleted(saved.id)?.isDirty == true) return true
+        }
+        upsert(saved)
+        if (next != null && getTaskByIdIncludingDeleted(next.id)?.isDirty != true) upsert(next)
+        return true
+    }
+
     @Query("UPDATE tasks SET isDeleted = 1, isDirty = 1 WHERE id = :id")
     suspend fun softDelete(id: String)
 

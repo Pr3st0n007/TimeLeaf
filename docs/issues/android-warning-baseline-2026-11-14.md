@@ -1103,3 +1103,19 @@ warning and JVM class-sharing warnings; these are not lint findings.
 
 The fresh Android Studio inspection remains outstanding, so #104 and the IDE
 coverage portion of #107 cannot be considered complete from this run.
+
+## Unused UI entry points — 2026-11-15
+
+The reported device-calendar settings and overlay are now connected to Profile
+and Calendar. Device events remain read-only and local. Task conflicts are
+shown on the task board and can be deferred or resolved; failed and stale
+resolutions retain the pending local changes. Widget quick-add and notification
+event intents use the existing navigation request queue rather than the two
+unconsumed buses, which were removed.
+
+The debug build, all 611 unit tests, and main/test Gradle lint passed; lint
+reported zero findings. Compilation still reports existing deprecation warnings
+for AndroidX Security Crypto APIs. No fresh Android Studio inspection, signed
+release, device permission/provider test, or visual device inspection was
+performed. The IDE-specific warnings must still be verified in a new inspection,
+and the existing background task-create replay race is not covered by this change.
