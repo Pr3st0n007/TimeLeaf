@@ -4,10 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import androidx.core.content.edit
 import androidx.work.BackoffPolicy
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -301,18 +299,17 @@ class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : Co
 
     companion object {
         internal fun enqueue(context: Context, widgetId: Int) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
             WorkManager.getInstance(context).enqueueUniqueWork("month-widget-$widgetId", ExistingWorkPolicy.REPLACE,
-                OneTimeWorkRequestBuilder<MonthWidgetSyncWorker>()
-                    .setInputData(workDataOf("widget_id" to widgetId))
-                    .setConstraints(constraints)
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                    .build())
+                buildMonthWidgetSyncRequest(widgetId))
         }
     }
 }
+
+internal fun buildMonthWidgetSyncRequest(widgetId: Int) =
+    OneTimeWorkRequestBuilder<MonthWidgetSyncWorker>()
+        .setInputData(workDataOf("widget_id" to widgetId))
+        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+        .build()
 
 internal fun isRetryableWidgetFailure(failure: Throwable): Boolean = when (failure) {
     is IOException -> true
