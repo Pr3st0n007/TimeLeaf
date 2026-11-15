@@ -2,11 +2,15 @@ package com.timeleaf.ui.widgets
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Build
 import androidx.core.content.edit
 import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -305,10 +309,15 @@ class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : Co
     }
 }
 
-internal fun buildMonthWidgetSyncRequest(widgetId: Int) =
+internal fun buildMonthWidgetSyncRequest(widgetId: Int, sdkInt: Int = Build.VERSION.SDK_INT) =
     OneTimeWorkRequestBuilder<MonthWidgetSyncWorker>()
         .setInputData(workDataOf("widget_id" to widgetId))
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+        .apply {
+            // Only expedited jobs with a network constraint bypass background network blocking; below API 31 they need a foreground notification.
+            if (sdkInt >= Build.VERSION_CODES.S) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        }
         .build()
 
 internal fun isRetryableWidgetFailure(failure: Throwable): Boolean = when (failure) {

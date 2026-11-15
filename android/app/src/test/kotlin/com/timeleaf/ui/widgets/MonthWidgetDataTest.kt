@@ -13,6 +13,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.io.IOException
 import androidx.work.NetworkType
+import androidx.work.OutOfQuotaPolicy
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
 import org.junit.Test
@@ -21,10 +22,15 @@ import retrofit2.Response
 
 class MonthWidgetDataTest {
     @Test
-    fun `month sync request does not wait on blocked background network tracking`() {
-        val request = buildMonthWidgetSyncRequest(42)
+    fun `month sync request is an expedited network job where the platform supports it`() {
+        val expedited = buildMonthWidgetSyncRequest(42, sdkInt = 31).workSpec
+        assertTrue(expedited.expedited)
+        assertEquals(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST, expedited.outOfQuotaPolicy)
+        assertEquals(NetworkType.CONNECTED, expedited.constraints.requiredNetworkType)
 
-        assertEquals(NetworkType.NOT_REQUIRED, request.workSpec.constraints.requiredNetworkType)
+        val legacy = buildMonthWidgetSyncRequest(42, sdkInt = 30).workSpec
+        assertFalse(legacy.expedited)
+        assertEquals(NetworkType.CONNECTED, legacy.constraints.requiredNetworkType)
     }
 
     @Test
