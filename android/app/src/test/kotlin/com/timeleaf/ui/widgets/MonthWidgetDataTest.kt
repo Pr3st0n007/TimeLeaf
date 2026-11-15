@@ -5,12 +5,15 @@ import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.data.repository.toEntity
 import com.timeleaf.ui.calendar.chipMetrics
 import com.timeleaf.ui.calendar.monthVisibleCount
 import com.timeleaf.ui.calendar.widgetSpanMetrics
 import com.timeleaf.data.network.TaskDto
 import java.time.LocalDate
+import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.io.IOException
 import androidx.work.NetworkType
 import androidx.work.OutOfQuotaPolicy
@@ -21,6 +24,35 @@ import retrofit2.HttpException
 import retrofit2.Response
 
 class MonthWidgetDataTest {
+    @Test
+    fun `sync filter IDs stay separate from the event editor participant list`() {
+        val cached = event().copy(filterPersonIds = listOf("child")).toEntity()
+
+        assertEquals(listOf("child"), cached.filterPersonIds)
+        assertTrue(cached.participantIds.isEmpty())
+    }
+
+    @Test
+    fun `Room event projection omits recurrence exceptions`() {
+        val start = LocalDate.parse("2026-12-17").atTime(10, 0).toInstant(ZoneOffset.UTC)
+        val recurring = event(start = start.toString()).copy(
+            recurrenceRule = "FREQ=DAILY;COUNT=3",
+            recurrenceExceptions = listOf(start.plusSeconds(86_400).toString()),
+        ).toEntity()
+
+        val entries = projectMonthWidgetRoomEvents(
+            events = listOf(recurring),
+            selectedPeople = emptySet(),
+            selectedCalendars = setOf("calendar"),
+            people = emptyList(),
+            calendarColors = emptyMap(),
+            from = start,
+            to = start.plusSeconds(3 * 86_400L),
+        )
+
+        assertEquals(listOf(start, start.plusSeconds(2 * 86_400L)), entries.map { Instant.parse(it.start) })
+    }
+
     @Test
     fun `month sync request is an expedited network job where the platform supports it`() {
         val expedited = buildMonthWidgetSyncRequest(42, sdkInt = 31).workSpec

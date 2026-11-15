@@ -597,6 +597,9 @@
     <string name="widget_sync_loading">Cargando los datos del mes...</string>
     <string name="widget_sync_retrying">Problema de conexión. Se volverá a intentar automáticamente.</string>
     <string name="widget_sync_failed">No se pudieron cargar los datos del mes.</string>
+    <string name="widget_sync_cached">Datos guardados; podrían estar desactualizados.</string>
+    <string name="widget_sync_cached_retrying">Datos guardados; se reintentará la sincronización.</string>
+    <string name="widget_sync_cached_failed">Datos guardados; no se pudo sincronizar.</string>
     <string name="widget_sync_time">Actualizado: %1$s</string>
     <string name="widget_pending">Pendiente</string>
     <string name="widget_selected_day_entries">%1$s, %2$s</string>

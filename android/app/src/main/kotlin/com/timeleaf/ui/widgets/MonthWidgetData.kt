@@ -17,6 +17,8 @@ import androidx.work.workDataOf
 import com.google.gson.Gson
 import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.db.entity.EventEntity
+import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.EventDto
@@ -24,6 +26,8 @@ import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TaskDto
 import com.timeleaf.data.repository.toDomain
 import com.timeleaf.data.repository.toEntity
+import com.timeleaf.domain.model.Task
+import com.timeleaf.util.RecurrenceRule
 import com.timeleaf.util.expandTaskOccurrences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,7 +36,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.Duration
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import com.timeleaf.data.preferences.UserPreferencesRepository
@@ -215,6 +221,30 @@ internal fun projectMonthWidgetTasks(
     // API-completed masters are not queued offline completions: do not revive their previews.
     val activeTasks = tasks.filter { it.deletedAt == null && it.status !in setOf("done", "cancelled") }
         .map { it.toEntity().toDomain() }
+    return projectMonthWidgetTaskModels(activeTasks, selectedPeople, selectedCalendars, gridStart, zone)
+}
+
+internal fun projectMonthWidgetRoomTasks(
+    tasks: List<TaskEntity>,
+    selectedPeople: Set<String>,
+    selectedCalendars: Set<String>,
+    gridStart: LocalDate,
+    zone: ZoneId,
+): List<MonthWidgetEntry> = projectMonthWidgetTaskModels(
+    tasks.filter { !it.isDeleted && it.status !in setOf("done", "cancelled") }.map { it.toDomain() },
+    selectedPeople,
+    selectedCalendars,
+    gridStart,
+    zone,
+)
+
+private fun projectMonthWidgetTaskModels(
+    activeTasks: List<Task>,
+    selectedPeople: Set<String>,
+    selectedCalendars: Set<String>,
+    gridStart: LocalDate,
+    zone: ZoneId,
+): List<MonthWidgetEntry> {
     return expandTaskOccurrences(activeTasks, gridStart, gridStart.plusDays(41))
         // Expand before date filtering: the master cursor may precede the visible grid.
         // A person's tasks are their assignments; authorship alone is not assignment.
@@ -224,6 +254,61 @@ internal fun projectMonthWidgetTasks(
             MonthWidgetEntry(task.id, task.title, date.atStartOfDay(zone).toInstant().toString(),
                 date.plusDays(1).atStartOfDay(zone).toInstant().toString(), true, "#6B7280", false, "", false, task = true)
         }.distinctBy { it.id to it.start }
+}
+
+internal fun projectMonthWidgetRoomEvents(
+    events: List<EventEntity>,
+    selectedPeople: Set<String>,
+    selectedCalendars: Set<String>,
+    people: List<MonthWidgetPerson>,
+    calendarColors: Map<String, String>,
+    from: Instant,
+    to: Instant,
+): List<MonthWidgetEntry> {
+    val overriddenStarts = events.filter { it.parentEventId != null }
+        .groupBy { it.parentEventId }
+        .mapValues { (_, rows) -> rows.map { it.startAt }.toSet() }
+
+    return events.asSequence()
+        .filter { !it.isDeleted && it.status != "cancelled" && it.visibility in setOf("busy", "title", "full") }
+        .filter { it.calendarId in selectedCalendars || it.filterPersonIds.any { id -> id in selectedPeople } }
+        .flatMap { event ->
+            val rule = RecurrenceRule.parseOrNull(event.recurrenceRule)
+            val duration = Duration.between(event.startAt, event.endAt)
+            val exceptions = event.recurrenceExceptions.mapNotNull { value ->
+                runCatching { Instant.parse(value) }.getOrNull()
+            }.toSet()
+            val starts = if (rule == null) {
+                listOf(event.startAt).filter { event.startAt < to && event.endAt >= from }
+            } else {
+                runCatching { rule.expand(event.startAt, from, to, ZoneOffset.UTC) }.getOrDefault(emptyList())
+            }
+            starts.asSequence()
+                .filterNot { it in exceptions }
+                .filterNot { it in overriddenStarts[event.id].orEmpty() }
+                .map { start ->
+                    val busy = event.visibility == "busy"
+                    val matchedPeople = if (busy || event.visibility != "full") emptyList() else
+                        event.filterPersonIds.filter { it in selectedPeople }.mapNotNull { id ->
+                            people.firstOrNull { it.id == id }?.name
+                        }
+                    MonthWidgetEntry(
+                        id = event.id,
+                        title = if (busy) "Belegt" else event.title,
+                        start = start.toString(),
+                        end = start.plus(duration).toString(),
+                        allDay = event.allDay,
+                        color = if (busy || event.visibility != "full") null
+                            else event.labelColor ?: calendarColors[event.calendarId],
+                        busy = busy,
+                        people = if (matchedPeople.size > 1) matchedPeople.joinToString(" · ") else "",
+                        pending = false,
+                        pinned = !busy && event.pinned,
+                    )
+                }
+        }
+        .distinctBy { it.id to it.start }
+        .toList()
 }
 
 internal fun projectMonthWidgetEntries(

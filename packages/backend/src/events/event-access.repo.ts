@@ -20,7 +20,14 @@ interface AccessRow {
 }
 
 export async function eventAccess(userId: string, events: DbEvent[], includeManaged = true, sql: postgres.Sql | postgres.TransactionSql = getDb()) {
-  if (events.length === 0) return new Map<string, ReturnType<typeof resolveEventAccess> & { private_note: string; response_status: string | null; reminder_offsets: number[]; canManagePermissions: boolean }>();
+  if (events.length === 0) return new Map<string, ReturnType<typeof resolveEventAccess> & {
+    private_note: string;
+    response_status: string | null;
+    reminder_offsets: number[];
+    canManagePermissions: boolean;
+    participant: boolean;
+    managedParticipantIds: string[];
+  }>();
   const rows = await sql<AccessRow[]>`
     SELECT e.id, e.created_by = ${userId} AS organizer,
       EXISTS (SELECT 1 FROM calendar_access_revocations car WHERE car.calendar_id = e.calendar_id AND car.user_id = ${userId}) AS revoked,
@@ -75,6 +82,8 @@ export async function eventAccess(userId: string, events: DbEvent[], includeMana
       ...(row.revoked ? { visibility: 'none' as const, canEdit: false } : {}),
       private_note: row.private_note ?? '', response_status: row.response_status, reminder_offsets: row.reminder_offsets,
       canManagePermissions: !row.revoked && (row.organizer || row.profile_manager),
+      participant: row.participant,
+      managedParticipantIds: row.managed_participants,
     }];
   }));
 }

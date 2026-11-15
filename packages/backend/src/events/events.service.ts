@@ -54,6 +54,13 @@ export async function assertEventDetails(eventId: string, userId: string) {
 
 export async function projectEvents(events: repo.DbEvent[], userId: string) {
   const permissions = await accessRepo.eventAccess(userId, events);
+  const attendees = await repo.listAttendeeIdsForEvents(events.map((event) => event.id));
+  const attendeesByEvent = new Map<string, string[]>();
+  for (const attendee of attendees) {
+    const ids = attendeesByEvent.get(attendee.event_id) ?? [];
+    ids.push(attendee.user_id);
+    attendeesByEvent.set(attendee.event_id, ids);
+  }
   const result = [];
   for (const event of events) {
     const access = permissions.get(event.id);
@@ -67,7 +74,9 @@ export async function projectEvents(events: repo.DbEvent[], userId: string) {
       recurrence_exceptions: event.recurrence_exceptions, status: event.status, pinned: false,
       version: 1, created_at: event.start_at, updated_at: event.updated_at, deleted_at: event.deleted_at,
     };
-    result.push({ ...projected, can_edit: access.canEdit, visibility: access.visibility,
+    const filterPersonIds = (attendeesByEvent.get(event.id) ?? []).filter((personId) =>
+      access.visibility === 'full' || personId === userId || access.managedParticipantIds.includes(personId));
+    result.push({ ...projected, filter_person_ids: filterPersonIds, can_edit: access.canEdit, visibility: access.visibility,
       can_manage_permissions: access.canManagePermissions,
       private_note: access.private_note, response_status: access.response_status,
       reminder_offsets: access.visibility === 'full' ? access.reminder_offsets : [],

@@ -289,9 +289,9 @@ class MonthCalendarWidget : AppWidgetProvider() {
             val syncStatus = MonthWidgetPrefs.getSyncStatus(context, appWidgetId)
             val emptyMessage = when {
                 !SessionStore.hasSession(context) -> R.string.widget_sign_in
-                model.selectedEvents.isEmpty() && syncStatus == MonthWidgetSyncStatus.RETRYING -> R.string.widget_sync_retrying
-                model.selectedEvents.isEmpty() && syncStatus == MonthWidgetSyncStatus.FAILED -> R.string.widget_sync_failed
-                model.selectedEvents.isEmpty() && syncStatus == MonthWidgetSyncStatus.LOADING -> R.string.widget_sync_loading
+                model.selectedEvents.isEmpty() && !model.offlineCache && syncStatus == MonthWidgetSyncStatus.RETRYING -> R.string.widget_sync_retrying
+                model.selectedEvents.isEmpty() && !model.offlineCache && syncStatus == MonthWidgetSyncStatus.FAILED -> R.string.widget_sync_failed
+                model.selectedEvents.isEmpty() && !model.offlineCache && syncStatus == MonthWidgetSyncStatus.LOADING -> R.string.widget_sync_loading
                 snapshot == null -> R.string.widget_sync_loading
                 snapshot.selectedPeople.isEmpty() && snapshot.selectedCalendars.orEmpty().isEmpty() -> R.string.widget_choose_people
                 model.showTasks -> R.string.widget_month_no_items
@@ -313,18 +313,24 @@ class MonthCalendarWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_month_people, selectionLabel)
             views.setContentDescription(R.id.widget_month_people,
                 context.getString(R.string.widget_configure_content, contentLabel, selectionLabel))
-            val syncLabel = when (syncStatus) {
-                MonthWidgetSyncStatus.LOADING -> context.getString(R.string.widget_sync_loading)
-                MonthWidgetSyncStatus.RETRYING -> context.getString(R.string.widget_sync_retrying)
-                MonthWidgetSyncStatus.FAILED -> context.getString(R.string.widget_sync_failed)
-                null -> snapshot?.let {
+            val syncLabel = when {
+                model.offlineCache && syncStatus == MonthWidgetSyncStatus.RETRYING ->
+                    context.getString(R.string.widget_sync_cached_retrying)
+                model.offlineCache && syncStatus == MonthWidgetSyncStatus.FAILED ->
+                    context.getString(R.string.widget_sync_cached_failed)
+                model.offlineCache -> context.getString(R.string.widget_sync_cached)
+                syncStatus == MonthWidgetSyncStatus.LOADING -> context.getString(R.string.widget_sync_loading)
+                syncStatus == MonthWidgetSyncStatus.RETRYING -> context.getString(R.string.widget_sync_retrying)
+                syncStatus == MonthWidgetSyncStatus.FAILED -> context.getString(R.string.widget_sync_failed)
+                else -> snapshot?.let {
                     context.getString(R.string.widget_sync_time, android.text.format.DateFormat.getDateFormat(context).format(it.syncedAt) + " " +
                         android.text.format.DateFormat.getTimeFormat(context).format(it.syncedAt))
                 } ?: ""
             }
             views.setTextViewText(R.id.widget_month_sync, syncLabel)
 
-            val layout = WidgetGridLayout.forHeight(height, fontScale, model.dayCells.size / 7, syncStatus != null)
+            val layout = WidgetGridLayout.forHeight(height, fontScale, model.dayCells.size / 7,
+                syncStatus != null || model.offlineCache)
             views.setViewVisibility(R.id.widget_month_sync, if (layout.showSync) android.view.View.VISIBLE else android.view.View.GONE)
             val density = context.resources.displayMetrics.density
             val horizontalPadding = (10 * density).toInt()
@@ -859,8 +865,19 @@ internal object MonthWidgetDataSource {
         val gridStart = currentMonth.minusDays((currentMonth.dayOfWeek.value - 1).toLong())
 
         val snapshot = MonthWidgetStore.read(context, appWidgetId, currentMonth, zone)
+        val selection = if (snapshot == null) MonthWidgetStore.readSelection(context, appWidgetId) else null
+        val offlineSnapshot = if (selection != null) {
+            try {
+                readRoomSnapshot(context, appWidgetId, currentMonth, gridStart, zone, selection)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        } else null
+        val displayedSnapshot = snapshot ?: offlineSnapshot
         val showTasks = MonthWidgetPrefs.getShowTasks(context, appWidgetId)
-        val occurrences = snapshot?.entries.orEmpty().filter { showTasks || !it.task }.map { entry ->
+        val occurrences = displayedSnapshot?.entries.orEmpty().filter { showTasks || !it.task }.map { entry ->
             WidgetOccurrence(entry.id, entry.title, Instant.parse(entry.start), Instant.parse(entry.end),
                 entry.allDay, entry.color ?: "#777777", entry.busy, entry.people, entry.pending,
                 isTask = entry.task, pinned = entry.pinned)
@@ -908,10 +925,60 @@ internal object MonthWidgetDataSource {
             occurrences = occurrences,
             dayCells = dayCells,
             selectedEvents = selectedEvents,
-            snapshot = snapshot,
+            snapshot = displayedSnapshot,
             zone = zone,
             monthDensity = preferences.monthDensity,
             showTasks = showTasks,
+            offlineCache = offlineSnapshot != null,
+        )
+    }
+
+    private suspend fun readRoomSnapshot(
+        context: Context,
+        widgetId: Int,
+        month: LocalDate,
+        gridStart: LocalDate,
+        zone: ZoneId,
+        selection: MonthWidgetSnapshot,
+    ): MonthWidgetSnapshot? {
+        val owner = MonthWidgetStore.owner(context) ?: return null
+        val selectionVersion = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        val selectedPeople = selection.selectedPeople.toSet()
+        val selectedCalendars = selection.selectedCalendars.orEmpty().toSet()
+        if (selectedPeople.isEmpty() && selectedCalendars.isEmpty()) return null
+
+        val dependencies = context.widgetDeps()
+        val calendars = dependencies.calendarDao().getAllCalendarsOnce().filterNot { it.isDeleted }
+        val validCalendarIds = calendars.filter { it.id in selectedCalendars }.map { it.id }.toSet()
+        val from = gridStart.atStartOfDay(zone).toInstant()
+        val to = gridStart.plusDays(42).atStartOfDay(zone).toInstant()
+        val events = dependencies.eventDao().getEventsBetween(from, to, 2_000)
+        val eventEntries = projectMonthWidgetRoomEvents(
+            events,
+            selectedPeople,
+            validCalendarIds,
+            selection.people,
+            calendars.associate { it.id to it.color },
+            from,
+            to,
+        )
+        val taskEntries = projectMonthWidgetRoomTasks(
+            dependencies.taskDao().getActiveTasks(),
+            selectedPeople,
+            validCalendarIds,
+            gridStart,
+            zone,
+        )
+        val entries = (eventEntries + taskEntries).distinctBy { it.id to it.start }
+        if (entries.isEmpty() || owner != MonthWidgetStore.owner(context) ||
+            selectionVersion != MonthWidgetPrefs.getSelectionVersion(context, widgetId)) return null
+
+        return selection.copy(
+            owner = owner,
+            month = month.toString(),
+            zone = zone.id,
+            entries = entries,
+            calendarNames = calendars.filter { it.id in selectedCalendars }.map { it.name },
         )
     }
 
@@ -953,6 +1020,7 @@ internal data class MonthWidgetModel(
     val zone: ZoneId = ZoneId.systemDefault(),
     val monthDensity: MonthDensity = MonthDensity.STANDARD,
     val showTasks: Boolean = false,
+    val offlineCache: Boolean = false,
 )
 
 internal data class WidgetDayCell(

@@ -880,6 +880,34 @@ class MonthWidgetRenderingTest {
     }
 
     @Test
+    fun `offline cache status remains visible in compact widgets`() {
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.RETRYING)
+
+        val root = MonthCalendarWidget.createViews(context, widgetId, model().copy(offlineCache = true), 320)
+            .apply(context, AppWidgetHostView(context))
+
+        assertEquals(context.getString(R.string.widget_sync_cached_retrying),
+            root.findViewById<TextView>(R.id.widget_month_sync).text.toString())
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_month_sync).visibility)
+    }
+
+    @Test
+    fun `offline cached empty day stays an empty day while cache warning remains visible`() {
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.RETRYING)
+        val offlineModel = model().copy(selectedEvents = emptyList(), offlineCache = true)
+
+        val root = MonthCalendarWidget.createViews(context, widgetId, offlineModel, 320)
+            .apply(context, AppWidgetHostView(context))
+
+        assertEquals(context.getString(R.string.widget_month_no_events),
+            root.findViewById<TextView>(R.id.widget_month_empty).text.toString())
+        assertEquals(context.getString(R.string.widget_sync_cached_retrying),
+            root.findViewById<TextView>(R.id.widget_month_sync).text.toString())
+    }
+
+    @Test
     fun `empty state matches the selected content mode`() {
         val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1))).copy(entries = emptyList())
         listOf(MonthWidgetContent.EVENTS, MonthWidgetContent.BOTH).forEach { content ->
