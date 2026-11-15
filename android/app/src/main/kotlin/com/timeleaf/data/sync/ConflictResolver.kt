@@ -1,7 +1,6 @@
 package com.timeleaf.data.sync
 
 import com.timeleaf.data.db.dao.EventDao
-import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.EventEntity
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -9,7 +8,6 @@ import javax.inject.Singleton
 @Singleton
 class ConflictResolver @Inject constructor(
     private val eventDao: EventDao,
-    private val taskDao: TaskDao,
 ) {
     /**
      * Default conflict resolution: server wins.

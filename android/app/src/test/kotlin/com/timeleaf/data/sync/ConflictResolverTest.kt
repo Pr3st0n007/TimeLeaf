@@ -1,7 +1,6 @@
 package com.timeleaf.data.sync
 
 import com.timeleaf.data.db.dao.EventDao
-import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.EventEntity
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -11,8 +10,7 @@ import java.time.Instant
 
 class ConflictResolverTest {
     private val eventDao = mockk<EventDao>(relaxed = true)
-    private val taskDao = mockk<TaskDao>(relaxed = true)
-    private val resolver = ConflictResolver(eventDao, taskDao)
+    private val resolver = ConflictResolver(eventDao)
     private val instant = Instant.parse("2026-11-14T12:00:00Z")
 
     private val event = EventEntity(
@@ -27,7 +25,6 @@ class ConflictResolverTest {
     fun `server wins event clears only dirty flag`() = runTest {
         resolver.resolveEventConflict(event, serverVersion = 7)
         coVerify(exactly = 1) { eventDao.upsert(event.copy(isDirty = false)) }
-        coVerify(exactly = 0) { taskDao.upsert(any()) }
     }
 
     @Test
@@ -39,7 +36,6 @@ class ConflictResolverTest {
                 eventDao.upsert(event.copy(isDirty = true, version = version ?: event.version))
             }
         }
-        coVerify(exactly = 0) { taskDao.upsert(any()) }
     }
 
 }

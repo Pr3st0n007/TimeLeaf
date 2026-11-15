@@ -53,7 +53,7 @@ class ConflictEventBus @Inject constructor() {
 
     fun taskConflict(taskId: String): TaskConflictEvent? = _taskConflicts.value[taskId]
 
-    suspend fun emitTaskConflict(event: TaskConflictEvent, generation: Long) {
+    fun emitTaskConflict(event: TaskConflictEvent, generation: Long) {
         ConflictSessionBoundary.ifCurrent(generation) {
             if (event.sessionGeneration == generation) _taskConflicts.value += event.taskId to event
         }

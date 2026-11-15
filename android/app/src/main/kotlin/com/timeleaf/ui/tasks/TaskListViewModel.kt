@@ -97,7 +97,7 @@ data class TaskListUiState(
 class TaskListViewModel @Inject constructor(
     private val taskRepository: TaskRepository,
     private val syncRepository: SyncRepository,
-    private val conflictEventBus: ConflictEventBus,
+    conflictEventBus: ConflictEventBus,
     calendarDao: CalendarDao,
 ) : ViewModel() {
 
@@ -211,7 +211,7 @@ class TaskListViewModel @Inject constructor(
     }
 
     fun clearPendingConflict() {
-        pendingConflict.value?.let { dismissedConflict.value = dismissedConflict.value + it.taskId }
+        pendingConflict.value?.let { dismissedConflict.value += it.taskId }
     }
 
     fun showDeferredConflict() { dismissedConflict.value = emptySet() }

@@ -356,7 +356,7 @@ class MainActivity : FragmentActivity() {
 
     /** ISO-8601 calendar date (`YYYY-MM-DD`), strictly validated. */
     private fun isIsoDate(value: String): Boolean = runCatching {
-        value.length == 10 && java.time.LocalDate.parse(value) != null
+        value.length == 10 && LocalDate.parse(value) != null
     }.getOrDefault(false)
 
     companion object {
