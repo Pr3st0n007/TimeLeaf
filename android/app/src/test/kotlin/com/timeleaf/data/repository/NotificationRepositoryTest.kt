@@ -206,7 +206,7 @@ class NotificationRepositoryTest {
 private fun <T> Flow<T>.firstValueBlocking(): T = runBlocking { first() }
 
 // The fake retains API parameters even when a test does not inspect them.
-@Suppress("unused")
+@Suppress("unused", "RedundantSuppression")
 private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
     var notificationsResponse: ApiResponse<List<NotificationDto>> = ApiResponse(emptyList(), null)
     val markReadCalls = mutableListOf<String>()

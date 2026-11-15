@@ -82,7 +82,7 @@ private class FakeNotificationDao : NotificationDao {
 }
 
 // The fake retains API parameters even when a test does not inspect them.
-@Suppress("unused")
+@Suppress("unused", "RedundantSuppression")
 private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
     val pushDeviceUpserts = mutableListOf<PushDeviceUpsertRequest>()
     override suspend fun register(request: com.timeleaf.data.network.RegisterRequest) = error("nyi")
