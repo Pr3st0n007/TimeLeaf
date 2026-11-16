@@ -19,6 +19,8 @@ private const val KEY_USER_ID = "user_id"
 private const val KEY_SERVER_BASE_URL = "server_base_url"
 private const val KEY_THEME_MODE = "theme_mode"
 private const val KEY_IS_ADMIN = "user_is_admin"
+private const val KEY_DEFAULT_EVENT_CALENDAR_ID = "default_event_calendar_id"
+private const val KEY_DEFAULT_TASK_CALENDAR_ID = "default_task_calendar_id"
 
 /** App theme override; SYSTEM follows OS setting. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -121,6 +123,20 @@ object SessionStore {
         prefs(context).edit { putBoolean(KEY_IS_ADMIN, isAdmin) }
     }
 
+    /** Default calendars from `/users/me`, cached so the editors can preselect them offline. */
+    fun defaultEventCalendarId(context: Context): String? =
+        prefs(context).getString(KEY_DEFAULT_EVENT_CALENDAR_ID, null)
+
+    fun defaultTaskCalendarId(context: Context): String? =
+        prefs(context).getString(KEY_DEFAULT_TASK_CALENDAR_ID, null)
+
+    fun setDefaultCalendarIds(context: Context, eventCalendarId: String?, taskCalendarId: String?) {
+        prefs(context).edit {
+            putString(KEY_DEFAULT_EVENT_CALENDAR_ID, eventCalendarId)
+            putString(KEY_DEFAULT_TASK_CALENDAR_ID, taskCalendarId)
+        }
+    }
+
     fun accessToken(context: Context): String? =
         prefs(context).getString(KEY_ACCESS_TOKEN, null)
 
@@ -180,6 +196,8 @@ object SessionStore {
             remove(KEY_USER_EMAIL)
             remove(KEY_USER_ID)
             remove(KEY_IS_ADMIN)
+            remove(KEY_DEFAULT_EVENT_CALENDAR_ID)
+            remove(KEY_DEFAULT_TASK_CALENDAR_ID)
         }
         com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
     }

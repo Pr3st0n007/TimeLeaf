@@ -17,4 +17,44 @@ class CalendarMonthWindowTest {
             }
         }
     }
+
+    @Test
+    fun `swiping to a prepared month only loads its new neighbour and shows no loading state`() {
+        var now = 0L
+        val tracker = MonthRefreshTracker { now }
+        val may = YearMonth.of(2026, 5)
+        val june = may.plusMonths(1)
+
+        assertThat(tracker.isPrepared(may, 0)).isFalse()
+        assertThat(tracker.pendingMonths(may, 0))
+            .containsExactly(may, may.minusMonths(1), june).inOrder()
+        tracker.pendingMonths(may, 0).forEach { tracker.markPrepared(it, 0) }
+
+        assertThat(tracker.isPrepared(june, 0)).isTrue()
+        assertThat(tracker.pendingMonths(june, 0)).containsExactly(june.plusMonths(1))
+        // Both neighbours of a prepared month are loaded separately, three open months together.
+        assertThat(consecutiveMonthRuns(listOf(may.minusMonths(1), june)))
+            .containsExactly(listOf(may.minusMonths(1)), listOf(june))
+        assertThat(consecutiveMonthRuns(listOf(may, may.minusMonths(1), june)))
+            .containsExactly(listOf(may.minusMonths(1), may, june))
+
+        // Old data is reloaded, but the month still counts as prepared while that happens.
+        now += 6 * 60 * 1000L
+        assertThat(tracker.pendingMonths(june, 0)).hasSize(3)
+        assertThat(tracker.isPrepared(june, 0)).isTrue()
+    }
+
+    @Test
+    fun `a requested refresh reloads every month and the calendar list`() {
+        val tracker = MonthRefreshTracker { 0L }
+        val may = YearMonth.of(2026, 5)
+        tracker.pendingMonths(may, 0).forEach { tracker.markPrepared(it, 0) }
+        assertThat(tracker.needsFullRefresh(0)).isTrue()
+        tracker.markFullRefresh(0)
+        assertThat(tracker.needsFullRefresh(0)).isFalse()
+
+        assertThat(tracker.needsFullRefresh(1)).isTrue()
+        assertThat(tracker.isPrepared(may, 1)).isFalse()
+        assertThat(tracker.pendingMonths(may, 1)).hasSize(3)
+    }
 }

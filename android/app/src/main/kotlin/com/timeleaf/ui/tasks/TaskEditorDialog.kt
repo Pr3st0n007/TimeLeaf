@@ -46,6 +46,8 @@ import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.util.userFacingErrorMessage
 import com.timeleaf.util.RecurrenceRule
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -181,18 +183,24 @@ fun TaskEditorDialog(
     LaunchedEffect(Unit) {
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { context.uiDeps().calendarOptionsRepository().calendars() }
+                val (result, defaults) = coroutineScope {
+                    val defaultsLoad = async { com.timeleaf.ui.shared.loadDefaultCalendarIds(context) }
+                    withContext(Dispatchers.IO) { context.uiDeps().calendarOptionsRepository().calendars() } to
+                        defaultsLoad.await()
+                }
                 val list = result.values
                 optionsAreCached = result.isCached
                 currentUserId = SessionStore.userId(context)
                 calendars = list
                 selectedCalendar = if (existingTask?.calendarId != null) {
                     list.firstOrNull { it.id == existingTask.calendarId }
+                        ?: list.firstOrNull { it.id == defaults.taskCalendarId }
                         ?: list.firstOrNull { it.personalUserId == currentUserId }
                         ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 } else {
-                    list.firstOrNull { it.personalUserId == currentUserId }
+                    list.firstOrNull { it.id == defaults.taskCalendarId }
+                        ?: list.firstOrNull { it.personalUserId == currentUserId }
                         ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 }

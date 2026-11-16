@@ -167,6 +167,74 @@ class EventRepositoryTest {
     }
 
     @Test
+    fun `people filter keeps every occurrence and leaves the stored series untouched`() = runTest {
+        val from = Instant.parse("2026-05-14T00:00:00Z")
+        val to = Instant.parse("2026-05-17T00:00:00Z")
+        val series = entity("daily", recurrenceRule = "FREQ=DAILY;COUNT=3")
+        dao.storage["daily"] = series
+        api.peopleEvents = {
+            ApiResponse(listOf(0L, 1L, 2L).map { day ->
+                eventDto("daily", "T", 1).copy(
+                    startAt = series.startAt.plusSeconds(day * 86_400).toString(),
+                    endAt = series.endAt.plusSeconds(day * 86_400).toString(),
+                    recurrenceRule = "FREQ=DAILY;COUNT=3",
+                )
+            }, null)
+        }
+
+        val result = repo.eventsForPeople(setOf("p1"), from, to, "any")
+
+        assertFalse(result.isCached)
+        assertEquals(listOf(
+            Instant.parse("2026-05-14T10:00:00Z"),
+            Instant.parse("2026-05-15T10:00:00Z"),
+            Instant.parse("2026-05-16T10:00:00Z"),
+        ), result.events.map { it.startAt })
+        assertEquals(mapOf("daily" to series), dao.storage)
+    }
+
+    @Test
+    fun `people filter shows pending local work instead of the server row`() = runTest {
+        val from = Instant.parse("2026-05-14T00:00:00Z")
+        val to = Instant.parse("2026-05-17T00:00:00Z")
+        dao.storage["edited"] = entity("edited").copy(title = "Local", isDirty = true)
+        dao.storage["deleted"] = entity("deleted").copy(isDirty = true, isDeleted = true)
+        dao.storage["created"] = entity("created").copy(
+            title = "New", isDirty = true, syncedAt = null, filterPersonIds = listOf("p1"),
+        )
+        api.peopleEvents = {
+            ApiResponse(listOf("edited", "deleted", "other").map {
+                eventDto(it, "Server", 2).copy(canEdit = true, visibility = "full")
+            }, null)
+        }
+
+        val result = repo.eventsForPeople(setOf("p1"), from, to, "any")
+
+        assertEquals(setOf("Local", "New", "Server"), result.events.map { it.title }.toSet())
+        assertEquals(setOf("edited", "created", "other"), result.events.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `people filter uses expanded saved rows only while the server is unreachable`() = runTest {
+        val from = Instant.parse("2026-05-14T00:00:00Z")
+        val to = Instant.parse("2026-05-17T00:00:00Z")
+        dao.storage["daily"] = entity("daily", recurrenceRule = "FREQ=DAILY;COUNT=3")
+            .copy(filterPersonIds = listOf("p1"))
+        dao.storage["other"] = entity("other").copy(filterPersonIds = listOf("p2"))
+        api.peopleEvents = { throw IOException("offline") }
+
+        val offline = repo.eventsForPeople(setOf("p1"), from, to, "any")
+
+        assertTrue(offline.isCached)
+        assertEquals(listOf("daily", "daily", "daily"), offline.events.map { it.id })
+        assertEquals(3, offline.events.map { it.startAt }.distinct().size)
+
+        api.peopleEvents = { ApiResponse(null, ApiError("FORBIDDEN", "Person not visible", null)) }
+        val rejection = runCatching { repo.eventsForPeople(setOf("p1"), from, to, "any") }.exceptionOrNull()
+        assertTrue(rejection is ApiFailureException)
+    }
+
+    @Test
     fun `createEvent stages dirty row and replaces id on api success`() = runTest {
         api.createResponse = ApiResponse(
             data = eventDto("server-1", title = "Standup", version = 1),
@@ -536,6 +604,9 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     var failUpdate = false
     var failDelete = false
     var deleteFailure: Exception? = null
+    var peopleEvents: () -> ApiResponse<List<EventDto>> = { error("Unexpected people events request") }
+
+    override suspend fun getPeopleEvents(personIds: String, start: String, end: String, match: String) = peopleEvents()
 
     var lastUpdateScope: String? = null
     var lastUpdateOccurrenceStart: String? = null
