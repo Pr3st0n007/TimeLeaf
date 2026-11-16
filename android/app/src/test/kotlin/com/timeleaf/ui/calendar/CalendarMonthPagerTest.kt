@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.ui.settings.LocalUserPreferences
@@ -87,6 +88,47 @@ class CalendarMonthPagerTest {
         compose.onNodeWithTag("month-pager").performTouchInput { up() }
         compose.runOnIdle { assertEquals(listOf(nextMonth), settled) }
         compose.onNodeWithText("November lunch", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `weekly occurrences stay on their own grids across consecutive future months`() {
+        val june = YearMonth.of(2026, 6)
+        val july = june.plusMonths(1)
+        val august = july.plusMonths(1)
+        compose.setContent {
+            val zone = LocalUserPreferences.current.displayZone()
+            val events = remember(zone) {
+                listOf(
+                    event("weekly", "June weekly", june.atDay(11), zone),
+                    event("weekly", "July weekly", july.atDay(9), zone),
+                    event("weekly", "August weekly", august.atDay(13), zone),
+                    event("single", "July single", july.atDay(15), zone),
+                )
+            }
+            var selectedDate by remember { mutableStateOf(june.atDay(1)) }
+            MaterialTheme {
+                CalendarMonthPager(
+                    selectedDate = selectedDate,
+                    zone = zone,
+                    events = events,
+                    tasks = emptyList(),
+                    calendarsById = emptyMap(),
+                    fallbackColor = MaterialTheme.colorScheme.primary,
+                    onMonthSettled = { selectedDate = it.atDay(1) },
+                    onDateClick = {},
+                    modifier = Modifier.fillMaxSize().testTag("month-pager"),
+                )
+            }
+        }
+
+        compose.onNodeWithText("June weekly", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("month-pager").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("July weekly", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("July single", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("June weekly", useUnmergedTree = true).assertIsNotDisplayed()
+        compose.onNodeWithTag("month-pager").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("August weekly", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("July weekly", useUnmergedTree = true).assertIsNotDisplayed()
     }
 
     private fun event(id: String, title: String, day: LocalDate, zone: ZoneId): Event {

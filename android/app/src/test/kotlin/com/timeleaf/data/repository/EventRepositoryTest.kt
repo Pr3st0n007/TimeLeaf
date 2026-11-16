@@ -23,6 +23,8 @@ import com.timeleaf.domain.model.EventEditScope
 import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.notifications.ReminderScheduler
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -113,6 +115,95 @@ class EventRepositoryTest {
 
         assertEquals("Busy", dao.storage["restricted"]?.title)
         assertFalse(dao.storage["restricted"]!!.isDirty)
+    }
+
+    @Test
+    fun `future range refresh keeps canonical weekly series and ordinary events`() = runTest {
+        val rule = "FREQ=WEEKLY;COUNT=16"
+        val master = eventDto("weekly", "Weekly", 1).copy(
+            recurrenceRule = rule, canEdit = true, visibility = "full",
+        )
+        val juneFrom = Instant.parse("2026-06-01T00:00:00Z")
+        val julyFrom = Instant.parse("2026-07-01T00:00:00Z")
+        val augustFrom = Instant.parse("2026-08-01T00:00:00Z")
+        val septemberFrom = Instant.parse("2026-09-01T00:00:00Z")
+        val ordinary = eventDto("single", "Single", 1).copy(
+            startAt = "2026-07-15T10:00:00Z", endAt = "2026-07-15T11:00:00Z",
+            canEdit = true,
+        )
+        dao.upsert(entity("weekly", recurrenceRule = rule))
+        api.events = { _, _, _ ->
+            ApiResponse(listOf(
+                master.copy(startAt = "2026-07-02T10:00:00Z", endAt = "2026-07-02T11:00:00Z"),
+                master.copy(startAt = "2026-07-09T10:00:00Z", endAt = "2026-07-09T11:00:00Z"),
+                ordinary,
+            ), null)
+        }
+        val masterRequested = CompletableDeferred<Unit>()
+        val masterResponse = CompletableDeferred<ApiResponse<EventDto>>()
+        api.event = {
+            masterRequested.complete(Unit)
+            masterResponse.await()
+        }
+        val juneBefore = repo.getEventsInRange(juneFrom, julyFrom).first()
+        val julyBefore = repo.getEventsInRange(julyFrom, augustFrom).first()
+
+        val refresh = async { repo.refresh(listOf("cal-1"), julyFrom, augustFrom) }
+        masterRequested.await()
+        assertEquals(juneBefore, repo.getEventsInRange(juneFrom, julyFrom).first())
+        assertEquals(julyBefore, repo.getEventsInRange(julyFrom, augustFrom).first())
+        masterResponse.complete(ApiResponse(master, null))
+        assertEquals(setOf("cal-1"), refresh.await().refreshedCalendarIds)
+
+        val juneAfter = repo.getEventsInRange(juneFrom, julyFrom).first()
+        val julyAfter = repo.getEventsInRange(julyFrom, augustFrom).first()
+        assertEquals(juneBefore.map { it.startAt }, juneAfter.filter { it.id == "weekly" }.map { it.startAt })
+        assertEquals(listOf(2, 9, 16, 23, 30), julyAfter.filter { it.id == "weekly" }
+            .map { it.startAt.toString().substring(8, 10).toInt() })
+        assertEquals(master.startAt, dao.storage["weekly"]?.startAt.toString())
+        assertEquals(1, julyAfter.count { it.id == "single" })
+
+        api.events = { _, _, _ ->
+            ApiResponse(listOf(master.copy(
+                startAt = "2026-08-06T10:00:00Z", endAt = "2026-08-06T11:00:00Z",
+            )), null)
+        }
+        assertEquals(setOf("cal-1"), repo.refresh(listOf("cal-1"), augustFrom, septemberFrom).refreshedCalendarIds)
+        assertEquals(julyAfter.map { it.id to it.startAt }, repo.getEventsInRange(julyFrom, augustFrom).first()
+            .map { it.id to it.startAt })
+        val august = repo.getEventsInRange(augustFrom, septemberFrom).first()
+        assertEquals(listOf(6, 13, 20, 27), august.map { it.startAt.toString().substring(8, 10).toInt() })
+        assertEquals(master.startAt, dao.storage["weekly"]?.startAt.toString())
+
+        api.events = { _, _, _ -> ApiResponse(emptyList(), null) }
+        repo.refresh(listOf("cal-1"), septemberFrom, septemberFrom.plusSeconds(86400 * 30))
+        assertEquals(master.startAt, dao.storage["weekly"]?.startAt.toString())
+    }
+
+    @Test
+    fun `failed master fetch or offline refresh leaves cached weekly occurrences intact`() = runTest {
+        val from = Instant.parse("2026-06-01T00:00:00Z")
+        val to = Instant.parse("2026-07-01T00:00:00Z")
+        val series = entity("weekly", recurrenceRule = "FREQ=WEEKLY;COUNT=16")
+        dao.upsert(series)
+        val before = repo.getEventsInRange(from, to).first()
+        api.events = { _, _, _ ->
+            ApiResponse(listOf(eventDto("weekly", "Weekly", 1).copy(
+                recurrenceRule = series.recurrenceRule,
+                startAt = "2026-06-04T10:00:00Z",
+                endAt = "2026-06-04T11:00:00Z",
+            )), null)
+        }
+        api.event = { throw IOException("offline") }
+
+        assertEquals(setOf("cal-1"), repo.refresh(listOf("cal-1"), from, to).failedCalendarIds)
+        assertEquals(series, dao.storage["weekly"])
+        assertEquals(before, repo.getEventsInRange(from, to).first())
+
+        api.events = { _, _, _ -> throw IOException("offline") }
+        assertEquals(setOf("cal-1"), repo.refresh(listOf("cal-1"), from, to).failedCalendarIds)
+        assertEquals(series, dao.storage["weekly"])
+        assertEquals(before, repo.getEventsInRange(from, to).first())
     }
 
     @Test
@@ -548,7 +639,11 @@ private class FakeEventDao : EventDao {
     val storage = mutableMapOf<String, EventEntity>()
 
     override fun getEventsInRange(from: Instant, to: Instant): Flow<List<EventEntity>> =
-        flowOf(storage.values.filter { !it.isDeleted && it.startAt >= from && it.endAt <= to })
+        flowOf(storage.values.filter {
+            !it.isDeleted && it.startAt < to &&
+                if (it.recurrenceRule == null) it.endAt >= from
+                else it.recurrenceUntil == null || it.recurrenceUntil >= from
+        })
 
     override suspend fun getEventsBetween(from: Instant, to: Instant): List<EventEntity> =
         storage.values.filter { !it.isDeleted && it.startAt >= from && it.startAt <= to }
@@ -605,6 +700,8 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     var failDelete = false
     var deleteFailure: Exception? = null
     var peopleEvents: () -> ApiResponse<List<EventDto>> = { error("Unexpected people events request") }
+    var events: (String, String, String) -> ApiResponse<List<EventDto>> = { _, _, _ -> ApiResponse(emptyList(), null) }
+    var event: suspend (String) -> ApiResponse<EventDto> = { error("Unexpected event request") }
 
     override suspend fun getPeopleEvents(personIds: String, start: String, end: String, match: String) = peopleEvents()
 
@@ -630,7 +727,9 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     override suspend fun deleteCalendar(id: String): Response<Unit> = Response.success(null)
 
     override suspend fun getEvents(calendarId: String, start: String, end: String): ApiResponse<List<EventDto>> =
-        ApiResponse(emptyList(), null)
+        events(calendarId, start, end)
+
+    override suspend fun getEvent(id: String): ApiResponse<EventDto> = event(id)
 
     override suspend fun searchEvents(query: String, limit: Int): ApiResponse<List<EventDto>> =
         ApiResponse(emptyList(), null)
