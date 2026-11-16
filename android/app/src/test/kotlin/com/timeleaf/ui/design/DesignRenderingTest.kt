@@ -69,6 +69,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -82,6 +83,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
@@ -178,6 +180,7 @@ import com.timeleaf.ui.keep.MemoDiscussionSheet
 import com.timeleaf.ui.keep.MemoDiscussionState
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.event.EventDetailContent
+import com.timeleaf.ui.event.EventCollaborationDialog
 import com.timeleaf.ui.event.EventDetailViewModel
 import com.timeleaf.ui.event.EVENT_DELETE_MESSAGE_KEY
 import com.timeleaf.ui.event.navigateToCalendarAfterEventDelete
@@ -1828,6 +1831,14 @@ class DesignRenderingTest {
         detailNode(hasTestTag("attendee_person-1")).assertIsDisplayed()
         val editableResponse = detailNode(hasTestTag("attendee_response_person-1")).assertHasClickAction()
         assertTrue("Editable response target is at least 48dp high", editableResponse.fetchSemanticsNode().boundsInRoot.height >= 48f)
+        val name = compose.onNodeWithTag("attendee_name_person-1", useUnmergedTree = true)
+        val nameBounds = name.fetchSemanticsNode().boundsInRoot
+        val responseBounds = editableResponse.fetchSemanticsNode().boundsInRoot
+        assertTrue("Name and response stay side by side", nameBounds.right <= responseBounds.left && nameBounds.top < responseBounds.bottom)
+        assertTrue("Response remains within the viewport", responseBounds.right <= width)
+        name.assert(hasText(attendees.first().displayName!!))
+        compose.onNodeWithTag("attendee_response_person-2").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        compose.onNodeWithText(compose.activity.getString(R.string.event_optional)).assertIsDisplayed()
         assertDetailTextFits(width)
         screenshot("event-details-attendees", dark, width, height, fontScale)
         detailNode(hasTestTag("attendee_response_person-1")).performClick()
@@ -1863,6 +1874,11 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(null to "👍", reaction) }
         detailNode(hasTestTag("reaction_people_👍")).performClick()
         compose.runOnIdle { assertEquals(null to "👍", people) }
+        assertReactionTargetsAndLongPress("", width)
+        compose.runOnIdle {
+            assertEquals(null to "👍", people)
+            assertEquals(null to "👍", reaction)
+        }
         val addReaction = detailNode(hasTestTag("reaction_add")).assertHasClickAction()
         assertTrue("Add reaction target is at least 48dp", addReaction.fetchSemanticsNode().boundsInRoot.height >= 48f)
         addReaction.performClick()
@@ -1876,6 +1892,11 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals("comment" to "👍", reaction) }
         detailNode(hasTestTag("comment_comment_reaction_people_👍")).performClick()
         compose.runOnIdle { assertEquals("comment" to "👍", people) }
+        assertReactionTargetsAndLongPress("comment_comment_", width)
+        compose.runOnIdle {
+            assertEquals("comment" to "👍", people)
+            assertEquals("comment" to "👍", reaction)
+        }
         val commentAddReaction = detailNode(hasTestTag("comment_comment_reaction_add")).assertHasClickAction()
         assertTrue("Comment reaction target is at least 48dp", commentAddReaction.fetchSemanticsNode().boundsInRoot.height >= 48f)
         commentAddReaction.performClick()
@@ -1884,6 +1905,127 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals("comment" to "🎉", reaction) }
         assertDetailTextFits(width)
         screenshot("event-details-discussion", dark, width, height, fontScale)
+    }
+
+    private fun assertReactionTargetsAndLongPress(prefix: String, width: Int) {
+        val emoji = compose.onNodeWithTag("${prefix}reaction_emoji_👍", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val count = compose.onNodeWithTag("${prefix}reaction_count_👍", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("Visible emoji/count gap must be 4–8dp", count.left - emoji.right in 4f..8f)
+        assertTrue("Reaction text stays within viewport", emoji.left >= 0f && count.right <= width)
+        for (tag in listOf("${prefix}reaction_chip_👍", "${prefix}reaction_people_👍")) {
+            val target = compose.onNodeWithTag(tag)
+            val bounds = target.fetchSemanticsNode().boundsInRoot
+            assertTrue("Separate reaction targets stay 48dp", bounds.width >= 48f && bounds.height >= 48f)
+            target.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+                .performTouchInput { longClick() }
+            target.performSemanticsAction(SemanticsActions.OnLongClick) { it() }
+        }
+    }
+
+    @Test
+    fun compactLightCollaboration() = collaborationAndNote(false, 360, 800, 1f)
+
+    @Test
+    fun compactLightCollaborationLargeText() = collaborationAndNote(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkCollaboration() = collaborationAndNote(true, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkCollaborationLargeText() = collaborationAndNote(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightCollaboration() = collaborationAndNote(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightCollaborationLargeText() = collaborationAndNote(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkCollaboration() = collaborationAndNote(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkCollaborationLargeText() = collaborationAndNote(true, 480, 900, 1.3f)
+
+    private fun collaborationAndNote(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val deps = mockEventEditorDependencies()
+        val api = deps.api()
+        val sync = mockk<com.timeleaf.data.repository.SyncRepository>(relaxed = true)
+        every { deps.syncRepository() } returns sync
+        val event = EventDto(
+            id = "event", calendarId = "family", createdBy = "alex", title = "Synthetic event",
+            description = "Meeting information", startAt = "2026-10-21T12:00:00Z", endAt = "2026-10-21T13:00:00Z",
+            allDay = false, location = null, url = null, labelColor = null, recurrenceRule = null,
+            recurrenceUntil = null, reminderOffsets = emptyList(), status = "confirmed", version = 1,
+            createdAt = "2026-10-21T00:00:00Z", updatedAt = "2026-10-21T00:00:00Z",
+            canEdit = true, canManagePermissions = true, visibility = "full", privateNote = "Never in this dialog",
+        )
+        val attendees = listOf(
+            EventAttendeeDto("a", "event", "alex", "pending", "Alexandra with a very long synthetic name", false),
+            EventAttendeeDto("b", "event", "sam", "accepted", "Sam", true),
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(event, null)
+        coEvery { api.getPeople() } returns ApiResponse(listOf(
+            PersonDto("alex", "alex", attendees.first().displayName!!, true),
+            PersonDto("sam", "sam", "Sam", false),
+        ), null)
+        coEvery { api.getEventAttendees("event") } returns ApiResponse(attendees, null)
+        coEvery { api.getEventPermissions("event") } returns ApiResponse(
+            listOf(com.timeleaf.data.network.EventPermissionDto("sam", "title", false)), null)
+        coEvery { api.respondEvent("event", "alex", any()) } returns ApiResponse(attendees.first(), null)
+        var dialog by mutableStateOf(true)
+        var saved: String? = null
+        val note = mutableStateOf(EventDetailViewModel.PrivateNoteState("viewer", "Personal reminder"))
+        val displayed = mutableStateOf(detailEvent().copy(description = "Meeting information", title = "Synthetic event"))
+        val offline = mutableStateOf(false)
+        content(dark, fontScale) {
+            if (dialog) EventCollaborationDialog("event") { dialog = false }
+            else EventDetailContent(
+                event = displayed.value, attachments = emptyList(), attachmentsLoading = false,
+                currentUserId = "viewer", offline = offline.value, privateNote = note.value, onSavePrivateNote = { saved = it },
+                eventActions = {
+                    ReactionsBar(listOf(ReactionsRepository.Aggregate("👍", 123, false, emptyList())), true, {})
+                },
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("attendee_response_alex").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("attendee_response_alex").assertHasClickAction()
+        compose.onNodeWithTag("attendee_response_sam").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        compose.onNodeWithTag("event_private_note").assertDoesNotExist()
+        compose.onNodeWithText("Never in this dialog").assertDoesNotExist()
+        compose.onAllNodesWithText(compose.activity.getString(R.string.event_required)).assertCountEquals(0)
+        screenshot("event-collaboration-participants", dark, width, height, fontScale)
+        compose.onNodeWithText(compose.activity.getString(R.string.event_privacy)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_read_only)).performScrollTo().assertIsDisplayed()
+        screenshot("event-collaboration-access", dark, width, height, fontScale)
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.event_close)).performClick()
+        detailNode(hasTestTag("event_private_note_input")).performTextReplacement("x".repeat(4000))
+        compose.onNodeWithTag("event_private_note_input").performTextInput("y")
+        compose.onNodeWithTag("event_private_note_input").assert(hasText("x".repeat(4000)))
+        compose.onNodeWithTag("event_private_note_input").performTextReplacement("Bring a notebook")
+        detailNode(hasTestTag("event_private_note_save")).performClick()
+        compose.runOnIdle { assertEquals("Bring a notebook", saved) }
+        screenshot("event-private-note", dark, width, height, fontScale)
+        compose.runOnIdle { note.value = note.value.copy(saving = true) }
+        compose.onNodeWithTag("event_private_note_save").assertIsNotEnabled()
+        compose.runOnIdle { note.value = note.value.copy(saving = false, error = true) }
+        detailNode(hasText(compose.activity.getString(R.string.event_collaboration_error))).assertIsDisplayed()
+        detailNode(hasTestTag("reaction_chip_👍"))
+        assertReactionTargetsAndLongPress("", width)
+        for (visibility in listOf("busy", "title", "none")) {
+            compose.runOnIdle { displayed.value = displayed.value.copy(visibility = visibility) }
+            compose.onNodeWithTag("event_private_note").assertDoesNotExist()
+            compose.onNodeWithText("Bring a notebook").assertDoesNotExist()
+        }
+        compose.runOnIdle { displayed.value = displayed.value.copy(visibility = "full"); offline.value = true }
+        compose.onNodeWithTag("event_private_note").assertDoesNotExist()
     }
 
     @Test
@@ -2021,7 +2163,9 @@ class DesignRenderingTest {
             nodes.forEach { node ->
                 val layouts = mutableListOf<TextLayoutResult>()
                 node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-                assertTrue("Visible detail text must not clip: ${layouts.map { it.layoutInput.text.text }}", layouts.all { detailTextFits(it) })
+                val participantName = node.config.getOrElse(SemanticsProperties.TestTag) { "" }.startsWith("attendee_name_")
+                assertTrue("Visible detail text must not clip: ${layouts.map { it.layoutInput.text.text }}",
+                    layouts.all { detailTextFits(it) || participantName && it.lineCount == 1 })
                 assertTrue("Text stays inside viewport", node.boundsInRoot.left >= 0f && node.boundsInRoot.right <= width.toFloat())
             }
         }

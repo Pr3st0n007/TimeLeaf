@@ -4,6 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.UserDto
 import com.timeleaf.data.repository.CommentsRepository
 import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.data.sync.MutationQueue
@@ -13,6 +16,7 @@ import io.mockk.every
 import io.mockk.mockk
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -81,6 +85,122 @@ class EventDetailViewModelTest {
 
         assertNull(viewModel.event.value)
         coVerify(exactly = 1) { eventDao.delete("server-event") }
+    }
+
+    @Test
+    fun `private notes load only from a fresh full event and save through the note API`() = runTest {
+        val (viewModel, _) = noteFixture()
+        runCurrent()
+        assertEquals("Personal reminder", viewModel.privateNote.value?.note)
+        assertEquals("viewer", viewModel.privateNote.value?.ownerId)
+
+        viewModel.savePrivateNote("x".repeat(4001))
+        runCurrent()
+        coVerify(exactly = 0) { api.setEventNote(any(), any()) }
+        val note = "x".repeat(4000)
+        viewModel.savePrivateNote(note)
+        runCurrent()
+        coVerify(exactly = 1) { api.setEventNote("event", mapOf("private_note" to note)) }
+        assertEquals(note, viewModel.privateNote.value?.note)
+        assertFalse(viewModel.privateNote.value!!.saving)
+    }
+
+    @Test
+    fun `offline refresh clears notes instead of falling back to Room`() = runTest {
+        val (viewModel, _) = noteFixture()
+        runCurrent()
+        coEvery { api.getEvent("event") } throws java.io.IOException()
+        viewModel.reload()
+        assertNull(viewModel.privateNote.value)
+        runCurrent()
+        assertNull(viewModel.privateNote.value)
+        assertTrue(viewModel.offline.value)
+        viewModel.savePrivateNote("must not save")
+        runCurrent()
+        coVerify(exactly = 0) { api.setEventNote(any(), any()) }
+    }
+
+    @Test
+    fun `restricted and deleted Room updates invalidate notes and in flight saves`() = runTest {
+        val (viewModel, local) = noteFixture()
+        runCurrent()
+        val pending = CompletableDeferred<ApiResponse<Map<String, String>>>()
+        coEvery { api.setEventNote(any(), any()) } coAnswers { pending.await() }
+        viewModel.savePrivateNote("Changed")
+        runCurrent()
+        local.value = local.value!!.copy(visibility = "busy")
+        runCurrent()
+        assertNull(viewModel.privateNote.value)
+        pending.complete(ApiResponse(mapOf("private_note" to "Changed"), null))
+        runCurrent()
+        assertNull(viewModel.privateNote.value)
+    }
+
+    @Test
+    fun `none busy and title responses never expose even a supplied private note`() = runTest {
+        for (visibility in listOf("none", "busy", "title")) {
+            val (viewModel, _) = noteFixture(visibility)
+            runCurrent()
+            assertNull(viewModel.privateNote.value)
+        }
+    }
+
+    @Test
+    fun `saving rechecks the viewer and current full visibility`() = runTest {
+        val (viewModel, _) = noteFixture()
+        runCurrent()
+        val otherUser = mockk<UserDto>()
+        every { otherUser.id } returns "other-viewer"
+        coEvery { api.getMe() } returns ApiResponse(otherUser, null)
+        viewModel.savePrivateNote("Not for this user")
+        runCurrent()
+        assertNull(viewModel.privateNote.value)
+        coVerify(exactly = 0) { api.setEventNote(any(), any()) }
+    }
+
+    @Test
+    fun `save errors keep the draft retryable but offline and forbidden clear it`() = runTest {
+        val (viewModel, _) = noteFixture()
+        runCurrent()
+        coEvery { api.setEventNote(any(), any()) } throws IllegalStateException()
+        viewModel.savePrivateNote("Retry")
+        runCurrent()
+        assertTrue(viewModel.privateNote.value!!.error)
+        assertFalse(viewModel.privateNote.value!!.saving)
+
+        val forbidden = mockk<HttpException>()
+        every { forbidden.code() } returns 403
+        coEvery { api.setEventNote(any(), any()) } throws forbidden
+        viewModel.savePrivateNote("Retry")
+        runCurrent()
+        assertNull(viewModel.privateNote.value)
+    }
+
+    private fun noteFixture(visibility: String = "full"): Pair<EventDetailViewModel, MutableStateFlow<EventEntity?>> {
+        val cached = event("event", instant, false)
+        val local = MutableStateFlow<EventEntity?>(cached)
+        every { eventDao.observeEvent("event") } returns local
+        coEvery { eventDao.getEventById("event") } answers { local.value }
+        coEvery { eventDao.upsert(any()) } coAnswers { local.value = firstArg() }
+        val user = mockk<UserDto>()
+        every { user.id } returns "viewer"
+        coEvery { api.getMe() } returns ApiResponse(user, null)
+        coEvery { api.getEvent("event") } returns ApiResponse(EventDto(
+            id = "event", calendarId = "calendar", createdBy = "organizer", title = "Synthetic event",
+            description = null, startAt = instant.toString(), endAt = instant.plusSeconds(3600).toString(),
+            allDay = false, location = null, url = null, labelColor = null, recurrenceRule = null,
+            recurrenceUntil = null, reminderOffsets = emptyList(), status = "confirmed", version = 1,
+            createdAt = instant.toString(), updatedAt = instant.toString(), visibility = visibility,
+            privateNote = "Personal reminder",
+        ), null)
+        coEvery { api.getPeople() } returns ApiResponse(emptyList(), null)
+        coEvery { api.getEventAttendees("event") } returns ApiResponse(emptyList(), null)
+        coEvery { api.getEventAttachments("event") } returns ApiResponse(emptyList(), null)
+        coEvery { api.getCalendarMembers(any()) } returns ApiResponse(null, null)
+        coEvery { api.setEventNote(any(), any()) } returns ApiResponse(emptyMap(), null)
+        coEvery { commentsRepository.loadInitial(any()) } returns Unit
+        coEvery { reactionsRepository.loadInitial(any()) } returns Unit
+        return viewModel("event") to local
     }
 
     private fun viewModel(id: String) = EventDetailViewModel(

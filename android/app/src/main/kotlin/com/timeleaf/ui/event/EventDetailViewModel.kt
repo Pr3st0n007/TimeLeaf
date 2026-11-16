@@ -65,6 +65,16 @@ class EventDetailViewModel @Inject constructor(
     private val _currentUserId = MutableStateFlow<String?>(null)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
 
+    data class PrivateNoteState(
+        val ownerId: String,
+        val note: String,
+        val saving: Boolean = false,
+        val error: Boolean = false,
+    )
+    private val _privateNote = MutableStateFlow<PrivateNoteState?>(null)
+    val privateNote = _privateNote.asStateFlow()
+    private var noteGeneration = 0
+
     private val _attendees = MutableStateFlow<List<EventAttendeeDto>>(emptyList())
     val attendees = _attendees.asStateFlow()
     private val _manageablePeople = MutableStateFlow<Set<String>>(emptySet())
@@ -127,17 +137,23 @@ class EventDetailViewModel @Inject constructor(
             }
             viewModelScope.launch {
                 eventDao.observeEvent(eventId).collect { entity ->
+                    if (_privateNote.value != null && (entity == null || entity.isDeleted || entity.visibility != "full")) {
+                        noteGeneration++
+                        _privateNote.value = null
+                    }
                     _event.value = entity?.toDomain()
                     _permissionBlocked.value = entity?.permissionBlocked == true
                 }
             }
-            viewModelScope.launch { loadMe() }
         }
     }
 
     private suspend fun loadEvent() {
+        val generation = ++noteGeneration
+        _privateNote.value = null
         _eventLoading.value = true
         try {
+            loadMe()
             val localDraft = eventDao.getEventById(eventId)?.takeIf {
                 it.isDirty && it.syncedAt == null && !it.isDeleted
             }
@@ -149,7 +165,14 @@ class EventDetailViewModel @Inject constructor(
             }
             val response = api.getEvent(eventId)
             _offline.value = false
-            response.data?.let { eventDao.upsert(it.toEntity()) }
+            response.data?.let {
+                eventDao.upsert(it.toEntity())
+                if (generation == noteGeneration && (it.visibility ?: "full") == "full") {
+                    _currentUserId.value?.let { owner ->
+                        _privateNote.value = PrivateNoteState(owner, it.privateNote.orEmpty())
+                    }
+                }
+            }
         } catch (failure: HttpException) {
             _offline.value = false
             if (failure.code() == 404 || failure.code() == 403) {
@@ -178,8 +201,44 @@ class EventDetailViewModel @Inject constructor(
     }
 
     private suspend fun loadMe() {
+        _currentUserId.value = null
         runCatching { api.getMe().data }.getOrNull()?.let { user ->
             _currentUserId.value = user.id
+        }
+    }
+
+    fun savePrivateNote(note: String) {
+        val snapshot = _privateNote.value ?: return
+        if (note.length > 4000 || snapshot.saving || _eventLoading.value ||
+            _offline.value || _event.value?.visibility != "full" ||
+            snapshot.ownerId != _currentUserId.value) return
+        val generation = noteGeneration
+        _privateNote.value = snapshot.copy(saving = true)
+        viewModelScope.launch {
+            try {
+                val owner = api.getMe().requiredData().id
+                val fresh = api.getEvent(eventId).requiredData()
+                if (owner != snapshot.ownerId || (fresh.visibility ?: "full") != "full") {
+                    if (generation == noteGeneration) {
+                        _privateNote.value = null
+                        eventDao.upsert(fresh.toEntity())
+                    }
+                    return@launch
+                }
+                if (generation != noteGeneration || _event.value?.visibility != "full") return@launch
+                api.setEventNote(eventId, mapOf("private_note" to note)).requiredData()
+                if (generation == noteGeneration) _privateNote.value = snapshot.copy(note = note)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (generation == noteGeneration) {
+                    if (failure is java.io.IOException ||
+                        failure is HttpException && failure.code() in setOf(401, 403, 404)) {
+                        _privateNote.value = null
+                        _offline.value = failure is java.io.IOException
+                    } else _privateNote.value = snapshot.copy(error = true)
+                }
+            }
         }
     }
 
@@ -250,6 +309,8 @@ class EventDetailViewModel @Inject constructor(
     }
 
     fun reload() {
+        noteGeneration++
+        _privateNote.value = null
         viewModelScope.launch {
             loadEvent()
             if (_event.value?.visibility == "full" && _event.value?.syncedAt != null) {
