@@ -15,6 +15,9 @@ does not change which calendar the event belongs to.
 **Event Participant (Beteiligte Person)**:
 A person assigned to an event, independently of whether their response is pending, accepted, or declined. Calendar membership alone does not make someone an event participant.
 
+**Offline Attachment Copy (Offline-Kopie eines Anhangs)**:
+A separately saved copy of an event attachment on a device for access without a server connection. Removing the offline copy does not remove the event attachment from the server.
+
 **Optional Participant (Optionale beteiligte Person)**:
 An event participant whose participation is not required. Optionality is separate from the participant's response status.
 
