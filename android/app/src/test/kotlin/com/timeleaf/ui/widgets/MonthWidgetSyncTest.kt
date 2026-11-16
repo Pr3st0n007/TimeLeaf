@@ -108,7 +108,8 @@ class MonthWidgetSyncTest {
     }
 
     private fun snapshot() = checkNotNull(MonthWidgetStore.read(context, widgetId, month))
-    private suspend fun model() = MonthWidgetDataSource.getModel(context, widgetId)
+    private suspend fun model(isOnline: Boolean = true) =
+        MonthWidgetDataSource.getModel(context, widgetId, isOnline = isOnline)
 
     @Test
     fun `missing month snapshot falls back to Room with widget filters`() = runBlocking {
@@ -149,7 +150,7 @@ class MonthWidgetSyncTest {
         assertNotNull(MonthWidgetStore.readSelection(context, widgetId))
         val model = model()
         val offlineSnapshot = checkNotNull(model.snapshot)
-        assertTrue(model.offlineCache)
+        assertNull(model.lastSyncedAt)
         assertEquals(setOf("calendar-event", "person-event", "busy-event", "assigned-task", "calendar-task"),
             offlineSnapshot.entries.map { it.id }.toSet())
         val busy = offlineSnapshot.entries.single { it.id == "busy-event" }
@@ -163,6 +164,29 @@ class MonthWidgetSyncTest {
         coVerify(exactly = 0) { api.getPeopleEvents(any(), any(), any(), any()) }
         coVerify(exactly = 0) { api.getCalendars() }
         coVerify(exactly = 0) { api.getTasks() }
+    }
+
+    @Test
+    fun `authorization rejection prevents Room fallback from restoring the cleared projection`() = runBlocking {
+        val roomEvent = event("revoked-event", calendar = "chosen").copy(
+            startAt = day.atTime(10, 0).atZone(zone).toInstant().toString(),
+            endAt = day.atTime(11, 0).atZone(zone).toInstant().toString(),
+        ).toEntity().copy(filterPersonIds = listOf("self"))
+        coEvery { eventDao.getEventsBetween(any(), any(), any()) } returns listOf(roomEvent)
+        coEvery { calendarDao.getAllCalendarsOnce() } returns listOf(calendarEntity("chosen"))
+        MonthWidgetStore.blockProjectionAfterAuthorizationFailure(context, widgetId)
+
+        val blockedModel = model(isOnline = false)
+
+        assertTrue(MonthWidgetStore.isProjectionBlocked(context, widgetId))
+        assertNull(blockedModel.snapshot)
+        assertTrue(blockedModel.selectedEvents.isEmpty())
+        assertNull(MonthWidgetStore.readSelection(context, widgetId))
+        coVerify(exactly = 0) { eventDao.getEventsBetween(any(), any(), any()) }
+
+        coEvery { api.getPeopleEvents(any(), any(), any(), any()) } returns ApiResponse(emptyList(), null)
+        assertTrue(MonthWidgetStore.sync(context, widgetId))
+        assertFalse(MonthWidgetStore.isProjectionBlocked(context, widgetId))
     }
 
     @Test

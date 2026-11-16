@@ -94,6 +94,7 @@ internal object MonthWidgetStore {
     }
 
     fun read(context: Context, widgetId: Int, month: LocalDate, zone: ZoneId = ZoneId.systemDefault()): MonthWidgetSnapshot? = runCatching {
+        if (isProjectionBlocked(context, widgetId)) return null
         val snapshot = gson.fromJson(preferences(context).getString("snapshot_$widgetId", null), MonthWidgetSnapshot::class.java)
             ?: return null
         snapshot.takeIf {
@@ -106,6 +107,7 @@ internal object MonthWidgetStore {
     }.getOrNull()
 
     fun readSelection(context: Context, widgetId: Int): MonthWidgetSnapshot? = runCatching {
+        if (isProjectionBlocked(context, widgetId)) return null
         val snapshot = gson.fromJson(preferences(context).getString("snapshot_$widgetId", null), MonthWidgetSnapshot::class.java)
             ?: return null
         snapshot.takeIf {
@@ -122,6 +124,27 @@ internal object MonthWidgetStore {
         // Invalidate the persisted projection before a later render can read it.
         preferences(context).edit(commit = true) { remove("snapshot_$widgetId") }
     }
+
+    @SuppressLint("ApplySharedPref")
+    @Synchronized
+    fun clearForDeletedWidget(context: Context, widgetId: Int) {
+        preferences(context).edit(commit = true) {
+            remove("snapshot_$widgetId")
+            remove(projectionBlockedKey(widgetId))
+        }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    @Synchronized
+    fun blockProjectionAfterAuthorizationFailure(context: Context, widgetId: Int) {
+        preferences(context).edit(commit = true) {
+            remove("snapshot_$widgetId")
+            putBoolean(projectionBlockedKey(widgetId), true)
+        }
+    }
+
+    fun isProjectionBlocked(context: Context, widgetId: Int): Boolean =
+        preferences(context).getBoolean(projectionBlockedKey(widgetId), false)
 
     @SuppressLint("ApplySharedPref")
     @Synchronized
@@ -201,8 +224,11 @@ internal object MonthWidgetStore {
         // KTX edit returns Unit; sync must return the Boolean from commit().
         return preferences(context).edit()
             .putString("snapshot_$widgetId", gson.toJson(snapshot))
+            .remove(projectionBlockedKey(widgetId))
             .commit()
     }
+
+    private fun projectionBlockedKey(widgetId: Int) = "projection_blocked_$widgetId"
 
     private fun <Value> ApiResponse<Value>.requireData(): Value {
         if (error != null) throw WidgetRequestException(error.code)
@@ -368,7 +394,7 @@ class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : Co
         return try {
             val synced = MonthWidgetStore.sync(applicationContext, widgetId)
             if (manager.getAppWidgetInfo(widgetId)?.provider != provider) {
-                MonthWidgetStore.clear(applicationContext, widgetId)
+                MonthWidgetStore.clearForDeletedWidget(applicationContext, widgetId)
                 return Result.success()
             }
             val hasSession = MonthWidgetStore.owner(applicationContext) != null
@@ -390,7 +416,7 @@ class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : Co
                 MonthWidgetStore.owner(applicationContext) == ownerAtStart
             if (isCurrentRequest && ((failure is HttpException && failure.code() in listOf(401, 403, 404)) ||
                 (failure is WidgetRequestException && failure.errorCode in setOf("UNAUTHORIZED", "FORBIDDEN", "RESOURCE_NOT_FOUND")))) {
-                MonthWidgetStore.clear(applicationContext, widgetId)
+                MonthWidgetStore.blockProjectionAfterAuthorizationFailure(applicationContext, widgetId)
             }
             if (isCurrentRequest) {
                 MonthWidgetPrefs.setSyncStatus(applicationContext, widgetId, versionAtStart,

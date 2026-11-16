@@ -96,9 +96,12 @@ The Android month home-screen widget shows only the four, five, or six weeks
 needed for the month. Compact week rows leave more room for the selected day's
 agenda. Selected people and calendars appear at the top left; tap their names to
 configure the widget. Entry counts remain in the selected-day agenda header.
-Previously synchronized Room data is shown offline when it matches the widget's
-saved filters. The widget marks it as saved and potentially out of date; server-
-side permission changes are only learned after reconnecting.
+Previously synchronized Room data remains visible when it matches the widget's
+saved filters. The widget shows a verified sync time when available and marks
+the view offline when Android reports no validated internet connection. Unknown
+sync times are omitted, and sync errors remain distinct from offline status.
+Server-side permission changes are learned after reconnecting; a projection
+rejected by an authorization check is not restored from the Room fallback.
 
 ## Project Structure
 

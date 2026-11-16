@@ -1,12 +1,15 @@
 package com.timeleaf
 
 import android.app.Application
+import android.net.ConnectivityManager
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.sync.ForegroundSyncObserver
 import com.timeleaf.ui.auth.BiometricLockController
 import com.timeleaf.ui.auth.BiometricLockLifecycleObserver
+import com.timeleaf.ui.widgets.MonthCalendarWidget
+import com.timeleaf.ui.widgets.MonthWidgetConnectivityMonitor
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +26,14 @@ class TimeLeafApplication : Application(), Configuration.Provider {
     @Inject lateinit var foregroundSyncObserver: ForegroundSyncObserver
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val monthWidgetConnectivityMonitor by lazy {
+        val connectivityManager = checkNotNull(getSystemService(ConnectivityManager::class.java))
+        MonthWidgetConnectivityMonitor(connectivityManager) { isOnline ->
+            appScope.launch {
+                MonthCalendarWidget.refreshAll(this@TimeLeafApplication, fetch = isOnline)
+            }
+        }
+    }
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -47,6 +58,7 @@ class TimeLeafApplication : Application(), Configuration.Provider {
         // rotations or configuration changes do not re-lock the app.
         biometricLockLifecycleObserver.attach()
         foregroundSyncObserver.attach()
+        monthWidgetConnectivityMonitor.start()
         // Restore the persisted "biometric enabled" setting before the first
         // composition runs so the lock screen is visible at cold start.
         appScope.launch {

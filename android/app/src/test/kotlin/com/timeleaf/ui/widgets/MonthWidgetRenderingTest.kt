@@ -107,10 +107,11 @@ class MonthWidgetRenderingTest {
         unmockkStatic("com.timeleaf.ui.widgets.WidgetEntryPointKt")
     }
 
-    private fun model(): MonthWidgetModel = runBlocking { MonthWidgetDataSource.getModel(context, widgetId) }
+    private fun model(isOnline: Boolean = true): MonthWidgetModel =
+        runBlocking { MonthWidgetDataSource.getModel(context, widgetId, isOnline = isOnline) }
 
-    private suspend fun modelInCoroutine(): MonthWidgetModel =
-        MonthWidgetDataSource.getModel(context, widgetId)
+    private suspend fun modelInCoroutine(isOnline: Boolean = true): MonthWidgetModel =
+        MonthWidgetDataSource.getModel(context, widgetId, isOnline = isOnline)
 
     @Test
     fun `standard restores density when a launcher recycles a compact agenda row`() {
@@ -844,21 +845,23 @@ class MonthWidgetRenderingTest {
             .apply(context, AppWidgetHostView(context))
         assertEquals("Alex · Emma", root.findViewById<TextView>(R.id.widget_month_people).text.toString())
         assertEquals(View.GONE, root.findViewById<ListView>(R.id.widget_month_events).visibility)
-        assertEquals(context.getString(R.string.widget_sync_loading),
+        assertEquals(context.getString(R.string.widget_month_no_data),
             root.findViewById<TextView>(R.id.widget_month_empty).text.toString())
 
         val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
         MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.RETRYING)
         val retryingRoot = MonthCalendarWidget.createViews(context, widgetId, model, 320)
             .apply(context, AppWidgetHostView(context))
-        assertEquals(context.getString(R.string.widget_sync_first_sync),
+        assertEquals(context.getString(R.string.widget_month_no_data),
             retryingRoot.findViewById<TextView>(R.id.widget_month_empty).text.toString())
+        assertEquals(context.getString(R.string.widget_sync_retrying),
+            retryingRoot.findViewById<TextView>(R.id.widget_month_sync).text.toString())
         assertEquals("Alex · Emma", retryingRoot.findViewById<TextView>(R.id.widget_month_people).text.toString())
 
         MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.FAILED)
         val failedRoot = MonthCalendarWidget.createViews(context, widgetId, model, 320)
             .apply(context, AppWidgetHostView(context))
-        assertEquals(context.getString(R.string.widget_sync_first_sync),
+        assertEquals(context.getString(R.string.widget_month_no_data),
             failedRoot.findViewById<TextView>(R.id.widget_month_empty).text.toString())
         assertEquals(context.getString(R.string.widget_sync_failed),
             failedRoot.findViewById<TextView>(R.id.widget_month_sync).text.toString())
@@ -875,36 +878,90 @@ class MonthWidgetRenderingTest {
         MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.FAILED)
         val cachedFailedRoot = MonthCalendarWidget.createViews(context, widgetId, cachedModel, 320)
             .apply(context, AppWidgetHostView(context))
-        assertEquals(context.getString(R.string.widget_sync_failed),
+        assertEquals(context.getString(R.string.widget_month_no_events),
             cachedFailedRoot.findViewById<TextView>(R.id.widget_month_empty).text.toString())
     }
 
     @Test
-    fun `offline cache status remains visible in compact widgets`() {
-        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
-        MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.RETRYING)
+    fun `offline month without matching data has a neutral empty state and offline label`() {
+        val nextMonth = day.withDayOfMonth(1).plusMonths(1)
+        MonthWidgetPrefs.setSelection(context, widgetId, 1, nextMonth.toEpochDay())
+        val offlineModel = model(isOnline = false)
 
-        val root = MonthCalendarWidget.createViews(context, widgetId, model().copy(offlineCache = true), 320)
+        val root = MonthCalendarWidget.createViews(context, widgetId, offlineModel, 320)
             .apply(context, AppWidgetHostView(context))
 
-        assertEquals(context.getString(R.string.widget_sync_cached_retrying),
+        assertEquals(context.getString(R.string.widget_month_no_data),
+            root.findViewById<TextView>(R.id.widget_month_empty).text.toString())
+        assertEquals(context.getString(R.string.widget_sync_offline),
             root.findViewById<TextView>(R.id.widget_month_sync).text.toString())
         assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_month_sync).visibility)
     }
 
     @Test
-    fun `offline cached empty day stays an empty day while cache warning remains visible`() {
+    fun `offline marker remains visible with the last known stand in compact widgets`() {
         val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
         MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.RETRYING)
-        val offlineModel = model().copy(selectedEvents = emptyList(), offlineCache = true)
+        val offlineModel = model().copy(isOffline = true)
+
+        val root = MonthCalendarWidget.createViews(context, widgetId, offlineModel, 320)
+            .apply(context, AppWidgetHostView(context))
+
+        val timestamp = checkNotNull(offlineModel.lastSyncedAt)
+        val formattedTime = android.text.format.DateFormat.getDateFormat(context).format(timestamp) + " " +
+            android.text.format.DateFormat.getTimeFormat(context).format(timestamp)
+        assertEquals(context.getString(R.string.widget_sync_time_offline, formattedTime),
+            root.findViewById<TextView>(R.id.widget_month_sync).text.toString())
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_month_sync).visibility)
+    }
+
+    @Test
+    fun `offline data without a reliable stand shows offline separately from the empty day`() {
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.RETRYING)
+        val offlineModel = model().copy(selectedEvents = emptyList(), isOffline = true, lastSyncedAt = null)
 
         val root = MonthCalendarWidget.createViews(context, widgetId, offlineModel, 320)
             .apply(context, AppWidgetHostView(context))
 
         assertEquals(context.getString(R.string.widget_month_no_events),
             root.findViewById<TextView>(R.id.widget_month_empty).text.toString())
-        assertEquals(context.getString(R.string.widget_sync_cached_retrying),
+        assertEquals(context.getString(R.string.widget_sync_offline),
             root.findViewById<TextView>(R.id.widget_month_sync).text.toString())
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_month_sync).visibility)
+    }
+
+    @Test
+    fun `loading keeps the current month data and timestamp without a loading label`() {
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.LOADING)
+        val current = model()
+        val root = MonthCalendarWidget.createViews(context, widgetId, current, 320)
+            .apply(context, AppWidgetHostView(context))
+        val timestamp = checkNotNull(current.lastSyncedAt)
+        val formattedTime = android.text.format.DateFormat.getDateFormat(context).format(timestamp) + " " +
+            android.text.format.DateFormat.getTimeFormat(context).format(timestamp)
+
+        assertEquals(View.VISIBLE, root.findViewById<ListView>(R.id.widget_month_events).visibility)
+        assertEquals(context.getString(R.string.widget_sync_time, formattedTime),
+            root.findViewById<TextView>(R.id.widget_month_sync).text.toString())
+    }
+
+    @Test
+    fun `connected sync errors are shown alongside the last known stand`() {
+        val version = MonthWidgetPrefs.getSelectionVersion(context, widgetId)
+        MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.FAILED)
+        val current = model(isOnline = true)
+        val root = MonthCalendarWidget.createViews(context, widgetId, current, 320)
+            .apply(context, AppWidgetHostView(context))
+        val timestamp = checkNotNull(current.lastSyncedAt)
+        val formattedTime = android.text.format.DateFormat.getDateFormat(context).format(timestamp) + " " +
+            android.text.format.DateFormat.getTimeFormat(context).format(timestamp)
+
+        assertEquals(context.getString(R.string.widget_sync_time_status, formattedTime,
+            context.getString(R.string.widget_sync_failed)),
+            root.findViewById<TextView>(R.id.widget_month_sync).text.toString())
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_month_sync).visibility)
     }
 
     @Test

@@ -64,7 +64,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
         super.onDeleted(context, appWidgetIds)
         appWidgetIds.forEach {
             MonthWidgetPrefs.clear(context, it)
-            MonthWidgetStore.clear(context, it)
+            MonthWidgetStore.clearForDeletedWidget(context, it)
             androidx.work.WorkManager.getInstance(context).cancelUniqueWork("month-widget-$it")
         }
     }
@@ -262,7 +262,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
             synchronized(MonthWidgetStore) {
                 synchronized(MonthWidgetPrefs) {
                     if (MonthWidgetStore.owner(context) != ownerAtStart || (expectedVersion != null &&
-                        MonthWidgetPrefs.getSelectionVersion(context, appWidgetId) != expectedVersion)) return false
+                        MonthWidgetPrefs.getSelectionVersion(context, appWidgetId) != expectedVersion) ||
+                        (model.snapshot != null && MonthWidgetStore.isProjectionBlocked(context, appWidgetId))) return false
                     appWidgetManager.updateAppWidget(appWidgetId, views)
                 }
             }
@@ -289,13 +290,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
             val syncStatus = MonthWidgetPrefs.getSyncStatus(context, appWidgetId)
             val emptyMessage = when {
                 !SessionStore.hasSession(context) -> R.string.widget_sign_in
-                model.selectedEvents.isEmpty() && !model.offlineCache && snapshot == null &&
-                    syncStatus in setOf(MonthWidgetSyncStatus.RETRYING, MonthWidgetSyncStatus.FAILED) ->
-                    R.string.widget_sync_first_sync
-                model.selectedEvents.isEmpty() && !model.offlineCache && syncStatus == MonthWidgetSyncStatus.RETRYING -> R.string.widget_sync_retrying
-                model.selectedEvents.isEmpty() && !model.offlineCache && syncStatus == MonthWidgetSyncStatus.FAILED -> R.string.widget_sync_failed
-                model.selectedEvents.isEmpty() && !model.offlineCache && syncStatus == MonthWidgetSyncStatus.LOADING -> R.string.widget_sync_loading
-                snapshot == null -> R.string.widget_sync_loading
+                snapshot == null -> R.string.widget_month_no_data
                 snapshot.selectedPeople.isEmpty() && snapshot.selectedCalendars.orEmpty().isEmpty() -> R.string.widget_choose_people
                 model.showTasks -> R.string.widget_month_no_items
                 else -> R.string.widget_month_no_events
@@ -316,24 +311,29 @@ class MonthCalendarWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_month_people, selectionLabel)
             views.setContentDescription(R.id.widget_month_people,
                 context.getString(R.string.widget_configure_content, contentLabel, selectionLabel))
+            val formattedSyncTime = model.lastSyncedAt?.let {
+                android.text.format.DateFormat.getDateFormat(context).format(it) + " " +
+                    android.text.format.DateFormat.getTimeFormat(context).format(it)
+            }
+            val syncStatusText = when (syncStatus) {
+                MonthWidgetSyncStatus.RETRYING -> context.getString(R.string.widget_sync_retrying)
+                MonthWidgetSyncStatus.FAILED -> context.getString(R.string.widget_sync_failed)
+                else -> null
+            }
             val syncLabel = when {
-                model.offlineCache && syncStatus == MonthWidgetSyncStatus.RETRYING ->
-                    context.getString(R.string.widget_sync_cached_retrying)
-                model.offlineCache && syncStatus == MonthWidgetSyncStatus.FAILED ->
-                    context.getString(R.string.widget_sync_cached_failed)
-                model.offlineCache -> context.getString(R.string.widget_sync_cached)
-                syncStatus == MonthWidgetSyncStatus.LOADING -> context.getString(R.string.widget_sync_loading)
-                syncStatus == MonthWidgetSyncStatus.RETRYING -> context.getString(R.string.widget_sync_retrying)
-                syncStatus == MonthWidgetSyncStatus.FAILED -> context.getString(R.string.widget_sync_failed)
-                else -> snapshot?.let {
-                    context.getString(R.string.widget_sync_time, android.text.format.DateFormat.getDateFormat(context).format(it.syncedAt) + " " +
-                        android.text.format.DateFormat.getTimeFormat(context).format(it.syncedAt))
-                } ?: ""
+                model.isOffline -> formattedSyncTime?.let {
+                    context.getString(R.string.widget_sync_time_offline, it)
+                } ?: context.getString(R.string.widget_sync_offline)
+                syncStatusText != null && formattedSyncTime != null ->
+                    context.getString(R.string.widget_sync_time_status, formattedSyncTime, syncStatusText)
+                syncStatusText != null -> syncStatusText
+                formattedSyncTime != null -> context.getString(R.string.widget_sync_time, formattedSyncTime)
+                else -> ""
             }
             views.setTextViewText(R.id.widget_month_sync, syncLabel)
 
             val layout = WidgetGridLayout.forHeight(height, fontScale, model.dayCells.size / 7,
-                syncStatus != null || model.offlineCache)
+                syncStatus != null || model.isOffline)
             views.setViewVisibility(R.id.widget_month_sync, if (layout.showSync) android.view.View.VISIBLE else android.view.View.GONE)
             val density = context.resources.displayMetrics.density
             val horizontalPadding = (10 * density).toInt()
@@ -852,6 +852,9 @@ internal object MonthWidgetDataSource {
         context: Context,
         appWidgetId: Int,
         state: MonthWidgetState = resolveWidgetState(context, appWidgetId),
+        isOnline: Boolean = hasValidatedInternet(
+            checkNotNull(context.getSystemService(android.net.ConnectivityManager::class.java)),
+        ),
     ): MonthWidgetModel = withContext(Dispatchers.IO) {
         val preferences = com.timeleaf.data.preferences.UserPreferencesRepository(context).prefsFlow.first()
         val zone = preferences.displayZone()
@@ -869,7 +872,7 @@ internal object MonthWidgetDataSource {
 
         val snapshot = MonthWidgetStore.read(context, appWidgetId, currentMonth, zone)
         val selection = if (snapshot == null) MonthWidgetStore.readSelection(context, appWidgetId) else null
-        val offlineSnapshot = if (selection != null) {
+        val roomSnapshot = if (selection != null) {
             try {
                 readRoomSnapshot(context, appWidgetId, currentMonth, gridStart, zone, selection)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -878,7 +881,7 @@ internal object MonthWidgetDataSource {
                 null
             }
         } else null
-        val displayedSnapshot = snapshot ?: offlineSnapshot
+        val displayedSnapshot = snapshot ?: roomSnapshot
         val showTasks = MonthWidgetPrefs.getShowTasks(context, appWidgetId)
         val occurrences = displayedSnapshot?.entries.orEmpty().filter { showTasks || !it.task }.map { entry ->
             WidgetOccurrence(entry.id, entry.title, Instant.parse(entry.start), Instant.parse(entry.end),
@@ -932,7 +935,8 @@ internal object MonthWidgetDataSource {
             zone = zone,
             monthDensity = preferences.monthDensity,
             showTasks = showTasks,
-            offlineCache = offlineSnapshot != null,
+            lastSyncedAt = snapshot?.syncedAt,
+            isOffline = !isOnline,
         )
     }
 
@@ -1023,7 +1027,8 @@ internal data class MonthWidgetModel(
     val zone: ZoneId = ZoneId.systemDefault(),
     val monthDensity: MonthDensity = MonthDensity.STANDARD,
     val showTasks: Boolean = false,
-    val offlineCache: Boolean = false,
+    val lastSyncedAt: Long? = snapshot?.syncedAt,
+    val isOffline: Boolean = false,
 )
 
 internal data class WidgetDayCell(
