@@ -42,6 +42,9 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE id = :id AND isDeleted = 0")
     suspend fun getEventById(id: String): EventEntity?
 
+    @Query("SELECT * FROM events WHERE id = :id")
+    suspend fun getEventByIdIncludingDeleted(id: String): EventEntity?
+
     @Query("SELECT * FROM events WHERE id = :id AND isDeleted = 0")
     fun observeEvent(id: String): Flow<EventEntity?>
 
@@ -59,6 +62,13 @@ interface EventDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(events: List<EventEntity>)
+
+    @Transaction
+    suspend fun upsertRemoteIfClean(event: EventEntity): Boolean {
+        if (getEventByIdIncludingDeleted(event.id)?.isDirty == true) return false
+        upsert(event)
+        return true
+    }
 
     @Query("UPDATE events SET isDeleted = 1, isDirty = 1 WHERE id = :id")
     suspend fun softDelete(id: String)
@@ -85,4 +95,7 @@ interface EventDao {
 
     @Query("DELETE FROM events WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<String>)
+
+    @Query("DELETE FROM events WHERE id IN (:ids) AND isDirty = 0 AND syncedAt <= :cutoff")
+    suspend fun deleteCleanByIds(ids: List<String>, cutoff: Instant)
 }

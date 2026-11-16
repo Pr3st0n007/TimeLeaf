@@ -104,8 +104,9 @@ class EventRepository @Inject constructor(
             }
             val dtos = collapseExpandedRecurringRows(response.data.orEmpty(), now)
             val entities = dtos.map { it.toEntity(syncedAt = now) }
-            if (entities.isNotEmpty()) {
-                eventDao.upsertAll(entities)
+            for (entity in entities) {
+                if (entity.canEdit) eventDao.upsertRemoteIfClean(entity)
+                else eventDao.upsert(entity)
             }
 
             // Reconcile remote deletions: drop local non-recurring, non-dirty
@@ -114,7 +115,7 @@ class EventRepository @Inject constructor(
             val staleIds = eventDao.getReconcilableIdsInRange(calendarId, from, to, now)
                 .filter { it !in serverIds }
             if (staleIds.isNotEmpty()) {
-                eventDao.deleteByIds(staleIds)
+                eventDao.deleteCleanByIds(staleIds, now)
             }
         }
     }

@@ -78,6 +78,43 @@ class EventRepositoryTest {
     }
 
     @Test
+    fun `refresh preserves pending editable events including deleted rows`() = runTest {
+        val from = Instant.parse("2026-05-01T00:00:00Z")
+        val to = Instant.parse("2026-06-01T00:00:00Z")
+        val localEdit = entity("edited").copy(title = "Local edit", isDirty = true)
+        val localDelete = entity("deleted").copy(isDirty = true, isDeleted = true)
+        dao.upsert(localEdit)
+        dao.upsert(localDelete)
+        val remote = listOf("edited", "deleted", "new").map {
+            eventDto(it, "Server", 2).copy(canEdit = true, visibility = "full")
+        }
+        val remoteApi = Mockito.mock(TimeLeafApi::class.java)
+        Mockito.`when`(remoteApi.getEvents("cal-1", from.toString(), to.toString()))
+            .thenReturn(ApiResponse(remote, null))
+
+        EventRepository(dao, remoteApi, scheduler).refresh(listOf("cal-1"), from, to)
+
+        assertEquals(localEdit, dao.storage["edited"])
+        assertEquals(localDelete, dao.storage["deleted"])
+        assertEquals("Server", dao.storage["new"]?.title)
+    }
+
+    @Test
+    fun `refresh applies restricted server projection even to a dirty event`() = runTest {
+        val from = Instant.parse("2026-05-01T00:00:00Z")
+        val to = Instant.parse("2026-06-01T00:00:00Z")
+        dao.upsert(entity("restricted").copy(title = "Private", isDirty = true))
+        val remoteApi = Mockito.mock(TimeLeafApi::class.java)
+        Mockito.`when`(remoteApi.getEvents("cal-1", from.toString(), to.toString()))
+            .thenReturn(ApiResponse(listOf(eventDto("restricted", "Busy", 2).copy(visibility = "busy")), null))
+
+        EventRepository(dao, remoteApi, scheduler).refresh(listOf("cal-1"), from, to)
+
+        assertEquals("Busy", dao.storage["restricted"]?.title)
+        assertFalse(dao.storage["restricted"]!!.isDirty)
+    }
+
+    @Test
     fun `event flow expands recurring events away from the collector thread`() = runTest {
         val from = Instant.parse("2026-05-14T00:00:00Z")
         val to = Instant.parse("2026-05-17T00:00:00Z")
@@ -398,6 +435,8 @@ private class FakeEventDao : EventDao {
     override suspend fun getEventById(id: String): EventEntity? =
         storage[id]?.takeUnless { it.isDeleted }
 
+    override suspend fun getEventByIdIncludingDeleted(id: String): EventEntity? = storage[id]
+
     override fun observeEvent(id: String): Flow<EventEntity?> = flowOf(storage[id]?.takeUnless { it.isDeleted })
 
     override suspend fun getSyncedEvents(): List<EventEntity> = storage.values.filter { it.syncedAt != null }
@@ -419,6 +458,13 @@ private class FakeEventDao : EventDao {
             .map { it.id }
 
     override suspend fun deleteByIds(ids: List<String>) { ids.forEach { storage.remove(it) } }
+
+    override suspend fun deleteCleanByIds(ids: List<String>, cutoff: Instant) {
+        ids.forEach { id ->
+            val event = storage[id]
+            if (event != null && !event.isDirty && event.syncedAt?.let { it <= cutoff } == true) storage.remove(id)
+        }
+    }
 }
 
 // The fake retains API parameters even when a test does not inspect them.
