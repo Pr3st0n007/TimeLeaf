@@ -26,22 +26,25 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.util.apiErrorMessageResource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.IOException
 
 /**
- * Verifies the cached session by calling `GET /auth/me` before routing to the main app.
- * - On success: navigate to Calendar.
- * - On a recoverable API/network error: keep the cached session and open Calendar.
- * - If token refresh definitively fails, the refresh coordinator clears the session and
- *   this screen navigates to the login screen.
+ * Opens the locally cached calendar immediately, then verifies/renews the session in the
+ * process scope. A network timeout must not delay offline access to Room data.
  */
 @Composable
 fun SplashScreen(navController: NavController) {
@@ -49,46 +52,65 @@ fun SplashScreen(navController: NavController) {
     val resources = LocalResources.current
 
     LaunchedEffect(Unit) {
-        val sessionError: String? = try {
-            val resp = withContext(Dispatchers.IO) { context.uiDeps().api().getMe() }
-            val user = resp.data
-            if (user != null) {
-                SessionStore.setIsAdmin(context, user.isAdmin)
-                SessionStore.setDefaultCalendarIds(context, user.defaultEventCalendarId, user.defaultTaskCalendarId)
-                null
-            } else {
-                resp.error?.let { resources.getString(apiErrorMessageResource(it.code)) }
-                    ?: resources.getString(R.string.splash_session_expired)
-            }
-        } catch (e: HttpException) {
-            if (e.code() == 401) {
-                resources.getString(R.string.splash_session_expired)
-            } else {
-                resources.getString(R.string.splash_server_error, e.code())
-            }
-        } catch (_: IOException) {
-            if (SessionStore.hasSession(context)) {
-                resources.getString(R.string.splash_backend_unreachable)
-            } else {
-                resources.getString(R.string.splash_session_expired)
-            }
-        } catch (e: Exception) {
-            resources.getString(R.string.common_error_generic)
-        }
+        val generation = ConflictSessionBoundary.capture()
+        startSessionVerification(
+            scope = ProcessLifecycleOwner.get().lifecycleScope,
+            openCachedSession = {
+                navController.navigate(Screen.Calendar.route) {
+                    popUpTo(Screen.Splash.route) { inclusive = true }
+                }
+            },
+            verifySession = {
+                val sessionError: String? = try {
+                    val resp = withContext(Dispatchers.IO) { context.uiDeps().api().getMe() }
+                    val user = resp.data
+                    if (user != null) {
+                        ConflictSessionBoundary.ifCurrent(generation) {
+                            SessionStore.setIsAdmin(context, user.isAdmin)
+                            SessionStore.setDefaultCalendarIds(
+                                context,
+                                user.defaultEventCalendarId,
+                                user.defaultTaskCalendarId,
+                            )
+                        }
+                        null
+                    } else {
+                        resp.error?.let { resources.getString(apiErrorMessageResource(it.code)) }
+                            ?: resources.getString(R.string.splash_session_expired)
+                    }
+                } catch (e: HttpException) {
+                    if (e.code() == 401) {
+                        resources.getString(R.string.splash_session_expired)
+                    } else {
+                        resources.getString(R.string.splash_server_error, e.code())
+                    }
+                } catch (_: IOException) {
+                    if (SessionStore.hasSession(context)) {
+                        resources.getString(R.string.splash_backend_unreachable)
+                    } else {
+                        resources.getString(R.string.splash_session_expired)
+                    }
+                } catch (e: Exception) {
+                    resources.getString(R.string.common_error_generic)
+                }
 
-        if (sessionError == null || SessionStore.hasSession(context)) {
-            navController.navigate(Screen.Calendar.route) {
-                popUpTo(Screen.Splash.route) { inclusive = true }
+                if (!ConflictSessionBoundary.isCurrent(generation)) {
+                    if (SessionStore.hasSession(context)) null else sessionError
+                } else if (SessionStore.hasSession(context)) {
+                    null
+                } else {
+                    sessionError
+                }
+            },
+            onSessionExpired = { sessionError ->
+                navController.navigate(Screen.Login.route) {
+                    popUpTo(0) { inclusive = true }
+                }
+                navController.currentBackStackEntry
+                    ?.savedStateHandle
+                    ?.set("session_error", sessionError ?: resources.getString(R.string.splash_session_expired))
             }
-        } else {
-            navController.navigate(Screen.Login.route) {
-                popUpTo(Screen.Splash.route) { inclusive = true }
-            }
-            // Hand the message to the LoginScreen via the destination's savedStateHandle.
-            navController.currentBackStackEntry
-                ?.savedStateHandle
-                ?.set("session_error", sessionError)
-        }
+        )
     }
 
     Column(
@@ -104,5 +126,17 @@ fun SplashScreen(navController: NavController) {
         Text(stringResource(R.string.splash_checking_session), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+}
+
+internal fun startSessionVerification(
+    scope: CoroutineScope,
+    openCachedSession: () -> Unit,
+    verifySession: suspend () -> String?,
+    onSessionExpired: (String?) -> Unit,
+): Job {
+    openCachedSession()
+    return scope.launch {
+        verifySession()?.let(onSessionExpired)
     }
 }
