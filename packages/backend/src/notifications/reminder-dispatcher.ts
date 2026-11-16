@@ -3,6 +3,7 @@ import * as repo from "./notifications.repo.js";
 import { dispatchPushToUser } from "./ntfy.js";
 import { getEvent } from '../events/events.service.js';
 import { dispatchCalendarReminders } from './calendar-reminders.service.js';
+import { notificationPushTags } from './notification-target.js';
 
 const DISPATCH_INTERVAL_MS = 30_000;
 const EVENT_REMINDER_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -68,7 +69,10 @@ export async function dispatchDueNotifications(): Promise<void> {
           continue;
         }
         const message = reminderMessage(visibleEvent?.title ?? notificationTitle(notification));
-        if (!await dispatchPushToUser(notification.user_id, message)) {
+        if (!await dispatchPushToUser(notification.user_id, {
+          ...message,
+          tags: notificationPushTags(notification),
+        })) {
           throw new Error("Push delivery was not accepted by any registered device");
         }
         await repo.markNotificationSent(notification.id);
@@ -93,7 +97,17 @@ export async function dispatchDueNotifications(): Promise<void> {
         if (!delivery) continue;
         try {
           const message = reminderMessage(reminder.title);
-          if (!await dispatchPushToUser(reminder.user_id, message)) {
+          if (!await dispatchPushToUser(reminder.user_id, {
+            ...message,
+            tags: notificationPushTags({
+              id: delivery.notification_id ?? undefined,
+              user_id: reminder.user_id,
+              reference_type: 'event',
+              reference_id: reminder.event_id,
+              type: 'reminder',
+              occurrence_start: occurrence,
+            }),
+          })) {
             throw new Error("Push delivery was not accepted by any registered device");
           }
           await repo.markEventReminderDeliverySent(delivery.id);

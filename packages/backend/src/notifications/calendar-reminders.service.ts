@@ -7,6 +7,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { calendarReminderOccurrences, calendarReminderTrigger } from './calendar-reminder-time.js';
 import * as repo from './calendar-reminders.repo.js';
 import type { CalendarReminderSettings, EventReminderPreference } from './calendar-reminders.schema.js';
+import { notificationPushTags } from './notification-target.js';
 
 async function assertCalendar(calendarId: string, userId: string, owner = false) {
   const calendar = (await listCalendarsForUser(userId)).find((item) => item.id === calendarId);
@@ -155,7 +156,18 @@ export async function dispatchCalendarReminders() {
       }
       await repo.deliverClaimed(notification.id, notification.delivery_claimed_at, timing.repeat_minutes, async () => {
         changed(notification.user_id);
-        return dispatchPushToUser(notification.user_id, { title: 'TimeLeaf', message: event.title });
+        return dispatchPushToUser(notification.user_id, {
+          title: 'TimeLeaf',
+          message: event.title,
+          tags: notificationPushTags({
+            id: notification.id,
+            user_id: notification.user_id,
+            reference_type: 'event',
+            reference_id: notification.reference_id,
+            type: 'reminder',
+            occurrence_start: notification.occurrence_start,
+          }),
+        });
       });
     } catch {
       await repo.finishDelivery(notification.id, null, false, notification.delivery_claimed_at);
