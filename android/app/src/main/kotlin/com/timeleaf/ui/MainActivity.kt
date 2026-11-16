@@ -113,7 +113,11 @@ internal fun Modifier.appContentModifier(
     currentRoute: String?,
 ): Modifier {
     val padded = padding(innerPadding)
-    return if (currentRoute in compactHeaderRoutes) {
+    return if (
+        currentRoute in compactHeaderRoutes ||
+            currentRoute?.startsWith("settings/") == true ||
+            currentRoute?.startsWith("calendar_detail/") == true
+    ) {
         padded.consumeWindowInsets(innerPadding)
     } else {
         padded

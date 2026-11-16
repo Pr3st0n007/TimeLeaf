@@ -7,9 +7,18 @@ import android.graphics.Canvas
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -32,6 +41,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.graphics.createBitmap
@@ -45,7 +55,9 @@ import com.timeleaf.data.network.GroupMemberDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.preferences.UserFormatPrefs
+import com.timeleaf.ui.BottomNavigationBar
 import com.timeleaf.ui.UiEntryPoint
+import com.timeleaf.ui.appContentModifier
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuardDialog
@@ -140,7 +152,14 @@ class SettingsFlowsTest {
                 title = "Settings",
                 onBack = null,
                 bottomBar = {
-                    SettingsSaveBar(dirty, saving, onSave = {}, onDiscard = {}, saveEnabled = valid)
+                    SettingsSaveBar(
+                        dirty,
+                        saving,
+                        onSave = {},
+                        onDiscard = {},
+                        modifier = Modifier.testTag("settings-save-bar"),
+                        saveEnabled = valid,
+                    )
                 },
             ) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).testTag("settings-content"))
@@ -155,6 +174,12 @@ class SettingsFlowsTest {
         compose.onNodeWithText("Save changes").assertIsNotEnabled()
         val dirtyBottom = compose.onNodeWithTag("settings-content").getUnclippedBoundsInRoot().bottom
         assertTrue("the dirty footer reserves space", dirtyBottom < cleanBottom)
+        val saveBarBounds = compose.onNodeWithTag("settings-save-bar").getUnclippedBoundsInRoot()
+        assertTrue("the save bar stays within 64 dp at normal text size", saveBarBounds.height <= 64f)
+        assertTrue(
+            "the save action keeps a 48 dp touch target",
+            compose.onNodeWithText("Save changes").getUnclippedBoundsInRoot().height >= 48f,
+        )
         compose.runOnIdle { valid = true }
         compose.onNodeWithText("Save changes").assertIsEnabled()
         compose.runOnIdle { saving = true }
@@ -163,6 +188,145 @@ class SettingsFlowsTest {
         compose.runOnIdle { dirty = false; saving = false }
         compose.onNodeWithText("Save changes").assertDoesNotExist()
         assertEquals(cleanBottom, compose.onNodeWithTag("settings-content").getUnclippedBoundsInRoot().bottom)
+    }
+
+    @Test
+    fun settingsScaffoldKeepsSaveBarAndLastSettingAboveAppNavigation() {
+        content {
+            val navController = rememberNavController()
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                contentWindowInsets = WindowInsets(bottom = 24.dp),
+                bottomBar = {
+                    Box(Modifier.fillMaxWidth().testTag("app-navigation")) {
+                        BottomNavigationBar(navController, "settings/profile")
+                    }
+                },
+            ) { outerPadding ->
+                SettingsScaffold(
+                    title = "Profile",
+                    onBack = null,
+                    modifier = Modifier.appContentModifier(outerPadding, "settings/profile"),
+                    bottomBar = {
+                        SettingsSaveBar(
+                            isDirty = true,
+                            saving = false,
+                            onSave = {},
+                            onDiscard = {},
+                            modifier = Modifier.testTag("settings-save-bar"),
+                        )
+                    },
+                ) { innerPadding ->
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        repeat(24) { index ->
+                            Text("Setting $index", Modifier.testTag("setting-$index").padding(8.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithText("Settings").assertIsDisplayed()
+        compose.onNodeWithText("Discard").assertIsDisplayed()
+        compose.onNodeWithText("Setting 23").performScrollTo().assertIsDisplayed()
+        val appNavigationTop = compose.onNodeWithTag("app-navigation").getUnclippedBoundsInRoot().top
+        val saveBarBounds = compose.onNodeWithTag("settings-save-bar").getUnclippedBoundsInRoot()
+        val lastSettingBounds = compose.onNodeWithText("Setting 23").getUnclippedBoundsInRoot()
+        assertTrue("the sticky save bar stays above app navigation", saveBarBounds.bottom <= appNavigationTop)
+        assertTrue("the last setting scrolls above the sticky save bar", lastSettingBounds.bottom <= saveBarBounds.top)
+    }
+
+    @Test
+    fun settingsAndCalendarDetailConsumeOuterScaffoldInsetsBeforeNestedInsets() {
+        listOf("settings/profile", "settings/admin", "calendar_detail/{calendarId}").forEach { route ->
+            content {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .appContentModifier(PaddingValues(bottom = 24.dp), route),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets(bottom = 24.dp))
+                            .testTag("nested-insets"),
+                    )
+                }
+            }
+
+            assertEquals(
+                "the nested $route page must not apply the outer bottom inset a second time",
+                776f,
+                compose.onNodeWithTag("nested-insets").getUnclippedBoundsInRoot().bottom,
+                0.5f,
+            )
+        }
+    }
+
+    @Test
+    fun saveBarKeepsLongEnglishActionsVisibleAtLargeText() {
+        assertSaveBarActionsRemainReachable("Discard", "Save changes")
+    }
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h800dp-mdpi")
+    fun saveBarKeepsLongGermanActionsVisibleAtLargeText() {
+        assertSaveBarActionsRemainReachable("Verwerfen", "Änderungen speichern")
+    }
+
+    @Test
+    @Config(qualifiers = "es-rES-w360dp-h800dp-mdpi")
+    fun saveBarKeepsSpanishActionsVisibleAtLargeText() {
+        assertSaveBarActionsRemainReachable("Descartar", "Guardar cambios")
+    }
+
+    private fun assertSaveBarActionsRemainReachable(discardLabel: String, saveLabel: String) {
+        var discarded = false
+        var saved = false
+        content(fontScale = 1.3f) {
+            SettingsScaffold(
+                title = "Settings",
+                onBack = null,
+                bottomBar = {
+                    SettingsSaveBar(
+                        isDirty = true,
+                        saving = false,
+                        onSave = { saved = true },
+                        onDiscard = { discarded = true },
+                    )
+                },
+            ) { padding ->
+                Box(Modifier.fillMaxSize().padding(padding))
+            }
+        }
+
+        compose.onNodeWithText(discardLabel).assertIsDisplayed()
+        compose.onNodeWithText(saveLabel).assertIsDisplayed()
+        val discardBounds = compose.onNodeWithText(discardLabel).getUnclippedBoundsInRoot()
+        val saveBounds = compose.onNodeWithText(saveLabel).getUnclippedBoundsInRoot()
+        assertTrue("the Discard action remains at least 48 dp high", discardBounds.height >= 48f)
+        assertTrue(
+            "both translated actions stay within the screen width",
+            discardBounds.left >= 0f && discardBounds.right <= 360f &&
+                saveBounds.left >= 0f && saveBounds.right <= 360f,
+        )
+        assertTrue(
+            "the translated actions do not overlap",
+            discardBounds.right <= saveBounds.left || saveBounds.right <= discardBounds.left ||
+                discardBounds.bottom <= saveBounds.top || saveBounds.bottom <= discardBounds.top,
+        )
+        assertTrue("the Save action remains at least 48 dp high", saveBounds.height >= 48f)
+        compose.onNodeWithText(discardLabel).performClick()
+        compose.onNodeWithText(saveLabel).performClick()
+        compose.runOnIdle {
+            assertTrue(discarded)
+            assertTrue(saved)
+        }
     }
 
     @Test
