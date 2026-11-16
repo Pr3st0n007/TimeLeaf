@@ -22,6 +22,7 @@ fun ConflictDialog(
     isResolving: Boolean = false,
     canKeepYours: Boolean = true,
     error: Int? = null,
+    keepYoursUnavailableMessage: Int? = null,
 ) {
     Dialog(onDismissRequest = { if (!isResolving) onDismiss() }) {
         Card {
@@ -40,7 +41,9 @@ fun ConflictDialog(
                         fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 }
                 error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-                if (!canKeepYours) Text(stringResource(R.string.conflict_version_unavailable))
+                if (!canKeepYours) {
+                    Text(stringResource(keepYoursUnavailableMessage ?: R.string.conflict_version_unavailable))
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(onClick = onAcceptServer, enabled = !isResolving, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.conflict_accept_server))

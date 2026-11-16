@@ -50,6 +50,7 @@ export const EventSchema = z.object({
 });
 
 export const CreateEventSchema = z.object({
+  client_request_id: z.string().uuid().optional(),
   participant_ids: z.array(z.string().uuid()).max(100).optional(),
   optional_participant_ids: z.array(z.string().uuid()).max(100).optional(),
   attendee_group_id: z.string().uuid().optional().nullable(),

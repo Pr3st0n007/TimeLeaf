@@ -2,11 +2,15 @@ package com.timeleaf.domain.usecase
 
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.entity.EventEntity
+import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.TimeLeafApi
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 import com.timeleaf.data.repository.toEntity
+import kotlinx.coroutines.CancellationException
+import retrofit2.HttpException
+import java.io.IOException
 
 data class CreateEventParams(
     val calendarId: String,
@@ -59,6 +63,8 @@ class CreateEventUseCase @Inject constructor(
             participantIds = params.participantIds.distinct(),
             optionalParticipantIds = params.optionalParticipantIds.distinct(),
             attendeeGroupId = params.attendeeGroupId,
+            filterPersonIds = params.participantIds.distinct(),
+            attendeesLoaded = true,
         )
         eventDao.upsert(entity)
 
@@ -80,14 +86,19 @@ class CreateEventUseCase @Inject constructor(
                     "participant_ids" to params.participantIds.distinct(),
                     "optional_participant_ids" to params.optionalParticipantIds.distinct(),
                     "attendee_group_id" to params.attendeeGroupId,
+                    "client_request_id" to tempId,
                 )
             )
-        } catch (e: Exception) {
-            // Keep local with isDirty=true for retry by SyncWorker, but surface the error
-            // to the caller so the UI can show feedback instead of silently appearing to succeed.
-            throw e
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: HttpException) {
+            if (failure.code() >= 500) return tempId
+            throw failure
+        } catch (_: IOException) {
+            return tempId
         }
 
+        response.error?.let { throw ApiFailureException(it.code) }
         if (response.data != null) {
             eventDao.delete(tempId)
             eventDao.upsert(
@@ -95,11 +106,11 @@ class CreateEventUseCase @Inject constructor(
                     participantIds = params.participantIds.distinct(),
                     optionalParticipantIds = params.optionalParticipantIds.distinct(),
                     attendeeGroupId = response.data.attendeeGroupId ?: params.attendeeGroupId,
+                    attendeesLoaded = true,
+                    filterPersonIds = params.participantIds.distinct(),
                 )
             )
             return response.data.id
-        } else if (response.error != null) {
-            throw IllegalStateException("API error: ${response.error.code} ${response.error.message}")
         }
         throw IllegalStateException("API returned no data")
     }

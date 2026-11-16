@@ -641,6 +641,13 @@ fun TaskCard(
                         MaterialTheme.colorScheme.onSurfaceVariant
                     else MaterialTheme.colorScheme.onSurface,
                 )
+                if (task.isDirty) {
+                    Text(
+                        stringResource(R.string.event_pending),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
 
                 task.description?.let {
                     Text(

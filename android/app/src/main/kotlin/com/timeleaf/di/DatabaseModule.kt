@@ -7,7 +7,10 @@ import com.timeleaf.data.db.MIGRATION_7_8
 import com.timeleaf.data.db.MIGRATION_8_9
 import com.timeleaf.data.db.MIGRATION_13_14
 import com.timeleaf.data.db.MIGRATION_14_15
+import com.timeleaf.data.db.MIGRATION_15_16
+import com.timeleaf.data.db.MIGRATION_16_17
 import com.timeleaf.data.db.dao.CalendarDao
+import com.timeleaf.data.db.dao.CalendarInviteeDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.SubtaskDao
 import com.timeleaf.data.db.dao.TaskDao
@@ -30,7 +33,7 @@ object DatabaseModule {
             TimeLeafDatabase::class.java,
             TimeLeafDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_13_14, MIGRATION_14_15)
+            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
             .fallbackToDestructiveMigration(true)
             .build()
 
@@ -39,6 +42,9 @@ object DatabaseModule {
 
     @Provides
     fun provideCalendarDao(db: TimeLeafDatabase): CalendarDao = db.calendarDao()
+
+    @Provides
+    fun provideCalendarInviteeDao(db: TimeLeafDatabase): CalendarInviteeDao = db.calendarInviteeDao()
 
     @Provides
     fun provideTaskDao(db: TimeLeafDatabase): TaskDao = db.taskDao()

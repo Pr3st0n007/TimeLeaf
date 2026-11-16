@@ -299,6 +299,8 @@
     <string name="conflict_accept_server">Accept server</string>
     <string name="conflict_later">Decide later</string>
     <string name="conflict_review">Review pending task conflict</string>
+    <string name="conflict_review_event">Review pending event conflict</string>
+    <string name="conflict_event_deleted">This event was deleted on the server. Accept the server state to remove the local copy.</string>
     <string name="conflict_retry_error">Could not resolve this conflict. Your changes are still saved; review and try again.</string>
     <string name="conflict_version_unavailable">Full server state unavailable. Accept server to refresh the comparison, or decide later.</string>
     <string name="people_management_people_tab">People</string>
@@ -587,6 +589,7 @@
     <string name="widget_sign_in">Please sign in to TimeLeaf</string>
     <string name="widget_sync_pending">Not synced yet</string>
     <string name="widget_sync_loading">Loading month data...</string>
+    <string name="widget_sync_first_sync">Connect to load saved month data.</string>
     <string name="widget_sync_retrying">Connection issue. Retrying automatically.</string>
     <string name="widget_sync_failed">Could not load month data.</string>
     <string name="widget_sync_cached">Showing saved data; it may be out of date.</string>

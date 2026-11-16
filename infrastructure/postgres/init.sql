@@ -312,6 +312,10 @@ CREATE TABLE IF NOT EXISTS events (
   deleted_at TIMESTAMPTZ,
   CHECK (end_at > start_at)
 );
+ALTER TABLE events ADD COLUMN IF NOT EXISTS client_request_id UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_events_created_by_client_request
+  ON events (created_by, client_request_id)
+  WHERE client_request_id IS NOT NULL;
 
 ALTER TABLE events DROP COLUMN IF EXISTS timezone;
 

@@ -111,6 +111,7 @@ export async function searchEvents(params: {
 
 export async function createEvent(params: {
   calendar_id: string;
+  client_request_id?: string;
   attendee_group_id?: string | null;
   created_by: string;
   parent_event_id?: string | null;
@@ -127,18 +128,52 @@ export async function createEvent(params: {
   status?: string;
   pinned?: boolean;
 }): Promise<DbEvent> {
+  return (await createEventWithResult(params)).event;
+}
+
+export async function createEventWithResult(params: {
+  calendar_id: string;
+  client_request_id?: string;
+  attendee_group_id?: string | null;
+  created_by: string;
+  parent_event_id?: string | null;
+  title: string;
+  description?: string | null;
+  start_at: Date;
+  end_at: Date;
+  all_day?: boolean;
+  location?: string | null;
+  label_color?: string | null;
+  url?: string | null;
+  recurrence_rule?: string | null;
+  recurrence_until?: Date | null;
+  status?: string;
+  pinned?: boolean;
+}): Promise<{ event: DbEvent; created: boolean }> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`
-    INSERT INTO events (calendar_id, attendee_group_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, pinned)
+    INSERT INTO events (calendar_id, client_request_id, attendee_group_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, pinned)
     VALUES (
-      ${params.calendar_id}, ${params.attendee_group_id ?? null}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
+      ${params.calendar_id}, ${params.client_request_id ?? null}, ${params.attendee_group_id ?? null}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
       ${params.start_at}, ${params.end_at}, ${params.all_day ?? false},
       ${params.location ?? null}, ${params.label_color ?? null}, ${params.url ?? null}, ${params.recurrence_rule ?? null}, ${params.recurrence_until ?? null},
       ${params.status ?? 'confirmed'}, ${params.pinned ?? false}
     )
+    ON CONFLICT (created_by, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
     RETURNING *
   `;
-  return rows[0];
+  if (rows[0]) return { event: rows[0], created: true };
+  if (!params.client_request_id) throw new Error('Event insert returned no row');
+
+  const [event] = await sql<DbEvent[]>`
+    SELECT id, calendar_id, attendee_group_id, created_by, title, description, start_at, end_at,
+      all_day, location, label_color, url, recurrence_rule, recurrence_until, parent_event_id,
+      status, pinned, version, created_at, updated_at, deleted_at, recurrence_exceptions
+    FROM events
+    WHERE created_by = ${params.created_by} AND client_request_id = ${params.client_request_id}
+  `;
+  if (!event) throw new Error('Idempotent event insert could not find the existing event');
+  return { event, created: false };
 }
 
 export async function updateEventWithVersionCheck(
@@ -191,6 +226,16 @@ export async function softDeleteEvent(id: string): Promise<void> {
   await sql`UPDATE events SET deleted_at = now(), updated_at = now() WHERE id = ${id}`;
 }
 
+export async function softDeleteEventWithVersionCheck(id: string, version: number): Promise<DbEvent | null> {
+  const sql = getDb();
+  const rows = await sql<DbEvent[]>`
+    UPDATE events SET deleted_at = now(), updated_at = now(), version = version + 1
+    WHERE id = ${id} AND version = ${version} AND deleted_at IS NULL
+    RETURNING *
+  `;
+  return rows[0] ?? null;
+}
+
 export async function softDeleteEventsByParent(parentId: string, fromDate?: Date): Promise<void> {
   const sql = getDb();
   if (fromDate) {
@@ -241,6 +286,23 @@ export async function truncateRecurrence(eventId: string, until: Date): Promise<
         updated_at = now()
     WHERE id = ${eventId} AND deleted_at IS NULL
   `;
+}
+
+export async function truncateRecurrenceWithVersionCheck(
+  eventId: string,
+  until: Date,
+  version: number,
+): Promise<DbEvent | null> {
+  const sql = getDb();
+  const rows = await sql<DbEvent[]>`
+    UPDATE events
+    SET recurrence_until = ${until},
+        version = version + 1,
+        updated_at = now()
+    WHERE id = ${eventId} AND version = ${version} AND deleted_at IS NULL
+    RETURNING *
+  `;
+  return rows[0] ?? null;
 }
 
 /**

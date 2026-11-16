@@ -2,13 +2,16 @@ package com.timeleaf.ui
 
 import android.content.Context
 import com.timeleaf.data.db.dao.CalendarDao
+import com.timeleaf.data.db.dao.CalendarInviteeDao
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.repository.EventRepository
+import com.timeleaf.data.repository.CalendarOptionsRepository
 import com.timeleaf.data.repository.SubtaskRepository
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.TaskRepository
 import com.timeleaf.data.sync.ForegroundSyncObserver
 import com.timeleaf.data.sync.ConflictEventBus
+import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.domain.usecase.CreateEventUseCase
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -27,10 +30,13 @@ interface UiEntryPoint {
     fun syncRepository(): SyncRepository
     fun foregroundSync(): ForegroundSyncObserver
     fun conflictEventBus(): ConflictEventBus
+    fun mutationQueue(): MutationQueue
     fun eventRepository(): EventRepository
     fun taskRepository(): TaskRepository
     fun subtaskRepository(): SubtaskRepository
     fun calendarDao(): CalendarDao
+    fun calendarInviteeDao(): CalendarInviteeDao
+    fun calendarOptionsRepository(): CalendarOptionsRepository
 }
 
 internal fun Context.uiDeps(): UiEntryPoint =

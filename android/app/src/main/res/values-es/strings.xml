@@ -301,6 +301,8 @@
     <string name="conflict_accept_server">Aceptar versión del servidor</string>
     <string name="conflict_later">Decidir más tarde</string>
     <string name="conflict_review">Revisar conflicto de tarea</string>
+    <string name="conflict_review_event">Revisar conflicto de evento pendiente</string>
+    <string name="conflict_event_deleted">Este evento se eliminó en el servidor. Acepta el estado del servidor para quitar la copia local.</string>
     <string name="conflict_retry_error">No se pudo resolver el conflicto. Tus cambios siguen guardados; revísalos e inténtalo de nuevo.</string>
     <string name="conflict_version_unavailable">Estado completo del servidor no disponible. Acepta el servidor para actualizar la comparación o decide más tarde.</string>
     <string name="people_management_people_tab">Personas</string>
@@ -595,6 +597,7 @@
     <string name="widget_sign_in">Inicia sesión en TimeLeaf</string>
     <string name="widget_sync_pending">Aún no sincronizado</string>
     <string name="widget_sync_loading">Cargando los datos del mes...</string>
+    <string name="widget_sync_first_sync">Conéctate para cargar los datos del mes.</string>
     <string name="widget_sync_retrying">Problema de conexión. Se volverá a intentar automáticamente.</string>
     <string name="widget_sync_failed">No se pudieron cargar los datos del mes.</string>
     <string name="widget_sync_cached">Datos guardados; podrían estar desactualizados.</string>

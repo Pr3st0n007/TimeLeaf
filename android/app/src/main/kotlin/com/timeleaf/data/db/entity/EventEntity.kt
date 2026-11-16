@@ -51,4 +51,6 @@ data class EventEntity(
     val attendeeGroupId: String? = null,
     @ColumnInfo(defaultValue = "'[]'") val filterPersonIds: List<String> = emptyList(),
     @ColumnInfo(defaultValue = "'[]'") val recurrenceExceptions: List<String> = emptyList(),
+    val attendeesLoaded: Boolean = false,
+    val attendeeSyncPending: Boolean = false,
 )

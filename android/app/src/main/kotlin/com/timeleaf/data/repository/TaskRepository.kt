@@ -279,4 +279,5 @@ internal fun TaskEntity.toDomain() = Task(
         else recurrenceUntil,
     hasPendingScopedMutation = isDirty && (pendingTaskChanges != null || (isDeleted && pendingScope != "all")),
     assigneeGroupId = assigneeGroupId,
+    isDirty = isDirty,
 )

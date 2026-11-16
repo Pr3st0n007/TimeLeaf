@@ -304,6 +304,7 @@ export async function searchEvents(userId: string, query: string, limit: number)
 }
 
 export async function createEvent(userId: string, params: {
+  client_request_id?: string;
   calendar_id?: string;
   attendee_group_id?: string | null;
   title: string;
@@ -362,8 +363,9 @@ export async function createEvent(userId: string, params: {
     await assertVisiblePerson(userId, personId);
     if (!inviteableIds.has(personId)) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
   }
-  const event = await repo.createEvent({
+  const result = await repo.createEventWithResult({
     calendar_id: calendarId,
+    client_request_id: params.client_request_id,
     attendee_group_id: attendeeGroupId,
     created_by: userId,
     title: params.title,
@@ -379,6 +381,8 @@ export async function createEvent(userId: string, params: {
     status: params.status,
     pinned: params.pinned,
   });
+  const event = result.event;
+  if (!result.created) return withReminderOffsets(event, userId);
   for (const personId of participantIds) {
     await repo.addAttendee({ event_id: event.id, user_id: personId, is_optional: optionalParticipantIds.has(personId) });
     if (personId === userId || (calendar?.owner_id === personId && await canManage(userId, personId))) {
@@ -573,16 +577,25 @@ export async function deleteEvent(
   userId: string,
   scope: string = 'this',
   occurrenceStart?: string,
+  version?: number,
 ) {
   const event = await repo.findEventById(id);
   if (!event) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
   await assertEventEdit(event, userId);
+  const conflictParams = { delete: true, scope, occurrence_start: occurrenceStart, version };
+  const deleteWithVersionCheck = async (target: repo.DbEvent) => {
+    const deleted = version === undefined
+      ? (await repo.softDeleteEvent(target.id), target)
+      : await repo.softDeleteEventWithVersionCheck(target.id, version);
+    if (!deleted) throwEventConflict(conflictParams, await repo.findEventById(target.id));
+    return deleted;
+  };
 
   // Recurring master event: scope decides what to do.
   if (event.recurrence_rule) {
     if (scope === 'all') {
+      await deleteWithVersionCheck(event);
       await repo.softDeleteEventsByParent(id);
-      await repo.softDeleteEvent(id);
       return event;
     }
     if (!occurrenceStart) {
@@ -597,12 +610,22 @@ export async function deleteEvent(
       // Truncate the parent's recurrence one millisecond before this occurrence,
       // and remove any later child overrides.
       const truncateAt = new Date(occDate.getTime() - 1);
-      await repo.truncateRecurrence(id, truncateAt);
+      if (version === undefined) {
+        await repo.truncateRecurrence(id, truncateAt);
+      } else {
+        const updated = await repo.truncateRecurrenceWithVersionCheck(id, truncateAt, version);
+        if (!updated) throwEventConflict(conflictParams, await repo.findEventById(id));
+      }
       await repo.softDeleteEventsByParent(id, occDate);
       return event;
     }
     // scope === 'this': just exclude this occurrence; do NOT delete the master.
-    await repo.appendRecurrenceException(id, occDate);
+    if (version === undefined) {
+      await repo.appendRecurrenceException(id, occDate);
+    } else {
+      const updated = await repo.appendRecurrenceExceptionWithVersionCheck(id, occDate, version);
+      if (!updated) throwEventConflict(conflictParams, await repo.findEventById(id));
+    }
     return event;
   }
 
@@ -612,15 +635,17 @@ export async function deleteEvent(
       // Cascade: also truncate the parent series at this point.
       const occDate = new Date(occurrenceStart ?? event.start_at);
       const truncateAt = new Date(occDate.getTime() - 1);
+      await deleteWithVersionCheck(event);
       await repo.truncateRecurrence(event.parent_event_id, truncateAt);
       await repo.softDeleteEventsByParent(event.parent_event_id, occDate);
+      return event;
     }
-    await repo.softDeleteEvent(id);
+    await deleteWithVersionCheck(event);
     return event;
   }
 
   // Non-recurring single event.
-  await repo.softDeleteEvent(id);
+  await deleteWithVersionCheck(event);
   return event;
 }
 

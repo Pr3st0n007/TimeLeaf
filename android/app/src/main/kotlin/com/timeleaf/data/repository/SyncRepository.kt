@@ -361,8 +361,17 @@ internal fun CalendarDto.toEntity(): CalendarEntity = CalendarEntity(
     description = description,
     isDefault = isDefault,
     syncedAt = Instant.now(),
+    isDeleted = deletedAt != null,
     createdAt = Instant.parse(createdAt),
     updatedAt = Instant.parse(updatedAt),
+    personalUserId = personalUserId,
+    defaultEventDurationMinutes = defaultEventDurationMinutes,
+    defaultEventStartHour = defaultEventStartHour,
+    defaultEventAssignment = defaultEventAssignment,
+    defaultTaskAssignment = defaultTaskAssignment,
+    groupId = groupId,
+    defaultVisibility = defaultVisibility,
+    role = role,
 )
 
 internal fun NotificationDto.toEntity(): NotificationEntity {

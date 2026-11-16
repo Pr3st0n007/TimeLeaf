@@ -166,14 +166,21 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
-  fastify.delete<{ Params: { id: string }; Querystring: { scope?: string; occurrence_start?: string } }>('/api/v1/events/:id', async (request, reply) => {
+  fastify.delete<{ Params: { id: string }; Querystring: { scope?: string; occurrence_start?: string; version?: string } }>('/api/v1/events/:id', async (request, reply) => {
     const scope = request.query.scope ?? 'this';
     const occurrenceStart = request.query.occurrence_start;
+    const version = request.query.version === undefined ? undefined : Number(request.query.version);
+    if (version !== undefined && (!Number.isInteger(version) || version < 1)) {
+      return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'version must be a positive integer' } });
+    }
     try {
-      const deletedEvent = await service.deleteEvent(request.params.id, request.user.sub, scope, occurrenceStart);
+      const deletedEvent = await service.deleteEvent(request.params.id, request.user.sub, scope, occurrenceStart, version);
       if (deletedEvent) void broadcastEventUpdate(deletedEvent.calendar_id, { action: 'deleted', event_id: request.params.id });
       return reply.send({ data: { message: 'Event deleted' }, error: null });
     } catch (err) {
+      if (err instanceof ConflictError) {
+        return reply.status(409).send({ data: null, error: { code: ErrorCodes.CONFLICT, message: err.message, details: err.conflictDetails } });
+      }
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
       throw err;
     }

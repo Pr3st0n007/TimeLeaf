@@ -24,6 +24,7 @@ data class Task(
     val recurrenceUntil: java.time.Instant? = null,
     val canComplete: Boolean = true,
     val hasPendingScopedMutation: Boolean = false,
+    val isDirty: Boolean = false,
 
 )
 

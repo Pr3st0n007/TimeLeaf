@@ -304,7 +304,7 @@ class ProfileViewModelTest {
         override suspend fun searchEvents(query: String, limit: Int) = unsupported()
         override suspend fun createEvent(event: Map<String, Any?>) = unsupported()
         override suspend fun updateEvent(id: String, scope: String, occurrenceStart: String?, changes: Map<String, Any?>) = unsupported()
-        override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?) = unsupported()
+        override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?, version: Int?) = unsupported()
         override suspend fun uploadEventAttachment(id: String, file: okhttp3.MultipartBody.Part) = unsupported()
         override suspend fun getEventAttachments(eventId: String) = unsupported()
         override suspend fun downloadEventAttachment(eventId: String, attachmentId: String) = unsupported()

@@ -6,11 +6,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface CalendarDao {
-    @Query("SELECT * FROM calendars WHERE isDirty = 0 OR isDirty = 1")
+    @Query("SELECT * FROM calendars WHERE isDeleted = 0")
     fun getAllCalendars(): Flow<List<CalendarEntity>>
 
     /** One-shot variant for non-Flow callers (e.g. Glance widgets). */
-    @Query("SELECT * FROM calendars")
+    @Query("SELECT * FROM calendars WHERE isDeleted = 0")
     suspend fun getAllCalendarsOnce(): List<CalendarEntity>
 
     @Query("SELECT * FROM calendars WHERE id = :id")
@@ -24,6 +24,13 @@ interface CalendarDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(calendars: List<CalendarEntity>)
+
+    @Transaction
+    suspend fun upsertRemoteIfClean(calendar: CalendarEntity): Boolean {
+        if (getCalendarById(calendar.id)?.isDirty == true) return false
+        upsert(calendar)
+        return true
+    }
 
     @Query("DELETE FROM calendars WHERE id = :id")
     suspend fun delete(id: String)
