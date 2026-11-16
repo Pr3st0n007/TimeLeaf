@@ -155,61 +155,42 @@ class EventRepository @Inject constructor(
                 failed += calendarId
                 continue
             }
-            val dtos = collapseExpandedRecurringRows(responseEvents, now)
-            val entities = dtos.map { it.toEntity(syncedAt = now) }
-            for (entity in entities) {
+            var complete = true
+            for (row in responseEvents.distinctBy { it.id }) {
+                // List rows are occurrences, not series masters. Their dates cannot be used as DTSTART.
+                val dto = if (row.recurrenceRule.isNullOrBlank()) {
+                    row
+                } else {
+                    val master = try {
+                        val result = api.getEvent(row.id)
+                        result.data.takeIf { result.error == null }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                    if (master == null || master.id != row.id || master.calendarId != calendarId) {
+                        complete = false
+                        continue
+                    }
+                    master
+                }
+                val entity = dto.toEntity(syncedAt = now)
                 if (entity.canEdit) eventDao.upsertRemoteIfClean(entity)
                 else eventDao.upsert(entity)
             }
 
             // Reconcile remote deletions: drop local non-recurring, non-dirty
             // events in this window that the server no longer returns.
-            val serverIds = dtos.mapTo(HashSet()) { it.id }
+            val serverIds = responseEvents.mapTo(HashSet()) { it.id }
             val staleIds = eventDao.getReconcilableIdsInRange(calendarId, from, to, now)
                 .filter { it !in serverIds }
             if (staleIds.isNotEmpty()) {
                 eventDao.deleteCleanByIds(staleIds, now)
             }
-            refreshed += calendarId
+            if (complete) refreshed += calendarId else failed += calendarId
         }
         return EventRangeRefreshResult(refreshed, failed)
-    }
-
-    /**
-     * The backend list endpoint expands recurring series into occurrences but
-     * keeps the same `id` for all expanded rows of a series. If we upsert those
-     * rows directly, the last occurrence overwrites the others and the event
-     * appears to jump/flicker between months.
-     *
-     * We collapse expanded rows to one canonical row per recurring event id
-     * (earliest start in the fetched window), then expand locally for display.
-     */
-    private fun collapseExpandedRecurringRows(dtos: List<EventDto>, now: Instant): List<EventDto> {
-        if (dtos.isEmpty()) return emptyList()
-
-        val nonRecurring = mutableListOf<EventDto>()
-        val recurringById = LinkedHashMap<String, EventDto>()
-
-        for (dto in dtos) {
-            if (dto.recurrenceRule.isNullOrBlank()) {
-                nonRecurring += dto
-                continue
-            }
-
-            val current = recurringById[dto.id]
-            if (current == null) {
-                recurringById[dto.id] = dto
-                continue
-            }
-
-            val currentStart = parseInstant(current.startAt, now)
-            val nextStart = parseInstant(dto.startAt, now)
-            if (nextStart.isBefore(currentStart)) {
-                recurringById[dto.id] = dto
-            }
-        }
-
-        return nonRecurring + recurringById.values
     }
 
     /**
@@ -525,18 +506,6 @@ class EventRepository @Inject constructor(
         participantIds = participantIds,
         attendeeGroupId = attendeeGroupId,
     )
-
-    private fun parseInstant(value: String?, fallback: Instant = Instant.now()): Instant {
-        if (value.isNullOrBlank()) return fallback
-        return runCatching { Instant.parse(value) }
-            .getOrElse {
-                runCatching {
-                    // Try parsing without Z (assume UTC)
-                    java.time.LocalDateTime.parse(value.replace(" ", "T"))
-                        .toInstant(java.time.ZoneOffset.UTC)
-                }.getOrDefault(fallback)
-            }
-    }
 
     private fun EventStatus.apiValue(): String = when (this) {
         EventStatus.CONFIRMED -> "confirmed"
