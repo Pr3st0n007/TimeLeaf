@@ -66,6 +66,10 @@ class EventDetailViewModel @Inject constructor(
 
     private val _currentUserId = MutableStateFlow<String?>(null)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
+    private val _currentUserDisplayName = MutableStateFlow<String?>(null)
+    val currentUserDisplayName = _currentUserDisplayName.asStateFlow()
+    private val _commentAuthorNames = MutableStateFlow<Map<String, String>>(emptyMap())
+    val commentAuthorNames = _commentAuthorNames.asStateFlow()
 
     data class PrivateNoteState(
         val ownerId: String,
@@ -135,10 +139,7 @@ class EventDetailViewModel @Inject constructor(
                 if (_event.value?.visibility == "full" && _event.value?.syncedAt != null) {
                     loadAttendees()
                     loadAttachments()
-                    runCatching { api.getCalendarMembers(_event.value!!.calendarId).data?.members }
-                        .getOrNull()?.let { members ->
-                            _attachmentOwners.value = members.filter { it.role == "owner" && it.acceptedAt != null }.map { it.userId }.toSet()
-                        }
+                    _event.value?.calendarId?.let { loadCalendarMembers(it) }
                     commentsRepository.loadInitial(eventId)
                     reactionsRepository.loadInitial(eventId)
                 }
@@ -148,6 +149,9 @@ class EventDetailViewModel @Inject constructor(
                     if (_privateNote.value != null && (entity == null || entity.isDeleted || entity.visibility != "full")) {
                         noteGeneration++
                         _privateNote.value = null
+                    }
+                    if (entity == null || entity.isDeleted || entity.visibility != "full") {
+                        _commentAuthorNames.value = emptyMap()
                     }
                     _event.value = entity?.toDomain()
                     _permissionBlocked.value = entity?.permissionBlocked == true
@@ -159,6 +163,7 @@ class EventDetailViewModel @Inject constructor(
     private suspend fun loadEvent() {
         val generation = ++noteGeneration
         _privateNote.value = null
+        _commentAuthorNames.value = emptyMap()
         _eventLoading.value = true
         try {
             loadMe()
@@ -227,9 +232,22 @@ class EventDetailViewModel @Inject constructor(
 
     private suspend fun loadMe() {
         _currentUserId.value = null
+        _currentUserDisplayName.value = null
         runCatching { api.getMe().data }.getOrNull()?.let { user ->
             _currentUserId.value = user.id
+            _currentUserDisplayName.value = user.displayName.takeIf { it.isNotBlank() }
         }
+    }
+
+    private suspend fun loadCalendarMembers(calendarId: String) {
+        runCatching { api.getCalendarMembers(calendarId).data?.members }
+            .getOrNull()?.let { members ->
+                _attachmentOwners.value = members.filter { it.role == "owner" && it.acceptedAt != null }
+                    .map { it.userId }.toSet()
+                _commentAuthorNames.value = members.mapNotNull { member ->
+                    member.displayName?.takeIf { it.isNotBlank() }?.let { member.userId to it }
+                }.toMap()
+            }
     }
 
     fun savePrivateNote(note: String) {
@@ -409,6 +427,7 @@ class EventDetailViewModel @Inject constructor(
             if (_event.value?.visibility == "full" && _event.value?.syncedAt != null) {
                 loadAttendees()
                 loadAttachments()
+                _event.value?.calendarId?.let { loadCalendarMembers(it) }
                 commentsRepository.loadInitial(eventId)
                 reactionsRepository.loadInitial(eventId)
             }
