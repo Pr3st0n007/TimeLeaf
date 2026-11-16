@@ -243,24 +243,27 @@ class SettingsFlowsTest {
 
     @Test
     fun settingsAndCalendarDetailConsumeOuterScaffoldInsetsBeforeNestedInsets() {
-        listOf("settings/profile", "settings/admin", "calendar_detail/{calendarId}").forEach { route ->
-            content {
+        var route by mutableStateOf("settings/profile")
+        val insetRoutes = listOf("settings/profile", "settings/admin", "calendar_detail/{calendarId}")
+        content {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .appContentModifier(PaddingValues(bottom = 24.dp), route),
+            ) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .appContentModifier(PaddingValues(bottom = 24.dp), route),
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .windowInsetsPadding(WindowInsets(bottom = 24.dp))
-                            .testTag("nested-insets"),
-                    )
-                }
+                        .windowInsetsPadding(WindowInsets(bottom = 24.dp))
+                        .testTag("nested-insets"),
+                )
             }
+        }
 
+        insetRoutes.forEach { routeValue ->
+            compose.runOnIdle { route = routeValue }
             assertEquals(
-                "the nested $route page must not apply the outer bottom inset a second time",
+                "the nested $routeValue page must not apply the outer bottom inset a second time",
                 776f,
                 compose.onNodeWithTag("nested-insets").getUnclippedBoundsInRoot().bottom,
                 0.5f,
