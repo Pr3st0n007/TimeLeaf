@@ -49,6 +49,7 @@ class ForegroundSyncObserverTest {
     private val refreshCoordinator = mockk<TokenRefreshCoordinator>()
     private val repository = mockk<SyncRepository>(relaxed = true)
     private val mutationQueue = mockk<MutationQueue>(relaxed = true)
+    private val subtaskRepository = mockk<com.timeleaf.data.repository.SubtaskRepository>(relaxed = true)
     private val connectivityManager = mockk<ConnectivityManager>(relaxed = true)
     private val networkCallback = slot<ConnectivityManager.NetworkCallback>()
     private val process = TestProcess()
@@ -66,7 +67,9 @@ class ForegroundSyncObserverTest {
         every { SessionStore.hasSession(context) } answers { !token.isNullOrBlank() }
         every { SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL) } answers { baseUrl }
         every { connectivityManager.registerDefaultNetworkCallback(capture(networkCallback)) } returns Unit
-        observer = ForegroundSyncObserver(context, client, refreshCoordinator, repository, mutationQueue, connectivityManager)
+        observer = ForegroundSyncObserver(
+            context, client, refreshCoordinator, repository, mutationQueue, subtaskRepository, connectivityManager,
+        )
         process.registry.currentState = Lifecycle.State.CREATED
         observer.attach(process.lifecycle)
     }

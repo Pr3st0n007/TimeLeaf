@@ -22,6 +22,8 @@ import androidx.glance.unit.ColorProvider
 import java.time.*
 import java.time.format.DateTimeFormatter
 import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.sync.ConflictSessionBoundary
 import kotlinx.coroutines.flow.first
 
 /**
@@ -31,17 +33,21 @@ import kotlinx.coroutines.flow.first
 class AgendaWidget : GlanceAppWidget() {
     
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val generation = ConflictSessionBoundary.capture()
+        val hasSession = SessionStore.hasSession(context)
         val zone = UserPreferencesRepository(context).prefsFlow.first().displayZone()
         val now = Instant.now()
         val horizon = now.plus(Duration.ofDays(14))
 
         val deps = context.widgetDeps()
-        val calendars = runCatching { deps.calendarDao().getAllCalendarsOnce() }
+        val calendars = if (hasSession) runCatching { deps.calendarDao().getAllCalendarsOnce() }
             .getOrDefault(emptyList())
             .associateBy({ it.id }, { it.color })
-        val events = runCatching {
+        else emptyMap()
+        val events = if (hasSession) runCatching {
             deps.eventDao().getEventsBetween(from = now, to = horizon, limit = 50)
         }.getOrDefault(emptyList())
+        else emptyList()
 
         val upcoming = events
             .filter { it.endAt.isAfter(now) }
@@ -57,14 +63,19 @@ class AgendaWidget : GlanceAppWidget() {
                     allDay = event.allDay,
                 )
             }
+        val visibleEvents = agendaEventsForSession(
+            hasSession && SessionStore.hasSession(context) && ConflictSessionBoundary.isCurrent(generation),
+            upcoming,
+        )
+        val signedOut = !SessionStore.hasSession(context)
 
         provideContent {
-            AgendaContent(context, upcoming)
+            AgendaContent(context, visibleEvents, signedOut)
         }
     }
     
     @Composable
-    fun AgendaContent(context: Context, events: List<AgendaEvent>) {
+    fun AgendaContent(context: Context, events: List<AgendaEvent>, signedOut: Boolean = false) {
         val colorScheme = ColorScheme(
             primary = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color(0xFF3B8752)),
             onPrimary = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color.White),
@@ -119,7 +130,7 @@ class AgendaWidget : GlanceAppWidget() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "No upcoming events",
+                        if (signedOut) context.getString(com.timeleaf.R.string.widget_sign_in) else "No upcoming events",
                         style = TextStyle(
                             fontSize = 13.sp,
                             color = colorScheme.onSurfaceVariant
@@ -254,6 +265,9 @@ data class AgendaEvent(
     val calendarColor: String,
     val allDay: Boolean = false,
 )
+
+internal fun agendaEventsForSession(hasSession: Boolean, events: List<AgendaEvent>): List<AgendaEvent> =
+    if (hasSession) events else emptyList()
 
 // Helper to parse hex color strings — delegates to the shared widget helper.
 private fun parseColor(hex: String): androidx.compose.ui.graphics.Color = parseCalendarColor(hex)

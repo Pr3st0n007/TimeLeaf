@@ -12,7 +12,9 @@ import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.repository.SyncRepository
+import com.timeleaf.data.repository.SubtaskRepository
 import com.timeleaf.ui.widgets.AgendaWidget
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -30,13 +32,23 @@ class SyncWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val mutationQueue: MutationQueue,
     private val syncRepository: SyncRepository,
+    private val subtaskRepository: SubtaskRepository,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
         return try {
+            val generation = ConflictSessionBoundary.capture()
+            if (!SessionStore.hasSession(applicationContext) ||
+                !ConflictSessionBoundary.isCurrent(generation)
+            ) {
+                return Result.success()
+            }
             val force = inputData.getBoolean(KEY_FORCE, false)
             mutationQueue.flush()
+            subtaskRepository.flushPendingChanges()
+            if (!ConflictSessionBoundary.isCurrent(generation)) return Result.success()
             syncRepository.pullAll(force = force)
+            if (!ConflictSessionBoundary.isCurrent(generation)) return Result.success()
 
             // Update widgets after a successful sync.
             try {
@@ -53,6 +65,7 @@ class SyncWorker @AssistedInject constructor(
 
     companion object {
         const val WORK_NAME = "timeleaf_sync"
+        const val TAG = "timeleaf_sync"
         const val KEY_FORCE = "force"
 
         /** One-time full reconciliation used by the manual "Sync Now" action.
@@ -61,6 +74,7 @@ class SyncWorker @AssistedInject constructor(
         fun forceRequest(): OneTimeWorkRequest =
             OneTimeWorkRequestBuilder<SyncWorker>()
                 .setInputData(workDataOf(KEY_FORCE to true))
+                .addTag(TAG)
                 .build()
 
         fun periodicRequest(): PeriodicWorkRequest {
@@ -70,6 +84,7 @@ class SyncWorker @AssistedInject constructor(
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build()
                 )
+                .addTag(TAG)
                 .build()
         }
     }

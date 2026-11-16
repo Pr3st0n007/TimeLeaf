@@ -28,6 +28,19 @@ interface SubtaskDao {
     @Query("SELECT * FROM task_subtasks WHERE isDirty = 1 AND taskId = :taskId")
     suspend fun getDirtySubtasks(taskId: String): List<SubtaskEntity>
 
+    @Query("SELECT * FROM task_subtasks WHERE isDirty = 1")
+    suspend fun getAllDirtySubtasks(): List<SubtaskEntity>
+
+    @Query("SELECT * FROM task_subtasks WHERE id = :id")
+    suspend fun getById(id: String): SubtaskEntity?
+
     @Query("DELETE FROM task_subtasks WHERE id = :id")
     suspend fun delete(id: String)
+
+    @androidx.room.Transaction
+    suspend fun replaceIfUnchanged(expected: SubtaskEntity, replacement: SubtaskEntity): Boolean {
+        if (getById(expected.id) != expected) return false
+        upsert(replacement)
+        return true
+    }
 }
