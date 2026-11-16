@@ -476,6 +476,9 @@ fun EventEditorDialog(
     var filesVisible by formState.filesVisible
     var remindersVisible by formState.remindersVisible
     var colorVisible by formState.colorVisible
+    LaunchedEffect(visible, sharedDraft?.description) {
+        if (visible && !isEdit && !sharedDraft?.description.isNullOrEmpty()) descriptionVisible = true
+    }
 
     var saving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }

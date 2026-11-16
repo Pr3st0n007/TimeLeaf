@@ -14,6 +14,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,6 +36,8 @@ import com.timeleaf.ui.calendar.CreationDraftState
 import com.timeleaf.ui.calendar.CreationEntryType
 import com.timeleaf.ui.calendar.CreationTypeSelector
 import com.timeleaf.ui.calendar.EditorDialogHost
+import com.timeleaf.ui.calendar.EventComposerRow
+import com.timeleaf.ui.calendar.eventComposerFieldColors
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.entity.SubtaskEntity
@@ -99,6 +103,7 @@ fun TaskEditorDialog(
 
     var title by remember { mutableStateOf(existingTask?.title ?: sharedDraft?.title.orEmpty()) }
     var description by remember { mutableStateOf(existingTask?.description ?: sharedDraft?.description.orEmpty()) }
+    var descriptionVisible by remember { mutableStateOf(description.isNotEmpty()) }
     var priority by remember { mutableStateOf(existingTask?.priority ?: TaskPriority.MEDIUM) }
     var status by remember { mutableStateOf(existingTask?.status ?: TaskStatus.OPEN) }
     var dueDate by remember { mutableStateOf(existingTask?.dueDate ?: sharedDraft?.taskDueDate) }
@@ -156,6 +161,7 @@ fun TaskEditorDialog(
         if (visible && !isEdit && sharedDraft != null) {
             title = sharedDraft.title
             description = sharedDraft.description
+            if (description.isNotEmpty()) descriptionVisible = true
         }
     }
     LaunchedEffect(visible) {
@@ -320,23 +326,24 @@ fun TaskEditorDialog(
                                 (!repeatEnabled || (dueDate != null && recurrenceValue != null)) && !saving,
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
-                            Text(stringResource(if (saving) R.string.tasks_saving else R.string.tasks_create))
+                            Text(stringResource(if (saving) R.string.tasks_saving else R.string.event_save))
                         }
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                if (isEdit) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 if (!isEdit && onSwitchToEvent != null) {
                     CreationTypeSelector(CreationEntryType.TASK) {
                         if (it == CreationEntryType.EVENT) onSwitchToEvent(dueDate)
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 }
+                if (!isEdit) HorizontalDivider()
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = if (isEdit) PaddingValues(horizontal = 24.dp, vertical = 20.dp)
+                    else PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isEdit) 12.dp else 8.dp),
             ) {
-                item {
+                if (isEdit || loadError != null || optionsAreCached || sharedDraft?.calendarFallback == true) item {
                     loadError?.let {
                         Text(
                             it,
@@ -363,20 +370,24 @@ fun TaskEditorDialog(
                 }
 
                 item {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = {
-                            title = it
-                            sharedDraft?.title = it
-                        },
+                    val onTitleChange: (String) -> Unit = {
+                        title = it
+                        sharedDraft?.title = it
+                    }
+                    if (isEdit) OutlinedTextField(
+                        value = title, onValueChange = onTitleChange,
                         label = { Text(stringResource(R.string.tasks_field_title)) },
-                        textStyle = MaterialTheme.typography.titleLarge,
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.titleLarge, maxLines = 3, modifier = Modifier.fillMaxWidth(),
+                    ) else TextField(
+                        value = title, onValueChange = onTitleChange,
+                        label = { Text(stringResource(R.string.event_title)) },
+                        placeholder = { Text(stringResource(R.string.event_title_placeholder), style = MaterialTheme.typography.headlineLarge) },
+                        textStyle = MaterialTheme.typography.headlineLarge,
+                        colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
-                item {
+                if (isEdit) item {
                     OutlinedTextField(
                         value = description,
                         onValueChange = {
@@ -389,40 +400,62 @@ fun TaskEditorDialog(
                     )
                 }
 
-                item {
+                if (isEdit) item {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Text(stringResource(R.string.tasks_section_organization), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 }
 
                 item {
-                    ExposedDropdownMenuBox(
-                        expanded = calendarMenuOpen,
-                        onExpandedChange = { calendarMenuOpen = !calendarMenuOpen },
-                    ) {
-                        OutlinedTextField(
-                            value = selectedCalendar?.name ?: stringResource(R.string.tasks_field_select_calendar_first),
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text(stringResource(R.string.tasks_field_calendar)) },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = calendarMenuOpen) },
-                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                        )
-                        ExposedDropdownMenu(
+                    val calendarField: @Composable () -> Unit = {
+                        ExposedDropdownMenuBox(
                             expanded = calendarMenuOpen,
-                            onDismissRequest = { calendarMenuOpen = false },
+                            onExpandedChange = { calendarMenuOpen = !calendarMenuOpen && (isEdit || calendars.isNotEmpty()) },
                         ) {
-                            calendars.forEach { cal ->
-                                DropdownMenuItem(
-                                    text = { Text(cal.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    onClick = {
-                                        selectedCalendar = cal
-                                        sharedDraft?.calendarId = cal.id
-                                        sharedDraft?.calendarFallback = false
-                                        calendarMenuOpen = false
-                                    },
-                                )
+                            TaskEditorSelectionField(
+                                isEdit = isEdit,
+                                value = selectedCalendar?.name ?: if (isEdit) stringResource(R.string.tasks_field_select_calendar_first) else "—",
+                                label = stringResource(if (isEdit) R.string.tasks_field_calendar else R.string.event_calendar),
+                                expanded = calendarMenuOpen,
+                                modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                            )
+                            ExposedDropdownMenu(
+                                expanded = calendarMenuOpen,
+                                onDismissRequest = { calendarMenuOpen = false },
+                            ) {
+                                calendars.forEach { cal ->
+                                    DropdownMenuItem(
+                                        text = { Text(cal.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        onClick = {
+                                            selectedCalendar = cal
+                                            sharedDraft?.calendarId = cal.id
+                                            sharedDraft?.calendarFallback = false
+                                            calendarMenuOpen = false
+                                        },
+                                    )
+                                }
                             }
                         }
+                    }
+                    if (isEdit) calendarField() else EventComposerRow(Icons.Default.CalendarToday) { calendarField() }
+                }
+
+                if (!isEdit) item {
+                    HorizontalDivider()
+                }
+                if (!isEdit && !descriptionVisible) item {
+                    HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
+                    Text(stringResource(R.string.event_editor_add_details), style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                    AssistChip(onClick = { descriptionVisible = true },
+                        label = { Text(stringResource(R.string.event_description)) }, modifier = Modifier.heightIn(min = 48.dp))
+                }
+                if (!isEdit && descriptionVisible) item {
+                    EventComposerRow(Icons.AutoMirrored.Filled.Notes) {
+                        TextField(value = description, onValueChange = {
+                            description = it
+                            sharedDraft?.description = it
+                        }, label = { Text(stringResource(R.string.event_description)) },
+                            minLines = 2, colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
                     }
                 }
 
@@ -431,12 +464,11 @@ fun TaskEditorDialog(
                         expanded = priorityMenuOpen,
                         onExpandedChange = { priorityMenuOpen = !priorityMenuOpen },
                     ) {
-                        OutlinedTextField(
+                        TaskEditorSelectionField(
+                            isEdit = isEdit,
                             value = priority.label(context),
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text(stringResource(R.string.tasks_field_priority)) },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = priorityMenuOpen) },
+                            label = stringResource(R.string.tasks_field_priority),
+                            expanded = priorityMenuOpen,
                             modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         )
                         ExposedDropdownMenu(
@@ -461,12 +493,11 @@ fun TaskEditorDialog(
                         expanded = statusMenuOpen,
                         onExpandedChange = { statusMenuOpen = !statusMenuOpen },
                     ) {
-                        OutlinedTextField(
+                        TaskEditorSelectionField(
+                            isEdit = isEdit,
                             value = status.label(context),
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text(stringResource(R.string.tasks_field_status)) },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = statusMenuOpen) },
+                            label = stringResource(R.string.tasks_field_status),
+                            expanded = statusMenuOpen,
                             modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         )
                         ExposedDropdownMenu(
@@ -886,6 +917,32 @@ fun TaskEditorDialog(
             dismissButton = {
                 TextButton(onClick = { showScopeDialog = false }) { Text(stringResource(R.string.tasks_cancel)) }
             },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TaskEditorSelectionField(
+    isEdit: Boolean,
+    value: String,
+    label: String,
+    expanded: Boolean,
+    modifier: Modifier,
+) {
+    if (isEdit) {
+        OutlinedTextField(
+            value = value, onValueChange = {}, readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = modifier,
+        )
+    } else {
+        TextField(
+            value = value, onValueChange = {}, readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            colors = eventComposerFieldColors(), modifier = modifier,
         )
     }
 }
