@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -103,7 +102,6 @@ fun TaskEditorDialog(
 
     var title by remember { mutableStateOf(existingTask?.title ?: sharedDraft?.title.orEmpty()) }
     var description by remember { mutableStateOf(existingTask?.description ?: sharedDraft?.description.orEmpty()) }
-    var descriptionVisible by remember { mutableStateOf(description.isNotEmpty()) }
     var priority by remember { mutableStateOf(existingTask?.priority ?: TaskPriority.MEDIUM) }
     var status by remember { mutableStateOf(existingTask?.status ?: TaskStatus.OPEN) }
     var dueDate by remember { mutableStateOf(existingTask?.dueDate ?: sharedDraft?.taskDueDate) }
@@ -161,7 +159,6 @@ fun TaskEditorDialog(
         if (visible && !isEdit && sharedDraft != null) {
             title = sharedDraft.title
             description = sharedDraft.description
-            if (description.isNotEmpty()) descriptionVisible = true
         }
     }
     LaunchedEffect(visible) {
@@ -396,7 +393,22 @@ fun TaskEditorDialog(
                         },
                         label = { Text(stringResource(R.string.tasks_field_description)) },
                         modifier = Modifier.fillMaxWidth(),
-                        minLines = 2,
+                        minLines = 3,
+                        maxLines = 6,
+                    )
+                } else item {
+                    TextField(
+                        value = description,
+                        onValueChange = {
+                            description = it
+                            sharedDraft?.description = it
+                        },
+                        label = { Text(stringResource(R.string.tasks_field_description)) },
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        minLines = 3,
+                        maxLines = 6,
+                        colors = eventComposerFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
@@ -441,22 +453,6 @@ fun TaskEditorDialog(
 
                 if (!isEdit) item {
                     HorizontalDivider()
-                }
-                if (!isEdit && !descriptionVisible) item {
-                    HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
-                    Text(stringResource(R.string.event_editor_add_details), style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-                    AssistChip(onClick = { descriptionVisible = true },
-                        label = { Text(stringResource(R.string.event_description)) }, modifier = Modifier.heightIn(min = 48.dp))
-                }
-                if (!isEdit && descriptionVisible) item {
-                    EventComposerRow(Icons.AutoMirrored.Filled.Notes) {
-                        TextField(value = description, onValueChange = {
-                            description = it
-                            sharedDraft?.description = it
-                        }, label = { Text(stringResource(R.string.event_description)) },
-                            minLines = 2, colors = eventComposerFieldColors(), modifier = Modifier.fillMaxWidth())
-                    }
                 }
 
                 item {

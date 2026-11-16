@@ -805,7 +805,8 @@ class DesignRenderingTest {
         }
         compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.onNodeWithText("Title").performTextInput("Task first")
-        compose.onNodeWithText("Description").performScrollTo().performClick()
+        compose.onNode(hasText("Description") and hasSetTextAction())
+            .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Description").performTextInput("Task description")
         compose.onNodeWithText("Event").performClick()
         compose.onNodeWithText("Task description").performScrollTo().assertIsDisplayed()
@@ -815,6 +816,43 @@ class DesignRenderingTest {
         compose.onNodeWithText("Save").assertIsEnabled().performClick()
         compose.onNodeWithText("Saving…").assertIsDisplayed().assertIsNotEnabled()
         compose.runOnIdle { assertEquals("Task description", savedDescription) }
+    }
+
+    @Test
+    fun taskDescriptionStartsVisibleGrowsToSixLinesAndScrollsForLongText() {
+        val deps = mockEventEditorDependencies()
+        every { deps.subtaskRepository() } returns mockk(relaxed = true)
+        var savedDescription: String? = null
+        content(dark = false, fontScale = 1.3f) {
+            EventTaskCreationDialog(
+                initialDate = LocalDate.of(2026, 11, 12),
+                initialType = CreationEntryType.TASK,
+                onDismiss = {}, onEventSaved = {},
+                onTaskSave = { _, description, _, _, _, _, _, _, _, _ -> savedDescription = description },
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+
+        val descriptionField = compose.onNode(hasText("Description") and hasSetTextAction())
+        descriptionField.performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Title").performTextInput("Optional description")
+        compose.onNodeWithText("Save").assertIsEnabled()
+        val initialHeight = descriptionField.fetchSemanticsNode().boundsInRoot.height
+        val firstSixLines = (1..6).joinToString("\n") { "Description line $it" }
+        descriptionField.performTextInput(firstSixLines)
+        val sixLineHeight = descriptionField.fetchSemanticsNode().boundsInRoot.height
+        assertTrue("Description field should grow beyond its three-line minimum", sixLineHeight > initialHeight)
+
+        val fullDescription = "$firstSixLines\n" + (7..12).joinToString("\n") { "Description line $it" }
+        descriptionField.performTextInput("\n" + (7..12).joinToString("\n") { "Description line $it" })
+        assertEquals(sixLineHeight, descriptionField.fetchSemanticsNode().boundsInRoot.height, 0.1f)
+        descriptionField.assertTextContains(fullDescription)
+
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(fullDescription, savedDescription) }
     }
 
     @Test
