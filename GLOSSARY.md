@@ -21,6 +21,13 @@ An event participant whose participation is not required. Optionality is separat
 **Response Status (Teilnahmestatus)**:
 A participant's pending response, acceptance, or decline of an event. This does not determine whether their participation is optional or required.
 
+**Recurring Event Series (Serienterminserie)**:
+A recurring event definition that establishes a pattern for its dated event occurrences.
+_Avoid_: Serientermin when the series and an individual occurrence need to be distinguished.
+
+**Event Occurrence (Termin-Vorkommen)**:
+A single dated instance in a recurring event series.
+
 **Public Holiday (Gesetzlicher Feiertag)**:
 A date designated by law as a public holiday in a jurisdiction. Its applicability may vary by jurisdiction.
 _Avoid_: Holiday (ambiguous), school holiday
