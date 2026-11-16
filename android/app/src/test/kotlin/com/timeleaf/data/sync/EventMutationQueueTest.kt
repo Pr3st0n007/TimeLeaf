@@ -41,7 +41,9 @@ class EventMutationQueueTest {
         coEvery { eventDao.getDirtyEvents() } coAnswers {
             if (local.isDirty) listOf(local) else emptyList()
         }
-        coEvery { eventDao.getEventByIdIncludingDeleted(local.id) } coAnswers { local }
+        coEvery { eventDao.getEventByIdIncludingDeleted(any()) } coAnswers {
+            if (firstArg<String>() == local.id) local else null
+        }
         coEvery { eventDao.replaceIfUnchanged(any(), any()) } coAnswers {
             if (local != firstArg()) false else {
                 local = secondArg()
@@ -127,6 +129,47 @@ class EventMutationQueueTest {
         assertThat(local.version).isEqualTo(4)
         assertThat(local.recurrenceExceptions).contains(occurrence.toString())
         coVerify(exactly = 1) { api.deleteEvent("event", "this", occurrence.toString(), 3) }
+    }
+
+    @Test
+    fun `permission denied local create is retained until explicit retry`() = runTest {
+        local = event(version = 1, isDirty = true).copy(
+            syncedAt = null,
+            recurrenceRule = "FREQ=DAILY;COUNT=3",
+        )
+        val payload = io.mockk.slot<Map<String, Any?>>()
+        coEvery { api.createEvent(capture(payload)) } returns ApiResponse(
+            null,
+            ApiError("FORBIDDEN", "Calendar is read-only", null),
+        )
+
+        queue.flushEvents()
+
+        assertThat(local.syncedAt).isNull()
+        assertThat(local.permissionBlocked).isTrue()
+        assertThat(bus.eventPermissionErrors.value["event"]?.localDraft).isEqualTo(true)
+        queue.flushEvents()
+        coVerify(exactly = 1) { api.createEvent(any()) }
+
+        coEvery { api.createEvent(capture(payload)) } returns ApiResponse(
+            local.copy(id = "server-event", syncedAt = instant, isDirty = false).toDto(),
+            null,
+        )
+        coEvery { eventDao.delete("event") } coAnswers {
+            local = local.copy(id = "server-event", syncedAt = instant, isDirty = false)
+        }
+        coEvery { eventDao.upsert(any()) } coAnswers {
+            local = firstArg()
+        }
+
+        assertThat(queue.retryPermissionBlockedEvent("event")).isTrue()
+
+        assertThat(local.id).isEqualTo("server-event")
+        assertThat(local.isDirty).isFalse()
+        assertThat(local.permissionBlocked).isFalse()
+        assertThat(payload.captured["recurrence_rule"]).isEqualTo("FREQ=DAILY;COUNT=3")
+        assertThat(bus.eventPermissionErrors.value).doesNotContainKey("event")
+        coVerify(exactly = 2) { api.createEvent(any()) }
     }
 
     private fun event(

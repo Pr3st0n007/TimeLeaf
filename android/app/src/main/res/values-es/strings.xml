@@ -937,6 +937,7 @@
     <string name="event_file_retry">Reintentar</string>
     <string name="event_read_only">Solo lectura</string>
     <string name="event_permission_denied">Tu acceso a %1$s ha cambiado. El evento ahora es de solo lectura y se descartaron los cambios sin guardar.</string>
+    <string name="event_local_draft_permission_denied">No se pudo sincronizar «%1$s» porque falta permiso. El borrador local se conserva en este dispositivo. Restablece el acceso y vuelve a intentarlo.</string>
     <string name="event_offline">Sin conexión. Comprueba tu conexión y recarga.</string>
     <string name="event_pending">Sincronización pendiente</string>
     <string name="event_detail_status">Estado del evento: %1$s</string>

@@ -130,11 +130,11 @@ internal const val EVENT_DELETE_MESSAGE_KEY = "event_delete_message"
 internal fun navigateToCalendarAfterEventDelete(
     navController: NavHostController,
     eventDate: LocalDate,
-    message: String,
+    message: String?,
 ) {
     val calendarEntry = runCatching { navController.getBackStackEntry(Screen.Calendar.route) }.getOrNull()
     val returnedToCalendar = if (calendarEntry != null) {
-        calendarEntry.savedStateHandle[EVENT_DELETE_MESSAGE_KEY] = message
+        if (message != null) calendarEntry.savedStateHandle[EVENT_DELETE_MESSAGE_KEY] = message
         navController.popBackStack(Screen.Calendar.route, inclusive = false)
     } else false
     if (!returnedToCalendar) {
@@ -143,7 +143,7 @@ internal fun navigateToCalendarAfterEventDelete(
             if (currentId != null) popUpTo(currentId) { inclusive = true }
             launchSingleTop = true
         }
-        navController.currentBackStackEntry?.savedStateHandle?.set(EVENT_DELETE_MESSAGE_KEY, message)
+        if (message != null) navController.currentBackStackEntry?.savedStateHandle?.set(EVENT_DELETE_MESSAGE_KEY, message)
     }
 }
 
@@ -172,6 +172,7 @@ fun EventDetailScreen(
     val deletingAttachment by viewModel.deletingAttachment.collectAsStateWithLifecycle()
     val eventLoading by viewModel.eventLoading.collectAsStateWithLifecycle()
     val offline by viewModel.offline.collectAsStateWithLifecycle()
+    val permissionBlocked by viewModel.permissionBlocked.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resources = LocalResources.current
     val actionError = stringResource(R.string.event_action_error)
@@ -213,6 +214,19 @@ fun EventDetailScreen(
     }
     val editorEventDate = editingEvent?.let {
         it.startAt.atZone(if (it.allDay) java.time.ZoneOffset.UTC else LocalUserPreferences.current.displayZone()).toLocalDate()
+    }
+    val displayedEventDate = event?.let {
+        it.startAt.atZone(if (it.allDay) java.time.ZoneOffset.UTC else LocalUserPreferences.current.displayZone()).toLocalDate()
+    }
+    var permissionRetryDate by remember { mutableStateOf<LocalDate?>(null) }
+    LaunchedEffect(viewModel) {
+        viewModel.permissionRetryCompleted.collect {
+            navigateToCalendarAfterEventDelete(
+                navController,
+                permissionRetryDate ?: displayedEventDate ?: LocalDate.now(),
+                message = null,
+            )
+        }
     }
     if (showEditor && editingEvent?.canEdit == true) EventEditorDialog(
         initialDate = editorEventDate ?: LocalDate.now(),
@@ -356,6 +370,11 @@ fun EventDetailScreen(
             eventLoading = eventLoading,
             offline = offline,
             onRetryEvent = viewModel::reload,
+            permissionBlocked = permissionBlocked,
+            onRetryPermission = {
+                permissionRetryDate = displayedEventDate ?: LocalDate.now()
+                viewModel.retryPermissionBlockedEvent()
+            },
             attachmentsError = attachmentsError,
             onRetryAttachments = viewModel::refreshAttachments,
             busyAttachmentId = downloadingAttachment ?: deletingAttachment,
@@ -411,6 +430,8 @@ internal fun EventDetailContent(
     eventLoading: Boolean = false,
     offline: Boolean = false,
     onRetryEvent: () -> Unit = {},
+    permissionBlocked: Boolean = false,
+    onRetryPermission: () -> Unit = {},
     attachmentsError: Boolean = false,
     onRetryAttachments: () -> Unit = {},
     busyAttachmentId: String? = null,
@@ -438,7 +459,8 @@ internal fun EventDetailContent(
     ) {
         eventDetails(event, eventLoading, onRetryEvent, onOpenLocation, onOpenLink,
             calendarName, onOpenCollaboration, onOpenReminders, offline,
-            attendees, manageablePeople, attendeesLoading, attendeesError, onRetryAttendees, onRespond)
+            attendees, manageablePeople, attendeesLoading, attendeesError, onRetryAttendees, onRespond,
+            permissionBlocked, onRetryPermission)
         if (event?.visibility == "full" && (attachments.isNotEmpty() || attachmentsLoading || attachmentsError)) {
             item("files_heading") {
                 HorizontalDivider()
@@ -509,6 +531,8 @@ private fun LazyListScope.eventDetails(
     attendeesError: Boolean,
     onRetryAttendees: () -> Unit,
     onRespond: (String, String) -> Unit,
+    permissionBlocked: Boolean,
+    onRetryPermission: () -> Unit,
 ) {
     if (event == null) {
         item {
@@ -541,6 +565,18 @@ private fun LazyListScope.eventDetails(
             if (offline) {
                 Text(stringResource(R.string.event_offline), style = MaterialTheme.typography.bodyMedium, color = TextMid)
                 TextButton(onClick = onRetry, enabled = !loading) { Text(stringResource(R.string.event_file_retry)) }
+            }
+            if (permissionBlocked) {
+                Text(
+                    stringResource(R.string.event_local_draft_permission_denied, event.title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(
+                    onClick = onRetryPermission,
+                    enabled = !loading,
+                    modifier = Modifier.testTag("event_permission_retry"),
+                ) { Text(stringResource(R.string.event_file_retry)) }
             }
             if (event.isDirty) Text(stringResource(R.string.event_pending), style = MaterialTheme.typography.bodyMedium, color = TextMid)
             if (!event.canEdit) Text(stringResource(R.string.event_read_only), style = MaterialTheme.typography.bodyMedium, color = TextMid)

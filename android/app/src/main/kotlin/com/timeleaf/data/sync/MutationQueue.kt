@@ -7,9 +7,10 @@ import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.repository.toEntity
-import retrofit2.HttpException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -135,6 +136,8 @@ class MutationQueue @Inject constructor(
                         )
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 // Keep in queue for next sync
             }
@@ -145,6 +148,7 @@ class MutationQueue @Inject constructor(
         val dirty = eventDao.getDirtyEvents()
         for (event in dirty) {
             if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock
+            if (event.permissionBlocked) continue
             if (conflictEventBus.eventConflict(event.id) != null) continue
             try {
                 if (event.isDeleted) {
@@ -227,8 +231,7 @@ class MutationQueue @Inject constructor(
                         )
                         conflictEventBus.clearEventPermissionError(event.id, generation)
                     } else if (response.error?.code == "FORBIDDEN") {
-                        eventDao.delete(event.id)
-                        conflictEventBus.rejectEventPermission(event.id, event.title, generation)
+                        rejectEventPermission(event, generation)
                     }
                 } else {
                     val response = api.updateEvent(
@@ -271,6 +274,8 @@ class MutationQueue @Inject constructor(
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: HttpException) {
                 if (failure.code() == 403) {
                     rejectEventPermission(event, generation)
@@ -470,11 +475,39 @@ class MutationQueue @Inject constructor(
 
     private suspend fun rejectEventPermission(event: com.timeleaf.data.db.entity.EventEntity, generation: Long) {
         if (!ConflictSessionBoundary.isCurrent(generation)) return
-        val serverEvent = runCatching { api.getEvent(event.id).data }.getOrNull()
+        val local = eventDao.getEventByIdIncludingDeleted(event.id)
+        if (local != null && local.syncedAt == null && local.isDirty && !local.isDeleted) {
+            if (eventDao.replaceIfUnchanged(local, local.copy(permissionBlocked = true))) {
+                conflictEventBus.rejectEventPermission(event.id, event.title, generation, localDraft = true)
+            }
+            return
+        }
+        val serverEvent = try {
+            api.getEvent(event.id).data
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: HttpException) {
+            if (failure.code() == 403 || failure.code() == 404) null else throw failure
+        }
         if (!ConflictSessionBoundary.isCurrent(generation)) return
         if (serverEvent == null) eventDao.delete(event.id)
         else eventDao.upsert(serverEvent.toEntity(isDirty = false))
         conflictEventBus.rejectEventPermission(event.id, event.title, generation)
+    }
+
+    suspend fun retryPermissionBlockedEvent(eventId: String): Boolean {
+        val unblocked = eventMutex.withLock {
+            val event = eventDao.getEventByIdIncludingDeleted(eventId) ?: return@withLock false
+            if (event.syncedAt != null || !event.isDirty || event.isDeleted || !event.permissionBlocked) {
+                return@withLock false
+            }
+            eventDao.replaceIfUnchanged(event, event.copy(permissionBlocked = false))
+        }
+        if (!unblocked) return false
+        val generation = ConflictSessionBoundary.capture()
+        conflictEventBus.clearEventPermissionError(eventId, generation)
+        flushEvents(generation)
+        return eventDao.getEventByIdIncludingDeleted(eventId) == null
     }
 
     suspend fun flushTasks(taskId: String? = null) {
@@ -823,6 +856,8 @@ class MutationQueue @Inject constructor(
                     api.markNotificationRead(n.id)
                 }
                 notificationDao.clearDirty(n.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 // Keep in queue for next sync
             }

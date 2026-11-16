@@ -299,3 +299,9 @@ val MIGRATION_16_17: Migration = object : Migration(16, 17) {
         db.execSQL("ALTER TABLE events ADD COLUMN attendeeSyncPending INTEGER NOT NULL DEFAULT 0")
     }
 }
+
+val MIGRATION_17_18: Migration = object : Migration(17, 18) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE events ADD COLUMN permissionBlocked INTEGER NOT NULL DEFAULT 0")
+    }
+}

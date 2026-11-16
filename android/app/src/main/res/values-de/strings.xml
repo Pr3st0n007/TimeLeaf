@@ -914,6 +914,7 @@
     <string name="event_file_retry">Erneut versuchen</string>
     <string name="event_read_only">Nur Lesezugriff</string>
     <string name="event_permission_denied">Dein Zugriff auf %1$s wurde geändert. Der Termin ist jetzt schreibgeschützt und ungespeicherte Änderungen wurden verworfen.</string>
+    <string name="event_local_draft_permission_denied">„%1$s“ konnte wegen fehlender Berechtigung nicht synchronisiert werden. Dein Entwurf bleibt auf diesem Gerät gespeichert. Stelle den Zugriff wieder her und versuche es erneut.</string>
     <string name="event_offline">Offline. Verbindung prüfen und erneut laden.</string>
     <string name="event_pending">Synchronisierung ausstehend</string>
     <string name="event_detail_status">Terminstatus: %1$s</string>
