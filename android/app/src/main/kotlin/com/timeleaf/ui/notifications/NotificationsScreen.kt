@@ -20,6 +20,8 @@ import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.data.repository.Notification
 import com.timeleaf.ui.shared.CompactTopAppBar
+import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -34,6 +36,10 @@ fun NotificationsScreen(navController: NavController) {
     val viewModel: NotificationsViewModel = hiltViewModel()
     val notifications by viewModel.items.collectAsState()
     val state by viewModel.uiState.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val currentUserId = SessionStore.userId(context)
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    var navigationError by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -100,6 +106,28 @@ fun NotificationsScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 if (state.isRefreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (state.readSyncError) item {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                        Text(stringResource(R.string.notification_read_sync_failed), color = MaterialTheme.colorScheme.error)
+                        if (state.pendingReadCount > 0) Text(
+                            state.pendingReadCount.toString(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        TextButton(onClick = viewModel::retryPendingReads, enabled = !state.retryingReadSync) {
+                            Icon(Icons.Default.Refresh, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.notification_retry))
+                        }
+                    }
+                }
+                if (navigationError) item {
+                    Text(
+                        stringResource(R.string.notification_target_unavailable),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 if (state.errorResource != null) item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                         state.errorResource?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
@@ -120,11 +148,18 @@ fun NotificationsScreen(navController: NavController) {
                     )
                 }
                 items(notifications.sortedBy { if (it.calendarReminder && it.confirmedAt == null) 0 else 1 }, key = { it.id }) { notification ->
+                    val targetRoute = notificationTargetRoute(notification, currentUserId)
+                    val openTarget = {
+                        if (targetRoute == null) {
+                            navigationError = true
+                        } else {
+                            unsavedChangesGuard.requestLeave { navController.navigate(targetRoute) }
+                        }
+                    }
                     NotificationCard(notification, state.actionPending,
-                        onRead = { viewModel.markRead(notification.id) },
                         onConfirm = { viewModel.reminderAction(notification.id) },
                         onSnooze = { viewModel.reminderAction(notification.id, it) },
-                        onOpen = { notification.eventId?.let { navController.navigate("event_detail/$it") } })
+                        onOpen = openTarget)
                 }
             }
         }
@@ -132,10 +167,10 @@ fun NotificationsScreen(navController: NavController) {
 }
 
 @Composable
-private fun NotificationCard(notification: Notification, pending: Boolean, onRead: () -> Unit, onConfirm: () -> Unit, onSnooze: (Long) -> Unit, onOpen: () -> Unit) {
+private fun NotificationCard(notification: Notification, pending: Boolean, onConfirm: () -> Unit, onSnooze: (Long) -> Unit, onOpen: () -> Unit) {
     var snoozeOpen by remember { mutableStateOf(false) }
     Surface(
-        onClick = onRead,
+        onClick = onOpen,
         modifier = Modifier.fillMaxWidth().semantics {
             stateDescription = if (notification.isUnread) "Unread" else "Read"
         },

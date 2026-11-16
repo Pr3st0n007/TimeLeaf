@@ -305,3 +305,14 @@ val MIGRATION_17_18: Migration = object : Migration(17, 18) {
         db.execSQL("ALTER TABLE events ADD COLUMN permissionBlocked INTEGER NOT NULL DEFAULT 0")
     }
 }
+
+val MIGRATION_18_19: Migration = object : Migration(18, 19) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE notifications ADD COLUMN ownerUserId TEXT")
+        db.execSQL("ALTER TABLE notifications ADD COLUMN targetType TEXT")
+        db.execSQL("ALTER TABLE notifications ADD COLUMN targetId TEXT")
+        db.execSQL("ALTER TABLE notifications ADD COLUMN inviteId TEXT")
+        db.execSQL("ALTER TABLE notifications ADD COLUMN occurrenceStart TEXT")
+        db.execSQL("CREATE INDEX index_notifications_ownerUserId ON notifications(ownerUserId)")
+    }
+}

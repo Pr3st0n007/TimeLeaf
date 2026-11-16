@@ -13,6 +13,7 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["createdAt"]),
         Index(value = ["readAt"]),
+        Index(value = ["ownerUserId"]),
     ],
 )
 data class NotificationEntity(
@@ -26,4 +27,9 @@ data class NotificationEntity(
     val eventId: String?,
     val calendarId: String?,
     val isDirty: Boolean = false,
+    val ownerUserId: String? = null,
+    val targetType: String? = null,
+    val targetId: String? = null,
+    val inviteId: String? = null,
+    val occurrenceStart: String? = null,
 )

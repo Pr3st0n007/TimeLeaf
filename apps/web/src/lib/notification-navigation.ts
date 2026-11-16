@@ -8,6 +8,7 @@ export interface NotificationNavigationInput {
   reference_type: string;
   reference_id: string;
   payload: Record<string, unknown>;
+  occurrence_start?: string | null;
   target_unavailable?: boolean;
 }
 
@@ -21,7 +22,7 @@ export interface NotificationDestination {
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function isUuid(value: unknown): value is string {
+export function isNotificationUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID_PATTERN.test(value);
 }
 
@@ -43,10 +44,12 @@ export function resolveNotificationDestination(
   currentUserId: string | null | undefined,
 ): NotificationDestination | null {
   if (!currentUserId || notification.user_id !== currentUserId || notification.target_unavailable) return null;
-  if (!isUuid(notification.id) || !isUuid(notification.reference_id)) return null;
+  if (!isNotificationUuid(notification.id) || !isNotificationUuid(notification.reference_id)) return null;
 
   if (notification.reference_type === 'event') {
-    const occurrenceStart = isoInstant(notification.payload.occurrence_start);
+    const rawOccurrence = notification.occurrence_start ?? notification.payload.occurrence_start;
+    const occurrenceStart = isoInstant(rawOccurrence);
+    if (rawOccurrence != null && !occurrenceStart) return null;
     const params = notificationParams(notification, currentUserId);
     params.set('notificationEvent', notification.reference_id);
     if (occurrenceStart) params.set('occurrenceStart', occurrenceStart);
@@ -66,7 +69,7 @@ export function resolveNotificationDestination(
 
   if (notification.reference_type === 'calendar' && notification.type === 'invite') {
     const inviteId = notification.payload.member_id;
-    if (!isUuid(inviteId)) return null;
+    if (!isNotificationUuid(inviteId)) return null;
     const params = notificationParams(notification, currentUserId);
     params.set('notificationInvite', inviteId);
     params.set('notificationCalendar', notification.reference_id);

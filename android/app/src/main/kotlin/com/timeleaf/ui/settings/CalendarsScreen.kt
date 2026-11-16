@@ -192,15 +192,54 @@ class CalendarsViewModel @Inject constructor(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarsScreen(navController: NavController) {
+fun CalendarsScreen(
+    navController: NavController,
+    openInviteId: String? = null,
+    notificationCalendarId: String? = null,
+    notificationId: String? = null,
+    notificationOwner: String? = null,
+    onNotificationOpened: (String, String) -> Unit = { _, _ -> },
+) {
     val vm: CalendarsViewModel = hiltViewModel()
     val state by vm.state.collectAsState()
     val context = LocalContext.current
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val currentUserId = remember(context) { SessionStore.userId(context) }
     var showInvites by remember { mutableStateOf(false) }
+    var notificationError by remember { mutableStateOf(false) }
+    var notificationOpened by remember(openInviteId, notificationCalendarId) { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var pendingDeleteCalendar by remember { mutableStateOf<CalendarDto?>(null) }
+
+    LaunchedEffect(openInviteId, notificationCalendarId, notificationId, notificationOwner, currentUserId, state.pendingInvites, state.calendars, state.loading) {
+        if (notificationId == null || notificationOwner == null) return@LaunchedEffect
+        if (notificationOwner != currentUserId) {
+            notificationError = true
+            return@LaunchedEffect
+        }
+        if (openInviteId != null) {
+            if (state.loading) return@LaunchedEffect
+            if (state.pendingInvites.any { it.id == openInviteId && it.calendarId == notificationCalendarId }) {
+                showInvites = true
+            } else {
+                notificationError = true
+            }
+        } else if (notificationCalendarId != null && !state.loading) {
+            if (state.pendingInvites.any { it.calendarId == notificationCalendarId }) {
+                showInvites = true
+            } else {
+                notificationError = true
+            }
+        }
+    }
+
+    LaunchedEffect(showInvites, openInviteId, notificationId, notificationOwner, state.pendingInvites) {
+        if (!showInvites || openInviteId == null || notificationId == null || notificationOwner == null ||
+            notificationOpened || currentUserId != notificationOwner ||
+            state.pendingInvites.none { it.id == openInviteId }) return@LaunchedEffect
+        notificationOpened = true
+        onNotificationOpened(notificationId, notificationOwner)
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -252,6 +291,13 @@ fun CalendarsScreen(navController: NavController) {
                 .fillMaxSize()
                 .padding(padding),
         ) {
+            if (notificationError) {
+                Text(
+                    stringResource(R.string.notification_target_unavailable),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(16.dp),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             when {
                 state.loading -> CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.Center),

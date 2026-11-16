@@ -8,6 +8,9 @@ import { InviteInbox } from '../members/InviteInbox';
 import { useCalendarVisibilityStore } from "@/store/calendar-visibility.store";
 import { useI18n } from '@/lib/useI18n';
 import { colorForDisplay } from '@/lib/colors';
+import { useEffect, useRef } from 'react';
+import { useAuthStore } from '@/store/auth.store';
+import { isNotificationUuid, NOTIFICATION_OPENED_EVENT } from '@/lib/notification-navigation';
 
 interface Calendar {
   id: string;
@@ -20,17 +23,21 @@ interface Calendar {
 export function CalendarSidebar() {
   const { tr } = useI18n();
   const queryClient = useQueryClient();
+  const user = useAuthStore((state) => state.user);
   const visibility = useCalendarVisibilityStore((state) => state.visibility);
   const toggleVisibility = useCalendarVisibilityStore((state) => state.toggle);
   const [adminCalendar, setAdminCalendar] = useState<Calendar | null>(null);
   const [showInvites, setShowInvites] = useState(false);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
+  const [inviteNotification, setInviteNotification] = useState<{ id: string; ownerUserId: string; inviteId: string } | null>(null);
+  const openedNotifications = useRef(new Set<string>());
 
   const { data: calRes } = useQuery({
     queryKey: ['calendars'],
     queryFn: () => getApiClient().get<Calendar[]>('/api/v1/calendars'),
   });
 
-  const { data: invitesRes } = useQuery({
+  const { data: invitesRes, isLoading: invitesLoading } = useQuery({
     queryKey: ['calendars', 'invites', 'pending'],
     queryFn: () =>
        getApiClient().get<{ items: { id: string; calendar_id: string; calendar_name: string; calendar_color: string }[] }>(
@@ -40,6 +47,79 @@ export function CalendarSidebar() {
 
   const calendars = calRes?.data ?? [];
   const pendingCount = invitesRes?.data?.items?.length ?? 0;
+  const pendingInvites = invitesRes?.data?.items ?? [];
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const inviteId = params.get('notificationInvite');
+    const calendarId = params.get('notificationCalendar');
+    const notificationId = params.get('notificationId');
+    const ownerUserId = params.get('notificationUser');
+    if (!notificationId || !ownerUserId || !user?.id) return;
+    if (ownerUserId !== user.id) {
+      setNotificationError(tr('notifications.accountMismatch'));
+      window.history.replaceState(null, '', '/calendar');
+      return;
+    }
+
+    if (inviteId) {
+      if (!calendarId || ![inviteId, calendarId, notificationId, ownerUserId].every(isNotificationUuid)) {
+        setNotificationError(tr('notifications.targetUnavailable'));
+        window.history.replaceState(null, '', '/calendar');
+        return;
+      }
+      if (invitesLoading) return;
+      const invite = pendingInvites.find((item) => item.id === inviteId && item.calendar_id === calendarId);
+      if (!invite) {
+        setNotificationError(tr('notifications.targetUnavailable'));
+        window.history.replaceState(null, '', '/calendar');
+        try {
+          sessionStorage.removeItem('timeleaf.pending-notification-navigation');
+        } catch {
+          // Ignore unavailable browser storage.
+        }
+        return;
+      }
+      setInviteNotification({ id: notificationId, ownerUserId, inviteId });
+      setShowInvites(true);
+      window.history.replaceState(null, '', '/calendar');
+      return;
+    }
+
+    if (calendarId) {
+      if (![calendarId, notificationId, ownerUserId].every(isNotificationUuid)) {
+        setNotificationError(tr('notifications.targetUnavailable'));
+        window.history.replaceState(null, '', '/calendar');
+        return;
+      }
+      if (!calRes) return;
+      if (!calendars.some((calendar) => calendar.id === calendarId)) {
+        setNotificationError(tr('notifications.targetUnavailable'));
+        window.history.replaceState(null, '', '/calendar');
+        return;
+      }
+      const key = `calendar:${notificationId}`;
+      if (!openedNotifications.current.has(key)) {
+        openedNotifications.current.add(key);
+        window.dispatchEvent(new CustomEvent(NOTIFICATION_OPENED_EVENT, {
+          detail: { notificationId, ownerUserId },
+        }));
+      }
+      window.history.replaceState(null, '', '/calendar');
+    }
+  }, [calRes, calendars, invitesLoading, pendingInvites, tr, user?.id]);
+
+  useEffect(() => {
+    if (!inviteNotification || !showInvites ||
+        !pendingInvites.some((invite) => invite.id === inviteNotification.inviteId) ||
+        useAuthStore.getState().user?.id !== inviteNotification.ownerUserId ||
+        openedNotifications.current.has(inviteNotification.id)) return;
+    openedNotifications.current.add(inviteNotification.id);
+    window.dispatchEvent(new CustomEvent(NOTIFICATION_OPENED_EVENT, {
+      detail: { notificationId: inviteNotification.id, ownerUserId: inviteNotification.ownerUserId },
+    }));
+    setInviteNotification(null);
+  }, [inviteNotification, pendingInvites, showInvites]);
 
   function isVisible(id: string) {
     return visibility[id] !== false;
@@ -81,6 +161,7 @@ export function CalendarSidebar() {
               </li>
             ))}
           </ul>
+          {notificationError && <p role="alert" className="mt-3 text-xs text-amber-800">{notificationError}</p>}
 
           {pendingCount > 0 && (
             <button

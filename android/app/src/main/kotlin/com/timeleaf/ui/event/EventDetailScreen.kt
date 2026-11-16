@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import com.timeleaf.R
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.repository.EventDeleteResult
@@ -156,8 +157,12 @@ fun EventDetailScreen(
     navController: NavHostController,
     eventId: String,
     viewModel: EventDetailViewModel = hiltViewModel(),
+    notificationId: String? = null,
+    notificationOwner: String? = null,
+    occurrenceStart: String? = null,
+    onNotificationOpened: (String, String) -> Unit = { _, _ -> },
 ) {
-    val event by viewModel.event.collectAsStateWithLifecycle()
+    val loadedEvent by viewModel.event.collectAsStateWithLifecycle()
     val comments by viewModel.comments.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val reactionsState by viewModel.reactionsState.collectAsStateWithLifecycle()
@@ -182,6 +187,58 @@ fun EventDetailScreen(
     val privateNote by viewModel.privateNote.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resources = LocalResources.current
+    val parsedOccurrence = remember(occurrenceStart) {
+        occurrenceStart?.let { runCatching { Instant.parse(it) }.getOrNull() }
+    }
+    val invalidOccurrence = occurrenceStart != null && parsedOccurrence == null
+    var occurrenceVerified by remember(notificationId, occurrenceStart) { mutableStateOf(occurrenceStart == null) }
+    var occurrenceUnavailable by remember(notificationId, occurrenceStart) { mutableStateOf(invalidOccurrence) }
+    var seriesFallback by remember(notificationId, occurrenceStart) { mutableStateOf(false) }
+    val notificationTargetMessage = stringResource(R.string.notification_target_unavailable)
+    val occurrenceFallbackMessage = stringResource(R.string.notification_series_fallback)
+    LaunchedEffect(loadedEvent, eventLoading, parsedOccurrence, notificationId, notificationOwner) {
+        if (notificationId == null || occurrenceStart == null || parsedOccurrence == null ||
+            loadedEvent == null || eventLoading || occurrenceVerified) return@LaunchedEffect
+        if (notificationOwner == null || SessionStore.userId(context) != notificationOwner) {
+            occurrenceUnavailable = true
+            occurrenceVerified = true
+            return@LaunchedEffect
+        }
+        val start = parsedOccurrence.toString()
+        val end = parsedOccurrence.plusSeconds(24 * 60 * 60).toString()
+        val response = runCatching {
+            context.uiDeps().api().getEvents(loadedEvent.calendarId, start, end)
+        }.getOrNull()
+        val exact = response?.data?.firstOrNull {
+            it.id == eventId && runCatching { Instant.parse(it.startAt) == parsedOccurrence }.getOrDefault(false)
+        }
+        if (exact != null) {
+            occurrenceVerified = true
+        } else if (loadedEvent.recurrenceRule != null || loadedEvent.parentEventId != null) {
+            seriesFallback = true
+            occurrenceVerified = true
+        } else {
+            occurrenceUnavailable = true
+            occurrenceVerified = true
+        }
+    }
+    val event = remember(loadedEvent, parsedOccurrence, occurrenceVerified, seriesFallback) {
+        if (loadedEvent != null && parsedOccurrence != null && occurrenceVerified && !seriesFallback) {
+            val duration = java.time.Duration.between(loadedEvent.startAt, loadedEvent.endAt)
+            loadedEvent.copy(
+                startAt = parsedOccurrence,
+                endAt = parsedOccurrence.plus(duration),
+                occurrenceStartAt = parsedOccurrence,
+            )
+        } else loadedEvent
+    }
+    LaunchedEffect(event?.id, eventLoading, occurrenceVerified, occurrenceUnavailable, notificationId, notificationOwner) {
+        if (event != null && !eventLoading && occurrenceVerified && !occurrenceUnavailable &&
+            notificationId != null && notificationOwner != null &&
+            SessionStore.userId(context) == notificationOwner && event.id == eventId) {
+            onNotificationOpened(notificationId, notificationOwner)
+        }
+    }
     val actionError = stringResource(R.string.event_action_error)
     val eventDeleteSuccess = stringResource(R.string.event_delete_success)
     val eventDeletePending = stringResource(R.string.event_delete_pending)
@@ -383,6 +440,11 @@ fun EventDetailScreen(
             onEditComment = viewModel::edit,
             onDeleteComment = viewModel::delete,
             eventLoading = eventLoading,
+            notificationNotice = when {
+                occurrenceUnavailable -> notificationTargetMessage
+                seriesFallback -> occurrenceFallbackMessage
+                else -> null
+            },
             offline = offline,
             privateNote = privateNote,
             onSavePrivateNote = viewModel::savePrivateNote,
@@ -442,6 +504,7 @@ internal fun EventDetailContent(
     onToggleCommentReaction: (String, String) -> Unit = { _, _ -> },
     onShowReactionPeople: (String?, String) -> Unit = { _, _ -> },
     currentUserId: String? = null,
+    notificationNotice: String? = null,
     hasMore: Boolean = false,
     loading: Boolean = false,
     onLoadMore: () -> Unit = {},
@@ -488,6 +551,17 @@ internal fun EventDetailContent(
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        notificationNotice?.let { notice ->
+            item("notification_target_notice") {
+                Text(
+                    notice,
+                    color = if (notice == stringResource(R.string.notification_target_unavailable))
+                        MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
         eventDetails(event, eventLoading, onRetryEvent, onOpenLocation, onOpenLink,
             calendarName, onOpenCollaboration, onOpenReminders, offline,
             attendees, manageablePeople, attendeesLoading, attendeesError, onRetryAttendees, onRespond,

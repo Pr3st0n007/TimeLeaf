@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.*
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -39,6 +41,7 @@ import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.repository.SyncRepository
+import com.timeleaf.data.repository.NotificationRepository
 import com.timeleaf.push.PushRegistration
 import com.timeleaf.ui.auth.BiometricGate
 import com.timeleaf.ui.auth.BiometricLockController
@@ -50,6 +53,7 @@ import com.timeleaf.ui.calendar.CalendarScreen
 import com.timeleaf.ui.event.EventDetailScreen
 import com.timeleaf.ui.keep.KeepScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
+import com.timeleaf.ui.notifications.notificationIntentRoute
 import com.timeleaf.ui.settings.AdminScreen
 import com.timeleaf.ui.settings.AppearanceScreen
 import com.timeleaf.ui.settings.CalendarDetailScreen
@@ -72,6 +76,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -131,6 +136,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var biometricLockController: BiometricLockController
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
     @Inject lateinit var syncRepository: SyncRepository
+    @Inject lateinit var notificationRepository: NotificationRepository
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLanguage.wrap(newBase))
@@ -255,19 +261,56 @@ class MainActivity : FragmentActivity() {
                 ) { backStackEntry ->
                     GroupDetailScreen(navController, backStackEntry.arguments?.getString("groupId").orEmpty())
                 }
-                composable(Screen.Calendars.route) { CalendarsScreen(navController) }
+                composable(
+                    "settings/calendars?notificationId={notificationId}&notificationOwner={notificationOwner}&notificationInvite={notificationInvite}&notificationCalendar={notificationCalendar}",
+                    arguments = listOf(
+                        navArgument("notificationId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                        navArgument("notificationOwner") { type = NavType.StringType; nullable = true; defaultValue = null },
+                        navArgument("notificationInvite") { type = NavType.StringType; nullable = true; defaultValue = null },
+                        navArgument("notificationCalendar") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    ),
+                ) { entry ->
+                    CalendarsScreen(
+                        navController = navController,
+                        openInviteId = entry.arguments?.getString("notificationInvite"),
+                        notificationCalendarId = entry.arguments?.getString("notificationCalendar"),
+                        notificationId = entry.arguments?.getString("notificationId"),
+                        notificationOwner = entry.arguments?.getString("notificationOwner"),
+                        onNotificationOpened = ::markNotificationOpened,
+                    )
+                }
                 composable(Screen.Admin.route) { AdminScreen(navController) }
                 composable(
-                    route = "calendar_detail/{calendarId}",
-                    arguments = listOf(navArgument("calendarId") { type = NavType.StringType }),
-                ) { CalendarDetailScreen(navController) }
+                    route = "calendar_detail/{calendarId}?notificationId={notificationId}&notificationOwner={notificationOwner}",
+                    arguments = listOf(
+                        navArgument("calendarId") { type = NavType.StringType },
+                        navArgument("notificationId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                        navArgument("notificationOwner") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    ),
+                ) { entry ->
+                    CalendarDetailScreen(
+                        navController,
+                        notificationId = entry.arguments?.getString("notificationId"),
+                        notificationOwner = entry.arguments?.getString("notificationOwner"),
+                        onNotificationOpened = ::markNotificationOpened,
+                    )
+                }
 
                 // Deep link routes
                 composable(
-                    "task/{taskId}",
-                    arguments = listOf(navArgument("taskId") { type = NavType.StringType }),
+                    "task/{taskId}?notificationId={notificationId}&notificationOwner={notificationOwner}",
+                    arguments = listOf(
+                        navArgument("taskId") { type = NavType.StringType },
+                        navArgument("notificationId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                        navArgument("notificationOwner") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    ),
                 ) { backStackEntry ->
-                    TaskBoardScreen(openTaskId = backStackEntry.arguments?.getString("taskId"))
+                    TaskBoardScreen(
+                        openTaskId = backStackEntry.arguments?.getString("taskId"),
+                        notificationId = backStackEntry.arguments?.getString("notificationId"),
+                        notificationOwner = backStackEntry.arguments?.getString("notificationOwner"),
+                        onNotificationOpened = ::markNotificationOpened,
+                    )
                 }
                 composable(
                     "calendar?date={date}&create={create}",
@@ -289,11 +332,23 @@ class MainActivity : FragmentActivity() {
                 }
                 // Event detail (comments + reactions, T-D1 / T-D2)
                 composable(
-                    "event_detail/{eventId}",
-                    arguments = listOf(navArgument("eventId") { type = NavType.StringType }),
+                    "event_detail/{eventId}?notificationId={notificationId}&notificationOwner={notificationOwner}&occurrenceStart={occurrenceStart}",
+                    arguments = listOf(
+                        navArgument("eventId") { type = NavType.StringType },
+                        navArgument("notificationId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                        navArgument("notificationOwner") { type = NavType.StringType; nullable = true; defaultValue = null },
+                        navArgument("occurrenceStart") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    ),
                 ) { backStackEntry ->
                     val eventId = backStackEntry.arguments?.getString("eventId").orEmpty()
-                    EventDetailScreen(navController = navController, eventId = eventId)
+                    EventDetailScreen(
+                        navController = navController,
+                        eventId = eventId,
+                        notificationId = backStackEntry.arguments?.getString("notificationId"),
+                        notificationOwner = backStackEntry.arguments?.getString("notificationOwner"),
+                        occurrenceStart = backStackEntry.arguments?.getString("occurrenceStart"),
+                        onNotificationOpened = ::markNotificationOpened,
+                    )
                 }
             }
         }
@@ -321,6 +376,21 @@ class MainActivity : FragmentActivity() {
         if (!SessionStore.hasSession(this)) return
 
         fun navigate(route: String) = guard.requestLeave { navController.navigate(route) }
+        if (intent.hasExtra(EXTRA_NOTIFICATION_ID)) {
+            val route = notificationIntentRoute(
+                notificationId = intent.getStringExtra(EXTRA_NOTIFICATION_ID),
+                ownerUserId = intent.getStringExtra(EXTRA_NOTIFICATION_OWNER),
+                notificationType = intent.getStringExtra(EXTRA_NOTIFICATION_TYPE),
+                targetType = intent.getStringExtra(EXTRA_TARGET_TYPE),
+                targetId = intent.getStringExtra(EXTRA_TARGET_ID),
+                inviteId = intent.getStringExtra(EXTRA_INVITE_ID),
+                occurrenceStart = intent.getStringExtra(EXTRA_OCCURRENCE_START),
+                currentUserId = SessionStore.userId(this),
+            )
+            if (route != null) navigate(route)
+            else Toast.makeText(this, R.string.notification_target_unavailable, Toast.LENGTH_LONG).show()
+            return
+        }
         appIntentRoute(intent, LocalDate.now())?.let {
             navigate(it)
             return
@@ -360,9 +430,21 @@ class MainActivity : FragmentActivity() {
         value.length == 10 && LocalDate.parse(value) != null
     }.getOrDefault(false)
 
+    private fun markNotificationOpened(notificationId: String, ownerUserId: String) {
+        if (SessionStore.userId(this) != ownerUserId) return
+        lifecycleScope.launch { notificationRepository.markRead(notificationId) }
+    }
+
     companion object {
         /** Intent extra used by reminder PendingIntents to deep-link to an event. */
         const val EXTRA_EVENT_ID = "event_id"
+        const val EXTRA_NOTIFICATION_ID = "notification_id"
+        const val EXTRA_NOTIFICATION_OWNER = "notification_owner"
+        const val EXTRA_NOTIFICATION_TYPE = "notification_type"
+        const val EXTRA_TARGET_TYPE = "target_type"
+        const val EXTRA_TARGET_ID = "target_id"
+        const val EXTRA_INVITE_ID = "invite_id"
+        const val EXTRA_OCCURRENCE_START = "occurrence_start"
     }
 }
 

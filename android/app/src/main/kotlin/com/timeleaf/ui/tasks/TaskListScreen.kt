@@ -42,6 +42,9 @@ import java.time.format.DateTimeFormatter
 fun TaskBoardScreen(
     viewModel: TaskListViewModel = hiltViewModel(),
     openTaskId: String? = null,
+    notificationId: String? = null,
+    notificationOwner: String? = null,
+    onNotificationOpened: (String, String) -> Unit = { _, _ -> },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val pendingConflict by viewModel.pendingConflict.collectAsStateWithLifecycle()
@@ -55,6 +58,8 @@ fun TaskBoardScreen(
     var showEditor by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<Task?>(null) }
     var openedTask by remember(openTaskId) { mutableStateOf(false) }
+    var notificationOpened by remember(notificationId) { mutableStateOf(false) }
+    val unavailableTarget = stringResource(R.string.notification_target_unavailable)
 
     LaunchedEffect(openTaskId) {
         if (openTaskId != null) {
@@ -63,13 +68,29 @@ fun TaskBoardScreen(
             viewModel.setQuery("")
         }
     }
-    LaunchedEffect(openTaskId, uiState.tasks) {
+    LaunchedEffect(openTaskId, notificationId, notificationOwner, uiState.tasks, uiState.isLoading) {
+        if (notificationId != null && SessionStore.userId(context) != notificationOwner) {
+            if (!uiState.isLoading) snackbarHostState.showSnackbar(unavailableTarget)
+            return@LaunchedEffect
+        }
         if (!openedTask && openTaskId != null) {
-            uiState.tasks.firstOrNull { it.id == openTaskId }?.let {
+            val target = uiState.tasks.firstOrNull { it.id == openTaskId }
+            if (target != null) {
+                target.let {
                 editingTask = it
                 showEditor = true
                 openedTask = true
+                }
+            } else if (notificationId != null && !uiState.isLoading) {
+                snackbarHostState.showSnackbar(unavailableTarget)
             }
+        }
+    }
+    LaunchedEffect(showEditor, editingTask?.id, notificationId, notificationOwner) {
+        if (showEditor && notificationId != null && notificationOwner != null && !notificationOpened &&
+            editingTask?.id == openTaskId && SessionStore.userId(context) == notificationOwner) {
+            notificationOpened = true
+            onNotificationOpened(notificationId, notificationOwner)
         }
     }
 

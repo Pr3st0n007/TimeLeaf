@@ -152,6 +152,13 @@ class PushReceiver : MessagingReceiver() {
             action = Intent.ACTION_VIEW
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             parsed.eventId?.let { putExtra(MainActivity.EXTRA_EVENT_ID, it) }
+            parsed.targetType?.let { putExtra(MainActivity.EXTRA_TARGET_TYPE, it) }
+            parsed.targetId?.let { putExtra(MainActivity.EXTRA_TARGET_ID, it) }
+            putExtra(MainActivity.EXTRA_NOTIFICATION_TYPE, parsed.type)
+            parsed.inviteId?.let { putExtra(MainActivity.EXTRA_INVITE_ID, it) }
+            parsed.ownerUserId?.let { putExtra(MainActivity.EXTRA_NOTIFICATION_OWNER, it) }
+            parsed.occurrenceStart?.let { putExtra(MainActivity.EXTRA_OCCURRENCE_START, it) }
+            putExtra(MainActivity.EXTRA_NOTIFICATION_ID, parsed.id)
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             PendingIntent.FLAG_IMMUTABLE
