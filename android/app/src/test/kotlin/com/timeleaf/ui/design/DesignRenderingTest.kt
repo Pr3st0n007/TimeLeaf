@@ -62,9 +62,11 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -766,7 +768,7 @@ class DesignRenderingTest {
         val taskCloseLeft = compose.onNodeWithContentDescription("Close event editor")
             .fetchSemanticsNode().boundsInRoot.left
         val taskTitleLeft = compose.onNodeWithText("New task").fetchSemanticsNode().boundsInRoot.left
-        val taskSaveLeft = compose.onNodeWithText("Create").fetchSemanticsNode().boundsInRoot.left
+        val taskSaveLeft = compose.onNodeWithText("Save").fetchSemanticsNode().boundsInRoot.left
         assertTrue(taskCloseLeft < taskTitleLeft && taskTitleLeft < taskSaveLeft)
         compose.onAllNodesWithText("Cancel").assertCountEquals(0)
 
@@ -780,7 +782,162 @@ class DesignRenderingTest {
         compose.onAllNodes(isDialog()).assertCountEquals(1)
         compose.onNodeWithText("High").assertIsDisplayed()
         compose.onNodeWithText("Shared title").assertIsDisplayed()
-        compose.onNodeWithText("Shared description").assertIsDisplayed()
+        compose.onNodeWithText("Shared description").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun taskDescriptionRemainsVisibleWhenSwitchingToEventAndBack() {
+        val deps = mockEventEditorDependencies()
+        every { deps.subtaskRepository() } returns mockk(relaxed = true)
+        var savedDescription: String? = null
+        content(dark = false, fontScale = 1f) {
+            EventTaskCreationDialog(
+                initialDate = LocalDate.of(2026, 11, 12),
+                initialType = CreationEntryType.TASK,
+                onDismiss = {}, onEventSaved = {},
+                onTaskSave = { _, description, _, _, _, _, _, _, _, _ -> savedDescription = description },
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Title").performTextInput("Task first")
+        compose.onNodeWithText("Description").performScrollTo().performClick()
+        compose.onNodeWithText("Description").performTextInput("Task description")
+        compose.onNodeWithText("Event").performClick()
+        compose.onNodeWithText("Task description").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Task").performClick()
+        compose.onNodeWithText("Task description").performScrollTo().assertIsDisplayed()
+        compose.onAllNodes(isDialog()).assertCountEquals(1)
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle { assertEquals("Task description", savedDescription) }
+    }
+
+    @Test
+    fun whitespaceDescriptionRemainsVisibleFromEvent() = whitespaceDescriptionSwitch(CreationEntryType.EVENT)
+
+    @Test
+    fun whitespaceDescriptionRemainsVisibleFromTask() = whitespaceDescriptionSwitch(CreationEntryType.TASK)
+
+    private fun whitespaceDescriptionSwitch(initialType: CreationEntryType) {
+        val deps = mockEventEditorDependencies()
+        every { deps.subtaskRepository() } returns mockk(relaxed = true)
+        content(dark = false, fontScale = 1f) {
+            EventTaskCreationDialog(
+                initialDate = LocalDate.of(2026, 11, 12), initialType = initialType,
+                onDismiss = {}, onEventSaved = {},
+                onTaskSave = { _, _, _, _, _, _, _, _, _, _ -> },
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Description").performScrollTo().performClick()
+        val description = hasText("Description") and hasSetTextAction()
+        compose.onNode(description).performTextInput("   ")
+        val otherType = if (initialType == CreationEntryType.EVENT) "Task" else "Event"
+        val originalType = if (initialType == CreationEntryType.EVENT) "Event" else "Task"
+        compose.onNodeWithText(otherType).performClick()
+        compose.onNode(description).performScrollTo().assertIsDisplayed().assertTextContains("   ")
+        compose.onNodeWithText(originalType).performClick()
+        compose.onNode(description).performScrollTo().assertIsDisplayed().assertTextContains("   ")
+    }
+
+    @Test
+    fun creationSwitchKeepsUnsavedChangesGuardActive() {
+        val deps = mockEventEditorDependencies()
+        every { deps.subtaskRepository() } returns mockk(relaxed = true)
+        val guard = com.timeleaf.ui.shared.UnsavedChangesGuard()
+        var dismissed = false
+        content(dark = false, fontScale = 1f) {
+            CompositionLocalProvider(com.timeleaf.ui.shared.LocalUnsavedChangesGuard provides guard) {
+                EventTaskCreationDialog(
+                    initialDate = LocalDate.of(2026, 11, 12), initialType = CreationEntryType.TASK,
+                    onDismiss = { dismissed = true }, onEventSaved = {},
+                    onTaskSave = { _, _, _, _, _, _, _, _, _, _ -> },
+                )
+                com.timeleaf.ui.shared.UnsavedChangesGuardDialog(guard)
+            }
+        }
+        compose.onNodeWithText("Title").performTextInput("Unsaved task")
+        compose.onNodeWithText("Event").performClick()
+        compose.onNodeWithContentDescription("Close event editor").performClick()
+        compose.onNodeWithText("Continue editing").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(false, dismissed) }
+        compose.onNodeWithText("Unsaved task").assertIsDisplayed()
+    }
+
+    @Test
+    fun creationForms360Light() = creationForms(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun creationForms360Dark() = creationForms(true, 360, 800, 1f)
+
+    @Test
+    fun creationForms360LightLargeText() = creationForms(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun creationForms360DarkLargeText() = creationForms(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun creationForms480Light() = creationForms(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun creationForms480Dark() = creationForms(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun creationForms480LightLargeText() = creationForms(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun creationForms480DarkLargeText() = creationForms(true, 480, 900, 1.3f)
+
+    private fun creationForms(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val deps = mockEventEditorDependencies()
+        every { deps.subtaskRepository() } returns mockk(relaxed = true)
+        content(dark, fontScale) {
+            EventTaskCreationDialog(
+                initialDate = LocalDate.of(2026, 11, 12), initialType = CreationEntryType.EVENT,
+                onDismiss = {}, onEventSaved = {},
+                onTaskSave = { _, _, _, _, _, _, _, _, _, _ -> },
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Save").assertIsNotEnabled().assertIsDisplayed()
+        val eventClose = compose.onNodeWithContentDescription("Close event editor").fetchSemanticsNode().boundsInRoot
+        val eventTitle = compose.onNodeWithText("New event").fetchSemanticsNode().boundsInRoot
+        val eventSave = compose.onNodeWithText("Save").fetchSemanticsNode().boundsInRoot
+        val eventSwitch = compose.onNodeWithText("Task").fetchSemanticsNode().boundsInRoot
+        screenshot("creation-event", dark, width, height, fontScale)
+        compose.onNodeWithText("Task").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("New task").assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsNotEnabled().assertIsDisplayed()
+        val taskClose = compose.onNodeWithContentDescription("Close event editor").fetchSemanticsNode().boundsInRoot
+        val taskTitle = compose.onNodeWithText("New task").fetchSemanticsNode().boundsInRoot
+        val taskSave = compose.onNodeWithText("Save").fetchSemanticsNode().boundsInRoot
+        val taskSwitch = compose.onNodeWithText("Task").fetchSemanticsNode().boundsInRoot
+        assertEquals(eventClose, taskClose)
+        assertEquals(eventTitle.left, taskTitle.left)
+        assertEquals(eventTitle.top, taskTitle.top)
+        assertEquals(eventSave, taskSave)
+        assertEquals(eventSwitch, taskSwitch)
+        screenshot("creation-task", dark, width, height, fontScale)
     }
 
     @Test
@@ -3067,16 +3224,19 @@ class DesignRenderingTest {
             )
         }
 
-        compose.onNodeWithText("To Do").assertIsSelected()
-        compose.onNodeWithText("All due dates").assertIsSelected()
+        compose.onNodeWithText("Status: To Do").assertIsDisplayed()
+        compose.onNodeWithText("Due: All due dates").performScrollTo().assertIsDisplayed()
         screenshot("task-due-date-filters", dark, width, height, fontScale)
+        compose.onNodeWithText("Due: All due dates").performClick()
+        compose.onNodeWithText("All due dates").assertIsSelected()
         listOf("Today", "Next 7 days", "Overdue", "No due date").forEach { label ->
             compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithText("Today").performScrollTo().performClick()
+        compose.onNodeWithText("Due: Today").assertIsDisplayed().performClick()
         compose.onNodeWithText("Today").assertIsSelected()
         compose.onNodeWithText("No due date").performScrollTo().performClick()
-        compose.onNodeWithText("No due date").assertIsSelected()
+        compose.onNodeWithText("Due: No due date").assertIsDisplayed()
     }
 
     private fun login(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {

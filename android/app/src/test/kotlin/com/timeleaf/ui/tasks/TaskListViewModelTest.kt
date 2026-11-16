@@ -29,6 +29,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -330,5 +331,85 @@ class TaskListViewModelTest {
         assertThat(vm.uiState.value.priorityFilter).isEmpty()
         assertThat(vm.uiState.value.calendarFilter).isNull()
         assertThat(vm.uiState.value.hasActiveFilters).isFalse()
+    }
+
+    @Test
+    fun `applied combinations retain multiple statuses priorities calendar and custom date range`() = runTest(testDispatcher) {
+        val today = LocalDate.now()
+        val all = listOf(
+            sampleTask(id = "match", dueDate = today, priority = TaskPriority.HIGH, calendarId = "a"),
+            sampleTask(id = "undated", priority = TaskPriority.URGENT, calendarId = "a"),
+            sampleTask(id = "wrong-calendar", dueDate = today, priority = TaskPriority.HIGH, calendarId = "b"),
+            sampleTask(id = "wrong-priority", dueDate = today, priority = TaskPriority.LOW, calendarId = "a"),
+            sampleTask(id = "outside", dueDate = today.plusDays(2), priority = TaskPriority.HIGH, calendarId = "a"),
+        )
+        every { taskRepository.observeTasks(any(), any()) } returns flowOf(all)
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
+        advanceUntilIdle()
+        val filters = TaskFilters(
+            statuses = setOf(TaskStatus.OPEN, TaskStatus.DONE),
+            dueDate = TaskDueDateFilter.CUSTOM,
+            customRange = CustomDueDateRange(today, today.plusDays(1), includeNoDueDate = true),
+            priorities = setOf(TaskPriority.HIGH, TaskPriority.URGENT),
+            calendarId = "a",
+        )
+        vm.applyFilters(filters)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.filters()).isEqualTo(filters)
+        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("match", "undated")
+        verify { taskRepository.observeTasks(setOf(TaskStatus.OPEN, TaskStatus.DONE), "") }
+
+        vm.applyFilters(TaskFilters(statuses = emptySet()))
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.tasks).hasSize(5)
+        verify { taskRepository.observeTasks(emptySet(), "") }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `reset immediately clears even whitespace search without waiting for debounce`() = runTest(testDispatcher) {
+        every { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
+        advanceUntilIdle()
+        vm.setQuery("   ")
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.hasActiveFilters).isTrue()
+        vm.clearFilters()
+        runCurrent()
+        assertThat(vm.uiState.value.filters()).isEqualTo(TaskFilters())
+        verify(exactly = 2) { taskRepository.observeTasks(setOf(TaskStatus.OPEN), "") }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `widget status override still observes all statuses without discarding other filters`() = runTest(testDispatcher) {
+        every { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
+        advanceUntilIdle()
+        vm.togglePriorityFilter(TaskPriority.URGENT)
+        vm.setFilter(emptySet())
+        vm.setQuery("")
+        advanceUntilIdle()
+        verify { taskRepository.observeTasks(emptySet(), "") }
+        assertThat(vm.uiState.value.priorityFilter).containsExactly(TaskPriority.URGENT)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `date filters keep inclusive custom bounds and next seven excludes today`() {
+        val today = LocalDate.of(2026, 12, 31)
+        assertThat(TaskDueDateFilter.TODAY.matches(today, today)).isTrue()
+        assertThat(TaskDueDateFilter.NEXT_7_DAYS.matches(today, today)).isFalse()
+        assertThat(TaskDueDateFilter.NEXT_7_DAYS.matches(today.plusDays(1), today)).isTrue()
+        assertThat(TaskDueDateFilter.NEXT_7_DAYS.matches(today.plusDays(7), today)).isTrue()
+        assertThat(TaskDueDateFilter.NEXT_7_DAYS.matches(today.plusDays(8), today)).isFalse()
+        assertThat(TaskDueDateFilter.OVERDUE.matches(today.minusDays(1), today)).isTrue()
+        assertThat(TaskDueDateFilter.OVERDUE.matches(today, today)).isFalse()
+        assertThat(TaskDueDateFilter.NO_DUE_DATE.matches(null, today)).isTrue()
+        val range = CustomDueDateRange(today, today.plusDays(1), includeNoDueDate = true)
+        assertThat(range.matches(today)).isTrue()
+        assertThat(range.matches(today.plusDays(1))).isTrue()
+        assertThat(range.matches(today.plusDays(2))).isFalse()
+        assertThat(range.matches(null)).isTrue()
     }
 }

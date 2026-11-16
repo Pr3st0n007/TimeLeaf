@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -73,6 +72,15 @@ data class CustomDueDateRange(
 /** Calendar option offered by the task calendar filter. */
 data class TaskCalendarOption(val id: String, val name: String, val color: String)
 
+data class TaskFilters(
+    val statuses: Set<TaskStatus> = setOf(TaskStatus.OPEN),
+    val dueDate: TaskDueDateFilter = TaskDueDateFilter.ALL,
+    val customRange: CustomDueDateRange = CustomDueDateRange(),
+    val priorities: Set<TaskPriority> = emptySet(),
+    val calendarId: String? = null,
+    val query: String = "",
+)
+
 data class TaskListUiState(
     val tasks: List<Task> = emptyList(),
     val filter: Set<TaskStatus> = setOf(TaskStatus.OPEN),
@@ -89,7 +97,9 @@ data class TaskListUiState(
 ) {
     val hasActiveFilters: Boolean
         get() = filter != setOf(TaskStatus.OPEN) || dueDateFilter != TaskDueDateFilter.ALL ||
-            priorityFilter.isNotEmpty() || calendarFilter != null || query.isNotBlank()
+            priorityFilter.isNotEmpty() || calendarFilter != null || query.isNotEmpty()
+
+    fun filters() = TaskFilters(filter, dueDateFilter, customDueDateRange, priorityFilter, calendarFilter, query)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -136,7 +146,7 @@ class TaskListViewModel @Inject constructor(
      * the actual filter waits 250 ms.
      */
     private val debouncedQuery: StateFlow<String> = rawQuery
-        .debounce(250.milliseconds)
+        .debounce { if (it.isEmpty()) 0L else 250L }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
@@ -265,12 +275,16 @@ class TaskListViewModel @Inject constructor(
 
     /** Resets every filter to its default (status = open, everything else = all). */
     fun clearFilters() {
-        filter.value = setOf(TaskStatus.OPEN)
-        dueDateFilter.value = TaskDueDateFilter.ALL
-        customRange.value = CustomDueDateRange()
-        priorityFilter.value = emptySet()
-        calendarFilter.value = null
-        rawQuery.value = ""
+        applyFilters(TaskFilters())
+    }
+
+    fun applyFilters(value: TaskFilters) {
+        filter.value = value.statuses
+        dueDateFilter.value = value.dueDate
+        customRange.value = value.customRange
+        priorityFilter.value = value.priorities
+        calendarFilter.value = value.calendarId
+        rawQuery.value = value.query
     }
 
     fun setCustomDueDateRange(range: CustomDueDateRange) {
@@ -378,4 +392,3 @@ class TaskListViewModel @Inject constructor(
         }
     }
 }
-
