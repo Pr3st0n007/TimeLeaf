@@ -10,6 +10,7 @@ import com.timeleaf.ui.auth.BiometricLockController
 import com.timeleaf.ui.auth.BiometricLockLifecycleObserver
 import com.timeleaf.ui.widgets.MonthCalendarWidget
 import com.timeleaf.ui.widgets.MonthWidgetConnectivityMonitor
+import com.timeleaf.ui.widgets.MonthWidgetOfflineCheck
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +29,8 @@ class TimeLeafApplication : Application(), Configuration.Provider {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val monthWidgetConnectivityMonitor by lazy {
         val connectivityManager = checkNotNull(getSystemService(ConnectivityManager::class.java))
-        MonthWidgetConnectivityMonitor(connectivityManager) { isOnline ->
+        MonthWidgetConnectivityMonitor(connectivityManager) {
+            val isOnline = MonthWidgetOfflineCheck.onNetworkChanged(this@TimeLeafApplication, connectivityManager)
             appScope.launch {
                 MonthCalendarWidget.refreshAll(this@TimeLeafApplication, fetch = isOnline)
             }

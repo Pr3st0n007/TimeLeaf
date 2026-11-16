@@ -1,10 +1,21 @@
 package com.timeleaf.ui.widgets
 
 import android.app.Application
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.content.Context
+import android.net.ConnectivityManager
+import android.widget.TextView
+import androidx.work.ListenableWorker
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import androidx.test.core.app.ApplicationProvider
 import androidx.core.content.edit
 import com.google.gson.Gson
+import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.EventDao
@@ -24,6 +35,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.runBlocking
@@ -34,9 +46,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 import java.time.Instant
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
+import java.io.IOException
+import okhttp3.ResponseBody.Companion.toResponseBody
+import retrofit2.HttpException
+import retrofit2.Response
 
 /** Exercises API -> authorized projection -> persisted snapshot -> toggle/model, without Room. */
 @RunWith(RobolectricTestRunner::class)
@@ -108,8 +126,114 @@ class MonthWidgetSyncTest {
     }
 
     private fun snapshot() = checkNotNull(MonthWidgetStore.read(context, widgetId, month))
-    private suspend fun model(isOnline: Boolean = true) =
-        MonthWidgetDataSource.getModel(context, widgetId, isOnline = isOnline)
+    private suspend fun model() = MonthWidgetDataSource.getModel(context, widgetId)
+
+    @Test
+    fun `offline appears after three failed sync connections and clears on success`() = runBlocking {
+        val manager = mockk<AppWidgetManager>()
+        val params = mockk<WorkerParameters>(relaxed = true)
+        val provider = ComponentName(context, MonthCalendarWidget::class.java)
+        mockkStatic(AppWidgetManager::class)
+        mockkObject(MonthCalendarWidget.Companion)
+        try {
+            every { AppWidgetManager.getInstance(context) } returns manager
+            every { manager.getAppWidgetInfo(widgetId) } returns AppWidgetProviderInfo().apply { this.provider = provider }
+            every { params.inputData } returns workDataOf("widget_id" to widgetId)
+            coEvery { MonthCalendarWidget.refreshSingle(context, widgetId, false) } returns Unit
+            coEvery { MonthCalendarWidget.refreshAll(context, false) } returns Unit
+            MonthWidgetPrefs.setPeople(context, widgetId, emptySet())
+            coEvery { api.getPeople() } throws IOException("connection failed")
+
+            repeat(2) {
+                assertEquals(ListenableWorker.Result.retry(), MonthWidgetSyncWorker(context, params).doWork())
+                assertFalse(model().isOffline)
+            }
+            MonthWidgetPrefs.setSelection(context, widgetId, 0, day.plusDays(1).toEpochDay())
+            assertEquals(ListenableWorker.Result.retry(), MonthWidgetSyncWorker(context, params).doWork())
+            assertTrue(model().isOffline)
+            val root = MonthCalendarWidget.createViews(context, widgetId, model(), 320)
+                .apply(context, AppWidgetHostView(context))
+            assertEquals(context.getString(R.string.widget_sync_offline),
+                root.findViewById<TextView>(R.id.widget_month_sync_compact).text.toString())
+
+            coEvery { api.getPeople() } returns ApiResponse(people, null)
+            assertEquals(ListenableWorker.Result.success(), MonthWidgetSyncWorker(context, params).doWork())
+            assertFalse(model().isOffline)
+
+            coEvery { api.getPeople() } throws IOException("connection failed")
+            repeat(3) { MonthWidgetSyncWorker(context, params).doWork() }
+            assertTrue(model().isOffline)
+            coEvery { api.getPeople() } throws HttpException(Response.error<Any>(503, "{}".toResponseBody()))
+            assertEquals(ListenableWorker.Result.retry(), MonthWidgetSyncWorker(context, params).doWork())
+            assertFalse(model().isOffline)
+            coEvery { api.getPeople() } throws IOException("connection failed")
+            repeat(2) { MonthWidgetSyncWorker(context, params).doWork() }
+            assertFalse(model().isOffline)
+            MonthWidgetPrefs.setPeople(context, widgetId, setOf("self"))
+            coEvery { api.getPeople() } returns ApiResponse(people, null)
+            coEvery { api.getPeopleEvents(any(), any(), any(), any()) } throws IOException("connection failed")
+            repeat(3) { MonthWidgetSyncWorker(context, params).doWork() }
+            assertFalse("A successful API call resets the failure streak", model().isOffline)
+            coEvery { api.getPeople() } throws IOException("connection failed")
+            repeat(2) { MonthWidgetSyncWorker(context, params).doWork() }
+            assertTrue(model().isOffline)
+        } finally {
+            unmockkObject(MonthCalendarWidget.Companion)
+            unmockkStatic(AppWidgetManager::class)
+        }
+    }
+
+    @Test
+    fun `sustained network loss shows offline without API attempts and clears after sync`() = runBlocking {
+        val connectivityManager = mockk<ConnectivityManager>()
+        val workManager = mockk<WorkManager>(relaxed = true)
+        val params = mockk<WorkerParameters>(relaxed = true)
+        val callback = slot<ConnectivityManager.NetworkCallback>()
+        var online = false
+        mockkObject(WorkManager.Companion)
+        mockkStatic("com.timeleaf.ui.widgets.MonthWidgetConnectivityKt")
+        mockkObject(MonthCalendarWidget.Companion)
+        try {
+            every { WorkManager.getInstance(context) } returns workManager
+            every { hasValidatedInternet(any()) } answers { online }
+            every { connectivityManager.registerDefaultNetworkCallback(capture(callback)) } returns Unit
+            coEvery { MonthCalendarWidget.refreshAll(context, false) } returns Unit
+            MonthWidgetConnectivityMonitor(connectivityManager) {
+                MonthWidgetOfflineCheck.onNetworkChanged(context, connectivityManager)
+            }.start()
+
+            val worker = MonthWidgetOfflineWorker(context, params)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(14_999))
+            online = true
+            callback.captured.onAvailable(mockk())
+            assertEquals(ListenableWorker.Result.success(), worker.doWork())
+            assertFalse(model().isOffline)
+            online = false
+            callback.captured.onLost(mockk())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(14_999))
+            assertEquals(ListenableWorker.Result.retry(), worker.doWork())
+            assertFalse(model().isOffline)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(1))
+            assertEquals(ListenableWorker.Result.success(), worker.doWork())
+            assertTrue(model().isOffline)
+            val root = MonthCalendarWidget.createViews(context, widgetId, model(), 320)
+                .apply(context, AppWidgetHostView(context))
+            assertEquals(context.getString(R.string.widget_sync_offline),
+                root.findViewById<TextView>(R.id.widget_month_sync_compact).text.toString())
+            coVerify(exactly = 0) { api.getPeople() }
+
+            online = true
+            callback.captured.onAvailable(mockk())
+            assertTrue(model().isOffline)
+            MonthWidgetPrefs.setPeople(context, widgetId, emptySet())
+            assertTrue(MonthWidgetStore.sync(context, widgetId))
+            assertFalse(model().isOffline)
+        } finally {
+            unmockkObject(MonthCalendarWidget.Companion)
+            unmockkStatic("com.timeleaf.ui.widgets.MonthWidgetConnectivityKt")
+            unmockkObject(WorkManager.Companion)
+        }
+    }
 
     @Test
     fun `missing month snapshot falls back to Room with widget filters`() = runBlocking {
@@ -176,7 +300,7 @@ class MonthWidgetSyncTest {
         coEvery { calendarDao.getAllCalendarsOnce() } returns listOf(calendarEntity("chosen"))
         MonthWidgetStore.blockProjectionAfterAuthorizationFailure(context, widgetId)
 
-        val blockedModel = model(isOnline = false)
+        val blockedModel = model()
 
         assertTrue(MonthWidgetStore.isProjectionBlocked(context, widgetId))
         assertNull(blockedModel.snapshot)

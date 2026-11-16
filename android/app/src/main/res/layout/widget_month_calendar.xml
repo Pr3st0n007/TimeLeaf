@@ -86,7 +86,8 @@
 
         <TextView
             android:id="@+id/widget_month_people"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
+            android:layout_weight="1"
             android:layout_height="match_parent"
             android:gravity="center_vertical|start"
             android:text="@string/widget_choose_people"
@@ -95,6 +96,18 @@
             android:maxLines="1"
             android:ellipsize="end"
             android:textColor="@color/widget_primary" />
+
+        <TextView
+            android:id="@+id/widget_month_sync_compact"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:maxWidth="270dp"
+            android:gravity="end|center_vertical"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textSize="11sp"
+            android:textColor="@color/widget_muted"
+            android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout

@@ -3,6 +3,7 @@ package com.timeleaf.ui.widgets
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.content.edit
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -46,6 +47,8 @@ import kotlinx.coroutines.flow.first
 import retrofit2.HttpException
 
 internal const val MONTH_WIDGET_PROJECTION_VERSION = 2
+private const val OFFLINE_CONNECTION_FAILURES = 3
+internal const val MONTH_WIDGET_OFFLINE_DELAY_MS = 15_000L
 
 internal enum class MonthWidgetSyncStatus { LOADING, RETRYING, FAILED }
 
@@ -131,7 +134,66 @@ internal object MonthWidgetStore {
         preferences(context).edit(commit = true) {
             remove("snapshot_$widgetId")
             remove(projectionBlockedKey(widgetId))
+            remove(connectionFailuresKey(widgetId))
         }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    @Synchronized
+    fun recordConnectionFailure(context: Context, widgetId: Int, expectedVersion: Long, expectedOwner: String?) {
+        synchronized(MonthWidgetPrefs) {
+            if (owner(context) != expectedOwner || MonthWidgetPrefs.getSelectionVersion(context, widgetId) != expectedVersion) return
+            val prefs = preferences(context)
+            val failures = (prefs.getInt(connectionFailuresKey(widgetId), 0) + 1).coerceAtMost(OFFLINE_CONNECTION_FAILURES)
+            prefs.edit(commit = true) { putInt(connectionFailuresKey(widgetId), failures) }
+        }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    @Synchronized
+    fun clearConnectionFailures(context: Context, widgetId: Int, expectedVersion: Long, expectedOwner: String?) {
+        synchronized(MonthWidgetPrefs) {
+            if (owner(context) != expectedOwner || MonthWidgetPrefs.getSelectionVersion(context, widgetId) != expectedVersion) return
+            preferences(context).edit(commit = true) {
+                remove(connectionFailuresKey(widgetId))
+                remove("network_offline")
+            }
+        }
+    }
+
+    fun isOffline(context: Context, widgetId: Int): Boolean =
+        preferences(context).let {
+            it.getBoolean("network_offline", false) ||
+                it.getInt(connectionFailuresKey(widgetId), 0) >= OFFLINE_CONNECTION_FAILURES
+        }
+
+    fun isNetworkOffline(context: Context): Boolean =
+        preferences(context).getBoolean("network_offline", false)
+
+    @SuppressLint("ApplySharedPref")
+    @Synchronized
+    fun noteNetworkState(context: Context, online: Boolean): Long? {
+        val prefs = preferences(context)
+        if (online) {
+            prefs.edit(commit = true) { remove("offline_since") }
+            return null
+        }
+        val now = SystemClock.elapsedRealtime()
+        val stored = prefs.getLong("offline_since", -1L)
+        val since = if (stored < 0 || stored > now) now else stored
+        if (since != stored) prefs.edit(commit = true) { putLong("offline_since", since) }
+        return (MONTH_WIDGET_OFFLINE_DELAY_MS - (now - since)).coerceAtLeast(0)
+    }
+
+    @SuppressLint("ApplySharedPref")
+    @Synchronized
+    fun confirmNetworkOffline(context: Context): Boolean {
+        val prefs = preferences(context)
+        val since = prefs.getLong("offline_since", -1L)
+        val elapsed = SystemClock.elapsedRealtime() - since
+        if (since < 0 || elapsed < MONTH_WIDGET_OFFLINE_DELAY_MS) return false
+        prefs.edit(commit = true) { putBoolean("network_offline", true) }
+        return true
     }
 
     @SuppressLint("ApplySharedPref")
@@ -164,7 +226,7 @@ internal object MonthWidgetStore {
         val month = LocalDate.ofEpochDay(MonthWidgetDataSource.resolveWidgetState(context, widgetId).selectedEpochDay).withDayOfMonth(1)
         val zone = UserPreferencesRepository(context).prefsFlow.first().displayZone()
         val api = context.widgetDeps().api()
-        val people = api.getPeople().requireData()
+        val people = request(context, widgetId, version, ownerAtStart) { api.getPeople() }
         val requested = MonthWidgetPrefs.getPeople(context, widgetId)
             ?: people.filter { it.userId == SessionStore.userId(context) }.map { it.id }.toSet()
         val selected = people.filter { it.id in requested }
@@ -174,15 +236,15 @@ internal object MonthWidgetStore {
         // Its authorized result proves attendance even for busy/title or hidden rosters.
         // Do not intersect with /attendees: that endpoint may legitimately omit participants.
         // Never substitute an owned-calendar query for this people selection.
-        val events = if (selected.isEmpty()) emptyList() else api.getPeopleEvents(
+        val events = if (selected.isEmpty()) emptyList() else request(context, widgetId, version, ownerAtStart) { api.getPeopleEvents(
             selected.joinToString(",") { it.id },
             gridStart.atStartOfDay(zone).toInstant().toString(),
             gridStart.plusDays(42).atStartOfDay(zone).toInstant().toString(),
             "any",
-        ).requireData()
+        ) }
         val requestedCalendars = MonthWidgetPrefs.getCalendars(context, widgetId)
         val allCalendars = if (requestedCalendars.isNotEmpty() || events.any { it.visibility == "full" })
-            api.getCalendars().requireData().filter { it.deletedAt == null } else emptyList()
+            request(context, widgetId, version, ownerAtStart) { api.getCalendars() }.filter { it.deletedAt == null } else emptyList()
         val calendars = allCalendars.associate { it.id to it.color }
         val attendees = mutableMapOf<String, List<EventAttendeeDto>>()
         for ((id) in events.filter { it.visibility == "full" || it.visibility == "title" }
@@ -190,12 +252,12 @@ internal object MonthWidgetStore {
             // Optional display metadata only; this API enforces roster visibility itself.
             // Authorize via the returned event; the server resolves its parent attendance.
             // Keep results per event: sibling overrides may have different roster permissions.
-            attendees[id] = api.getEventAttendees(id).requireData()
+            attendees[id] = request(context, widgetId, version, ownerAtStart) { api.getEventAttendees(id) }
         }
         val chosenCalendars = allCalendars.filter { it.id in requestedCalendars }
         val calendarEvents = chosenCalendars.flatMap { calendar ->
-            api.getEvents(calendar.id, gridStart.atStartOfDay(zone).toInstant().toString(),
-                gridStart.plusDays(42).atStartOfDay(zone).toInstant().toString()).requireData()
+            request(context, widgetId, version, ownerAtStart) { api.getEvents(calendar.id, gridStart.atStartOfDay(zone).toInstant().toString(),
+                gridStart.plusDays(42).atStartOfDay(zone).toInstant().toString()) }
         }
         // Union, not intersection. Both endpoints return per-event authorized projections;
         // calendar membership must never upgrade a busy event to a title/details entry.
@@ -203,7 +265,7 @@ internal object MonthWidgetStore {
         // Read the authorized API projection, not Room's potentially stale membership cache.
         // Cache tasks even while hidden so toggling never needs a network request.
         val taskEntries = if (selected.isEmpty() && chosenCalendars.isEmpty()) emptyList() else
-            projectMonthWidgetTasks(api.getTasks().requireData(), selected.map { it.id }.toSet(),
+            projectMonthWidgetTasks(request(context, widgetId, version, ownerAtStart) { api.getTasks() }, selected.map { it.id }.toSet(),
                 chosenCalendars.map { it.id }.toSet(), gridStart, zone)
         val snapshot = MonthWidgetSnapshot(ownerAtStart, month.toString(), zone.id, selected.map { it.id },
             selected.map { MonthWidgetPerson(it.id, it.displayName, it.userId) }, entries + taskEntries, System.currentTimeMillis(),
@@ -225,10 +287,33 @@ internal object MonthWidgetStore {
         return preferences(context).edit()
             .putString("snapshot_$widgetId", gson.toJson(snapshot))
             .remove(projectionBlockedKey(widgetId))
+            .remove(connectionFailuresKey(widgetId))
+            .remove("network_offline")
             .commit()
     }
 
     private fun projectionBlockedKey(widgetId: Int) = "projection_blocked_$widgetId"
+    private fun connectionFailuresKey(widgetId: Int) = "connection_failures_$widgetId"
+
+    private suspend fun <Value> request(
+        context: Context,
+        widgetId: Int,
+        version: Long,
+        owner: String,
+        call: suspend () -> ApiResponse<Value>,
+    ): Value {
+        val response = try {
+            call()
+        } catch (failure: IOException) {
+            recordConnectionFailure(context, widgetId, version, owner)
+            throw failure
+        } catch (failure: HttpException) {
+            clearConnectionFailures(context, widgetId, version, owner)
+            throw failure
+        }
+        clearConnectionFailures(context, widgetId, version, owner)
+        return response.requireData()
+    }
 
     private fun <Value> ApiResponse<Value>.requireData(): Value {
         if (error != null) throw WidgetRequestException(error.code)
@@ -391,6 +476,7 @@ class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : Co
         if (manager.getAppWidgetInfo(widgetId)?.provider != provider) return Result.success()
         val versionAtStart = MonthWidgetPrefs.getSelectionVersion(applicationContext, widgetId)
         val ownerAtStart = MonthWidgetStore.owner(applicationContext)
+        val networkOfflineAtStart = MonthWidgetStore.isNetworkOffline(applicationContext)
         return try {
             val synced = MonthWidgetStore.sync(applicationContext, widgetId)
             if (manager.getAppWidgetInfo(widgetId)?.provider != provider) {
@@ -406,7 +492,8 @@ class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : Co
                 MonthCalendarWidget.refreshSingle(applicationContext, widgetId, fetch = false)
                 return Result.retry()
             }
-            MonthCalendarWidget.refreshSingle(applicationContext, widgetId, fetch = false)
+            if (synced) MonthCalendarWidget.refreshAll(applicationContext, fetch = false)
+            else MonthCalendarWidget.refreshSingle(applicationContext, widgetId, fetch = false)
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -422,7 +509,11 @@ class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : Co
                 MonthWidgetPrefs.setSyncStatus(applicationContext, widgetId, versionAtStart,
                     if (retryable) MonthWidgetSyncStatus.RETRYING else MonthWidgetSyncStatus.FAILED)
             }
-            MonthCalendarWidget.refreshSingle(applicationContext, widgetId, fetch = false)
+            if (networkOfflineAtStart && !MonthWidgetStore.isNetworkOffline(applicationContext)) {
+                MonthCalendarWidget.refreshAll(applicationContext, fetch = false)
+            } else {
+                MonthCalendarWidget.refreshSingle(applicationContext, widgetId, fetch = false)
+            }
             if (retryable) Result.retry() else Result.failure()
         }
     }

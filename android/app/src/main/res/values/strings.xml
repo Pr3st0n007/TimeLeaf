@@ -588,7 +588,6 @@
     <string name="widget_people_error">People could not be loaded.</string>
     <string name="widget_sign_in">Please sign in to TimeLeaf</string>
     <string name="widget_sync_pending">Not synced yet</string>
-    <string name="widget_month_no_data">No data for this month yet</string>
     <string name="widget_sync_offline">Offline</string>
     <string name="widget_sync_retrying">Retrying</string>
     <string name="widget_sync_failed">Sync failed</string>

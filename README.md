@@ -98,8 +98,10 @@ agenda. Selected people and calendars appear at the top left; tap their names to
 configure the widget. Entry counts remain in the selected-day agenda header.
 Previously synchronized Room data remains visible when it matches the widget's
 saved filters. The widget shows a verified sync time when available and marks
-the view offline when Android reports no validated internet connection. Unknown
-sync times are omitted, and sync errors remain distinct from offline status.
+the view offline after three consecutive widget connection failures or 15 seconds
+without validated internet, clearing it when the API responds. Android may delay
+the offline update when the app is in the background.
+Unknown sync times are omitted, and sync errors remain distinct from offline status.
 Server-side permission changes are learned after reconnecting; a projection
 rejected by an authorization check is not restored from the Room fallback.
 

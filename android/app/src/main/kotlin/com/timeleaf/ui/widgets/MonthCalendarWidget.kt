@@ -216,7 +216,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
             val state = MonthWidgetDataSource.resolveWidgetState(context, appWidgetId)
             val month = LocalDate.ofEpochDay(state.selectedEpochDay).withDayOfMonth(1)
             val snapshot = MonthWidgetStore.read(context, appWidgetId, month)
-            val needsFetch = fetch && (snapshot == null || System.currentTimeMillis() - snapshot.syncedAt > 60_000)
+            val needsFetch = fetch && (snapshot == null || System.currentTimeMillis() - snapshot.syncedAt > 60_000 ||
+                MonthWidgetStore.isOffline(context, appWidgetId))
             if (needsFetch) {
                 MonthWidgetPrefs.setSyncStatus(context, appWidgetId, versionAtStart, MonthWidgetSyncStatus.LOADING)
             }
@@ -263,7 +264,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 synchronized(MonthWidgetPrefs) {
                     if (MonthWidgetStore.owner(context) != ownerAtStart || (expectedVersion != null &&
                         MonthWidgetPrefs.getSelectionVersion(context, appWidgetId) != expectedVersion) ||
-                        (model.snapshot != null && MonthWidgetStore.isProjectionBlocked(context, appWidgetId))) return false
+                        (model.snapshot != null && MonthWidgetStore.isProjectionBlocked(context, appWidgetId)) ||
+                        model.isOffline != MonthWidgetStore.isOffline(context, appWidgetId)) return false
                     appWidgetManager.updateAppWidget(appWidgetId, views)
                 }
             }
@@ -290,7 +292,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
             val syncStatus = MonthWidgetPrefs.getSyncStatus(context, appWidgetId)
             val emptyMessage = when {
                 !SessionStore.hasSession(context) -> R.string.widget_sign_in
-                snapshot == null -> R.string.widget_month_no_data
+                snapshot == null && model.showTasks -> R.string.widget_month_no_items
+                snapshot == null -> R.string.widget_month_no_events
                 snapshot.selectedPeople.isEmpty() && snapshot.selectedCalendars.orEmpty().isEmpty() -> R.string.widget_choose_people
                 model.showTasks -> R.string.widget_month_no_items
                 else -> R.string.widget_month_no_events
@@ -331,10 +334,13 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 else -> ""
             }
             views.setTextViewText(R.id.widget_month_sync, syncLabel)
+            views.setTextViewText(R.id.widget_month_sync_compact, syncLabel)
 
+            val compactSync = height < 380 && syncLabel.isNotEmpty()
             val layout = WidgetGridLayout.forHeight(height, fontScale, model.dayCells.size / 7,
-                syncStatus != null || model.isOffline)
+                height >= 380 && syncLabel.isNotEmpty())
             views.setViewVisibility(R.id.widget_month_sync, if (layout.showSync) android.view.View.VISIBLE else android.view.View.GONE)
+            views.setViewVisibility(R.id.widget_month_sync_compact, if (compactSync) android.view.View.VISIBLE else android.view.View.GONE)
             val density = context.resources.displayMetrics.density
             val horizontalPadding = (10 * density).toInt()
             val verticalPadding = (layout.rootVerticalPadding * density).toInt()
@@ -622,7 +628,7 @@ internal data class WidgetGridLayout(
         fun forHeight(height: Int, fontScale: Float, weekCount: Int, forceShowSync: Boolean = false): WidgetGridLayout {
             val compact = height < 380
             val legacy = Build.VERSION.SDK_INT < 31
-            val subtitleHeight = if (compact) 16f else 20f
+            val subtitleHeight = kotlin.math.ceil(16f * fontScale).coerceAtLeast(if (compact) 16f else 20f)
             val selectedHeaderHeight = if (compact && !legacy) 18f else 24f
             val rootVerticalPadding = if (compact) 6f else 8f
             val showSync = height >= 440 || forceShowSync
@@ -852,9 +858,6 @@ internal object MonthWidgetDataSource {
         context: Context,
         appWidgetId: Int,
         state: MonthWidgetState = resolveWidgetState(context, appWidgetId),
-        isOnline: Boolean = hasValidatedInternet(
-            checkNotNull(context.getSystemService(android.net.ConnectivityManager::class.java)),
-        ),
     ): MonthWidgetModel = withContext(Dispatchers.IO) {
         val preferences = com.timeleaf.data.preferences.UserPreferencesRepository(context).prefsFlow.first()
         val zone = preferences.displayZone()
@@ -936,7 +939,7 @@ internal object MonthWidgetDataSource {
             monthDensity = preferences.monthDensity,
             showTasks = showTasks,
             lastSyncedAt = snapshot?.syncedAt,
-            isOffline = !isOnline,
+            isOffline = MonthWidgetStore.isOffline(context, appWidgetId),
         )
     }
 

@@ -596,7 +596,6 @@
     <string name="widget_people_error">No se pudieron cargar las personas.</string>
     <string name="widget_sign_in">Inicia sesión en TimeLeaf</string>
     <string name="widget_sync_pending">Aún no sincronizado</string>
-    <string name="widget_month_no_data">Aún no hay datos para este mes</string>
     <string name="widget_sync_offline">Sin conexión</string>
     <string name="widget_sync_retrying">Reintentando</string>
     <string name="widget_sync_failed">Error de sync</string>
