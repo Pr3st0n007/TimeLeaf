@@ -35,9 +35,9 @@ import com.timeleaf.ui.calendar.CreationEntryType
 import com.timeleaf.ui.calendar.CreationTypeSelector
 import com.timeleaf.ui.calendar.EditorDialogHost
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.entity.SubtaskEntity
 import com.timeleaf.data.network.CalendarDto
-import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
@@ -90,6 +90,7 @@ fun TaskEditorDialog(
     var selectedCalendar by remember { mutableStateOf<CalendarDto?>(null) }
     var calendarMenuOpen by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    var optionsAreCached by remember { mutableStateOf(false) }
     
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var currentUserId by remember { mutableStateOf<String?>(null) }
@@ -180,20 +181,18 @@ fun TaskEditorDialog(
     LaunchedEffect(Unit) {
         scope.launch {
             try {
-                val response = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars() }
-                val list = response.data.orEmpty()
-                val defaults = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().data }
-                currentUserId = defaults?.id
+                val result = withContext(Dispatchers.IO) { context.uiDeps().calendarOptionsRepository().calendars() }
+                val list = result.values
+                optionsAreCached = result.isCached
+                currentUserId = SessionStore.userId(context)
                 calendars = list
                 selectedCalendar = if (existingTask?.calendarId != null) {
                     list.firstOrNull { it.id == existingTask.calendarId }
-                        ?: list.firstOrNull { it.id == defaults?.defaultTaskCalendarId }
-                        ?: list.firstOrNull { it.personalUserId == defaults?.id }
+                        ?: list.firstOrNull { it.personalUserId == currentUserId }
                         ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 } else {
-                    list.firstOrNull { it.id == defaults?.defaultTaskCalendarId }
-                        ?: list.firstOrNull { it.personalUserId == defaults?.id }
+                    list.firstOrNull { it.personalUserId == currentUserId }
                         ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 }
@@ -223,11 +222,11 @@ fun TaskEditorDialog(
         people = emptyList()
         selectedCalendar?.id?.let { calendarId ->
                 runCatching {
-                    val response = withContext(Dispatchers.IO) {
-                        context.uiDeps().api().getEventInvitees(calendarId)
+                    val result = withContext(Dispatchers.IO) {
+                        context.uiDeps().calendarOptionsRepository().invitees(calendarId)
                     }
-                    response.error?.let { throw ApiFailureException(it.code) }
-                    val invitees = response.data.orEmpty()
+                    val invitees = result.values
+                    optionsAreCached = optionsAreCached || result.isCached
                     people = invitees
                     val eligibleIds = invitees.mapTo(mutableSetOf()) { it.id }
                     if (!assignmentTouched) {
@@ -338,6 +337,13 @@ fun TaskEditorDialog(
                             modifier = Modifier.fillMaxWidth()
                                 .background(MaterialTheme.colorScheme.errorContainer, MaterialTheme.shapes.small)
                                 .padding(12.dp),
+                        )
+                    }
+                    if (optionsAreCached) {
+                        Text(
+                            stringResource(R.string.widget_sync_cached),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
                     }
                     if (sharedDraft?.calendarFallback == true) {

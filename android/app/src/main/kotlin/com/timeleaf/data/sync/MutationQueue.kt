@@ -3,6 +3,7 @@ package com.timeleaf.data.sync
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.dao.TaskDao
+import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.repository.toEntity
@@ -23,6 +24,7 @@ class MutationQueue @Inject constructor(
     private val conflictEventBus: ConflictEventBus,
 ) {
     private val taskMutex = Mutex()
+    private val eventMutex = Mutex()
     suspend fun flush() {
         val generation = ConflictSessionBoundary.capture()
         if (!ConflictSessionBoundary.isCurrent(generation)) return
@@ -139,10 +141,11 @@ class MutationQueue @Inject constructor(
         }
     }
 
-    private suspend fun flushEvents(generation: Long) {
+    internal suspend fun flushEvents(generation: Long = ConflictSessionBoundary.capture()) = eventMutex.withLock {
         val dirty = eventDao.getDirtyEvents()
         for (event in dirty) {
-            if (!ConflictSessionBoundary.isCurrent(generation)) return
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock
+            if (conflictEventBus.eventConflict(event.id) != null) continue
             try {
                 if (event.isDeleted) {
                     if (event.syncedAt != null) {
@@ -150,13 +153,42 @@ class MutationQueue @Inject constructor(
                             id = event.id,
                             scope = event.pendingScope,
                             occurrenceStart = event.pendingOccurrenceStart?.toString(),
+                            version = event.version,
                         )
                         if (response.error?.code == "FORBIDDEN") {
                             rejectEventPermission(event, generation)
                             continue
                         }
+                        if (response.error?.code == "CONFLICT") {
+                            emitEventConflict(event, response.error.details, generation)
+                            continue
+                        }
+                        if (response.error != null) continue
                     }
-                    eventDao.delete(event.id)
+                    if (event.recurrenceRule != null && event.pendingScope != "all" && event.syncedAt != null) {
+                        val synced = event.copy(
+                            isDeleted = false,
+                            isDirty = false,
+                            pendingScope = "this",
+                            pendingOccurrenceStart = null,
+                            recurrenceExceptions = if (event.pendingScope == "this") {
+                                event.pendingOccurrenceStart?.let { (event.recurrenceExceptions + it.toString()).distinct() }
+                                    ?: event.recurrenceExceptions
+                            } else {
+                                event.recurrenceExceptions
+                            },
+                            recurrenceUntil = if (event.pendingScope == "this_and_future") {
+                                event.pendingOccurrenceStart?.minusMillis(1) ?: event.recurrenceUntil
+                            } else {
+                                event.recurrenceUntil
+                            },
+                            version = event.version + 1,
+                            syncedAt = java.time.Instant.now(),
+                        )
+                        eventDao.replaceIfUnchanged(event, synced)
+                    } else {
+                        eventDao.deleteIfUnchanged(event)
+                    }
                     conflictEventBus.clearEventPermissionError(event.id, generation)
                 } else if (event.syncedAt == null) {
                     val response = api.createEvent(
@@ -175,6 +207,7 @@ class MutationQueue @Inject constructor(
                             "participant_ids" to event.participantIds,
                             "optional_participant_ids" to event.optionalParticipantIds,
                             "attendee_group_id" to event.attendeeGroupId,
+                            "client_request_id" to event.id,
                         )
                     )
                     val created = response.data
@@ -216,29 +249,223 @@ class MutationQueue @Inject constructor(
                             "reminder_offsets" to event.reminderOffsets,
                             "pinned" to event.pinned,
                             "status" to event.status,
+                            "attendee_group_id" to event.attendeeGroupId,
                             "version" to event.version,
                         )
                     )
                     if (response.error?.code == "FORBIDDEN") {
                         rejectEventPermission(event, generation)
                     } else if (response.error?.code == "CONFLICT") {
-                        conflictResolver.resolveEventConflict(event)
+                        emitEventConflict(event, response.error.details, generation)
                     } else if (response.data != null) {
-                        eventDao.upsert(event.copy(
-                            isDirty = false,
+                        val synced = event.copy(
                             pendingScope = "this",
                             pendingOccurrenceStart = null,
                             version = response.data.version,
-                        ))
-                        conflictEventBus.clearEventPermissionError(event.id, generation)
+                            syncedAt = java.time.Instant.now(),
+                            isDirty = event.attendeeSyncPending,
+                        )
+                        if (eventDao.replaceIfUnchanged(event, synced)) {
+                            if (synced.attendeeSyncPending) syncEventAttendees(synced, generation)
+                            else conflictEventBus.clearEventPermissionError(event.id, generation)
+                        }
                     }
                 }
             } catch (failure: HttpException) {
-                if (failure.code() == 403) rejectEventPermission(event, generation)
+                if (failure.code() == 403) {
+                    rejectEventPermission(event, generation)
+                } else if (failure.code() == 409) {
+                    emitEventConflict(event, parseEventConflictDetails(failure), generation)
+                }
             } catch (_: Exception) {
                 // Keep in queue for next sync
             }
         }
+    }
+
+    private suspend fun emitEventConflict(
+        event: EventEntity,
+        details: Map<String, Any?>?,
+        generation: Long,
+    ) {
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        val response = try {
+            api.getEvent(event.id)
+        } catch (failure: HttpException) {
+            if (failure.code() == 404) null else throw failure
+        }
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        val remote = response?.data?.takeIf { response.error == null }
+        @Suppress("UNCHECKED_CAST")
+        val detailsState = details?.get("current_server_state") as? Map<String, Any?>
+        val serverDeleted = response?.error?.code in setOf("RESOURCE_NOT_FOUND", "NOT_FOUND") ||
+            (response == null && detailsState == null)
+        val serverEvent = remote?.toEntity(isDirty = false)
+        conflictEventBus.emitEventConflict(
+            EventConflictEvent(
+                eventId = event.id,
+                localEvent = event,
+                serverEvent = serverEvent,
+                serverVersion = serverEvent?.version ?: (detailsState?.get("version") as? Number)?.toInt(),
+                serverDeleted = serverDeleted,
+                localChanges = eventChanges(event),
+                serverState = serverEvent?.let(::eventState) ?: detailsState ?: mapOf("deleted" to serverDeleted),
+                serverSnapshotAvailable = serverEvent != null ||
+                    (detailsState?.get("version") as? Number)?.toInt() != null || serverDeleted,
+            ),
+            generation,
+        )
+    }
+
+    private suspend fun syncEventAttendees(event: EventEntity, generation: Long): Boolean {
+        if (!event.attendeeSyncPending) return true
+        if (event.attendeeGroupId != null) {
+            val saved = event.copy(attendeeSyncPending = false, isDirty = false)
+            return eventDao.replaceIfUnchanged(event, saved).also {
+                if (it) conflictEventBus.clearEventPermissionError(event.id, generation)
+            }
+        }
+
+        val rosterResponse = api.getEventAttendees(event.id)
+        if (rosterResponse.error?.code == "FORBIDDEN") {
+            rejectEventPermission(event, generation)
+            return false
+        }
+        if (rosterResponse.error != null) return false
+        val current = rosterResponse.data ?: return false
+        val desired = event.participantIds.toSet()
+        val optional = event.optionalParticipantIds.toSet()
+        for (attendee in current) {
+            if (attendee.userId !in desired) {
+                val response = api.removeEventPerson(event.id, attendee.userId)
+                if (response.error?.code == "FORBIDDEN") {
+                    rejectEventPermission(event, generation)
+                    return false
+                }
+                if (response.error != null) return false
+            } else if (attendee.isOptional != (attendee.userId in optional)) {
+                val response = api.respondEvent(
+                    event.id,
+                    attendee.userId,
+                    mapOf("is_optional" to (attendee.userId in optional)),
+                )
+                if (response.error?.code == "FORBIDDEN") {
+                    rejectEventPermission(event, generation)
+                    return false
+                }
+                if (response.error != null) return false
+            }
+        }
+        val currentIds = current.mapTo(mutableSetOf()) { it.userId }
+        for (personId in desired - currentIds) {
+            val response = api.inviteEventPerson(
+                event.id,
+                mapOf("user_id" to personId, "is_optional" to (personId in optional)),
+            )
+            if (response.error?.code == "FORBIDDEN") {
+                rejectEventPermission(event, generation)
+                return false
+            }
+            if (response.error != null) return false
+        }
+        val saved = event.copy(attendeeSyncPending = false, isDirty = false)
+        return eventDao.replaceIfUnchanged(event, saved).also {
+            if (it) conflictEventBus.clearEventPermissionError(event.id, generation)
+        }
+    }
+
+    private fun eventChanges(event: EventEntity): Map<String, Any?> = mapOf(
+        "delete" to event.isDeleted,
+        "calendar_id" to event.calendarId,
+        "title" to event.title,
+        "description" to event.description,
+        "start_at" to event.startAt.toString(),
+        "end_at" to event.endAt.toString(),
+        "all_day" to event.allDay,
+        "location" to event.location,
+        "url" to event.url,
+        "label_color" to event.labelColor,
+        "recurrence_rule" to event.recurrenceRule,
+        "recurrence_until" to event.recurrenceUntil?.toString(),
+        "participant_ids" to event.participantIds,
+        "optional_participant_ids" to event.optionalParticipantIds,
+        "attendee_group_id" to event.attendeeGroupId,
+        "scope" to event.pendingScope,
+        "occurrence_start" to event.pendingOccurrenceStart?.toString(),
+    )
+
+    private fun eventState(event: EventEntity): Map<String, Any?> = mapOf(
+        "id" to event.id,
+        "calendar_id" to event.calendarId,
+        "title" to event.title,
+        "description" to event.description,
+        "start_at" to event.startAt.toString(),
+        "end_at" to event.endAt.toString(),
+        "all_day" to event.allDay,
+        "location" to event.location,
+        "url" to event.url,
+        "label_color" to event.labelColor,
+        "recurrence_rule" to event.recurrenceRule,
+        "recurrence_until" to event.recurrenceUntil?.toString(),
+        "version" to event.version,
+        "deleted" to event.isDeleted,
+    )
+
+    private fun parseEventConflictDetails(failure: HttpException): Map<String, Any?>? = runCatching {
+        val type = object : com.google.gson.reflect.TypeToken<Map<String, Any?>>() {}.type
+        val envelope: Map<String, Any?> = com.google.gson.Gson().fromJson(
+            failure.response()?.errorBody()?.string(), type,
+        )
+        @Suppress("UNCHECKED_CAST")
+        (envelope["error"] as? Map<String, Any?>)?.get("details") as? Map<String, Any?>
+    }.getOrNull()
+
+    suspend fun resolveEventConflict(event: EventConflictEvent, serverWins: Boolean): Boolean {
+        val generation = ConflictSessionBoundary.capture()
+        val resolved = eventMutex.withLock {
+            if (!ConflictSessionBoundary.isCurrent(generation) || event.sessionGeneration != generation) {
+                return@withLock false
+            }
+            if (conflictEventBus.eventConflict(event.eventId) != event) return@withLock false
+            val local = eventDao.getEventByIdIncludingDeleted(event.eventId) ?: return@withLock false
+            if (local != event.localEvent || !local.isDirty) {
+                if (local.isDirty) {
+                    emitEventConflict(local, null, generation)
+                }
+                return@withLock false
+            }
+
+            if (serverWins) {
+                val response = try {
+                    api.getEvent(event.eventId)
+                } catch (failure: HttpException) {
+                    if (failure.code() == 404) null else throw failure
+                }
+                if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock false
+                val remote = response?.data?.takeIf { response.error == null }
+                if (remote != null) {
+                    val latest = remote.toEntity(isDirty = false)
+                    if (!eventDao.replaceIfUnchanged(local, latest)) return@withLock false
+                } else if (response?.error?.code in setOf("RESOURCE_NOT_FOUND", "NOT_FOUND") ||
+                    response == null && event.serverDeleted
+                ) {
+                    if (!eventDao.deleteIfUnchanged(local)) return@withLock false
+                } else {
+                    return@withLock false
+                }
+                conflictEventBus.clearEventConflict(event, generation)
+                true
+            } else {
+                val version = event.serverVersion ?: return@withLock false
+                if (!event.serverSnapshotAvailable || event.serverDeleted) return@withLock false
+                val rebased = local.copy(version = version, isDirty = true)
+                if (!eventDao.replaceIfUnchanged(local, rebased)) return@withLock false
+                conflictEventBus.clearEventConflict(event, generation)
+                true
+            }
+        }
+        if (resolved && !serverWins) flushEvents(generation)
+        return resolved
     }
 
     private suspend fun rejectEventPermission(event: com.timeleaf.data.db.entity.EventEntity, generation: Long) {

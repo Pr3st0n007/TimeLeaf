@@ -17,4 +17,12 @@ data class CalendarEntity(
     val isDeleted: Boolean = false,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val personalUserId: String? = null,
+    val defaultEventDurationMinutes: Int? = null,
+    val defaultEventStartHour: Int? = null,
+    val defaultEventAssignment: String? = null,
+    val defaultTaskAssignment: String? = null,
+    val groupId: String? = null,
+    val defaultVisibility: String? = null,
+    val role: String? = null,
 )

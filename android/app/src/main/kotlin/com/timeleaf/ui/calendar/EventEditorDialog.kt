@@ -38,6 +38,7 @@ import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.RestoreOccurrencesRequest
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.ui.util.apiErrorMessageResource
 import com.timeleaf.ui.util.userFacingErrorResource
 import com.timeleaf.ui.settings.LocalUserPreferences
@@ -293,6 +294,7 @@ fun EventEditorDialog(
     var recurrenceMenuOpen by rememberSaveable { mutableStateOf(false) }
     var showLabelColorPicker by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    var optionsAreCached by remember { mutableStateOf(false) }
     var invitees by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var currentUserId by remember { mutableStateOf<String?>(null) }
     var participantNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -318,6 +320,7 @@ fun EventEditorDialog(
                 val attendeeResponse = context.uiDeps().api().getEventAttendees(existingEvent.id)
                 attendeeResponse.error?.let { throw ApiFailureException(it.code) }
                 val attendees = attendeeResponse.data.orEmpty()
+                context.uiDeps().eventRepository().cacheParticipantSelection(existingEvent.id, attendees)
                 participantNames = attendees.mapNotNull { attendee -> attendee.displayName?.let { attendee.userId to it } }.toMap()
                 val selected = attendees.mapTo(mutableSetOf()) { it.userId }
                 if (!participantSelectionLoaded) participantIds = selected
@@ -329,7 +332,21 @@ fun EventEditorDialog(
             }
             participantsLoaded = true
         } catch (failure: Exception) {
-            participantError = resources.getString(userFacingErrorResource(failure))
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            val cached = existingEvent?.let {
+                context.uiDeps().eventRepository().cachedParticipantSelection(it.id)
+            }
+            if (cached != null) {
+                participantIds = cached.participantIds
+                optionalParticipantIds = cached.optionalParticipantIds
+                originalParticipantIds = cached.participantIds
+                originalOptionalParticipantIds = cached.optionalParticipantIds
+                participantSelectionLoaded = true
+                participantsLoaded = true
+                optionsAreCached = true
+            } else {
+                participantError = resources.getString(userFacingErrorResource(failure))
+            }
         } finally {
             loadingParticipants = false
         }
@@ -341,9 +358,9 @@ fun EventEditorDialog(
         val calendar = selectedCalendar ?: return@LaunchedEffect
         loadingInvitees = true
         try {
-            val response = context.uiDeps().api().getEventInvitees(calendar.id)
-            response.error?.let { throw ApiFailureException(it.code) }
-            val loadedInvitees = response.data.orEmpty()
+            val result = context.uiDeps().calendarOptionsRepository().invitees(calendar.id)
+            val loadedInvitees = result.values
+            optionsAreCached = optionsAreCached || result.isCached
             invitees = loadedInvitees
             if (existingEvent == null) {
                 val eligibleIds = loadedInvitees.mapTo(mutableSetOf()) { it.id }
@@ -533,22 +550,20 @@ fun EventEditorDialog(
 
     LaunchedEffect(Unit) {
         try {
-            val response = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars() }
-            val allCalendars = response.data.orEmpty()
+            val result = withContext(Dispatchers.IO) { context.uiDeps().calendarOptionsRepository().calendars() }
+            val allCalendars = result.values
+            optionsAreCached = result.isCached
             val list = if (existingEvent == null) allCalendars.filter { it.role != "reader" } else allCalendars
-            val defaults = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().data }
-            currentUserId = defaults?.id
+            currentUserId = SessionStore.userId(context)
             calendars = list
             if (selectedCalendarId == null || list.none { it.id == selectedCalendarId }) {
                 val defaultCalendar = if (existingEvent != null) {
                     list.firstOrNull { it.id == existingEvent.calendarId }
-                        ?: list.firstOrNull { it.id == defaults?.defaultEventCalendarId }
-                        ?: list.firstOrNull { it.personalUserId == defaults?.id }
+                        ?: list.firstOrNull { it.personalUserId == currentUserId }
                         ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 } else {
-                    list.firstOrNull { it.id == defaults?.defaultEventCalendarId }
-                        ?: list.firstOrNull { it.personalUserId == defaults?.id }
+                    list.firstOrNull { it.personalUserId == currentUserId }
                         ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 }
@@ -665,6 +680,10 @@ fun EventEditorDialog(
                 reminderOffsets = reminderOffsets.sorted(),
                 status = existingEvent.status,
                 pinned = pinned,
+                participantIds = participantIds.toList(),
+                optionalParticipantIds = optionalParticipantIds.toList(),
+                attendeeSelectionLoaded = participantsLoaded,
+                attendeeGroupId = existingEvent.attendeeGroupId,
             )
             val updatedEventId = withContext(Dispatchers.IO) {
                 context.uiDeps().eventRepository().updateEvent(
@@ -674,29 +693,8 @@ fun EventEditorDialog(
                     occurrenceStart = occurrenceAnchorFor(effectiveScope),
                 )
             }
-            if ((participantsChanged || optionalityChanged) && updatedEventId == null) {
-                throw IllegalStateException(resources.getString(R.string.event_editor_participants_offline))
-            }
-            if (updatedEventId != null && (participantsChanged || optionalityChanged)) {
-                val api = context.uiDeps().api()
-                for (personId in participantIds - originalParticipantIds) {
-                    val response = withContext(Dispatchers.IO) {
-                        api.inviteEventPerson(updatedEventId, mapOf("user_id" to personId))
-                    }
-                    response.error?.let { throw ApiFailureException(it.code) }
-                }
-                for (personId in originalParticipantIds - participantIds) {
-                    val response = withContext(Dispatchers.IO) {
-                        api.removeEventPerson(updatedEventId, personId)
-                    }
-                    response.error?.let { throw ApiFailureException(it.code) }
-                }
-                for (personId in participantIds) {
-                    val response = withContext(Dispatchers.IO) {
-                        api.respondEvent(updatedEventId, personId, mapOf("is_optional" to (personId in optionalParticipantIds)))
-                    }
-                    response.error?.let { throw ApiFailureException(it.code) }
-                }
+            if (participantsChanged || optionalityChanged) {
+                optionsAreCached = optionsAreCached || updatedEventId == null
             }
             existingEvent.id
         }
@@ -802,6 +800,9 @@ fun EventEditorDialog(
             },
         ) {
             loadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (optionsAreCached) {
+                Text(stringResource(R.string.widget_sync_cached), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (sharedDraft?.calendarFallback == true) {
                 Text(stringResource(R.string.creation_calendar_changed), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

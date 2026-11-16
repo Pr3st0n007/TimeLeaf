@@ -851,14 +851,14 @@ class MonthWidgetRenderingTest {
         MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.RETRYING)
         val retryingRoot = MonthCalendarWidget.createViews(context, widgetId, model, 320)
             .apply(context, AppWidgetHostView(context))
-        assertEquals(context.getString(R.string.widget_sync_retrying),
+        assertEquals(context.getString(R.string.widget_sync_first_sync),
             retryingRoot.findViewById<TextView>(R.id.widget_month_empty).text.toString())
         assertEquals("Alex · Emma", retryingRoot.findViewById<TextView>(R.id.widget_month_people).text.toString())
 
         MonthWidgetPrefs.setSyncStatus(context, widgetId, version, MonthWidgetSyncStatus.FAILED)
         val failedRoot = MonthCalendarWidget.createViews(context, widgetId, model, 320)
             .apply(context, AppWidgetHostView(context))
-        assertEquals(context.getString(R.string.widget_sync_failed),
+        assertEquals(context.getString(R.string.widget_sync_first_sync),
             failedRoot.findViewById<TextView>(R.id.widget_month_empty).text.toString())
         assertEquals(context.getString(R.string.widget_sync_failed),
             failedRoot.findViewById<TextView>(R.id.widget_month_sync).text.toString())

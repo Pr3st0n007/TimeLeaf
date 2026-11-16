@@ -289,6 +289,9 @@ class MonthCalendarWidget : AppWidgetProvider() {
             val syncStatus = MonthWidgetPrefs.getSyncStatus(context, appWidgetId)
             val emptyMessage = when {
                 !SessionStore.hasSession(context) -> R.string.widget_sign_in
+                model.selectedEvents.isEmpty() && !model.offlineCache && snapshot == null &&
+                    syncStatus in setOf(MonthWidgetSyncStatus.RETRYING, MonthWidgetSyncStatus.FAILED) ->
+                    R.string.widget_sync_first_sync
                 model.selectedEvents.isEmpty() && !model.offlineCache && syncStatus == MonthWidgetSyncStatus.RETRYING -> R.string.widget_sync_retrying
                 model.selectedEvents.isEmpty() && !model.offlineCache && syncStatus == MonthWidgetSyncStatus.FAILED -> R.string.widget_sync_failed
                 model.selectedEvents.isEmpty() && !model.offlineCache && syncStatus == MonthWidgetSyncStatus.LOADING -> R.string.widget_sync_loading

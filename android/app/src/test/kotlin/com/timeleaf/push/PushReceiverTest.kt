@@ -101,7 +101,7 @@ private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
     override suspend fun searchEvents(query: String, limit: Int) = error("nyi")
     override suspend fun createEvent(event: Map<String, Any?>) = error("nyi")
     override suspend fun updateEvent(id: String, scope: String, occurrenceStart: String?, changes: Map<String, Any?>) = error("nyi")
-    override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?) = error("nyi")
+    override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?, version: Int?) = error("nyi")
     override suspend fun uploadEventAttachment(id: String, file: okhttp3.MultipartBody.Part) = error("nyi")
     override suspend fun getEventAttachments(eventId: String) = error("nyi")
     override suspend fun downloadEventAttachment(eventId: String, attachmentId: String) = error("nyi")

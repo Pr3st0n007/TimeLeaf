@@ -294,6 +294,27 @@ describe('Events', () => {
     expect(JSON.parse(get.body).data.title).toBe('Team Meeting');
   });
 
+  it('returns the original event when an idempotent create request is retried', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const calId = await createCalendar(token, 'Offline creates');
+    const payload = {
+      client_request_id: '92766e2d-3d12-4e31-bd49-0c49246b7cdd',
+      calendar_id: calId,
+      title: 'Retry-safe event',
+      start_at: '2026-06-02T10:00:00Z',
+      end_at: '2026-06-02T11:00:00Z',
+    };
+
+    const first = await app.inject({ method: 'POST', url: '/api/v1/events', headers, payload });
+    const retry = await app.inject({ method: 'POST', url: '/api/v1/events', headers, payload });
+
+    expect(first.statusCode).toBe(201);
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json().data.id).toBe(first.json().data.id);
+  });
+
   it('creates attendee-free events on their calendar but excludes them from attendee filters', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);
@@ -423,6 +444,83 @@ describe('Events', () => {
     expect(body.error.code).toBe('CONFLICT');
     expect(body.error.details.your_changes).toBeDefined();
     expect(body.error.details.current_server_state).toBeDefined();
+  });
+
+  it('rejects stale versioned event deletes and accepts the current version', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const calId = await createCalendar(token, 'Work');
+    const create = await app.inject({
+      method: 'POST',
+      url: '/api/v1/events',
+      headers,
+      payload: {
+        calendar_id: calId,
+        title: 'Versioned delete',
+        start_at: '2026-05-01T10:00:00Z',
+        end_at: '2026-05-01T11:00:00Z',
+      },
+    });
+    const event = create.json().data;
+    const update = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/events/${event.id}`,
+      headers,
+      payload: { title: 'Updated before delete', version: event.version },
+    });
+    const currentVersion = update.json().data.version;
+
+    const staleDelete = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/events/${event.id}?version=${event.version}`,
+      headers,
+    });
+    expect(staleDelete.statusCode).toBe(409);
+    expect(staleDelete.json().error.code).toBe('CONFLICT');
+    expect(staleDelete.json().error.details.current_server_state.version).toBe(currentVersion);
+
+    const currentDelete = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/events/${event.id}?version=${currentVersion}`,
+      headers,
+    });
+    expect(currentDelete.statusCode).toBe(200);
+  });
+
+  it('rejects stale deletes of a recurring occurrence', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: `Bearer ${token}` };
+    const calId = await createCalendar(token, 'Recurring deletes');
+    const create = await app.inject({
+      method: 'POST',
+      url: '/api/v1/events',
+      headers,
+      payload: {
+        calendar_id: calId,
+        title: 'Recurring event',
+        start_at: '2026-06-03T10:00:00Z',
+        end_at: '2026-06-03T11:00:00Z',
+        recurrence_rule: 'FREQ=DAILY',
+      },
+    });
+    const event = create.json().data;
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/events/${event.id}`,
+      headers,
+      payload: { title: 'Updated series', version: event.version },
+    });
+
+    const staleDelete = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/events/${event.id}?scope=this&occurrence_start=2026-06-04T10%3A00%3A00Z&version=${event.version}`,
+      headers,
+    });
+
+    expect(staleDelete.statusCode).toBe(409);
+    expect(staleDelete.json().error.code).toBe('CONFLICT');
   });
 });
 

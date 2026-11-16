@@ -3,6 +3,8 @@ package com.timeleaf.domain.usecase
 import com.google.gson.Gson
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.entity.EventEntity
+import com.timeleaf.data.network.ApiError
+import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.TimeLeafApi
@@ -27,9 +29,25 @@ class CreateEventUseCaseTest {
         val stored = slot<EventEntity>()
         coEvery { dao.upsert(capture(stored)) } returns Unit
         coEvery { api.createEvent(any()) } throws IOException("Offline")
-        assertTrue(runCatching { CreateEventUseCase(api, dao)(params) }.isFailure)
+        val localId = CreateEventUseCase(api, dao)(params)
+        assertEquals(stored.captured.id, localId)
         assertEquals(listOf("person"), stored.captured.participantIds)
         assertTrue(stored.captured.isDirty)
+    }
+
+    @Test
+    fun `explicit create errors remain visible instead of becoming pending success`() = runTest {
+        val dao = mockk<EventDao>(relaxed = true)
+        val api = mockk<TimeLeafApi>()
+        coEvery { api.createEvent(any()) } returns ApiResponse(
+            null,
+            ApiError("FORBIDDEN", "Calendar is read-only", null),
+        )
+
+        val failure = runCatching { CreateEventUseCase(api, dao)(params) }.exceptionOrNull()
+
+        assertTrue(failure is ApiFailureException)
+        assertEquals("FORBIDDEN", (failure as ApiFailureException).errorCode)
     }
 
     @Test

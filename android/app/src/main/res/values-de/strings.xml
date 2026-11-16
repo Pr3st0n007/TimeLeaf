@@ -299,6 +299,8 @@
     <string name="conflict_accept_server">Serverversion übernehmen</string>
     <string name="conflict_later">Später entscheiden</string>
     <string name="conflict_review">Aufgabenkonflikt prüfen</string>
+    <string name="conflict_review_event">Ereigniskonflikt prüfen</string>
+    <string name="conflict_event_deleted">Dieses Ereignis wurde auf dem Server gelöscht. Akzeptiere den Serverstand, um die lokale Kopie zu entfernen.</string>
     <string name="conflict_retry_error">Konflikt konnte nicht gelöst werden. Deine Änderungen sind gespeichert; prüfe sie und versuche es erneut.</string>
     <string name="conflict_version_unavailable">Vollständiger Serverstand nicht verfügbar. Serverversion wählen, um den Vergleich zu aktualisieren, oder später entscheiden.</string>
     <string name="people_management_people_tab">Personen</string>
@@ -587,6 +589,7 @@
     <string name="widget_sign_in">Bitte in TimeLeaf anmelden</string>
     <string name="widget_sync_pending">Noch nicht synchronisiert</string>
     <string name="widget_sync_loading">Monatsdaten werden geladen...</string>
+    <string name="widget_sync_first_sync">Verbinde dich, um Monatsdaten zu laden.</string>
     <string name="widget_sync_retrying">Verbindungsproblem. Erneuter Versuch wird gestartet.</string>
     <string name="widget_sync_failed">Monatsdaten konnten nicht geladen werden.</string>
     <string name="widget_sync_cached">Gespeicherte Daten; sie sind möglicherweise veraltet.</string>

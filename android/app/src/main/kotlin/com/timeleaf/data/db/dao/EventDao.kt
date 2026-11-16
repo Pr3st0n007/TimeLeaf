@@ -9,7 +9,7 @@ import java.time.Instant
 interface EventDao {
     @Query("""
         SELECT * FROM events 
-        WHERE isDeleted = 0 
+        WHERE (isDeleted = 0 OR (isDirty = 1 AND recurrenceRule IS NOT NULL AND pendingScope != 'all'))
         AND (
             (recurrenceRule IS NULL AND startAt < :to AND endAt >= :from)
             OR 
@@ -25,7 +25,7 @@ interface EventDao {
      */
     @Query("""
         SELECT * FROM events 
-        WHERE isDeleted = 0 
+        WHERE (isDeleted = 0 OR (isDirty = 1 AND recurrenceRule IS NOT NULL AND pendingScope != 'all'))
         AND (
             (recurrenceRule IS NULL AND startAt < :to AND endAt >= :from)
             OR 
@@ -67,6 +67,20 @@ interface EventDao {
     suspend fun upsertRemoteIfClean(event: EventEntity): Boolean {
         if (getEventByIdIncludingDeleted(event.id)?.isDirty == true) return false
         upsert(event)
+        return true
+    }
+
+    @Transaction
+    suspend fun replaceIfUnchanged(expected: EventEntity, replacement: EventEntity): Boolean {
+        if (getEventByIdIncludingDeleted(expected.id) != expected) return false
+        upsert(replacement)
+        return true
+    }
+
+    @Transaction
+    suspend fun deleteIfUnchanged(expected: EventEntity): Boolean {
+        if (getEventByIdIncludingDeleted(expected.id) != expected) return false
+        delete(expected.id)
         return true
     }
 

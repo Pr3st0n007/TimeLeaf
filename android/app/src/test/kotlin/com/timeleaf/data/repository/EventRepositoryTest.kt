@@ -41,6 +41,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.HttpException
 import retrofit2.Response
 import java.time.Instant
+import java.io.IOException
 
 class EventRepositoryTest {
 
@@ -135,6 +136,34 @@ class EventRepositoryTest {
             Instant.parse("2026-05-16T10:00:00Z"),
         ), events.map { it.startAt })
         assertTrue(upstreamThread != null && upstreamThread !== collectorThread)
+    }
+
+    @Test
+    fun `event flow hides only the locally deleted recurring occurrence`() = runTest {
+        val from = Instant.parse("2026-05-14T00:00:00Z")
+        val to = Instant.parse("2026-05-17T00:00:00Z")
+        val occurrence = Instant.parse("2026-05-15T10:00:00Z")
+        val eventDao = Mockito.mock(EventDao::class.java)
+        Mockito.`when`(eventDao.getEventsInRange(from, to)).thenReturn(flowOf(listOf(
+            entity("daily", recurrenceRule = "FREQ=DAILY;COUNT=3").copy(
+                isDeleted = true,
+                isDirty = true,
+                pendingScope = "this",
+                pendingOccurrenceStart = occurrence,
+            ),
+        )))
+        val repository = EventRepository(eventDao, api, scheduler)
+
+        val events = repository.getEventsInRange(from, to).first()
+
+        assertEquals(
+            listOf(
+                Instant.parse("2026-05-14T10:00:00Z"),
+                Instant.parse("2026-05-16T10:00:00Z"),
+            ),
+            events.map { it.startAt },
+        )
+        assertTrue(events.all { it.isDirty })
     }
 
     @Test
@@ -243,6 +272,36 @@ class EventRepositoryTest {
         assertEquals("e1", api.lastDeleteId)
         assertEquals("this", api.lastDeleteScope)
         assertEquals("2026-05-14T10:00:00Z", api.lastDeleteOccurrenceStart)
+        assertEquals(1, api.lastDeleteVersion)
+    }
+
+    @Test
+    fun `deleteEvent preserves a recurring master after deleting one occurrence`() = runTest {
+        val occurrence = Instant.parse("2026-05-15T10:00:00Z")
+        dao.storage["e1"] = entity("e1", recurrenceRule = "FREQ=DAILY;COUNT=3")
+
+        val result = repo.deleteEvent("e1", EventEditScope.THIS, occurrence)
+
+        val stored = dao.storage["e1"]!!
+        assertEquals(EventDeleteResult.SERVER_CONFIRMED, result)
+        assertFalse(stored.isDeleted)
+        assertFalse(stored.isDirty)
+        assertEquals(listOf(occurrence.toString()), stored.recurrenceExceptions)
+        assertEquals(2, stored.version)
+    }
+
+    @Test
+    fun `deleteEvent keeps local deletion pending on version conflict`() = runTest {
+        val existing = entity("e1", version = 3)
+        dao.storage["e1"] = existing
+        api.deleteResponse = ApiResponse(null, ApiError("CONFLICT", "Version conflict", null))
+
+        val result = repo.deleteEvent("e1")
+
+        assertEquals(EventDeleteResult.PENDING_SYNC, result)
+        assertEquals(3, api.lastDeleteVersion)
+        assertTrue(dao.storage["e1"]!!.isDeleted)
+        assertTrue(dao.storage["e1"]!!.isDirty)
     }
 
     @Test
@@ -484,6 +543,7 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     var lastDeleteId: String? = null
     var lastDeleteScope: String? = null
     var lastDeleteOccurrenceStart: String? = null
+    var lastDeleteVersion: Int? = null
 
     override suspend fun register(request: RegisterRequest): ApiResponse<AuthResponse> = unsupported()
     override suspend fun login(request: LoginRequest): ApiResponse<AuthResponse> = unsupported()
@@ -505,7 +565,7 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
         ApiResponse(emptyList(), null)
 
     override suspend fun createEvent(event: Map<String, Any?>): ApiResponse<EventDto> {
-        if (failCreate) throw RuntimeException("network")
+        if (failCreate) throw IOException("network")
         return createResponse
     }
 
@@ -522,12 +582,13 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
         return updateResponse
     }
 
-    override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?): ApiResponse<Map<String, String>> {
+    override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?, version: Int?): ApiResponse<Map<String, String>> {
         if (failDelete) throw RuntimeException("network")
         deleteFailure?.let { throw it }
         lastDeleteId = id
         lastDeleteScope = scope
         lastDeleteOccurrenceStart = occurrenceStart
+        lastDeleteVersion = version
         return deleteResponse
     }
 

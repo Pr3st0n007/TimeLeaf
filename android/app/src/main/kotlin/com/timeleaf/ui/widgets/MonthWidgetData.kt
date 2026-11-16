@@ -252,7 +252,7 @@ private fun projectMonthWidgetTaskModels(
         .mapNotNull { task ->
             val date = task.dueDate ?: return@mapNotNull null
             MonthWidgetEntry(task.id, task.title, date.atStartOfDay(zone).toInstant().toString(),
-                date.plusDays(1).atStartOfDay(zone).toInstant().toString(), true, "#6B7280", false, "", false, task = true)
+                date.plusDays(1).atStartOfDay(zone).toInstant().toString(), true, "#6B7280", false, "", task.isDirty, task = true)
         }.distinctBy { it.id to it.start }
 }
 
@@ -270,7 +270,10 @@ internal fun projectMonthWidgetRoomEvents(
         .mapValues { (_, rows) -> rows.map { it.startAt }.toSet() }
 
     return events.asSequence()
-        .filter { !it.isDeleted && it.status != "cancelled" && it.visibility in setOf("busy", "title", "full") }
+        .filter {
+            (!it.isDeleted || it.isDirty && it.recurrenceRule != null && it.pendingScope != "all") &&
+                it.status != "cancelled" && it.visibility in setOf("busy", "title", "full")
+        }
         .filter { it.calendarId in selectedCalendars || it.filterPersonIds.any { id -> id in selectedPeople } }
         .flatMap { event ->
             val rule = RecurrenceRule.parseOrNull(event.recurrenceRule)
@@ -278,6 +281,16 @@ internal fun projectMonthWidgetRoomEvents(
             val exceptions = event.recurrenceExceptions.mapNotNull { value ->
                 runCatching { Instant.parse(value) }.getOrNull()
             }.toSet()
+            val pendingException = if (event.isDeleted && event.pendingScope == "this") {
+                event.pendingOccurrenceStart
+            } else {
+                null
+            }
+            val recurrenceEnd = if (event.isDeleted && event.pendingScope == "this_and_future") {
+                event.pendingOccurrenceStart?.minusMillis(1) ?: event.recurrenceUntil
+            } else {
+                event.recurrenceUntil
+            }
             val starts = if (rule == null) {
                 listOf(event.startAt).filter { event.startAt < to && event.endAt >= from }
             } else {
@@ -285,6 +298,8 @@ internal fun projectMonthWidgetRoomEvents(
             }
             starts.asSequence()
                 .filterNot { it in exceptions }
+                .filterNot { it == pendingException }
+                .filter { recurrenceEnd == null || it <= recurrenceEnd }
                 .filterNot { it in overriddenStarts[event.id].orEmpty() }
                 .map { start ->
                     val busy = event.visibility == "busy"
@@ -302,7 +317,7 @@ internal fun projectMonthWidgetRoomEvents(
                             else event.labelColor ?: calendarColors[event.calendarId],
                         busy = busy,
                         people = if (matchedPeople.size > 1) matchedPeople.joinToString(" · ") else "",
-                        pending = false,
+                        pending = event.isDirty,
                         pinned = !busy && event.pinned,
                     )
                 }

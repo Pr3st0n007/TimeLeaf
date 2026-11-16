@@ -624,6 +624,7 @@ interface TimeLeafApi {
         @Path("id") id: String,
         @Query("scope") scope: String = "this",
         @Query("occurrence_start") occurrenceStart: String? = null,
+        @Query("version") version: Int? = null,
     ): ApiResponse<Map<String, String>>
 
     @POST("api/v1/events/{id}/duplicate")

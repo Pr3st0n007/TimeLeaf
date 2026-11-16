@@ -265,3 +265,37 @@ val MIGRATION_14_15: Migration = object : Migration(14, 15) {
         db.execSQL("ALTER TABLE events ADD COLUMN recurrenceExceptions TEXT NOT NULL DEFAULT '[]'")
     }
 }
+
+val MIGRATION_15_16: Migration = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE calendars ADD COLUMN personalUserId TEXT")
+        db.execSQL("ALTER TABLE calendars ADD COLUMN defaultEventDurationMinutes INTEGER")
+        db.execSQL("ALTER TABLE calendars ADD COLUMN defaultEventStartHour INTEGER")
+        db.execSQL("ALTER TABLE calendars ADD COLUMN defaultEventAssignment TEXT")
+        db.execSQL("ALTER TABLE calendars ADD COLUMN defaultTaskAssignment TEXT")
+        db.execSQL("ALTER TABLE calendars ADD COLUMN groupId TEXT")
+        db.execSQL("ALTER TABLE calendars ADD COLUMN defaultVisibility TEXT")
+        db.execSQL("ALTER TABLE calendars ADD COLUMN role TEXT")
+        db.execSQL("ALTER TABLE events ADD COLUMN attendeesLoaded INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            """
+            CREATE TABLE calendar_invitees (
+                calendarId TEXT NOT NULL,
+                id TEXT NOT NULL,
+                userId TEXT,
+                displayName TEXT NOT NULL,
+                canManage INTEGER NOT NULL,
+                canRelease INTEGER NOT NULL,
+                PRIMARY KEY(calendarId, id)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX index_calendar_invitees_calendarId ON calendar_invitees(calendarId)")
+    }
+}
+
+val MIGRATION_16_17: Migration = object : Migration(16, 17) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE events ADD COLUMN attendeeSyncPending INTEGER NOT NULL DEFAULT 0")
+    }
+}

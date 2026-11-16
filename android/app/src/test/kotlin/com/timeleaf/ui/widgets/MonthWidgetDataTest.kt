@@ -54,6 +54,33 @@ class MonthWidgetDataTest {
     }
 
     @Test
+    fun `Room event projection shows pending state and hides a pending recurring deletion`() {
+        val start = Instant.parse("2026-12-17T10:00:00Z")
+        val deletedStart = start.plusSeconds(86_400)
+        val recurring = event(start = start.toString()).copy(
+            recurrenceRule = "FREQ=DAILY;COUNT=3",
+        ).toEntity().copy(
+            isDeleted = true,
+            isDirty = true,
+            pendingScope = "this",
+            pendingOccurrenceStart = deletedStart,
+        )
+
+        val entries = projectMonthWidgetRoomEvents(
+            events = listOf(recurring),
+            selectedPeople = emptySet(),
+            selectedCalendars = setOf("calendar"),
+            people = emptyList(),
+            calendarColors = emptyMap(),
+            from = start,
+            to = start.plusSeconds(3 * 86_400L),
+        )
+
+        assertEquals(listOf(start, start.plusSeconds(2 * 86_400L)), entries.map { Instant.parse(it.start) })
+        assertTrue(entries.all { it.pending })
+    }
+
+    @Test
     fun `month sync request is an expedited network job where the platform supports it`() {
         val expedited = buildMonthWidgetSyncRequest(42, sdkInt = 31).workSpec
         assertTrue(expedited.expedited)

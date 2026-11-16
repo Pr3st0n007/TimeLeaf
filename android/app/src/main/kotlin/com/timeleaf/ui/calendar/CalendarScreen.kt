@@ -54,6 +54,8 @@ import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.EventDeleteResult
+import com.timeleaf.data.repository.toEntity
+import com.timeleaf.data.sync.EventConflictEvent
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.Task
 import com.timeleaf.util.expandTaskOccurrences
@@ -61,6 +63,7 @@ import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.ui.eventDetailRoute
 import com.timeleaf.ui.event.EVENT_DELETE_MESSAGE_KEY
 import com.timeleaf.ui.tasks.TaskEditorDialog
+import com.timeleaf.ui.conflict.ConflictDialog
 import com.timeleaf.ui.util.apiErrorMessageResource
 import com.timeleaf.ui.util.userFacingErrorMessage
 import com.timeleaf.R
@@ -72,6 +75,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
@@ -92,6 +96,19 @@ private val NullableLocalTimeStateSaver = Saver<LocalTime?, String>(
     save = { it?.toString().orEmpty() },
     restore = { value -> value.takeIf(String::isNotEmpty)?.let(LocalTime::parse) },
 )
+
+internal fun monthGridRange(month: YearMonth): Pair<LocalDate, LocalDate> {
+    val first = month.atDay(1)
+    val gridStart = first.minusDays((first.dayOfWeek.value - 1).toLong())
+    val weekCount = (ChronoUnit.DAYS.between(gridStart, month.atEndOfMonth()).toInt() / 7) + 1
+    return gridStart to gridStart.plusWeeks(weekCount.toLong())
+}
+
+internal fun monthPrefetchRange(month: YearMonth): Pair<LocalDate, LocalDate> {
+    val previousGrid = monthGridRange(month.minusMonths(1))
+    val nextGrid = monthGridRange(month.plusMonths(1))
+    return previousGrid.first to nextGrid.second
+}
 
 @Composable
 fun CalendarScreen(
@@ -132,10 +149,22 @@ fun CalendarScreen(
     val scope = rememberCoroutineScope()
     val eventPermissionErrors by remember(deps) { deps.conflictEventBus().eventPermissionErrors }
         .collectAsStateWithLifecycle(initialValue = emptyMap())
+    val eventConflicts by remember(deps) { deps.conflictEventBus().eventConflicts }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
+    var dismissedEventConflict by remember { mutableStateOf<EventConflictEvent?>(null) }
+    var resolvingEventConflict by remember { mutableStateOf(false) }
+    var eventConflictError by remember { mutableStateOf<Int?>(null) }
+    val pendingEventConflict = eventConflicts.values.firstOrNull { it != dismissedEventConflict }
+    LaunchedEffect(pendingEventConflict) {
+        eventConflictError = null
+    }
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var selectedPeople by remember { mutableStateOf(CalendarFilterPrefs.getSelectedPeople(context)) }
     var personEvents by remember { mutableStateOf<List<Event>>(emptyList()) }
     var peopleError by remember { mutableStateOf<String?>(null) }
+    var peopleOptionsCached by remember { mutableStateOf(false) }
+    var calendarDataLoading by remember { mutableStateOf(false) }
+    var calendarDataMessage by remember { mutableStateOf<String?>(null) }
 
     // Calendars observed from the local DB so events from every calendar can be
     // shown in their own color. The DB is populated by the refresh effect below.
@@ -167,10 +196,18 @@ fun CalendarScreen(
             }
         }
     }
+    val dataWindow = remember(selectedDate, viewMode, zone, window) {
+        if (viewMode != ViewMode.MONTH) {
+            window
+        } else {
+            val (from, to) = monthPrefetchRange(YearMonth.from(selectedDate))
+            from.atStartOfDay(zone).toInstant() to to.atStartOfDay(zone).toInstant()
+        }
+    }
 
     var refreshTick by remember { mutableIntStateOf(0) }
-    val eventFlow = remember(deps, window) {
-        deps.eventRepository().getEventsInRange(window.first, window.second)
+    val eventFlow = remember(deps, dataWindow) {
+        deps.eventRepository().getEventsInRange(dataWindow.first, dataWindow.second)
     }
     val allEvents by eventFlow.collectAsState(initial = emptyList())
     val editingEvent = editingEventSnapshot ?: editingEventId?.let { id -> allEvents.firstOrNull { it.id == id } }
@@ -223,9 +260,9 @@ fun CalendarScreen(
     }
     LaunchedEffect(refreshTick) {
         try {
-            val peopleResponse = deps.api().getPeople()
-            peopleResponse.error?.let { throw ApiFailureException(it.code) }
-            people = peopleResponse.data.orEmpty()
+            val result = deps.calendarOptionsRepository().people()
+            people = result.values
+            peopleOptionsCached = result.isCached
             val availablePeople = people.mapTo(mutableSetOf()) { it.id }
             val availableSelection = selectedPeople.intersect(availablePeople)
             if (availableSelection != selectedPeople) {
@@ -239,14 +276,18 @@ fun CalendarScreen(
             peopleError = context.userFacingErrorMessage(failure)
         }
     }
-    LaunchedEffect(window, refreshTick, selectedPeople, allEvents) {
+    LaunchedEffect(dataWindow, refreshTick, selectedPeople, allEvents) {
         if (selectedPeople.isEmpty()) {
             personEvents = emptyList()
             return@LaunchedEffect
         }
         try {
-            personEvents = deps.eventRepository().eventsForPeople(selectedPeople, window.first, window.second, "any")
+            val result = deps.eventRepository().eventsForPeople(
+                selectedPeople, dataWindow.first, dataWindow.second, "any",
+            )
+            personEvents = result.events
             peopleError = null
+            if (result.isCached) calendarDataMessage = context.getString(R.string.widget_sync_cached)
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
@@ -255,44 +296,54 @@ fun CalendarScreen(
         }
     }
     val selectedPersonIds = selectedPeople.takeIf { it.isNotEmpty() }
-    val tasks = remember(allTasks, hiddenCalendarIds, window, showTasks, selectedPersonIds) {
-        calendarTasks(allTasks, hiddenCalendarIds, window.first, window.second, zone, showTasks, selectedPersonIds)
+    val tasks = remember(allTasks, hiddenCalendarIds, dataWindow, showTasks, selectedPersonIds) {
+        calendarTasks(allTasks, hiddenCalendarIds, dataWindow.first, dataWindow.second, zone, showTasks, selectedPersonIds)
     }
 
     // Refresh from API whenever the window changes or a save/refresh is requested.
     // Also persists the calendar list into the local DB so we have colors/names
     // available for rendering and filtering.
-    LaunchedEffect(window, refreshTick) {
+    LaunchedEffect(dataWindow, refreshTick) {
+        calendarDataLoading = true
+        calendarDataMessage = null
         try {
-            val calendarsResponse = withContext(Dispatchers.IO) { deps.api().getCalendars() }
-            val dtos = calendarsResponse.data.orEmpty()
-            if (dtos.isNotEmpty()) {
-                val now = Instant.now()
-                val entities = dtos.map { dto ->
-                    CalendarEntity(
-                        id = dto.id,
-                        ownerId = dto.ownerId,
-                        name = dto.name,
-                        color = dto.color,
-                        description = dto.description,
-                        isDefault = dto.isDefault,
-                        syncedAt = now,
-                        isDirty = false,
-                        createdAt = runCatching { Instant.parse(dto.createdAt) }.getOrDefault(now),
-                        updatedAt = runCatching { Instant.parse(dto.updatedAt) }.getOrDefault(now),
-                    )
-                }
-                withContext(Dispatchers.IO) { deps.calendarDao().upsertAll(entities) }
-                val ids = dtos.map { it.id }
-                withContext(Dispatchers.IO) {
-                    deps.eventRepository().refresh(ids, window.first, window.second)
-                    deps.syncRepository().pullTasks(updatedAfter = null)
-                }
+            val options = withContext(Dispatchers.IO) { deps.calendarOptionsRepository().calendars() }
+            val calendars = options.values
+            withContext(Dispatchers.IO) {
+                calendars.forEach { deps.calendarDao().upsertRemoteIfClean(it.toEntity()) }
+            }
+            val refreshResult = withContext(Dispatchers.IO) {
+                deps.eventRepository().refresh(calendars.map { it.id }, dataWindow.first, dataWindow.second)
+            }
+            withContext(Dispatchers.IO) { deps.syncRepository().pullTasks(updatedAfter = null) }
+            val hasCachedEvents = withContext(Dispatchers.IO) {
+                deps.eventRepository().getEventsInRange(dataWindow.first, dataWindow.second)
+                    .first().isNotEmpty()
+            }
+            calendarDataMessage = when {
+                refreshResult.failedCalendarIds.isNotEmpty() && hasCachedEvents ->
+                    context.getString(R.string.widget_sync_cached_failed)
+                refreshResult.failedCalendarIds.isNotEmpty() ->
+                    context.getString(R.string.event_offline)
+                options.isCached || peopleOptionsCached ->
+                    context.getString(R.string.widget_sync_cached)
+                else -> null
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             android.util.Log.e("CalendarScreen", "Failed to refresh events", e)
+            val hasCachedEvents = withContext(Dispatchers.IO) {
+                deps.eventRepository().getEventsInRange(dataWindow.first, dataWindow.second)
+                    .first().isNotEmpty()
+            }
+            calendarDataMessage = if (hasCachedEvents) {
+                context.getString(R.string.widget_sync_cached_failed)
+            } else {
+                context.userFacingErrorMessage(e)
+            }
+        } finally {
+            calendarDataLoading = false
         }
     }
     
@@ -453,7 +504,16 @@ fun CalendarScreen(
                 window = window.first..window.second,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
+            if (eventConflicts.isNotEmpty()) {
+                TextButton(onClick = { dismissedEventConflict = null }) {
+                    Text(stringResource(R.string.conflict_review_event))
+                }
+            }
             peopleError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
+            if (calendarDataLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            calendarDataMessage?.let {
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             when (viewMode) {
                 ViewMode.MONTH -> {
@@ -493,10 +553,13 @@ fun CalendarScreen(
                         beyondViewportPageCount = 1,
                     ) { page ->
                         val month = anchorMonth.plusMonths((page - monthBasePage).toLong())
+                        val (gridStart, gridEnd) = monthGridRange(month)
+                        val pageFrom = gridStart.atStartOfDay(zone).toInstant()
+                        val pageTo = gridEnd.atStartOfDay(zone).toInstant()
                         MonthView(
                             month = month,
-                            events = events,
-                            tasks = tasks,
+                            events = events.filter { it.startAt < pageTo && it.endAt >= pageFrom },
+                            tasks = tasks.filter { it.dueDate?.let { date -> date >= gridStart && date < gridEnd } == true },
                             calendarsById = calendarsById,
                             fallbackColor = fallbackColor,
                             onDateClick = { date ->
@@ -568,6 +631,43 @@ fun CalendarScreen(
                 selectedDate = date
                 showMonthYearPicker = false
             },
+        )
+    }
+
+    val resolveEventConflict: (EventConflictEvent, Boolean) -> Unit = { conflict, serverWins ->
+        scope.launch {
+            resolvingEventConflict = true
+            eventConflictError = null
+            try {
+                val resolved = withContext(Dispatchers.IO) {
+                    deps.mutationQueue().resolveEventConflict(conflict, serverWins)
+                }
+                if (!resolved) eventConflictError = R.string.conflict_retry_error
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                android.util.Log.e("CalendarScreen", "Failed to resolve event conflict", failure)
+                eventConflictError = R.string.conflict_retry_error
+            } finally {
+                resolvingEventConflict = false
+            }
+        }
+    }
+
+    pendingEventConflict?.let { conflict ->
+        ConflictDialog(
+            yourChanges = conflict.localChanges,
+            serverState = conflict.serverState,
+            onAcceptServer = { resolveEventConflict(conflict, true) },
+            onKeepYours = { resolveEventConflict(conflict, false) },
+            onDismiss = {
+                dismissedEventConflict = conflict
+                eventConflictError = null
+            },
+            isResolving = resolvingEventConflict,
+            canKeepYours = conflict.serverVersion != null && conflict.serverSnapshotAvailable && !conflict.serverDeleted,
+            error = eventConflictError,
+            keepYoursUnavailableMessage = if (conflict.serverDeleted) R.string.conflict_event_deleted else null,
         )
     }
 
@@ -1256,13 +1356,14 @@ private fun MonthDayCell(
                             fallbackColor,
                         )
                         MonthEventBar(
-                            title = if (event.pinned) "📌 ${event.title}" else event.title,
+                            title = (if (event.isDirty) "\u21BB " else "") +
+                                (if (event.pinned) "📌 ${event.title}" else event.title),
                             backgroundColor = if (inMonth) eventColor else eventColor.copy(alpha = 0.45f),
                         )
                     }
                     visibleTasks.forEach { task ->
                         MonthEventBar(
-                            title = "\u2611 ${task.title}",
+                            title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
                             backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
                         )
                     }
@@ -1492,6 +1593,13 @@ private fun CalendarTaskCard(task: Task, onClick: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(task.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (task.isDirty) {
+                    Text(
+                        stringResource(R.string.event_pending),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
                 Text(stringResource(R.string.calendar_task_due_today), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -1546,10 +1654,18 @@ fun EventCard(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    if (event.pinned) "📌 ${event.title}" else event.title,
+                    (if (event.isDirty) "\u21BB " else "") +
+                        (if (event.pinned) "📌 ${event.title}" else event.title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
+                if (event.isDirty) {
+                    Text(
+                        stringResource(R.string.event_pending),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
                 attendeeSummary?.let {
                     Text(
                         it,

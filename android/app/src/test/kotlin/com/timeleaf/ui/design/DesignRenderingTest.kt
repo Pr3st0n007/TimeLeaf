@@ -121,6 +121,8 @@ import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.repository.EventDeleteResult
 import com.timeleaf.data.repository.EventRepository
+import com.timeleaf.data.repository.CalendarOptionsRepository
+import com.timeleaf.data.repository.CachedOptions
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.ui.calendar.EventComposer
@@ -901,7 +903,7 @@ class DesignRenderingTest {
     @Test
     fun eventEditorReportsPendingDeleteSeparatelyFromSave() {
         val deps = mockEventEditorDependencies()
-        val repository = mockk<EventRepository>()
+        val repository = mockk<EventRepository>(relaxed = true)
         every { deps.eventRepository() } returns repository
         coEvery { repository.deleteEvent("editor-event", any(), any()) } returns EventDeleteResult.PENDING_SYNC
         var saved = 0
@@ -932,7 +934,7 @@ class DesignRenderingTest {
     @Test
     fun eventEditorStaysOpenWhenDeleteIsRejected() {
         val deps = mockEventEditorDependencies()
-        val repository = mockk<EventRepository>()
+        val repository = mockk<EventRepository>(relaxed = true)
         every { deps.eventRepository() } returns repository
         coEvery { repository.deleteEvent("editor-event", any(), any()) } throws
             IllegalStateException("Event cannot be deleted")
@@ -1120,7 +1122,7 @@ class DesignRenderingTest {
     private fun eventEditorUrlStorage(edit: Boolean) {
         val deps = mockEventEditorDependencies()
         val create = mockk<com.timeleaf.domain.usecase.CreateEventUseCase>()
-        val repository = mockk<EventRepository>()
+        val repository = mockk<EventRepository>(relaxed = true)
         every { deps.createEvent() } returns create
         every { deps.eventRepository() } returns repository
         val createPayload = io.mockk.slot<com.timeleaf.domain.usecase.CreateEventParams>()
@@ -1170,13 +1172,22 @@ class DesignRenderingTest {
     private fun mockEventEditorDependencies(): UiEntryPoint {
         val api = mockk<TimeLeafApi>()
         val deps = mockk<UiEntryPoint>()
+        val repository = mockk<EventRepository>(relaxed = true)
+        val optionsRepository = mockk<CalendarOptionsRepository>()
         mockkStatic("com.timeleaf.ui.UiEntryPointKt")
         every { any<Context>().uiDeps() } returns deps
         every { deps.api() } returns api
+        every { deps.eventRepository() } returns repository
+        every { deps.calendarOptionsRepository() } returns optionsRepository
         val calendar = CalendarDto(
             id = "family", ownerId = "alex", name = "Family calendar", color = "#227766",
             description = null, isDefault = true, createdAt = "2026-10-21T00:00:00Z", updatedAt = "2026-10-21T00:00:00Z",
         )
+        coEvery { optionsRepository.calendars() } returns CachedOptions(listOf(calendar), false)
+        coEvery { optionsRepository.invitees("family") } returns CachedOptions(listOf(
+            PersonDto("alex", "alex", "Alex", true),
+            PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
+        ), false)
         coEvery { api.getCalendars() } returns ApiResponse(listOf(calendar), null)
         coEvery { api.getMe() } returns ApiResponse(null, null)
         coEvery { api.getEventInvitees("family") } returns ApiResponse(listOf(

@@ -1,5 +1,6 @@
 package com.timeleaf.data.sync
 
+import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.db.entity.TaskEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +14,18 @@ data class TaskConflictEvent(
     val serverVersion: Int?,
     val localTask: TaskEntity? = null,
     val serverSnapshotAvailable: Boolean = false,
+    val sessionGeneration: Long = ConflictSessionBoundary.capture(),
+)
+
+data class EventConflictEvent(
+    val eventId: String,
+    val localEvent: EventEntity,
+    val serverEvent: EventEntity?,
+    val serverVersion: Int?,
+    val serverDeleted: Boolean,
+    val localChanges: Map<String, Any?>,
+    val serverState: Map<String, Any?>,
+    val serverSnapshotAvailable: Boolean,
     val sessionGeneration: Long = ConflictSessionBoundary.capture(),
 )
 
@@ -48,6 +61,8 @@ class ConflictEventBus @Inject constructor() {
 
     private val _taskConflicts = MutableStateFlow<Map<String, TaskConflictEvent>>(emptyMap())
     val taskConflicts = _taskConflicts.asStateFlow()
+    private val _eventConflicts = MutableStateFlow<Map<String, EventConflictEvent>>(emptyMap())
+    val eventConflicts = _eventConflicts.asStateFlow()
 
     init { ConflictSessionBoundary.register(this) }
 
@@ -65,8 +80,23 @@ class ConflictEventBus @Inject constructor() {
         }
     }
 
+    fun eventConflict(eventId: String): EventConflictEvent? = _eventConflicts.value[eventId]
+
+    fun emitEventConflict(event: EventConflictEvent, generation: Long) {
+        ConflictSessionBoundary.ifCurrent(generation) {
+            if (event.sessionGeneration == generation) _eventConflicts.value += event.eventId to event
+        }
+    }
+
+    fun clearEventConflict(event: EventConflictEvent, generation: Long) {
+        ConflictSessionBoundary.ifCurrent(generation) {
+            if (_eventConflicts.value[event.eventId] == event) _eventConflicts.value -= event.eventId
+        }
+    }
+
     internal fun clearForSessionBoundary() {
         _taskConflicts.value = emptyMap()
+        _eventConflicts.value = emptyMap()
         _taskAssignmentErrors.value = emptyMap()
         _eventPermissionErrors.value = emptyMap()
     }
