@@ -9,17 +9,20 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NotificationDao {
-    @Query("SELECT * FROM notifications ORDER BY createdAt DESC")
-    fun observeAll(): Flow<List<NotificationEntity>>
+    @Query("SELECT * FROM notifications WHERE ownerUserId = :ownerUserId ORDER BY createdAt DESC")
+    fun observeAll(ownerUserId: String): Flow<List<NotificationEntity>>
 
-    @Query("SELECT COUNT(*) FROM notifications WHERE readAt IS NULL")
-    fun observeUnreadCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM notifications WHERE ownerUserId = :ownerUserId AND readAt IS NULL")
+    fun observeUnreadCount(ownerUserId: String): Flow<Int>
 
-    @Query("SELECT * FROM notifications WHERE id = :id")
-    suspend fun getById(id: String): NotificationEntity?
+    @Query("SELECT COUNT(*) FROM notifications WHERE ownerUserId = :ownerUserId AND isDirty = 1")
+    fun observePendingReadCount(ownerUserId: String): Flow<Int>
 
-    @Query("SELECT * FROM notifications WHERE isDirty = 1")
-    suspend fun getDirty(): List<NotificationEntity>
+    @Query("SELECT * FROM notifications WHERE id = :id AND ownerUserId = :ownerUserId")
+    suspend fun getById(id: String, ownerUserId: String): NotificationEntity?
+
+    @Query("SELECT * FROM notifications WHERE isDirty = 1 AND ownerUserId = :ownerUserId")
+    suspend fun getDirty(ownerUserId: String): List<NotificationEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<NotificationEntity>)
@@ -27,15 +30,15 @@ interface NotificationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: NotificationEntity)
 
-    @Query("UPDATE notifications SET readAt = :readAt, isDirty = :dirty WHERE id = :id AND readAt IS NULL")
-    suspend fun markRead(id: String, readAt: Long, dirty: Boolean): Int
+    @Query("UPDATE notifications SET readAt = :readAt, isDirty = :dirty WHERE id = :id AND ownerUserId = :ownerUserId AND readAt IS NULL")
+    suspend fun markRead(id: String, ownerUserId: String, readAt: Long, dirty: Boolean): Int
 
-    @Query("UPDATE notifications SET readAt = :readAt, isDirty = :dirty WHERE readAt IS NULL")
-    suspend fun markAllRead(readAt: Long, dirty: Boolean): Int
+    @Query("UPDATE notifications SET readAt = :readAt, isDirty = :dirty WHERE ownerUserId = :ownerUserId AND readAt IS NULL")
+    suspend fun markAllRead(ownerUserId: String, readAt: Long, dirty: Boolean): Int
 
-    @Query("UPDATE notifications SET isDirty = 0 WHERE id = :id")
-    suspend fun clearDirty(id: String)
+    @Query("UPDATE notifications SET isDirty = 0 WHERE id = :id AND ownerUserId = :ownerUserId")
+    suspend fun clearDirty(id: String, ownerUserId: String)
 
-    @Query("DELETE FROM notifications WHERE eventId IS NOT NULL AND id NOT IN (:visibleIds)")
-    suspend fun removeHiddenEventNotifications(visibleIds: List<String>)
+    @Query("DELETE FROM notifications WHERE ownerUserId = :ownerUserId AND eventId IS NOT NULL AND id NOT IN (:visibleIds)")
+    suspend fun removeHiddenEventNotifications(ownerUserId: String, visibleIds: List<String>)
 }

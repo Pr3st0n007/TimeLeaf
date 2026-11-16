@@ -20,7 +20,7 @@ export function EventAccessPanel({ event }: { event: Event }) {
   const [optionalInvitees, setOptionalInvitees] = useState<string[]>([]);
   const [note, setNote] = useState(event.private_note ?? '');
   const [error, setError] = useState<string | null>(null);
-  const calendars = useQuery({ queryKey: ['calendars'], queryFn: async () => {
+  const calendars = useQuery({ queryKey: ['event-access-calendars'], queryFn: async () => {
     const response = await getApiClient().get<{ id: string; group_id?: string | null }[]>('/api/v1/calendars');
     if (response.error) throw new Error(response.error.message);
     return response.data ?? [];

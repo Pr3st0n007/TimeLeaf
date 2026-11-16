@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.WorkManager
 import com.timeleaf.data.db.TimeLeafDatabase
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.NotificationDao
@@ -239,7 +240,8 @@ class SyncRepository @Inject constructor(
     }
 
     override suspend fun applyRemoteNotification(dto: NotificationDto) {
-        notificationDao.upsert(dto.toEntity())
+        val ownerUserId = SessionStore.userId(context) ?: return
+        if (dto.userId == ownerUserId) notificationDao.upsert(dto.toEntity(ownerUserId))
     }
 
     /** Membership changes do not have a dedicated table yet; trigger an
@@ -374,7 +376,7 @@ internal fun CalendarDto.toEntity(): CalendarEntity = CalendarEntity(
     role = role,
 )
 
-internal fun NotificationDto.toEntity(): NotificationEntity {
+internal fun NotificationDto.toEntity(ownerUserId: String = userId): NotificationEntity {
     val createdMs = Instant.parse(createdAt).toEpochMilli()
     val readMs = readAt?.let { Instant.parse(it).toEpochMilli() }
     val payloadStr = payload?.toString() ?: "{}"
@@ -390,5 +392,10 @@ internal fun NotificationDto.toEntity(): NotificationEntity {
         createdAt = createdMs,
         eventId = eventId,
         calendarId = calendarId,
+        ownerUserId = ownerUserId,
+        targetType = referenceType,
+        targetId = referenceId,
+        inviteId = payload?.get("member_id") as? String,
+        occurrenceStart = payload?.get("occurrence_start") as? String ?: occurrenceStart,
     )
 }

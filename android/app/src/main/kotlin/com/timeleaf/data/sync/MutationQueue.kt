@@ -1,5 +1,7 @@
 package com.timeleaf.data.sync
 
+import android.content.Context
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.dao.TaskDao
@@ -13,6 +15,7 @@ import kotlinx.coroutines.sync.withLock
 import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
+import dagger.hilt.android.qualifiers.ApplicationContext
 
 @Singleton
 class MutationQueue @Inject constructor(
@@ -23,6 +26,7 @@ class MutationQueue @Inject constructor(
     private val calendarDao: com.timeleaf.data.db.dao.CalendarDao,
     private val conflictResolver: ConflictResolver,
     private val conflictEventBus: ConflictEventBus,
+    @ApplicationContext private val context: Context? = null,
 ) {
     private val taskMutex = Mutex()
     private val eventMutex = Mutex()
@@ -847,15 +851,19 @@ class MutationQueue @Inject constructor(
     }
 
     private suspend fun flushNotifications() {
-        val dirty = notificationDao.getDirty()
+        val context = context ?: return
+        val ownerUserId = SessionStore.userId(context) ?: return
+        val dirty = notificationDao.getDirty(ownerUserId)
         // Only id and readAt matter; keep named fields instead of skipping intervening columns.
         @Suppress("DestructuringDeclaration")
         for (n in dirty) {
             try {
+                if (SessionStore.userId(context) != ownerUserId) return
                 if (n.readAt != null) {
-                    api.markNotificationRead(n.id)
+                    val response = api.markNotificationRead(n.id)
+                    check(response.error == null) { "Read synchronization failed" }
                 }
-                notificationDao.clearDirty(n.id)
+                notificationDao.clearDirty(n.id, ownerUserId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

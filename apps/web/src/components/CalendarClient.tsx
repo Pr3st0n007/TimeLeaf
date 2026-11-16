@@ -31,6 +31,7 @@ import { usePreferences } from '@/lib/usePreferences';
 import { useCalendarVisibilityStore } from "@/store/calendar-visibility.store";
 import { useI18n } from '@/lib/useI18n';
 import { colorForDisplay } from '@/lib/colors';
+import { isNotificationUuid, NOTIFICATION_OPENED_EVENT } from '@/lib/notification-navigation';
 
 interface CalendarFC {
   id: string;
@@ -103,17 +104,126 @@ export function CalendarClient() {
   const fcFormats = getFullCalendarFormats(prefs.timeFormat, prefs.dateFormat);
   const [viewTzOverride, setViewTzOverrideState] = useState<string | null>(null);
   const [activeView, setActiveView] = useState('dayGridMonth');
+  const [detailEvent, setDetailEvent] = useState<Event | null>(null);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
+  const [seriesFallback, setSeriesFallback] = useState(false);
+  const [notificationContext, setNotificationContext] = useState<{
+    notificationId: string;
+    ownerUserId: string;
+    eventId: string;
+    seriesFallback: boolean;
+  } | null>(null);
+  const openedNotifications = useRef(new Set<string>());
   // Hydrate from LocalStorage on the client only, to avoid SSR/CSR mismatches.
   useEffect(() => {
     setViewTzOverrideState(getViewTimezoneOverride());
   }, []);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('notificationStatus') === 'accountMismatch') {
+      setNotificationError(tr('notifications.accountMismatch'));
+      window.history.replaceState(null, '', '/calendar');
+      return;
+    }
+
+    const eventId = params.get('notificationEvent');
+    const notificationId = params.get('notificationId');
+    const ownerUserId = params.get('notificationUser');
+    if (!eventId || !notificationId || !ownerUserId || !user?.id) return;
+    let cancelled = false;
+    const clearTargetQuery = () => window.history.replaceState(null, '', '/calendar');
+    const fail = () => {
+      if (cancelled) return;
+      setNotificationError(tr('notifications.targetUnavailable'));
+      setNotificationContext(null);
+      if (useAuthStore.getState().user?.id === ownerUserId) {
+        try {
+          sessionStorage.removeItem('timeleaf.pending-notification-navigation');
+        } catch {
+          // Ignore unavailable browser storage.
+        }
+      }
+      clearTargetQuery();
+    };
+
+    if (ownerUserId !== user.id) {
+      setNotificationError(tr('notifications.accountMismatch'));
+      clearTargetQuery();
+      return;
+    }
+    if (!isNotificationUuid(eventId) || !isNotificationUuid(notificationId) || !isNotificationUuid(ownerUserId)) {
+      fail();
+      return;
+    }
+
+    const rawOccurrence = params.get('occurrenceStart');
+    const occurrenceStart = rawOccurrence ? new Date(rawOccurrence) : null;
+    if (rawOccurrence && (!occurrenceStart || Number.isNaN(occurrenceStart.getTime()))) {
+      fail();
+      return;
+    }
+
+    (async () => {
+      try {
+        const eventResponse = await getApiClient().get<Event>(`/api/v1/events/${eventId}`);
+        if (eventResponse.error || !eventResponse.data || eventResponse.data.id !== eventId) throw new Error('Event unavailable');
+        let target = eventResponse.data;
+        let usedSeriesFallback = params.get('seriesFallback') === '1';
+        if (occurrenceStart) {
+          const start = occurrenceStart.toISOString();
+          const end = new Date(occurrenceStart.getTime() + 24 * 60 * 60_000).toISOString();
+          const range = new URLSearchParams({ calendar_id: target.calendar_id, start, end });
+          const occurrenceResponse = await getApiClient().get<Event[]>(`/api/v1/events?${range.toString()}`);
+          if (occurrenceResponse.error || !occurrenceResponse.data) throw new Error('Occurrence unavailable');
+          const exact = occurrenceResponse.data.find((item) =>
+            item.id === eventId && new Date(item.start_at).toISOString() === start);
+          if (exact) {
+            target = exact;
+            usedSeriesFallback = false;
+          } else if (target.recurrence_rule || target.parent_event_id) {
+            usedSeriesFallback = true;
+          } else {
+            throw new Error('Occurrence unavailable');
+          }
+        }
+        if (cancelled || useAuthStore.getState().user?.id !== ownerUserId) return;
+        setNotificationError(null);
+        setSeriesFallback(usedSeriesFallback);
+        setNotificationContext({ notificationId, ownerUserId, eventId, seriesFallback: usedSeriesFallback });
+        setDetailEvent(target);
+        calendarRef.current?.getApi().gotoDate(target.start_at);
+      } catch {
+        fail();
+      } finally {
+        clearTargetQuery();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tr, user?.id]);
+
+  useEffect(() => {
+    if (!notificationContext || !detailEvent || detailEvent.id !== notificationContext.eventId ||
+        useAuthStore.getState().user?.id !== notificationContext.ownerUserId ||
+        (notificationContext.seriesFallback && !seriesFallback)) return;
+    if (openedNotifications.current.has(notificationContext.notificationId)) return;
+    openedNotifications.current.add(notificationContext.notificationId);
+    window.dispatchEvent(new CustomEvent(NOTIFICATION_OPENED_EVENT, {
+      detail: {
+        notificationId: notificationContext.notificationId,
+        ownerUserId: notificationContext.ownerUserId,
+      },
+    }));
+    setNotificationContext(null);
+  }, [detailEvent, notificationContext, seriesFallback]);
   const displayTz = getEffectiveDisplayTz(user, viewTzOverride);
   const updateViewTz = useCallback((tz: string | null) => {
     setViewTimezoneOverride(tz);
     setViewTzOverrideState(tz);
   }, []);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(null);
-  const [detailEvent, setDetailEvent] = useState<Event | null>(null);
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
   const [conflictData, setConflictData] = useState<{ yourChanges: Record<string, unknown>; serverState: Record<string, unknown> } | null>(null);
   const pendingEventMutation = useRef<PendingEventMutation | null>(null);
@@ -406,6 +516,8 @@ export function CalendarClient() {
 
   return (
     <div className="timetree-calendar bg-white rounded-lg shadow p-4">
+      {notificationError && <p role="alert" className="mb-3 text-sm text-amber-800">{notificationError}</p>}
+      {seriesFallback && <p role="status" className="mb-3 rounded bg-amber-50 p-2 text-sm text-amber-900">{tr('notifications.seriesFallback')}</p>}
       <fieldset className="mb-4 border-b border-gray-200 pb-3">
         <legend className="mb-2 text-sm font-semibold text-gray-800">People</legend>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

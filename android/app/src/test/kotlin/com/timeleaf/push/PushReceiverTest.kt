@@ -34,7 +34,9 @@ class PushReceiverTest {
         }
         val payload = """
             {"id":"msg-7","title":"Termin","message":"Beginnt jetzt",
-             "tags":["type:reminder","event:evt-1"]}
+             "tags":["notification:10000000-0000-4000-8000-000000000001",
+             "account:10000000-0000-4000-8000-000000000002","type:reminder","target:event",
+             "event:10000000-0000-4000-8000-000000000003","occurrence:2026-10-19T00:00:00Z"]}
         """.trimIndent().toByteArray()
 
         receiver.onMessage(
@@ -55,29 +57,32 @@ class PushReceiverTest {
         }
         assertEquals(1, fakeDao.upserts.size)
         val stored = fakeDao.upserts.single()
-        assertEquals("msg-7", stored.id)
+        assertEquals("10000000-0000-4000-8000-000000000001", stored.id)
         assertEquals("reminder", stored.type)
         assertEquals("Termin", stored.title)
         assertEquals("Beginnt jetzt", stored.body)
-        assertEquals("evt-1", stored.eventId)
+        assertEquals("10000000-0000-4000-8000-000000000003", stored.eventId)
+        assertEquals("10000000-0000-4000-8000-000000000002", stored.ownerUserId)
+        assertEquals("2026-10-19T00:00:00Z", stored.occurrenceStart)
         assertNotNull(stored.payloadJson)
-        assertTrue(stored.payloadJson.contains("evt-1"))
+        assertTrue(stored.payloadJson.contains("10000000-0000-4000-8000-000000000003"))
     }
 }
 
 private class FakeNotificationDao : NotificationDao {
     val upserts = mutableListOf<NotificationEntity>()
-    override fun observeAll(): Flow<List<NotificationEntity>> = flowOf(emptyList())
-    override fun observeUnreadCount(): Flow<Int> = flowOf(0)
-    override suspend fun getById(id: String): NotificationEntity? = upserts.firstOrNull { it.id == id }
-    override suspend fun getDirty(): List<NotificationEntity> = emptyList()
+    override fun observeAll(ownerUserId: String): Flow<List<NotificationEntity>> = flowOf(emptyList())
+    override fun observeUnreadCount(ownerUserId: String): Flow<Int> = flowOf(0)
+    override fun observePendingReadCount(ownerUserId: String): Flow<Int> = flowOf(0)
+    override suspend fun getById(id: String, ownerUserId: String): NotificationEntity? = upserts.firstOrNull { it.id == id && it.ownerUserId == ownerUserId }
+    override suspend fun getDirty(ownerUserId: String): List<NotificationEntity> = emptyList()
     override suspend fun upsertAll(items: List<NotificationEntity>) { upserts += items }
     override suspend fun upsert(item: NotificationEntity) { upserts += item }
-    override suspend fun markRead(id: String, readAt: Long, dirty: Boolean): Int = 0
-    override suspend fun markAllRead(readAt: Long, dirty: Boolean): Int = 0
-    override suspend fun clearDirty(id: String) {}
-    override suspend fun removeHiddenEventNotifications(visibleIds: List<String>) {
-        upserts.removeAll { it.eventId != null && it.id !in visibleIds }
+    override suspend fun markRead(id: String, ownerUserId: String, readAt: Long, dirty: Boolean): Int = 0
+    override suspend fun markAllRead(ownerUserId: String, readAt: Long, dirty: Boolean): Int = 0
+    override suspend fun clearDirty(id: String, ownerUserId: String) {}
+    override suspend fun removeHiddenEventNotifications(ownerUserId: String, visibleIds: List<String>) {
+        upserts.removeAll { it.ownerUserId == ownerUserId && it.eventId != null && it.id !in visibleIds }
     }
 }
 

@@ -674,6 +674,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         <div
           className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 my-4"
           onClick={(e) => e.stopPropagation()}
+          data-notification-navigation-guard="true"
           role="dialog"
           aria-label={isEdit ? 'Edit Event' : 'Create Event'}
         >

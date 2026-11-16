@@ -1,5 +1,7 @@
 package com.timeleaf.data.repository
 
+import android.content.Context
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.entity.NotificationEntity
 import com.timeleaf.data.network.NotificationDto
@@ -9,6 +11,7 @@ import kotlinx.coroutines.flow.map
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 
@@ -22,6 +25,10 @@ data class Notification(
     val readAt: Long?,
     val eventId: String?,
     val calendarId: String?,
+    val ownerUserId: String? = null,
+    val targetType: String? = null,
+    val targetId: String? = null,
+    val inviteId: String? = null,
     val calendarReminder: Boolean = false,
     val confirmedAt: Long? = null,
     val nextReminderAt: Long? = null,
@@ -34,12 +41,14 @@ data class Notification(
 class NotificationRepository @Inject constructor(
     private val dao: NotificationDao,
     private val api: TimeLeafApi,
+    @ApplicationContext private val context: Context,
 ) {
     private val gson = Gson()
     fun observeAll(): Flow<List<Notification>> =
-        dao.observeAll().map { rows -> rows.map { it.toDomain() } }
+        dao.observeAll(SessionStore.userId(context).orEmpty()).map { rows -> rows.map { it.toDomain() } }
 
-    fun observeUnreadCount(): Flow<Int> = dao.observeUnreadCount()
+    fun observeUnreadCount(): Flow<Int> = dao.observeUnreadCount(SessionStore.userId(context).orEmpty())
+    fun observePendingReadCount(): Flow<Int> = dao.observePendingReadCount(SessionStore.userId(context).orEmpty())
 
     /**
      * Pulls the latest notifications from the server and upserts them into the
@@ -47,45 +56,73 @@ class NotificationRepository @Inject constructor(
      * Throws on network error so the caller can surface it.
      */
     suspend fun sync(): Int {
+        val ownerUserId = SessionStore.userId(context) ?: return 0
         val response = api.getNotifications()
         check(response.error == null) { response.error?.message ?: "Notification sync failed" }
-        val dtos = response.data ?: return 0
-        dao.removeHiddenEventNotifications(dtos.map { it.id })
+        val dtos = response.data.orEmpty().filter { it.userId == ownerUserId }
+        dao.removeHiddenEventNotifications(ownerUserId, dtos.map { it.id })
         if (dtos.isNotEmpty()) {
-            dao.upsertAll(dtos.map { it.toEntity() })
+            dao.upsertAll(dtos.map { dto ->
+                val remote = dto.toEntity(ownerUserId)
+                dao.getById(dto.id, ownerUserId)?.takeIf { it.isDirty }?.let { local ->
+                    remote.copy(readAt = local.readAt, isDirty = true)
+                } ?: remote
+            })
         }
+        flushPendingReads()
         return dtos.size
     }
 
     /** Optimistically marks a notification as read locally and pushes to the server. */
-    suspend fun markRead(id: String) {
+    suspend fun markRead(id: String): Boolean {
+        val ownerUserId = SessionStore.userId(context) ?: return false
         val now = Instant.now().toEpochMilli()
-        val updated = dao.markRead(id, now, dirty = true)
-        if (updated == 0) return
-        runCatching { api.markNotificationRead(id) }
-            .onSuccess { dao.clearDirty(id) }
-            // On failure leave isDirty=1; a subsequent sync flush can retry.
+        val updated = dao.markRead(id, ownerUserId, now, dirty = true)
+        if (updated == 0) return dao.getById(id, ownerUserId)?.isDirty != true
+        val synced = runCatching {
+            check(SessionStore.userId(context) == ownerUserId) { "Account changed" }
+            val response = api.markNotificationRead(id)
+            check(response.error == null) { response.error?.message ?: "Read synchronization failed" }
+            if (SessionStore.userId(context) == ownerUserId) dao.clearDirty(id, ownerUserId)
+        }.isSuccess
+        return synced && dao.getById(id, ownerUserId)?.isDirty != true
     }
 
     /** Optimistically marks every notification as read. */
     suspend fun markAllRead() {
+        val ownerUserId = SessionStore.userId(context) ?: return
         val now = Instant.now().toEpochMilli()
-        val updated = dao.markAllRead(now, dirty = true)
+        val updated = dao.markAllRead(ownerUserId, now, dirty = true)
         if (updated == 0) return
-        runCatching { api.markAllNotificationsRead() }
+        runCatching {
+            val response = api.markAllNotificationsRead()
+            check(response.error == null) { response.error?.message ?: "Read synchronization failed" }
+        }
             .onSuccess {
                 // Clear all dirty flags on success.
-                dao.getDirty().forEach { dao.clearDirty(it.id) }
+                if (SessionStore.userId(context) == ownerUserId) dao.getDirty(ownerUserId).forEach { dao.clearDirty(it.id, ownerUserId) }
             }
     }
 
     /** Re-sends any locally-marked-read notifications that failed to reach the server. */
-    suspend fun flushPendingReads() {
-        for ((id) in dao.getDirty()) {
-            runCatching { api.markNotificationRead(id) }
-                .onSuccess { dao.clearDirty(id) }
+    suspend fun flushPendingReads(): Boolean {
+        val ownerUserId = SessionStore.userId(context) ?: return false
+        for (notification in dao.getDirty(ownerUserId)) {
+            runCatching {
+                check(SessionStore.userId(context) == ownerUserId) { "Account changed" }
+                val response = api.markNotificationRead(notification.id)
+                check(response.error == null) { response.error?.message ?: "Read synchronization failed" }
+                if (SessionStore.userId(context) == ownerUserId) dao.clearDirty(notification.id, ownerUserId)
+            }
         }
+        return dao.getDirty(ownerUserId).isEmpty()
     }
+
+    suspend fun hasPendingRead(id: String, ownerUserId: String): Boolean =
+        SessionStore.userId(context) == ownerUserId && dao.getById(id, ownerUserId)?.isDirty == true
+
+    suspend fun hasPendingReads(): Boolean =
+        SessionStore.userId(context)?.let { dao.getDirty(it).isNotEmpty() } ?: false
 
     suspend fun confirm(id: String) {
         val response = api.confirmReminder(id)
@@ -111,14 +148,18 @@ class NotificationRepository @Inject constructor(
             readAt = readAt,
             eventId = eventId,
             calendarId = calendarId,
+            ownerUserId = ownerUserId,
+            targetType = targetType,
+            targetId = targetId,
+            inviteId = inviteId,
+            occurrenceStart = occurrenceStart?.let(::parseInstantOrNull) ?: timestamp("occurrence_start"),
             calendarReminder = payload?.get("calendar_reminder")?.takeUnless { it.isJsonNull }?.asBoolean == true,
             confirmedAt = timestamp("confirmed_at"),
             nextReminderAt = timestamp("next_reminder_at"),
-            occurrenceStart = timestamp("occurrence_start"),
         )
     }
 
-    private fun NotificationDto.toEntity(): NotificationEntity {
+    private fun NotificationDto.toEntity(ownerUserId: String): NotificationEntity {
         val payloadMap = payload ?: emptyMap()
         val refType = referenceType
         val refId = referenceId
@@ -139,6 +180,11 @@ class NotificationRepository @Inject constructor(
             createdAt = parseInstantOrNull(createdAt) ?: System.currentTimeMillis(),
             eventId = eventId,
             calendarId = calendarId,
+            ownerUserId = ownerUserId,
+            targetType = referenceType,
+            targetId = referenceId,
+            inviteId = (payloadMap["member_id"] as? String),
+            occurrenceStart = (payloadMap["occurrence_start"] as? String) ?: occurrenceStart,
             isDirty = false,
         )
     }
