@@ -24,6 +24,8 @@ class CalendarOptionsRepository @Inject constructor(
     private val inviteeDao: CalendarInviteeDao,
     private val api: TimeLeafApi,
 ) {
+    private val inviteesLoadedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     suspend fun calendars(): CachedOptions<List<CalendarDto>> {
         val cached = calendarDao.getAllCalendarsOnce()
         return try {
@@ -43,26 +45,54 @@ class CalendarOptionsRepository @Inject constructor(
     suspend fun invitees(calendarId: String): CachedOptions<List<PersonDto>> {
         val cached = inviteeDao.getForCalendar(calendarId)
         return try {
-            val response = api.getEventInvitees(calendarId)
-            response.error?.let { throw ApiFailureException(it.code) }
-            val remote = checkNotNull(response.data) { "Invitee response missing" }
-            inviteeDao.replaceForCalendar(calendarId, remote.map { person ->
-                CalendarInviteeEntity(
-                    calendarId = calendarId,
-                    id = person.id,
-                    userId = person.userId,
-                    displayName = person.displayName,
-                    canManage = person.canManage,
-                    canRelease = person.canRelease,
-                )
-            })
-            CachedOptions(remote, false)
+            CachedOptions(fetchInvitees(calendarId), false)
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
             if (cached.isEmpty()) throw failure
             CachedOptions(cached.map { it.toDto() }, true)
         }
+    }
+
+    /**
+     * Stores the invitee options of every given calendar so the editors can offer people offline
+     * without having been opened for that calendar first. Recently loaded calendars are skipped.
+     */
+    suspend fun primeInvitees(calendarIds: Collection<String>) {
+        for (calendarId in calendarIds) {
+            val loadedAt = inviteesLoadedAt[calendarId]
+            // The stored options are checked too: signing out clears them but not this process state.
+            if (loadedAt != null && System.currentTimeMillis() - loadedAt < INVITEE_PRIME_INTERVAL_MS &&
+                inviteeDao.getForCalendar(calendarId).isNotEmpty()
+            ) continue
+            try {
+                fetchInvitees(calendarId)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: java.io.IOException) {
+                return
+            } catch (_: Exception) {
+                // One calendar's rejection must not keep the others from being stored.
+            }
+        }
+    }
+
+    private suspend fun fetchInvitees(calendarId: String): List<PersonDto> {
+        val response = api.getEventInvitees(calendarId)
+        response.error?.let { throw ApiFailureException(it.code) }
+        val remote = checkNotNull(response.data) { "Invitee response missing" }
+        inviteeDao.replaceForCalendar(calendarId, remote.map { person ->
+            CalendarInviteeEntity(
+                calendarId = calendarId,
+                id = person.id,
+                userId = person.userId,
+                displayName = person.displayName,
+                canManage = person.canManage,
+                canRelease = person.canRelease,
+            )
+        })
+        inviteesLoadedAt[calendarId] = System.currentTimeMillis()
+        return remote
     }
 
     suspend fun people(): CachedOptions<List<PersonDto>> {
@@ -106,4 +136,8 @@ class CalendarOptionsRepository @Inject constructor(
         canManage = canManage,
         canRelease = canRelease,
     )
+
+    private companion object {
+        const val INVITEE_PRIME_INTERVAL_MS = 10 * 60 * 1000L
+    }
 }

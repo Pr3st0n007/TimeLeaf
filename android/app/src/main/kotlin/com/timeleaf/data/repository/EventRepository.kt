@@ -68,49 +68,50 @@ class EventRepository @Inject constructor(
 
     suspend fun cacheParticipantSelection(eventId: String, attendees: List<EventAttendeeDto>) {
         val entity = eventDao.getEventByIdIncludingDeleted(eventId) ?: return
+        // A queued roster change is the user's intent; the server roster must not replace it.
+        if (entity.attendeeSyncPending) return
         val participantIds = attendees.map { it.userId }.distinct()
         val optionalParticipantIds = attendees.filter { it.isOptional }.map { it.userId }.distinct()
+        // filterPersonIds stays as synced: unlike this roster it excludes people who declined.
         eventDao.upsert(entity.copy(
             participantIds = participantIds,
             optionalParticipantIds = optionalParticipantIds,
-            filterPersonIds = participantIds,
             attendeesLoaded = true,
         ))
     }
 
     fun getEventsInRange(from: Instant, to: Instant): Flow<List<Event>> {
         return eventDao.getEventsInRange(from, to).map { entities ->
-            entities.flatMap { entity ->
-                val master = entity.toDomain()
-                val rule = RecurrenceRule.parseOrNull(entity.recurrenceRule)
-                if (rule == null) {
-                    listOf(master)
-                } else {
-                    val duration = java.time.Duration.between(entity.startAt, entity.endAt)
-                    val exceptions = entity.recurrenceExceptions.mapNotNull {
-                        runCatching { Instant.parse(it) }.getOrNull()
-                    }.toMutableSet()
-                    if (entity.isDeleted && entity.pendingScope == "this") {
-                        entity.pendingOccurrenceStart?.let(exceptions::add)
-                    }
-                    val endAt = if (entity.isDeleted && entity.pendingScope == "this_and_future") {
-                        entity.pendingOccurrenceStart?.minusMillis(1) ?: entity.recurrenceUntil
-                    } else {
-                        entity.recurrenceUntil
-                    }
-                    rule.expand(entity.startAt, from, to, zoneId = java.time.ZoneOffset.UTC).asSequence()
-                        .filter { occurrenceStart -> occurrenceStart !in exceptions }
-                        .filter { occurrenceStart -> endAt == null || occurrenceStart <= endAt }
-                        .map { occurrenceStart ->
-                            master.copy(
-                                startAt = occurrenceStart,
-                                endAt = occurrenceStart.plus(duration),
-                                occurrenceStartAt = occurrenceStart
-                            )
-                        }.toList()
-                }
-            }
+            entities.flatMap { it.occurrencesIn(from, to) }
         }.flowOn(Dispatchers.Default)
+    }
+
+    /** Expands a stored row into its visible occurrences, honouring pending scoped deletions. */
+    private fun EventEntity.occurrencesIn(from: Instant, to: Instant): List<Event> {
+        val master = toDomain()
+        val rule = RecurrenceRule.parseOrNull(recurrenceRule) ?: return listOf(master)
+        val duration = java.time.Duration.between(startAt, endAt)
+        val exceptions = recurrenceExceptions.mapNotNull {
+            runCatching { Instant.parse(it) }.getOrNull()
+        }.toMutableSet()
+        if (isDeleted && pendingScope == "this") {
+            pendingOccurrenceStart?.let(exceptions::add)
+        }
+        val seriesEnd = if (isDeleted && pendingScope == "this_and_future") {
+            pendingOccurrenceStart?.minusMillis(1) ?: recurrenceUntil
+        } else {
+            recurrenceUntil
+        }
+        return rule.expand(startAt, from, to, zoneId = java.time.ZoneOffset.UTC).asSequence()
+            .filter { occurrenceStart -> occurrenceStart !in exceptions }
+            .filter { occurrenceStart -> seriesEnd == null || occurrenceStart <= seriesEnd }
+            .map { occurrenceStart ->
+                master.copy(
+                    startAt = occurrenceStart,
+                    endAt = occurrenceStart.plus(duration),
+                    occurrenceStartAt = occurrenceStart
+                )
+            }.toList()
     }
 
     /**
@@ -211,41 +212,49 @@ class EventRepository @Inject constructor(
         return nonRecurring + recurringById.values
     }
 
+    /**
+     * Events attended by the given people. The server projection is authoritative while online and
+     * is never written to the local store: it is expanded per occurrence and may be restricted, so
+     * storing it would replace series masters and leak filter-only rows into the unfiltered views.
+     * Pending local work replaces the server row of the same event so offline changes stay visible.
+     */
     suspend fun eventsForPeople(
         personIds: Set<String>,
         from: Instant,
         to: Instant,
         match: String,
     ): PeopleEventsResult {
-        val cachedEvents = eventDao.getEventsInRange(from, to).first()
-        return try {
+        val local = eventDao.getEventsInRange(from, to).first()
+        // filterPersonIds mirrors the server filter (declined people excluded) and is set for local drafts.
+        fun EventEntity.matchesPeople(): Boolean =
+            if (match == "all") personIds.all { it in filterPersonIds } else personIds.any { it in filterPersonIds }
+        val remote = try {
             val response = api.getPeopleEvents(personIds.sorted().joinToString(","), from.toString(), to.toString(), match)
             response.error?.let { throw ApiFailureException(it.code) }
-            val entities = checkNotNull(response.data) { "People events response missing" }
-                .map { it.toEntity(Instant.now(), false) }
-            for (entity in entities) {
-                if (entity.canEdit) eventDao.upsertRemoteIfClean(entity) else eventDao.upsert(entity)
-            }
-            val byId = entities.associateBy { it.id }
-            val events = entities.map { remote ->
-                (eventDao.getEventByIdIncludingDeleted(remote.id)?.takeIf { it.isDirty } ?: byId.getValue(remote.id)).toDomain()
-            }
-            PeopleEventsResult(events, false)
-        } catch (failure: kotlinx.coroutines.CancellationException) {
+            checkNotNull(response.data) { "People events response missing" }
+        } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
-            if (cachedEvents.isEmpty()) throw failure
-            PeopleEventsResult(
-                cachedEvents.asSequence()
-                    .filter { entity ->
-                        entity.filterPersonIds.any { it in personIds } ||
-                            entity.participantIds.any { it in personIds }
-                    }
-                    .map { it.toDomain() }
-                    .toList(),
+            if (!failure.isConnectivityFailure() || local.isEmpty()) throw failure
+            return PeopleEventsResult(
+                local.filter { it.matchesPeople() }.flatMap { it.occurrencesIn(from, to) },
                 true,
             )
         }
+        val pendingIds = eventDao.getDirtyEvents().mapTo(HashSet()) { it.id }
+        val remoteIds = remote.mapTo(HashSet()) { it.id }
+        val now = Instant.now()
+        val pending = local.filter { entity ->
+            entity.isDirty && (entity.matchesPeople() || (!entity.attendeeSyncPending && entity.id in remoteIds))
+        }.flatMap { it.occurrencesIn(from, to) }
+        val synced = remote.filter { it.id !in pendingIds }.map { it.toEntity(now, false).toDomain() }
+        return PeopleEventsResult(synced + pending, false)
+    }
+
+    private fun Throwable.isConnectivityFailure(): Boolean = when (this) {
+        is IOException -> true
+        is HttpException -> code() == 408 || code() == 429 || code() >= 500
+        else -> false
     }
 
     /**

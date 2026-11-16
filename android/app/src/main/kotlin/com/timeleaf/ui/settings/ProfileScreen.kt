@@ -152,6 +152,7 @@ fun ProfileScreen(navController: NavController) {
             val user = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().requiredData() }
             preferencesRepository.setTimezone(user.timezone, user.useBrowserTimezone)
             SessionStore.setIsAdmin(context, user.isAdmin)
+            SessionStore.setDefaultCalendarIds(context, user.defaultEventCalendarId, user.defaultTaskCalendarId)
             username = user.username
             email = user.email.orEmpty()
             val fallbackId = calendars.firstOrNull { calendar -> calendar.personalUserId == user.id }?.id
@@ -214,6 +215,7 @@ fun ProfileScreen(navController: NavController) {
                 val saved = resp.data
                 if (saved != null) {
                     SessionStore.updateProfile(context, saved.displayName, saved.email.orEmpty())
+                    SessionStore.setDefaultCalendarIds(context, saved.defaultEventCalendarId, saved.defaultTaskCalendarId)
                     preferencesRepository.setTimezone(saved.timezone, saved.useBrowserTimezone)
                     preferencesRepository.setDateFormat(saved.dateFormat)
                     preferencesRepository.setTimeFormat(saved.timeFormat)

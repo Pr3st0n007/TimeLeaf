@@ -56,6 +56,8 @@ import com.timeleaf.domain.usecase.CreateEventParams
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.util.RecurrenceRule
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -345,7 +347,11 @@ fun EventEditorDialog(
                 participantsLoaded = true
                 optionsAreCached = true
             } else {
-                participantError = resources.getString(userFacingErrorResource(failure))
+                // No saved roster: the other fields stay editable, attendees need one online load.
+                participantError = resources.getString(
+                    if (failure is java.io.IOException) R.string.event_editor_participants_offline
+                    else userFacingErrorResource(failure),
+                )
             }
         } finally {
             loadingParticipants = false
@@ -550,7 +556,11 @@ fun EventEditorDialog(
 
     LaunchedEffect(Unit) {
         try {
-            val result = withContext(Dispatchers.IO) { context.uiDeps().calendarOptionsRepository().calendars() }
+            val (result, defaults) = coroutineScope {
+                val defaultsLoad = async { com.timeleaf.ui.shared.loadDefaultCalendarIds(context) }
+                withContext(Dispatchers.IO) { context.uiDeps().calendarOptionsRepository().calendars() } to
+                    defaultsLoad.await()
+            }
             val allCalendars = result.values
             optionsAreCached = result.isCached
             val list = if (existingEvent == null) allCalendars.filter { it.role != "reader" } else allCalendars
@@ -559,11 +569,13 @@ fun EventEditorDialog(
             if (selectedCalendarId == null || list.none { it.id == selectedCalendarId }) {
                 val defaultCalendar = if (existingEvent != null) {
                     list.firstOrNull { it.id == existingEvent.calendarId }
+                        ?: list.firstOrNull { it.id == defaults.eventCalendarId }
                         ?: list.firstOrNull { it.personalUserId == currentUserId }
                         ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 } else {
-                    list.firstOrNull { it.personalUserId == currentUserId }
+                    list.firstOrNull { it.id == defaults.eventCalendarId }
+                        ?: list.firstOrNull { it.personalUserId == currentUserId }
                         ?: list.firstOrNull { it.isDefault }
                         ?: list.firstOrNull()
                 }

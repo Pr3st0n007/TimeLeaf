@@ -54,6 +54,7 @@ fun SplashScreen(navController: NavController) {
             val user = resp.data
             if (user != null) {
                 SessionStore.setIsAdmin(context, user.isAdmin)
+                SessionStore.setDefaultCalendarIds(context, user.defaultEventCalendarId, user.defaultTaskCalendarId)
                 null
             } else {
                 resp.error?.let { resources.getString(apiErrorMessageResource(it.code)) }

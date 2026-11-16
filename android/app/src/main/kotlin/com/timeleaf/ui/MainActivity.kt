@@ -206,6 +206,7 @@ class MainActivity : FragmentActivity() {
                     if (user != null) {
                         userPreferencesRepository.setTimezone(user.timezone, user.useBrowserTimezone)
                         SessionStore.setIsAdmin(context, user.isAdmin)
+                        SessionStore.setDefaultCalendarIds(context, user.defaultEventCalendarId, user.defaultTaskCalendarId)
                     }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled

@@ -20,7 +20,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,7 +57,6 @@ import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.EventDeleteResult
-import com.timeleaf.data.repository.toEntity
 import com.timeleaf.data.sync.EventConflictEvent
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.Task
@@ -109,6 +111,66 @@ internal fun monthPrefetchRange(month: YearMonth): Pair<LocalDate, LocalDate> {
     val nextGrid = monthGridRange(month.plusMonths(1))
     return previousGrid.first to nextGrid.second
 }
+
+/**
+ * Remembers which month grids were loaded since the last requested refresh. Swiping then only
+ * loads months that are not prepared yet, and a prepared month is never shown as loading.
+ */
+internal class MonthRefreshTracker(private val now: () -> Long = System::currentTimeMillis) {
+    private var trackedTick: Int? = null
+    private var fullRefreshTick: Int? = null
+    private val loadedAt = mutableMapOf<YearMonth, Long>()
+
+    private fun track(refreshTick: Int) {
+        if (trackedTick != refreshTick) {
+            loadedAt.clear()
+            trackedTick = refreshTick
+        }
+    }
+
+    /** True until calendars and tasks were loaded for [refreshTick]. */
+    fun needsFullRefresh(refreshTick: Int): Boolean = fullRefreshTick != refreshTick
+
+    fun isPrepared(month: YearMonth, refreshTick: Int): Boolean {
+        track(refreshTick)
+        return month in loadedAt
+    }
+
+    /** Months to load for [month] and its neighbours, the visible month first. */
+    fun pendingMonths(month: YearMonth, refreshTick: Int): List<YearMonth> {
+        track(refreshTick)
+        val staleBefore = now() - MAX_AGE_MS
+        return listOf(month, month.minusMonths(1), month.plusMonths(1))
+            .filter { candidate -> loadedAt[candidate]?.let { it < staleBefore } ?: true }
+    }
+
+    fun markPrepared(month: YearMonth, refreshTick: Int) {
+        track(refreshTick)
+        loadedAt[month] = now()
+    }
+
+    fun markFullRefresh(refreshTick: Int) {
+        fullRefreshTick = refreshTick
+    }
+
+    private companion object {
+        const val MAX_AGE_MS = 5 * 60 * 1000L
+    }
+}
+
+/** Groups months into consecutive runs so neighbouring months are loaded with one request. */
+internal fun consecutiveMonthRuns(months: List<YearMonth>): List<List<YearMonth>> {
+    val runs = mutableListOf<MutableList<YearMonth>>()
+    for (month in months.sorted()) {
+        val current = runs.lastOrNull()
+        if (current != null && current.last().plusMonths(1) == month) current += month
+        else runs += mutableListOf(month)
+    }
+    return runs
+}
+
+private const val CALENDAR_REFRESH_RETRY_INITIAL_MS = 5_000L
+private const val CALENDAR_REFRESH_RETRY_MAX_MS = 60_000L
 
 @Composable
 fun CalendarScreen(
@@ -238,7 +300,12 @@ fun CalendarScreen(
                         val result = try {
                             val response = deps.api().getEventAttendees(eventId)
                             response.error?.let { throw ApiFailureException(it.code) }
-                            EventAttendeeLoad.Loaded(checkNotNull(response.data))
+                            val attendees = checkNotNull(response.data)
+                            // Keeps the roster available to the editor when the event is opened offline.
+                            withContext(Dispatchers.IO) {
+                                deps.eventRepository().cacheParticipantSelection(eventId, attendees)
+                            }
+                            EventAttendeeLoad.Loaded(attendees)
                         } catch (failure: CancellationException) {
                             throw failure
                         } catch (_: Exception) {
@@ -276,7 +343,9 @@ fun CalendarScreen(
             peopleError = context.userFacingErrorMessage(failure)
         }
     }
-    LaunchedEffect(dataWindow, refreshTick, selectedPeople, allEvents) {
+    // Sync stamps change on every server refresh; only real local changes should repeat the people query.
+    val localEventsKey = remember(allEvents) { allEvents.map { it.copy(syncedAt = null) } }
+    LaunchedEffect(dataWindow, refreshTick, selectedPeople, localEventsKey) {
         if (selectedPeople.isEmpty()) {
             personEvents = emptyList()
             return@LaunchedEffect
@@ -287,7 +356,7 @@ fun CalendarScreen(
             )
             personEvents = result.events
             peopleError = null
-            if (result.isCached) calendarDataMessage = context.getString(R.string.widget_sync_cached)
+            if (result.isCached) calendarDataMessage = resources.getString(R.string.widget_sync_cached)
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
@@ -300,50 +369,110 @@ fun CalendarScreen(
         calendarTasks(allTasks, hiddenCalendarIds, dataWindow.first, dataWindow.second, zone, showTasks, selectedPersonIds)
     }
 
-    // Refresh from API whenever the window changes or a save/refresh is requested.
-    // Also persists the calendar list into the local DB so we have colors/names
-    // available for rendering and filtering.
-    LaunchedEffect(dataWindow, refreshTick) {
-        calendarDataLoading = true
-        calendarDataMessage = null
+    // Loads server data for the visible range and persists the calendar list for colors and names.
+    // In month view only months that are not prepared yet are requested, so swiping to a prepared
+    // month neither reloads it nor shows a loading state; its new neighbour loads in the background.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val monthRefreshTracker = remember { MonthRefreshTracker() }
+    val refreshGeneration = remember { intArrayOf(0) }
+    var calendarOptionsCached by remember { mutableStateOf(false) }
+    LaunchedEffect(dataWindow, refreshTick, lifecycleOwner) {
+        val generation = ++refreshGeneration[0]
+        val monthMode = viewMode == ViewMode.MONTH
+        val visibleMonth = YearMonth.from(selectedDate)
         try {
-            val options = withContext(Dispatchers.IO) { deps.calendarOptionsRepository().calendars() }
-            val calendars = options.values
-            withContext(Dispatchers.IO) {
-                calendars.forEach { deps.calendarDao().upsertRemoteIfClean(it.toEntity()) }
-            }
-            val refreshResult = withContext(Dispatchers.IO) {
-                deps.eventRepository().refresh(calendars.map { it.id }, dataWindow.first, dataWindow.second)
-            }
-            withContext(Dispatchers.IO) { deps.syncRepository().pullTasks(updatedAfter = null) }
-            val hasCachedEvents = withContext(Dispatchers.IO) {
-                deps.eventRepository().getEventsInRange(dataWindow.first, dataWindow.second)
-                    .first().isNotEmpty()
-            }
-            calendarDataMessage = when {
-                refreshResult.failedCalendarIds.isNotEmpty() && hasCachedEvents ->
-                    context.getString(R.string.widget_sync_cached_failed)
-                refreshResult.failedCalendarIds.isNotEmpty() ->
-                    context.getString(R.string.event_offline)
-                options.isCached || peopleOptionsCached ->
-                    context.getString(R.string.widget_sync_cached)
-                else -> null
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            android.util.Log.e("CalendarScreen", "Failed to refresh events", e)
-            val hasCachedEvents = withContext(Dispatchers.IO) {
-                deps.eventRepository().getEventsInRange(dataWindow.first, dataWindow.second)
-                    .first().isNotEmpty()
-            }
-            calendarDataMessage = if (hasCachedEvents) {
-                context.getString(R.string.widget_sync_cached_failed)
-            } else {
-                context.userFacingErrorMessage(e)
+            // Retries only run while the screen is visible; returning to it reloads stale months.
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var retryDelay = CALENDAR_REFRESH_RETRY_INITIAL_MS
+                var firstAttempt = true
+                while (true) {
+                    val full = monthRefreshTracker.needsFullRefresh(refreshTick)
+                    val months = if (monthMode) monthRefreshTracker.pendingMonths(visibleMonth, refreshTick) else emptyList()
+                    if (monthMode && !full && months.isEmpty()) {
+                        calendarDataLoading = false
+                        calendarDataMessage = if (calendarOptionsCached || peopleOptionsCached) {
+                            resources.getString(R.string.widget_sync_cached)
+                        } else null
+                        break
+                    }
+                    calendarDataLoading = firstAttempt &&
+                        (!monthMode || !monthRefreshTracker.isPrepared(visibleMonth, refreshTick))
+                    firstAttempt = false
+                    var failure: Exception? = null
+                    var incomplete = false
+                    try {
+                        val calendarIds = if (full) {
+                            val options = withContext(Dispatchers.IO) { deps.calendarOptionsRepository().calendars() }
+                            calendarOptionsCached = options.isCached
+                            options.values.filter { it.deletedAt == null }.map { it.id }
+                        } else {
+                            withContext(Dispatchers.IO) { deps.calendarDao().getAllCalendarsOnce() }
+                                .filterNot { it.isDeleted }.map { it.id }
+                        }
+                        if (full && calendarOptionsCached) {
+                            // The server is unreachable; asking for every calendar would only fail again.
+                            incomplete = true
+                        } else {
+                            val ranges = if (monthMode) {
+                                consecutiveMonthRuns(months).map { run ->
+                                    val from = monthGridRange(run.first()).first
+                                    val to = monthGridRange(run.last()).second
+                                    run to (from.atStartOfDay(zone).toInstant() to to.atStartOfDay(zone).toInstant())
+                                }
+                            } else {
+                                listOf(emptyList<YearMonth>() to dataWindow)
+                            }
+                            for ((loadedMonths, range) in ranges) {
+                                val result = withContext(Dispatchers.IO) {
+                                    deps.eventRepository().refresh(calendarIds, range.first, range.second)
+                                }
+                                if (result.failedCalendarIds.isNotEmpty()) incomplete = true
+                                else loadedMonths.forEach { monthRefreshTracker.markPrepared(it, refreshTick) }
+                            }
+                            if (full) {
+                                withContext(Dispatchers.IO) { deps.syncRepository().pullTasks(updatedAfter = null) }
+                                if (!incomplete) {
+                                    monthRefreshTracker.markFullRefresh(refreshTick)
+                                    // Outlives a swipe so the editors can offer people offline later.
+                                    scope.launch(Dispatchers.IO) {
+                                        deps.calendarOptionsRepository().primeInvitees(calendarIds)
+                                    }
+                                }
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.e("CalendarScreen", "Failed to refresh events", e)
+                        failure = e
+                        incomplete = true
+                    }
+                    calendarDataLoading = false
+                    val visibleIncomplete =
+                        if (monthMode) !monthRefreshTracker.isPrepared(visibleMonth, refreshTick) else incomplete
+                    calendarDataMessage = when {
+                        visibleIncomplete -> {
+                            val hasCachedEvents = withContext(Dispatchers.IO) {
+                                deps.eventRepository().getEventsInRange(dataWindow.first, dataWindow.second)
+                                    .first().isNotEmpty()
+                            }
+                            when {
+                                hasCachedEvents -> resources.getString(R.string.widget_sync_cached_failed)
+                                failure != null -> context.userFacingErrorMessage(failure)
+                                else -> resources.getString(R.string.event_offline)
+                            }
+                        }
+                        calendarOptionsCached || peopleOptionsCached -> resources.getString(R.string.widget_sync_cached)
+                        else -> null
+                    }
+                    if (!incomplete) break
+                    delay(retryDelay)
+                    retryDelay = (retryDelay * 2).coerceAtMost(CALENDAR_REFRESH_RETRY_MAX_MS)
+                }
             }
         } finally {
-            calendarDataLoading = false
+            // A newer run owns the loading state once it has started.
+            if (refreshGeneration[0] == generation) calendarDataLoading = false
         }
     }
     
@@ -510,65 +639,34 @@ fun CalendarScreen(
                 }
             }
             peopleError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            if (calendarDataLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            // The slot keeps its height so the month grid does not move when loading starts or ends.
+            Box(modifier = Modifier.fillMaxWidth().height(4.dp)) {
+                if (calendarDataLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
             calendarDataMessage?.let {
                 Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             when (viewMode) {
-                ViewMode.MONTH -> {
-                    // TimeTree-style month pager: swipe horizontally between months.
-                    val anchorMonth = remember { YearMonth.of(Year.now().value - 100, 1) }
-                    val monthPageCount = 201 * 12
-                    val monthBasePage = 0
-                    fun pageForMonth(month: YearMonth): Int =
-                        monthBasePage + ChronoUnit.MONTHS.between(anchorMonth, month).toInt()
-                    val pagerState = rememberPagerState(
-                        initialPage = pageForMonth(YearMonth.from(selectedDate)),
-                        pageCount = { monthPageCount },
-                    )
-                    // Header navigation (chevrons / today) → move the pager along.
-                    LaunchedEffect(selectedDate) {
-                        val target = pageForMonth(YearMonth.from(selectedDate))
-                        if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
-                            pagerState.scrollToPage(target)
-                        }
-                    }
+                ViewMode.MONTH -> CalendarMonthPager(
+                    selectedDate = selectedDate,
+                    zone = zone,
+                    events = events,
+                    tasks = tasks,
+                    calendarsById = calendarsById,
+                    fallbackColor = fallbackColor,
                     // Swipe → keep selectedDate (and the events window) in sync.
-                    LaunchedEffect(pagerState) {
-                        snapshotFlow { pagerState.settledPage }
-                            .distinctUntilChanged()
-                            .collect { page ->
-                                val month = anchorMonth.plusMonths((page - monthBasePage).toLong())
-                                if (YearMonth.from(selectedDate) != month) {
-                                    selectedDate =
-                                        if (month == YearMonth.now(zone)) LocalDate.now(zone)
-                                        else month.atDay(1)
-                                }
-                            }
-                    }
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.weight(1f),
-                        beyondViewportPageCount = 1,
-                    ) { page ->
-                        val month = anchorMonth.plusMonths((page - monthBasePage).toLong())
-                        val (gridStart, gridEnd) = monthGridRange(month)
-                        val pageFrom = gridStart.atStartOfDay(zone).toInstant()
-                        val pageTo = gridEnd.atStartOfDay(zone).toInstant()
-                        MonthView(
-                            month = month,
-                            events = events.filter { it.startAt < pageTo && it.endAt >= pageFrom },
-                            tasks = tasks.filter { it.dueDate?.let { date -> date >= gridStart && date < gridEnd } == true },
-                            calendarsById = calendarsById,
-                            fallbackColor = fallbackColor,
-                            onDateClick = { date ->
-                                selectedDate = date
-                                daySheetDate = date
-                            },
-                        )
-                    }
-                }
+                    onMonthSettled = { month ->
+                        selectedDate =
+                            if (month == YearMonth.now(zone)) LocalDate.now(zone)
+                            else month.atDay(1)
+                    },
+                    onDateClick = { date ->
+                        selectedDate = date
+                        daySheetDate = date
+                    },
+                    modifier = Modifier.weight(1f),
+                )
                 ViewMode.WEEK -> WeekView(
                     currentDate = selectedDate,
                     eventsLoader = { day ->
@@ -1021,6 +1119,72 @@ private fun monthChipGap(metrics: MonthChipMetrics) = with(LocalDensity.current)
 @Composable
 private fun monthOverflowHeight() = with(LocalDensity.current) {
     kotlin.math.ceil(14.sp.toPx()).toInt().toDp()
+}
+
+/**
+ * TimeTree-style month pager: swipe horizontally between months. Every page shows its own month
+ * out of [events] and [tasks], so a prepared neighbour is already filled while it is swiped in.
+ */
+@Composable
+internal fun CalendarMonthPager(
+    selectedDate: LocalDate,
+    zone: ZoneId,
+    events: List<Event>,
+    tasks: List<Task>,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onMonthSettled: (YearMonth) -> Unit,
+    onDateClick: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val anchorMonth = remember { YearMonth.of(Year.now().value - 100, 1) }
+    val monthPageCount = 201 * 12
+    fun pageForMonth(month: YearMonth): Int = ChronoUnit.MONTHS.between(anchorMonth, month).toInt()
+    val pagerState = rememberPagerState(
+        initialPage = pageForMonth(YearMonth.from(selectedDate)),
+        pageCount = { monthPageCount },
+    )
+    // Header navigation (chevrons / today) → move the pager along.
+    LaunchedEffect(selectedDate) {
+        val target = pageForMonth(YearMonth.from(selectedDate))
+        if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
+            pagerState.scrollToPage(target)
+        }
+    }
+    val currentSelectedDate by rememberUpdatedState(selectedDate)
+    val currentOnMonthSettled by rememberUpdatedState(onMonthSettled)
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                val month = anchorMonth.plusMonths(page.toLong())
+                if (YearMonth.from(currentSelectedDate) != month) currentOnMonthSettled(month)
+            }
+    }
+    HorizontalPager(
+        state = pagerState,
+        modifier = modifier,
+        beyondViewportPageCount = 1,
+    ) { page ->
+        val month = anchorMonth.plusMonths(page.toLong())
+        val (gridStart, gridEnd) = monthGridRange(month)
+        val pageEvents = remember(events, month, zone) {
+            val pageFrom = gridStart.atStartOfDay(zone).toInstant()
+            val pageTo = gridEnd.atStartOfDay(zone).toInstant()
+            events.filter { it.startAt < pageTo && it.endAt >= pageFrom }
+        }
+        val pageTasks = remember(tasks, month) {
+            tasks.filter { it.dueDate?.let { date -> date >= gridStart && date < gridEnd } == true }
+        }
+        MonthView(
+            month = month,
+            events = pageEvents,
+            tasks = pageTasks,
+            calendarsById = calendarsById,
+            fallbackColor = fallbackColor,
+            onDateClick = onDateClick,
+        )
+    }
 }
 
 /**
