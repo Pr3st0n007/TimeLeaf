@@ -87,6 +87,92 @@ describe('GET /api/v1/notifications', () => {
     const res = await app.inject({ method: 'GET', url: '/api/v1/notifications' });
     expect(res.statusCode).toBe(401);
   });
+
+  it('returns the event target and exact occurrence for an accessible reminder', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const sql = getTestDb();
+    const [calendar] = await sql<{ id: string }[]>`
+      INSERT INTO calendars (owner_id, name) VALUES (${user.id}, 'Notification test') RETURNING id
+    `;
+    await sql`
+      INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+      VALUES (${calendar.id}, ${user.id}, 'owner', now())
+    `;
+    const [event] = await sql<{ id: string }[]>`
+      INSERT INTO events (calendar_id, created_by, title, start_at, end_at, recurrence_rule)
+      VALUES (${calendar.id}, ${user.id}, 'Recurring standup', '2026-11-16T09:00:00Z',
+        '2026-11-16T09:30:00Z', 'FREQ=DAILY')
+      RETURNING id
+    `;
+    const occurrenceStart = '2026-11-17T09:00:00.000Z';
+    await sql`
+      INSERT INTO notifications (
+        user_id, reference_type, reference_id, type, channel, payload, trigger_at,
+        calendar_reminder, occurrence_start
+      )
+      VALUES (
+        ${user.id}, 'event', ${event.id}, 'reminder', 'push',
+        ${sql.json({ occurrence_start: occurrenceStart, title: 'stale title' })},
+        now(), TRUE, ${occurrenceStart}
+      )
+    `;
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/notifications',
+      headers: { authorization: `****** },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const notification = res.json().data[0];
+    expect(notification.reference_type).toBe('event');
+    expect(notification.reference_id).toBe(event.id);
+    expect(notification.payload.title).toBe('Recurring standup');
+    expect(notification.payload.occurrence_start).toBe(occurrenceStart);
+  });
+
+  it('keeps an inaccessible target as a safe fallback without exposing its title', async () => {
+    const user = await createTestUser();
+    const owner = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const sql = getTestDb();
+    const [calendar] = await sql<{ id: string }[]>`
+      INSERT INTO calendars (owner_id, name) VALUES (${owner.id}, 'Private calendar') RETURNING id
+    `;
+    await sql`
+      INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+      VALUES (${calendar.id}, ${owner.id}, 'owner', now())
+    `;
+    const [event] = await sql<{ id: string }[]>`
+      INSERT INTO events (calendar_id, created_by, title, start_at, end_at)
+      VALUES (${calendar.id}, ${owner.id}, 'Private event title', now(), now() + interval '1 hour')
+      RETURNING id
+    `;
+    await sql`
+      INSERT INTO notifications (user_id, reference_type, reference_id, type, channel, payload, trigger_at)
+      VALUES (
+        ${user.id}, 'event', ${event.id}, 'reminder', 'push',
+        ${sql.json({ title: 'Private event title' })}, now()
+      )
+    `;
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/notifications',
+      headers: { authorization: `****** },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toEqual([
+      expect.objectContaining({
+        reference_type: 'event',
+        reference_id: event.id,
+        payload: {},
+        target_unavailable: true,
+      }),
+    ]);
+  });
 });
 
 describe('GET /api/v1/notifications/unread-count', () => {

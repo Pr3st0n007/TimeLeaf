@@ -2,20 +2,46 @@ import { AppError, ErrorCodes } from '@timeleaf/shared';
 import * as repo from './notifications.repo.js';
 import { dispatchPushToUser } from './ntfy.js';
 import { getEvent } from '../events/events.service.js';
+import { getTask } from '../tasks/tasks.service.js';
+import { notificationPushTags } from './notification-target.js';
+
+function safeFallbackPayload(notification: repo.DbNotification): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  if (notification.calendar_reminder) {
+    payload.calendar_reminder = true;
+    payload.occurrence_start = notification.occurrence_start?.toISOString()
+      ?? notification.payload.occurrence_start;
+    payload.confirmed_at = notification.confirmed_at?.toISOString() ?? notification.confirmed_at;
+    payload.next_reminder_at = notification.next_reminder_at?.toISOString() ?? notification.next_reminder_at;
+  }
+  return payload;
+}
 
 export async function projectNotifications(notifications: repo.DbNotification[], userId: string) {
   const projected = [];
   for (const notification of notifications) {
-    if (notification.reference_type !== 'event') {
+    if (notification.reference_type !== 'event' && notification.reference_type !== 'task') {
       projected.push(notification);
       continue;
     }
-    const event = await getEvent(notification.reference_id, userId).catch(() => null);
-    if (event) projected.push({ ...notification, payload: {
-      title: event.title,
+    const target = notification.reference_type === 'event'
+      ? await getEvent(notification.reference_id, userId).catch(() => null)
+      : await getTask(notification.reference_id, userId).catch(() => null);
+    if (!target) {
+      projected.push({ ...notification, payload: safeFallbackPayload(notification), target_unavailable: true });
+      continue;
+    }
+
+    const occurrenceStart = notification.occurrence_start?.toISOString()
+      ?? notification.payload.occurrence_start;
+    projected.push({ ...notification, payload: {
+      ...notification.payload,
+      title: target.title,
+      ...(occurrenceStart ? { occurrence_start: occurrenceStart } : {}),
       ...(notification.calendar_reminder ? {
-        calendar_reminder: true, occurrence_start: notification.occurrence_start,
-        confirmed_at: notification.confirmed_at, next_reminder_at: notification.next_reminder_at,
+        calendar_reminder: true,
+        confirmed_at: notification.confirmed_at,
+        next_reminder_at: notification.next_reminder_at,
       } : {}),
     } });
   }
@@ -49,8 +75,12 @@ export async function createAndDispatch(params: Parameters<typeof repo.createNot
   // registered device endpoint for the user; per-endpoint failures are
   // logged but never thrown so notification creation always succeeds.
   const { title, message } = NOTIFICATION_MESSAGES[notification.type] ?? DEFAULT_NOTIFICATION_MESSAGE;
-  await dispatchPushToUser(notification.user_id, { title, message, priority: 3 });
+  await dispatchPushToUser(notification.user_id, {
+    title,
+    message,
+    priority: 3,
+    tags: notificationPushTags(notification),
+  });
 
   return notification;
 }
-
