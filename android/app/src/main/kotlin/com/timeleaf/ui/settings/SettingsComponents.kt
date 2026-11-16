@@ -237,10 +237,7 @@ fun LeavePendingBanner(guard: UnsavedChangesGuard, modifier: Modifier = Modifier
     }
 }
 
-/**
- * Sticky footer with Discard and Save. Always visible on editable screens so
- * people learn where saving happens; it reports "Everything is saved" when idle.
- */
+/** Sticky footer with Discard and Save for unsaved changes. */
 @Composable
 fun SettingsSaveBar(
     isDirty: Boolean,
@@ -250,23 +247,17 @@ fun SettingsSaveBar(
     modifier: Modifier = Modifier,
     saveEnabled: Boolean = true,
 ) {
+    if (!isDirty) return
     Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (isDirty && !saving) {
+            if (!saving) {
                 TextButton(onClick = onDiscard, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.settings_discard_changes))
                 }
-            } else if (!saving) {
-                Text(
-                    stringResource(R.string.settings_nothing_to_save),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
             }
             Spacer(Modifier.weight(1f))
             Button(onClick = onSave, enabled = isDirty && saveEnabled && !saving, modifier = Modifier.heightIn(min = 48.dp)) {
