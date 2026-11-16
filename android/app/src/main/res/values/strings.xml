@@ -921,6 +921,10 @@
     <string name="event_file_download_error">File could not be loaded. Please try again.</string>
     <string name="event_file_open">Open file</string>
     <string name="event_file_share">Share file</string>
+    <string name="event_file_save_offline">Save for offline</string>
+    <string name="event_file_remove_local_copy">Remove local copy</string>
+    <string name="event_file_offline_available">Available offline</string>
+    <string name="event_file_offline_save_error">Could not update the offline copy. Check your connection and available storage, then try again.</string>
     <string name="event_file_delete">Delete file</string>
     <string name="event_file_delete_confirm">Remove “%1$s” for everyone?</string>
     <string name="event_file_retry">Try again</string>

@@ -146,6 +146,7 @@ import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import com.timeleaf.data.network.EventAttachmentDto
+import com.timeleaf.data.attachments.EventAttachmentRepository
 import com.timeleaf.domain.model.EventComment
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Task
@@ -2364,6 +2365,7 @@ class DesignRenderingTest {
             viewModel = EventDetailViewModel(
                 SavedStateHandle(mapOf("eventId" to "event")), comments, reactions, dao, api,
                 mockk<MutationQueue>(relaxed = true),
+                mockk<EventAttachmentRepository>(relaxed = true),
             )
         }
         try {
@@ -2416,6 +2418,7 @@ class DesignRenderingTest {
             viewModel = EventDetailViewModel(
                 SavedStateHandle(mapOf("eventId" to "event")), comments, reactions, dao, api,
                 mockk<MutationQueue>(relaxed = true),
+                mockk<EventAttachmentRepository>(relaxed = true),
             )
         }
         try {

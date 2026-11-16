@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="event_attachments" path="event_attachments/" />
+    <files-path name="offline_event_attachments" path="offline_event_attachments/" />
 </paths>

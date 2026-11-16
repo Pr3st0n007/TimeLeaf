@@ -3,6 +3,7 @@ package com.timeleaf.ui.event
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.timeleaf.data.attachments.EventAttachmentRepository
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.ApiFailureException
@@ -45,6 +46,7 @@ class EventDetailViewModel @Inject constructor(
     private val eventDao: EventDao,
     private val api: TimeLeafApi,
     private val mutationQueue: MutationQueue,
+    private val attachmentRepository: EventAttachmentRepository,
 ) : ViewModel() {
 
     /** Route argument set in [com.timeleaf.ui.MainActivity]. */
@@ -105,6 +107,12 @@ class EventDetailViewModel @Inject constructor(
 
     private val _attachmentsError = MutableStateFlow(false)
     val attachmentsError = _attachmentsError.asStateFlow()
+    private val _savedAttachmentIds = MutableStateFlow<Set<String>>(emptySet())
+    val savedAttachmentIds = _savedAttachmentIds.asStateFlow()
+    private val _attachmentOperationId = MutableStateFlow<String?>(null)
+    val attachmentOperationId = _attachmentOperationId.asStateFlow()
+    private val _attachmentActionError = MutableStateFlow(false)
+    val attachmentActionError = _attachmentActionError.asStateFlow()
     private val _attachmentOwners = MutableStateFlow<Set<String>>(emptySet())
     val attachmentOwners = _attachmentOwners.asStateFlow()
     private val _deletingAttachment = MutableStateFlow<String?>(null)
@@ -164,9 +172,23 @@ class EventDetailViewModel @Inject constructor(
                 return
             }
             val response = api.getEvent(eventId)
+            if (response.error?.code?.let { it in ACCESS_REMOVED_ERROR_CODES } == true) {
+                attachmentRepository.removeEventCopies(eventId)
+                _attachments.value = emptyList()
+                _savedAttachmentIds.value = emptySet()
+                eventDao.delete(eventId)
+                _event.value = null
+                _permissionBlocked.value = false
+                return
+            }
             _offline.value = false
             response.data?.let {
                 eventDao.upsert(it.toEntity())
+                if ((it.visibility ?: "full") != "full") {
+                    attachmentRepository.removeEventCopies(eventId)
+                    _attachments.value = emptyList()
+                    _savedAttachmentIds.value = emptySet()
+                }
                 if (generation == noteGeneration && (it.visibility ?: "full") == "full") {
                     _currentUserId.value?.let { owner ->
                         _privateNote.value = PrivateNoteState(owner, it.privateNote.orEmpty())
@@ -176,6 +198,9 @@ class EventDetailViewModel @Inject constructor(
         } catch (failure: HttpException) {
             _offline.value = false
             if (failure.code() == 404 || failure.code() == 403) {
+                attachmentRepository.removeEventCopies(eventId)
+                _attachments.value = emptyList()
+                _savedAttachmentIds.value = emptySet()
                 val localDraft = eventDao.getEventById(eventId)?.takeIf {
                     it.isDirty && it.syncedAt == null && !it.isDeleted
                 }
@@ -292,16 +317,84 @@ class EventDetailViewModel @Inject constructor(
             val res = api.getEventAttachments(eventId)
             if (res.error != null) {
                 _attachmentsError.value = true
+                if (res.error.code in ACCESS_REMOVED_ERROR_CODES) {
+                    attachmentRepository.removeEventCopies(eventId)
+                    _attachments.value = emptyList()
+                    _savedAttachmentIds.value = emptySet()
+                } else {
+                    loadSavedAttachments()
+                }
+            } else if (res.data != null) {
+                attachmentRepository.reconcile(eventId, res.data)
+                _attachments.value = res.data
+                _savedAttachmentIds.value = attachmentRepository.savedCopies(eventId)
+                    .map { it.attachment.id }.toSet()
             } else {
-                _attachments.value = res.data ?: emptyList()
+                _attachmentsError.value = true
+                loadSavedAttachments()
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             _attachmentsError.value = true
+            if (failure is HttpException && failure.code() in setOf(403, 404)) {
+                attachmentRepository.removeEventCopies(eventId)
+                _attachments.value = emptyList()
+                _savedAttachmentIds.value = emptySet()
+            } else {
+                loadSavedAttachments()
+            }
         } finally {
             _attachmentsLoading.value = false
         }
+    }
+
+    private suspend fun loadSavedAttachments() {
+        val saved = attachmentRepository.savedCopies(eventId)
+        _attachments.value = saved.map { it.attachment }
+        _savedAttachmentIds.value = saved.map { it.attachment.id }.toSet()
+    }
+
+    fun saveAttachmentOffline(attachment: EventAttachmentDto) {
+        if (_event.value?.visibility != "full" || attachment.eventId != eventId ||
+            _attachmentOperationId.value != null || attachment.id in _savedAttachmentIds.value
+        ) return
+        viewModelScope.launch {
+            _attachmentActionError.value = false
+            _attachmentOperationId.value = attachment.id
+            try {
+                attachmentRepository.saveOffline(attachment)
+                _savedAttachmentIds.value = _savedAttachmentIds.value + attachment.id
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _attachmentActionError.value = true
+            } finally {
+                _attachmentOperationId.value = null
+            }
+        }
+    }
+
+    fun removeLocalAttachmentCopy(attachment: EventAttachmentDto) {
+        if (attachment.eventId != eventId || _attachmentOperationId.value != null) return
+        viewModelScope.launch {
+            _attachmentActionError.value = false
+            _attachmentOperationId.value = attachment.id
+            try {
+                attachmentRepository.removeLocalCopy(eventId, attachment.id)
+                _savedAttachmentIds.value = _savedAttachmentIds.value - attachment.id
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _attachmentActionError.value = true
+            } finally {
+                _attachmentOperationId.value = null
+            }
+        }
+    }
+
+    fun clearAttachmentActionError() {
+        _attachmentActionError.value = false
     }
 
     fun refresh() {
@@ -453,11 +546,15 @@ class EventDetailViewModel @Inject constructor(
             val response = api.deleteEventAttachment(eventId, attachment.id)
             response.error?.let { throw ApiFailureException(it.code) }
             _attachments.value = _attachments.value.filterNot { it.id == attachment.id }
+            attachmentRepository.removeLocalCopy(eventId, attachment.id)
+            _savedAttachmentIds.value = _savedAttachmentIds.value - attachment.id
         } finally {
             _deletingAttachment.value = null
         }
     }
 }
+
+private val ACCESS_REMOVED_ERROR_CODES = setOf("FORBIDDEN", "RESOURCE_NOT_FOUND")
 
 private fun com.timeleaf.data.db.entity.EventEntity.toDomain(): Event = Event(
     id = id,

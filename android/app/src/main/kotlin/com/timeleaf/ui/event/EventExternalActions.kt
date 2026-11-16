@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.timeleaf.R
+import com.timeleaf.data.attachments.EventAttachmentRepository
 import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.network.TimeLeafApi
 import java.io.File
@@ -76,6 +77,17 @@ internal suspend fun downloadEventFile(
             throw failure
         }
     }
+}
+
+internal suspend fun eventFileForAction(
+    context: Context,
+    api: TimeLeafApi,
+    attachmentRepository: EventAttachmentRepository,
+    attachment: EventAttachmentDto,
+): DownloadedEventFile {
+    val saved = attachmentRepository.savedCopy(attachment.eventId, attachment.id)
+    return saved?.let { DownloadedEventFile(it.file, it.attachment.mimeType) }
+        ?: downloadEventFile(context, api, attachment)
 }
 
 internal fun launchEventFile(context: Context, download: DownloadedEventFile, share: Boolean) {
