@@ -3,6 +3,7 @@ package com.timeleaf.ui.event
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,6 +87,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -173,6 +175,7 @@ fun EventDetailScreen(
     val eventLoading by viewModel.eventLoading.collectAsStateWithLifecycle()
     val offline by viewModel.offline.collectAsStateWithLifecycle()
     val permissionBlocked by viewModel.permissionBlocked.collectAsStateWithLifecycle()
+    val privateNote by viewModel.privateNote.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resources = LocalResources.current
     val actionError = stringResource(R.string.event_action_error)
@@ -296,7 +299,7 @@ fun EventDetailScreen(
     }
     if (showCollaboration && event?.visibility == "full") EventCollaborationDialog(eventId = eventId, onDismiss = {
         showCollaboration = false
-        viewModel.refreshAttendees()
+        viewModel.reload()
     })
 
     LaunchedEffect(state.error) {
@@ -369,6 +372,8 @@ fun EventDetailScreen(
             onDeleteComment = viewModel::delete,
             eventLoading = eventLoading,
             offline = offline,
+            privateNote = privateNote,
+            onSavePrivateNote = viewModel::savePrivateNote,
             onRetryEvent = viewModel::reload,
             permissionBlocked = permissionBlocked,
             onRetryPermission = {
@@ -451,7 +456,15 @@ internal fun EventDetailContent(
     onOpenCollaboration: () -> Unit = {},
     onOpenReminders: () -> Unit = {},
     eventActions: @Composable () -> Unit = {},
+    privateNote: EventDetailViewModel.PrivateNoteState? = null,
+    onSavePrivateNote: (String) -> Unit = {},
 ) {
+    val visibleNote = privateNote?.takeIf {
+        event?.visibility == "full" && !offline && !eventLoading && it.ownerId == currentUserId
+    }
+    var noteDraft by remember(event?.id, visibleNote?.ownerId, visibleNote?.note) {
+        mutableStateOf(visibleNote?.note.orEmpty())
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("event_detail_list"),
         contentPadding = PaddingValues(20.dp),
@@ -460,7 +473,7 @@ internal fun EventDetailContent(
         eventDetails(event, eventLoading, onRetryEvent, onOpenLocation, onOpenLink,
             calendarName, onOpenCollaboration, onOpenReminders, offline,
             attendees, manageablePeople, attendeesLoading, attendeesError, onRetryAttendees, onRespond,
-            permissionBlocked, onRetryPermission)
+            permissionBlocked, onRetryPermission, visibleNote, noteDraft, { noteDraft = it }, onSavePrivateNote)
         if (event?.visibility == "full" && (attachments.isNotEmpty() || attachmentsLoading || attachmentsError)) {
             item("files_heading") {
                 HorizontalDivider()
@@ -533,6 +546,10 @@ private fun LazyListScope.eventDetails(
     onRespond: (String, String) -> Unit,
     permissionBlocked: Boolean,
     onRetryPermission: () -> Unit,
+    privateNote: EventDetailViewModel.PrivateNoteState?,
+    noteDraft: String,
+    onNoteDraftChange: (String) -> Unit,
+    onSavePrivateNote: (String) -> Unit,
 ) {
     if (event == null) {
         item {
@@ -591,6 +608,9 @@ private fun LazyListScope.eventDetails(
                 Text(stringResource(R.string.event_description), style = MaterialTheme.typography.titleSmall, color = TextMid)
                 Text(description, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("event_detail_description"))
             }
+        }
+        if (!offline && !loading && privateNote != null) item("private_note-${event.id}") {
+            PrivateNoteEditor(privateNote, noteDraft, onNoteDraftChange, onSavePrivateNote)
         }
     }
     if (!calendarName.isNullOrBlank() || !event.recurrenceRule.isNullOrBlank()) item("metadata") {
@@ -678,52 +698,93 @@ private fun EventAttendees(
         } else if (!loading && attendees.isEmpty()) Text(stringResource(R.string.event_attendees_empty), color = TextMid)
         (if (expanded) attendees else attendees.take(5)).forEach { attendee ->
             androidx.compose.runtime.key(attendee.userId) {
-                var menu by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth().testTag("attendee_${attendee.userId}"),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     AvatarCircle(attendee.displayName ?: stringResource(R.string.event_participant))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(attendee.displayName ?: stringResource(R.string.event_participant), style = MaterialTheme.typography.bodyLarge)
+                        Text(attendee.displayName ?: stringResource(R.string.event_participant), style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("attendee_name_${attendee.userId}"))
                         if (attendee.isOptional) Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.labelMedium, color = TextMid)
-                        val label = stringResource(responses.firstOrNull { it.first == attendee.responseStatus }?.second ?: R.string.event_rsvp_pending)
-                        if (attendee.userId in manageablePeople) Row(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clickable(
-                                    enabled = !loading,
-                                    onClickLabel = stringResource(R.string.event_response),
-                                    role = androidx.compose.ui.semantics.Role.Button,
-                                ) { menu = true }
-                                .testTag("attendee_response_${attendee.userId}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextMid)
-                            Icon(
-                                Icons.Filled.ArrowDropDown,
-                                contentDescription = null,
-                                modifier = Modifier.padding(start = 4.dp).size(20.dp),
-                                tint = TextMid,
-                            )
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                responses.filter { it.first != "pending" }.forEach { (status, resource) ->
-                                    DropdownMenuItem(text = { Text(stringResource(resource)) }, onClick = {
-                                        menu = false
-                                        onRespond(attendee.userId, status)
-                                    })
-                                }
-                            }
-                        } else Row(
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextMid)
-                        }
                     }
+                    AttendeeResponse(attendee, attendee.userId in manageablePeople, !loading, onRespond)
                 }
             }
         }
         if (attendees.size > 5) TextButton(onClick = { expanded = !expanded }) {
             Text(stringResource(if (expanded) R.string.event_attendees_less else R.string.event_attendees_all, attendees.size))
+        }
+    }
+}
+
+@Composable
+internal fun AttendeeResponse(
+    attendee: EventAttendeeDto,
+    manageable: Boolean,
+    enabled: Boolean,
+    onRespond: (String, String) -> Unit,
+) {
+    var menu by remember(attendee.userId) { mutableStateOf(false) }
+    val responses = listOf("accepted" to R.string.event_rsvp_accepted,
+        "tentative" to R.string.event_status_tentative, "declined" to R.string.event_rsvp_declined)
+    val label = stringResource(responses.firstOrNull { it.first == attendee.responseStatus }?.second ?: R.string.event_rsvp_pending)
+    Box {
+        if (manageable) Row(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .clickable(
+                    enabled = enabled,
+                    onClickLabel = stringResource(R.string.event_response),
+                    role = androidx.compose.ui.semantics.Role.Button,
+                ) { menu = true }
+                .padding(horizontal = 8.dp)
+                .testTag("attendee_response_${attendee.userId}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null,
+                modifier = Modifier.padding(start = 4.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                responses.forEach { (status, resource) ->
+                    DropdownMenuItem(text = { Text(stringResource(resource)) }, onClick = {
+                        menu = false
+                        onRespond(attendee.userId, status)
+                    })
+                }
+            }
+        } else Row(
+            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp)
+                .testTag("attendee_response_${attendee.userId}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextMid)
+        }
+    }
+}
+
+@Composable
+private fun PrivateNoteEditor(
+    state: EventDetailViewModel.PrivateNoteState,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    onSave: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().testTag("event_private_note"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.event_private_note), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.event_private_note_hint), style = MaterialTheme.typography.bodySmall, color = TextMid)
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { if (it.length <= 4000) onDraftChange(it) },
+            enabled = !state.saving,
+            label = { Text(stringResource(R.string.event_private_note)) },
+            modifier = Modifier.fillMaxWidth().testTag("event_private_note_input"),
+        )
+        if (state.error) Text(stringResource(R.string.event_collaboration_error), color = MaterialTheme.colorScheme.error)
+        if (state.saving) CircularProgressIndicator(Modifier.size(24.dp))
+        TextButton(onClick = { onSave(draft) }, enabled = !state.saving,
+            modifier = Modifier.testTag("event_private_note_save")) {
+            Text(stringResource(R.string.event_private_note_save))
         }
     }
 }
@@ -1213,18 +1274,21 @@ private fun ReactionChip(
             .background(container)
             .border(width = if (mine) 1.5.dp else 1.dp, color = border, shape = RoundedCornerShape(8.dp)),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(Modifier.size(48.dp).testTag("${tagPrefix}reaction_chip_${aggregate.emoji}")
-            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button) { onClick() }
-            .semantics { contentDescription = cd; selected = mine }, contentAlignment = Alignment.Center) {
-            Text(text = aggregate.emoji, fontSize = 18.sp)
+        Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).testTag("${tagPrefix}reaction_chip_${aggregate.emoji}")
+            .combinedClickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button,
+                onLongClickLabel = stringResource(R.string.reaction_people_title), onLongClick = onShowPeople, onClick = onClick)
+            .semantics { contentDescription = cd; selected = mine }
+            .padding(start = 8.dp, end = 3.dp), contentAlignment = Alignment.CenterEnd) {
+            Text(text = aggregate.emoji, fontSize = 18.sp, modifier = Modifier.testTag("${tagPrefix}reaction_emoji_${aggregate.emoji}"))
         }
         Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
             .testTag("${tagPrefix}reaction_people_${aggregate.emoji}")
-            .clickable(onClickLabel = stringResource(R.string.reaction_people_title), role = androidx.compose.ui.semantics.Role.Button, onClick = onShowPeople)
-            .padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            .combinedClickable(onClickLabel = stringResource(R.string.reaction_people_title), role = androidx.compose.ui.semantics.Role.Button,
+                onLongClickLabel = stringResource(R.string.reaction_people_title), onLongClick = onShowPeople, onClick = onShowPeople)
+            .padding(start = 3.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
             Text(aggregate.count.toString(), style = MaterialTheme.typography.labelLarge, color = textColor,
+                modifier = Modifier.testTag("${tagPrefix}reaction_count_${aggregate.emoji}"),
                 fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Normal)
         }
     }

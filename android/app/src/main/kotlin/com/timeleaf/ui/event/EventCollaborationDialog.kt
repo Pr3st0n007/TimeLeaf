@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.timeleaf.R
@@ -40,8 +41,6 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
     var selectedInvitees by remember { mutableStateOf<Set<String>>(emptySet()) }
     var optionalInvitees by remember { mutableStateOf<Set<String>>(emptySet()) }
     var permissions by remember { mutableStateOf<List<EventPermissionDto>>(emptyList()) }
-    var note by remember { mutableStateOf("") }
-    var noteInitialized by remember { mutableStateOf(false) }
     var recipientId by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -53,7 +52,6 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
         people = api.getPeople().requiredData()
         attendees = api.getEventAttendees(eventId).requiredData()
         invitees = if (loadedEvent.canEdit) api.getEventInvitees(loadedEvent.calendarId).requiredData() else emptyList()
-        if (!noteInitialized) { note = event?.privateNote.orEmpty(); noteInitialized = true }
         permissions = if (event?.canManagePermissions == true) api.getEventPermissions(eventId).requiredData() else emptyList()
         loaded = true
     }
@@ -79,12 +77,6 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
         "title" to stringResource(R.string.event_visibility_title),
         "full" to stringResource(R.string.event_visibility_full),
     )
-    val responseOptions = listOf(
-        "pending" to stringResource(R.string.event_rsvp_pending),
-        "accepted" to stringResource(R.string.event_rsvp_accepted),
-        "tentative" to stringResource(R.string.event_status_tentative),
-        "declined" to stringResource(R.string.event_rsvp_declined),
-    )
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Scaffold(topBar = {
             TopAppBar(title = { Text(stringResource(R.string.event_participation)) }, navigationIcon = {
@@ -100,13 +92,25 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                 }
                 if (event != null && (event?.visibility ?: "full") != "full") Text(stringResource(R.string.event_visibility_limited))
                 if (loaded && (event?.visibility ?: "full") == "full") {
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.event_attendees), style = MaterialTheme.typography.titleMedium)
                     if (attendees.isEmpty()) Text(stringResource(R.string.event_attendees_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     attendees.forEach { attendee ->
                         val person = people.firstOrNull { it.id == attendee.userId }
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                Text(person?.displayName ?: attendee.displayName ?: stringResource(R.string.event_participant), modifier = Modifier.weight(1f))
+                                Column(Modifier.weight(1f)) {
+                                    Text(person?.displayName ?: attendee.displayName ?: stringResource(R.string.event_participant),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (event?.canEdit != true) Text(
+                                        stringResource(if (attendee.isOptional) R.string.event_optional else R.string.event_required),
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                AttendeeResponse(attendee, person?.canManage == true, !busy) { id, response ->
+                                    run { api.respondEvent(eventId, id, mapOf("response_status" to response)).requiredData() }
+                                }
+                            }
                                 if (event?.canEdit == true) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.bodySmall)
@@ -114,18 +118,7 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                                             run { api.respondEvent(eventId, attendee.userId, mapOf("is_optional" to isOptional)).requiredData() }
                                         })
                                     }
-                                } else if (attendee.isOptional) {
-                                    Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.bodySmall)
                                 }
-                            }
-                            if (person?.canManage == true) SettingChoice(stringResource(R.string.event_response), attendee.responseStatus ?: "pending",
-                                responseOptions, !busy) { response ->
-                                if (response != "pending") run { api.respondEvent(eventId, person.id, mapOf("response_status" to response)).requiredData() }
-                            } else Text(responseOptions.firstOrNull { it.first == attendee.responseStatus }?.second
-                                ?: stringResource(R.string.event_rsvp_pending), style = MaterialTheme.typography.bodyMedium)
-                            if (!attendee.isOptional) Text(stringResource(R.string.event_required), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            HorizontalDivider(Modifier.padding(top = 12.dp))
                         }
                     }
                     if (event?.canEdit == true) {
@@ -179,8 +172,11 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                             }
                         }) { Text(stringResource(R.string.event_invite_selected)) }
                     }
+                    }
+                    }
                     if (canSetPolicy) {
-                        HorizontalDivider()
+                        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.event_privacy), style = MaterialTheme.typography.titleMedium)
                         // Read every existing policy without a second person-selector tap.
                         if (permissions.isEmpty()) Text(stringResource(R.string.event_permissions_default), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -226,12 +222,9 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                                 }
                             }
                         }
+                        }
+                        }
                     }
-                    HorizontalDivider()
-                    Text(stringResource(R.string.event_private_note), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.event_private_note_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(enabled = !busy, value = note, onValueChange = { if (it.length <= 4000) note = it }, label = { Text(stringResource(R.string.event_private_note)) }, modifier = Modifier.fillMaxWidth())
-                    TextButton(enabled = !busy, onClick = { run { api.setEventNote(eventId, mapOf("private_note" to note)).requiredData() } }) { Text(stringResource(R.string.event_private_note_save)) }
                 }
             }
         }
