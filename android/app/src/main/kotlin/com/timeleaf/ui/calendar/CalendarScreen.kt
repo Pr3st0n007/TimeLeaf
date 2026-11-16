@@ -516,8 +516,20 @@ fun CalendarScreen(
     }
     LaunchedEffect(eventPermissionErrors) {
         val denied = eventPermissionErrors.entries.firstOrNull() ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(resources.getString(R.string.event_permission_denied, denied.value))
+        val error = denied.value
+        val result = snackbarHostState.showSnackbar(
+            message = resources.getString(
+                if (error.localDraft) R.string.event_local_draft_permission_denied
+                else R.string.event_permission_denied,
+                error.title,
+            ),
+            actionLabel = if (error.localDraft) resources.getString(R.string.event_file_retry) else null,
+            withDismissAction = error.localDraft,
+        )
         deps.conflictEventBus().clearEventPermissionError(denied.key)
+        if (error.localDraft && result == SnackbarResult.ActionPerformed) {
+            deps.mutationQueue().retryPermissionBlockedEvent(denied.key)
+        }
     }
     
     Scaffold(

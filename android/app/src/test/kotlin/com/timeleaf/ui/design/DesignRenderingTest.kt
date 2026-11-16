@@ -193,6 +193,7 @@ import com.timeleaf.data.network.AddReactionRequest
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.repository.CommentsRepository
 import com.timeleaf.data.repository.ReactionsRepository
+import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.data.repository.toEntity
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
@@ -2058,7 +2059,12 @@ class DesignRenderingTest {
             ReactionPeoplePageDto(listOf(ReactionPersonDto("alex", "Alex")), null), null)
         content(false, 1f) { Text("Reaction state") }
         lateinit var viewModel: EventDetailViewModel
-        compose.runOnIdle { viewModel = EventDetailViewModel(SavedStateHandle(mapOf("eventId" to "event")), comments, reactions, dao, api) }
+        compose.runOnIdle {
+            viewModel = EventDetailViewModel(
+                SavedStateHandle(mapOf("eventId" to "event")), comments, reactions, dao, api,
+                mockk<MutationQueue>(relaxed = true),
+            )
+        }
         try {
             compose.waitUntil { viewModel.event.value != null && viewModel.currentUserId.value == "alex" }
             compose.runOnIdle { viewModel.loadCommentReactions("comment") }
@@ -2106,7 +2112,10 @@ class DesignRenderingTest {
         content(false, 1f) { Text(dto.title) }
         lateinit var viewModel: EventDetailViewModel
         compose.runOnIdle {
-            viewModel = EventDetailViewModel(SavedStateHandle(mapOf("eventId" to "event")), comments, reactions, dao, api)
+            viewModel = EventDetailViewModel(
+                SavedStateHandle(mapOf("eventId" to "event")), comments, reactions, dao, api,
+                mockk<MutationQueue>(relaxed = true),
+            )
         }
         try {
             compose.waitUntil { viewModel.offline.value && viewModel.event.value != null }
@@ -2204,6 +2213,27 @@ class DesignRenderingTest {
         compose.onNodeWithText("Weekend").assertIsDisplayed()
         detailNode(hasText(compose.activity.getString(R.string.event_files_error))).assertIsDisplayed()
         detailNode(hasText(compose.activity.getString(R.string.event_file_retry))).performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
+    }
+
+    @Test
+    fun permissionBlockedLocalEventExplainsRetentionAndOffersRetry() {
+        val event = detailEvent().copy(title = "Offline draft", isDirty = true)
+        var retries = 0
+        content(false, 1f) {
+            EventDetailContent(
+                event = event,
+                attachments = emptyList(),
+                attachmentsLoading = false,
+                permissionBlocked = true,
+                onRetryPermission = { retries++ },
+            )
+        }
+
+        compose.onNodeWithText(
+            compose.activity.getString(R.string.event_local_draft_permission_denied, event.title),
+        ).assertIsDisplayed()
+        compose.onNodeWithTag("event_permission_retry").performClick()
         compose.runOnIdle { assertEquals(1, retries) }
     }
 

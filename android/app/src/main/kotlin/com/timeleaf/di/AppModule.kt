@@ -1,11 +1,15 @@
 package com.timeleaf.di
 
+import android.content.Context
+import android.net.ConnectivityManager
 import com.timeleaf.data.db.TimeLeafDatabase
 import com.timeleaf.data.db.dao.NotificationDao
 import dagger.Module
 import dagger.Provides
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
 
 /**
  * Supplemental Hilt bindings introduced with the d-d2 feature stack.
@@ -22,4 +26,9 @@ import dagger.hilt.components.SingletonComponent
 object AppModule {
     @Provides
     fun provideNotificationDao(db: TimeLeafDatabase): NotificationDao = db.notificationDao()
+
+    @Provides
+    @Singleton
+    fun provideConnectivityManager(@ApplicationContext context: Context): ConnectivityManager =
+        checkNotNull(context.getSystemService(ConnectivityManager::class.java))
 }

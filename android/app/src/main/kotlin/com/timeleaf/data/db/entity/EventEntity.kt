@@ -53,4 +53,5 @@ data class EventEntity(
     @ColumnInfo(defaultValue = "'[]'") val recurrenceExceptions: List<String> = emptyList(),
     val attendeesLoaded: Boolean = false,
     val attendeeSyncPending: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val permissionBlocked: Boolean = false,
 )

@@ -1,6 +1,9 @@
 package com.timeleaf.data.sync
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -33,6 +36,8 @@ class ForegroundSyncObserver @Inject constructor(
     private val client: SseSyncClient,
     private val tokenRefreshCoordinator: TokenRefreshCoordinator,
     private val syncRepository: SyncRepository,
+    private val mutationQueue: MutationQueue,
+    private val connectivityManager: ConnectivityManager,
 ) : DefaultLifecycleObserver {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var attached = false
@@ -40,6 +45,15 @@ class ForegroundSyncObserver @Inject constructor(
     private var sessionSuspended = false
     private var running = false
     private var catchUpJob: Job? = null
+    private var catchUpRequested = false
+    private var networkCallbackRegistered = false
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                scope.launch { scheduleCatchUp() }
+            }
+        }
+    }
 
     fun attach(lifecycle: Lifecycle = ProcessLifecycleOwner.get().lifecycle) {
         if (attached) return
@@ -76,6 +90,10 @@ class ForegroundSyncObserver @Inject constructor(
         val baseUrl = SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)
         if (baseUrl.isBlank()) return
 
+        if (!networkCallbackRegistered) {
+            connectivityManager.registerDefaultNetworkCallback(networkCallback)
+            networkCallbackRegistered = true
+        }
         client.setTokenRefresher {
             val refreshed = withContext(Dispatchers.IO) {
                 tokenRefreshCoordinator.refreshBlocking(SessionStore.accessToken(context))
@@ -90,22 +108,37 @@ class ForegroundSyncObserver @Inject constructor(
         client.configure(baseUrl, token)
         client.start()
         running = true
-        // SSE does not replay updates missed while backgrounded. Reconcile on
-        // every foreground transition, not just Activity creation.
+    }
+
+    private fun scheduleCatchUp() {
+        if (!visible || sessionSuspended) return
+        if (catchUpJob?.isActive == true) {
+            catchUpRequested = true
+            return
+        }
         catchUpJob = scope.launch {
-            try {
-                syncRepository.pullAll(force = false)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                Log.w("ForegroundSync", "Foreground catch-up failed", e)
-            }
+            do {
+                catchUpRequested = false
+                try {
+                    mutationQueue.flush()
+                    syncRepository.pullAll(force = false)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    Log.w("ForegroundSync", "Foreground catch-up failed", e)
+                }
+            } while (catchUpRequested && visible && !sessionSuspended)
         }
     }
 
     private fun closeConnection() {
         catchUpJob?.cancel()
         catchUpJob = null
+        catchUpRequested = false
+        if (networkCallbackRegistered) {
+            connectivityManager.unregisterNetworkCallback(networkCallback)
+            networkCallbackRegistered = false
+        }
         client.stop()
         client.setTokenRefresher(null)
         running = false

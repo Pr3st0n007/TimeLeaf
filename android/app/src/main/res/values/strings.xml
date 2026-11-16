@@ -914,6 +914,7 @@
     <string name="event_file_retry">Try again</string>
     <string name="event_read_only">Read-only</string>
     <string name="event_permission_denied">Your access to %1$s changed. The event is now read-only and your unsaved changes were discarded.</string>
+    <string name="event_local_draft_permission_denied">Could not sync “%1$s” because access is missing. Your local draft is saved on this device. Restore access, then try again.</string>
     <string name="event_offline">Offline. Check your connection and reload.</string>
     <string name="event_pending">Sync pending</string>
     <string name="event_detail_status">Event status: %1$s</string>

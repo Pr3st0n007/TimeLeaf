@@ -8,6 +8,7 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.repository.CommentsRepository
 import com.timeleaf.data.repository.ReactionsRepository
+import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.AddReactionRequest
@@ -19,7 +20,9 @@ import com.timeleaf.domain.model.EventStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
@@ -41,6 +44,7 @@ class EventDetailViewModel @Inject constructor(
     private val reactionsRepository: ReactionsRepository,
     private val eventDao: EventDao,
     private val api: TimeLeafApi,
+    private val mutationQueue: MutationQueue,
 ) : ViewModel() {
 
     /** Route argument set in [com.timeleaf.ui.MainActivity]. */
@@ -53,6 +57,10 @@ class EventDetailViewModel @Inject constructor(
     private val _offline = MutableStateFlow(false)
     /** Last event refresh failed for connectivity; cached details stay readable. */
     val offline = _offline.asStateFlow()
+    private val _permissionBlocked = MutableStateFlow(false)
+    val permissionBlocked = _permissionBlocked.asStateFlow()
+    private val _permissionRetryCompleted = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val permissionRetryCompleted = _permissionRetryCompleted.asSharedFlow()
 
     private val _currentUserId = MutableStateFlow<String?>(null)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
@@ -106,7 +114,7 @@ class EventDetailViewModel @Inject constructor(
         if (eventId.isNotBlank()) {
             viewModelScope.launch {
                 loadEvent()
-                if (_event.value?.visibility == "full") {
+                if (_event.value?.visibility == "full" && _event.value?.syncedAt != null) {
                     loadAttendees()
                     loadAttachments()
                     runCatching { api.getCalendarMembers(_event.value!!.calendarId).data?.members }
@@ -117,7 +125,12 @@ class EventDetailViewModel @Inject constructor(
                     reactionsRepository.loadInitial(eventId)
                 }
             }
-            viewModelScope.launch { eventDao.observeEvent(eventId).collect { _event.value = it?.toDomain() } }
+            viewModelScope.launch {
+                eventDao.observeEvent(eventId).collect { entity ->
+                    _event.value = entity?.toDomain()
+                    _permissionBlocked.value = entity?.permissionBlocked == true
+                }
+            }
             viewModelScope.launch { loadMe() }
         }
     }
@@ -125,14 +138,32 @@ class EventDetailViewModel @Inject constructor(
     private suspend fun loadEvent() {
         _eventLoading.value = true
         try {
+            val localDraft = eventDao.getEventById(eventId)?.takeIf {
+                it.isDirty && it.syncedAt == null && !it.isDeleted
+            }
+            if (localDraft != null) {
+                _offline.value = false
+                _event.value = localDraft.toDomain()
+                _permissionBlocked.value = localDraft.permissionBlocked
+                return
+            }
             val response = api.getEvent(eventId)
             _offline.value = false
             response.data?.let { eventDao.upsert(it.toEntity()) }
         } catch (failure: HttpException) {
             _offline.value = false
             if (failure.code() == 404 || failure.code() == 403) {
-                eventDao.delete(eventId)
-                _event.value = null
+                val localDraft = eventDao.getEventById(eventId)?.takeIf {
+                    it.isDirty && it.syncedAt == null && !it.isDeleted
+                }
+                if (localDraft != null) {
+                    _event.value = localDraft.toDomain()
+                    _permissionBlocked.value = localDraft.permissionBlocked
+                } else {
+                    eventDao.delete(eventId)
+                    _event.value = null
+                    _permissionBlocked.value = false
+                }
                 return
             }
         } catch (_: java.io.IOException) {
@@ -142,6 +173,7 @@ class EventDetailViewModel @Inject constructor(
         }
         runCatching { eventDao.getEventById(eventId) }.getOrNull()?.let { entity ->
             _event.value = entity.toDomain()
+            _permissionBlocked.value = entity.permissionBlocked
         }
     }
 
@@ -220,11 +252,19 @@ class EventDetailViewModel @Inject constructor(
     fun reload() {
         viewModelScope.launch {
             loadEvent()
-            if (_event.value?.visibility == "full") {
+            if (_event.value?.visibility == "full" && _event.value?.syncedAt != null) {
                 loadAttendees()
                 loadAttachments()
                 commentsRepository.loadInitial(eventId)
                 reactionsRepository.loadInitial(eventId)
+            }
+        }
+    }
+
+    fun retryPermissionBlockedEvent() {
+        viewModelScope.launch {
+            if (mutationQueue.retryPermissionBlockedEvent(eventId)) {
+                _permissionRetryCompleted.emit(Unit)
             }
         }
     }

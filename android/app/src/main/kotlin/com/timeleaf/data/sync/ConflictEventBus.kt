@@ -29,16 +29,23 @@ data class EventConflictEvent(
     val sessionGeneration: Long = ConflictSessionBoundary.capture(),
 )
 
+data class EventPermissionError(
+    val title: String,
+    val localDraft: Boolean,
+)
+
 @Singleton
 class ConflictEventBus @Inject constructor() {
     private val _taskAssignmentErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     val taskAssignmentErrors = _taskAssignmentErrors.asStateFlow()
 
-    private val _eventPermissionErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val _eventPermissionErrors = MutableStateFlow<Map<String, EventPermissionError>>(emptyMap())
     val eventPermissionErrors = _eventPermissionErrors.asStateFlow()
 
-    fun rejectEventPermission(eventId: String, title: String, generation: Long) {
-        ConflictSessionBoundary.ifCurrent(generation) { _eventPermissionErrors.value += eventId to title }
+    fun rejectEventPermission(eventId: String, title: String, generation: Long, localDraft: Boolean = false) {
+        ConflictSessionBoundary.ifCurrent(generation) {
+            _eventPermissionErrors.value += eventId to EventPermissionError(title, localDraft)
+        }
     }
 
     fun clearEventPermissionError(eventId: String, generation: Long) {

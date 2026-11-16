@@ -2,6 +2,9 @@ package com.timeleaf.data.sync
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -45,6 +48,9 @@ class ForegroundSyncObserverTest {
     private val client = mockk<SseSyncClient>(relaxed = true)
     private val refreshCoordinator = mockk<TokenRefreshCoordinator>()
     private val repository = mockk<SyncRepository>(relaxed = true)
+    private val mutationQueue = mockk<MutationQueue>(relaxed = true)
+    private val connectivityManager = mockk<ConnectivityManager>(relaxed = true)
+    private val networkCallback = slot<ConnectivityManager.NetworkCallback>()
     private val process = TestProcess()
     private lateinit var observer: ForegroundSyncObserver
     private lateinit var context: Context
@@ -59,7 +65,8 @@ class ForegroundSyncObserverTest {
         every { SessionStore.accessToken(context) } answers { token }
         every { SessionStore.hasSession(context) } answers { !token.isNullOrBlank() }
         every { SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL) } answers { baseUrl }
-        observer = ForegroundSyncObserver(context, client, refreshCoordinator, repository)
+        every { connectivityManager.registerDefaultNetworkCallback(capture(networkCallback)) } returns Unit
+        observer = ForegroundSyncObserver(context, client, refreshCoordinator, repository, mutationQueue, connectivityManager)
         process.registry.currentState = Lifecycle.State.CREATED
         observer.attach(process.lifecycle)
     }
@@ -80,6 +87,9 @@ class ForegroundSyncObserverTest {
         runCurrent()
         verify(exactly = 1) { client.configure(baseUrl, "access-a") }
         verify(exactly = 1) { client.start() }
+        networkAvailable()
+        runCurrent()
+        coVerify(exactly = 1) { mutationQueue.flush() }
         coVerify(exactly = 1) { repository.pullAll(force = false) }
 
         // Resume/pause within STARTED (e.g. dialogs) must not churn the socket.
@@ -92,6 +102,8 @@ class ForegroundSyncObserverTest {
     fun `process stop closes immediately and resume catches up with current credentials`() = runTest {
         process.foreground()
         runCurrent()
+        networkAvailable()
+        runCurrent()
         process.background()
         // No Activity scope or delayed job is needed to perform this stop.
         verify(exactly = 1) { client.stop() }
@@ -100,8 +112,11 @@ class ForegroundSyncObserverTest {
         token = "rotated-access"
         process.foreground()
         runCurrent()
+        networkAvailable()
+        runCurrent()
         verify(exactly = 2) { client.start() }
         verify { client.configure(baseUrl, "rotated-access") }
+        coVerify(exactly = 2) { mutationQueue.flush() }
         coVerify(exactly = 2) { repository.pullAll(force = false) }
     }
 
@@ -115,9 +130,11 @@ class ForegroundSyncObserverTest {
 
         token = "new-session"
         observer.sessionChanged()
+        networkAvailable()
         runCurrent()
         verify { client.configure(baseUrl, "new-session") }
         verify(exactly = 1) { client.start() }
+        coVerify(exactly = 1) { mutationQueue.flush() }
         coVerify(exactly = 1) { repository.pullAll(force = false) }
     }
 
@@ -130,13 +147,18 @@ class ForegroundSyncObserverTest {
 
         process.foreground()
         runCurrent()
+        networkAvailable()
+        runCurrent()
         verify(exactly = 1) { client.start() }
+        coVerify(exactly = 1) { mutationQueue.flush() }
         coVerify(exactly = 1) { repository.pullAll(force = false) }
     }
 
     @Test
     fun `logout or server switch suspends resume until a new session is supplied`() = runTest {
         process.foreground()
+        runCurrent()
+        networkAvailable()
         runCurrent()
         observer.stop()
         // Credentials can still be present while logout revocation is in flight.
@@ -186,11 +208,15 @@ class ForegroundSyncObserverTest {
         }
         process.foreground()
         runCurrent()
+        networkAvailable()
+        runCurrent()
         process.background()
         runCurrent()
         assertEquals(1, cancelled)
 
         process.foreground()
+        runCurrent()
+        networkAvailable()
         runCurrent()
         observer.stop()
         runCurrent()
@@ -231,6 +257,28 @@ class ForegroundSyncObserverTest {
         observer.sessionChanged()
         runCurrent()
         verify(exactly = 0) { client.start() }
+    }
+
+    @Test
+    fun `network availability while visible flushes pending mutations again`() = runTest {
+        process.foreground()
+        runCurrent()
+        networkAvailable()
+        runCurrent()
+
+        networkAvailable()
+        runCurrent()
+
+        coVerify(exactly = 2) { mutationQueue.flush() }
+        coVerify(exactly = 2) { repository.pullAll(force = false) }
+    }
+
+    private fun networkAvailable() {
+        val capabilities = mockk<NetworkCapabilities>()
+        every {
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } returns true
+        networkCallback.captured.onCapabilitiesChanged(mockk<Network>(), capabilities)
     }
 
     @Test
