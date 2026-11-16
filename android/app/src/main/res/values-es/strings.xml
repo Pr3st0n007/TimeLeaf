@@ -932,6 +932,10 @@
     <string name="event_file_download_error">No se pudo cargar el archivo. Inténtalo de nuevo.</string>
     <string name="event_file_open">Abrir archivo</string>
     <string name="event_file_share">Compartir archivo</string>
+    <string name="event_file_save_offline">Guardar para usar sin conexión</string>
+    <string name="event_file_remove_local_copy">Eliminar copia local</string>
+    <string name="event_file_offline_available">Disponible sin conexión</string>
+    <string name="event_file_offline_save_error">No se pudo actualizar la copia sin conexión. Comprueba la conexión y el espacio disponible e inténtalo de nuevo.</string>
     <string name="event_file_delete">Eliminar archivo</string>
     <string name="event_file_delete_confirm">¿Quitar «%1$s» para todos?</string>
     <string name="event_file_retry">Reintentar</string>

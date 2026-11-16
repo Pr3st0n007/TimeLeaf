@@ -909,6 +909,10 @@
     <string name="event_file_download_error">Datei konnte nicht geladen werden. Bitte erneut versuchen.</string>
     <string name="event_file_open">Datei öffnen</string>
     <string name="event_file_share">Datei teilen</string>
+    <string name="event_file_save_offline">Für Offline-Nutzung speichern</string>
+    <string name="event_file_remove_local_copy">Lokale Kopie löschen</string>
+    <string name="event_file_offline_available">Offline verfügbar</string>
+    <string name="event_file_offline_save_error">Offline-Kopie konnte nicht aktualisiert werden. Prüfe Verbindung und Speicherplatz und versuche es erneut.</string>
     <string name="event_file_delete">Datei löschen</string>
     <string name="event_file_delete_confirm">„%1$s“ für alle entfernen?</string>
     <string name="event_file_retry">Erneut versuchen</string>

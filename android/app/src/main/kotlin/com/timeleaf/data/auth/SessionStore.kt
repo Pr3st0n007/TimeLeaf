@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.timeleaf.data.attachments.EventAttachmentStore
 import com.timeleaf.data.sync.ConflictSessionBoundary
 
 private const val TAG = "SessionStore"
@@ -91,6 +92,7 @@ object SessionStore {
         refreshToken: String? = null,
     ) {
         ConflictSessionBoundary.invalidate()
+        val accountChanged = userId(context) != userId
         prefs(context).edit {
             putString(KEY_ACCESS_TOKEN, accessToken)
             putString(KEY_USER_DISPLAY_NAME, displayName)
@@ -98,6 +100,7 @@ object SessionStore {
             if (userId != null) putString(KEY_USER_ID, userId)
             if (refreshToken != null) putString(KEY_REFRESH_TOKEN, refreshToken)
         }
+        if (accountChanged) EventAttachmentStore.clearAll(context)
         ConflictSessionBoundary.activate()
     }
 
@@ -157,11 +160,13 @@ object SessionStore {
 
     @Synchronized
     fun setServerBaseUrl(context: Context, baseUrl: String) {
-        if (serverBaseUrl(context, com.timeleaf.BuildConfig.API_BASE_URL) != baseUrl) {
+        val serverChanged = serverBaseUrl(context, com.timeleaf.BuildConfig.API_BASE_URL) != baseUrl
+        if (serverChanged) {
             ConflictSessionBoundary.invalidate()
             com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
         }
         prefs(context).edit { putString(KEY_SERVER_BASE_URL, baseUrl) }
+        if (serverChanged) EventAttachmentStore.clearAll(context)
     }
 
     fun themeMode(context: Context): ThemeMode =
@@ -183,6 +188,7 @@ object SessionStore {
             remove(KEY_ACCESS_TOKEN)
             remove(KEY_REFRESH_TOKEN)
         }
+        EventAttachmentStore.clearAll(context)
         com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
     }
 
@@ -199,6 +205,7 @@ object SessionStore {
             remove(KEY_DEFAULT_EVENT_CALENDAR_ID)
             remove(KEY_DEFAULT_TASK_CALENDAR_ID)
         }
+        EventAttachmentStore.clearAll(context)
         com.timeleaf.ui.widgets.MonthCalendarWidget.clearSession(context)
     }
 }

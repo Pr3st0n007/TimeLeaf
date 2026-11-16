@@ -1,6 +1,9 @@
 package com.timeleaf.ui.event
 
 import androidx.lifecycle.SavedStateHandle
+import com.timeleaf.data.attachments.EventAttachmentRepository
+import com.timeleaf.data.attachments.SavedEventAttachment
+import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.network.TimeLeafApi
@@ -39,6 +42,7 @@ import retrofit2.HttpException
 class EventDetailViewModelTest {
     private val eventDao = mockk<EventDao>(relaxed = true)
     private val api = mockk<TimeLeafApi>(relaxed = true)
+    private val attachmentRepository = mockk<EventAttachmentRepository>(relaxed = true)
     private val commentsRepository = mockk<CommentsRepository>()
     private val reactionsRepository = mockk<ReactionsRepository>()
     private val mutationQueue = mockk<MutationQueue>(relaxed = true)
@@ -48,6 +52,7 @@ class EventDetailViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher())
         every { commentsRepository.observe(any()) } returns MutableStateFlow(CommentsRepository.State())
         every { reactionsRepository.observe(any()) } returns MutableStateFlow(ReactionsRepository.State())
+        coEvery { attachmentRepository.savedCopies(any()) } returns emptyList()
     }
 
     @After
@@ -176,6 +181,75 @@ class EventDetailViewModelTest {
         assertNull(viewModel.privateNote.value)
     }
 
+    @Test
+    fun `offline attachment list uses saved metadata without reconciling server access`() = runTest {
+        val saved = SavedEventAttachment(
+            attachment("saved"),
+            java.io.File("saved.pdf"),
+        )
+        val (viewModel, _) = noteFixture()
+        coEvery { api.getEventAttachments("event") } throws java.io.IOException()
+        coEvery { attachmentRepository.savedCopies("event") } returns listOf(saved)
+
+        runCurrent()
+
+        assertEquals(listOf(saved.attachment), viewModel.attachments.value)
+        assertEquals(setOf("saved"), viewModel.savedAttachmentIds.value)
+        coVerify(exactly = 0) { attachmentRepository.reconcile(any(), any()) }
+        coVerify(exactly = 0) { attachmentRepository.removeEventCopies(any()) }
+    }
+
+    @Test
+    fun `only a successful attachment list reconciles saved copies`() = runTest {
+        val (viewModel, _) = noteFixture()
+        coEvery { api.getEventAttachments("event") } returns ApiResponse(emptyList(), null)
+
+        runCurrent()
+
+        assertTrue(viewModel.attachments.value.isEmpty())
+        coVerify(exactly = 1) { attachmentRepository.reconcile("event", emptyList()) }
+    }
+
+    @Test
+    fun `confirmed attachment access loss removes saved copies`() = runTest {
+        val (viewModel, _) = noteFixture()
+        coEvery { api.getEventAttachments("event") } returns ApiResponse(
+            null,
+            com.timeleaf.data.network.ApiError("FORBIDDEN", "Access denied", null),
+        )
+
+        runCurrent()
+
+        assertTrue(viewModel.attachments.value.isEmpty())
+        coVerify(exactly = 1) { attachmentRepository.removeEventCopies("event") }
+        coVerify(exactly = 0) { attachmentRepository.reconcile(any(), any()) }
+    }
+
+    @Test
+    fun `successful event refresh removes copies when attachment visibility is downgraded`() = runTest {
+        val (viewModel, _) = noteFixture(visibility = "title")
+
+        runCurrent()
+
+        assertEquals("title", viewModel.event.value?.visibility)
+        coVerify(exactly = 1) { attachmentRepository.removeEventCopies("event") }
+    }
+
+    @Test
+    fun `offline save failures are surfaced and do not mark the attachment available`() = runTest {
+        val (viewModel, _) = noteFixture()
+        val item = attachment("file")
+        coEvery { attachmentRepository.saveOffline(item) } throws java.io.IOException("disk full")
+        runCurrent()
+
+        viewModel.saveAttachmentOffline(item)
+        runCurrent()
+
+        assertTrue(viewModel.attachmentActionError.value)
+        assertFalse("file" in viewModel.savedAttachmentIds.value)
+        coVerify(exactly = 1) { attachmentRepository.saveOffline(item) }
+    }
+
     private fun noteFixture(visibility: String = "full"): Pair<EventDetailViewModel, MutableStateFlow<EventEntity?>> {
         val cached = event("event", instant, false)
         val local = MutableStateFlow<EventEntity?>(cached)
@@ -210,6 +284,18 @@ class EventDetailViewModelTest {
         eventDao = eventDao,
         api = api,
         mutationQueue = mutationQueue,
+        attachmentRepository = attachmentRepository,
+    )
+
+    private fun attachment(id: String) = EventAttachmentDto(
+        id = id,
+        eventId = "event",
+        uploadedBy = "viewer",
+        originalName = "$id.pdf",
+        mimeType = "application/pdf",
+        sizeBytes = 10,
+        checksumSha256 = null,
+        createdAt = instant.toString(),
     )
 
     private fun event(id: String, syncedAt: Instant?, isDirty: Boolean) = EventEntity(

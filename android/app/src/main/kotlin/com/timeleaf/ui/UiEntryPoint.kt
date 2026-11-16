@@ -4,6 +4,7 @@ import android.content.Context
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.CalendarInviteeDao
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.attachments.EventAttachmentRepository
 import com.timeleaf.data.repository.EventRepository
 import com.timeleaf.data.repository.CalendarOptionsRepository
 import com.timeleaf.data.repository.SubtaskRepository
@@ -26,6 +27,7 @@ import dagger.hilt.components.SingletonComponent
 @InstallIn(SingletonComponent::class)
 interface UiEntryPoint {
     fun api(): TimeLeafApi
+    fun eventAttachmentRepository(): EventAttachmentRepository
     fun createEvent(): CreateEventUseCase
     fun syncRepository(): SyncRepository
     fun foregroundSync(): ForegroundSyncObserver

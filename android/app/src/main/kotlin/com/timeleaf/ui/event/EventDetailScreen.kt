@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.AddReaction
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
@@ -170,6 +171,9 @@ fun EventDetailScreen(
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
     val attachmentsLoading by viewModel.attachmentsLoading.collectAsStateWithLifecycle()
     val attachmentsError by viewModel.attachmentsError.collectAsStateWithLifecycle()
+    val savedAttachmentIds by viewModel.savedAttachmentIds.collectAsStateWithLifecycle()
+    val attachmentOperationId by viewModel.attachmentOperationId.collectAsStateWithLifecycle()
+    val attachmentActionError by viewModel.attachmentActionError.collectAsStateWithLifecycle()
     val attachmentOwners by viewModel.attachmentOwners.collectAsStateWithLifecycle()
     val deletingAttachment by viewModel.deletingAttachment.collectAsStateWithLifecycle()
     val eventLoading by viewModel.eventLoading.collectAsStateWithLifecycle()
@@ -182,6 +186,7 @@ fun EventDetailScreen(
     val eventDeleteSuccess = stringResource(R.string.event_delete_success)
     val eventDeletePending = stringResource(R.string.event_delete_pending)
     val fileDownloadError = stringResource(R.string.event_file_download_error)
+    val attachmentSaveError = stringResource(R.string.event_file_offline_save_error)
     val calendars by remember(context) { context.uiDeps().calendarDao().getAllCalendars() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
@@ -200,11 +205,12 @@ fun EventDetailScreen(
         }
     }
     fun openAttachment(attachment: EventAttachmentDto, share: Boolean) {
-        if (downloadingAttachment != null || deletingAttachment != null) return
+        if (downloadingAttachment != null || deletingAttachment != null || attachmentOperationId != null) return
         downloadingAttachment = attachment.id
         scope.launch {
             try {
-                val file = downloadEventFile(context, context.uiDeps().api(), attachment)
+                val repository = context.uiDeps().eventAttachmentRepository()
+                val file = eventFileForAction(context, context.uiDeps().api(), repository, attachment)
                 externalAction { launchEventFile(context, file, share) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -213,6 +219,12 @@ fun EventDetailScreen(
             } finally {
                 downloadingAttachment = null
             }
+        }
+    }
+    LaunchedEffect(attachmentActionError) {
+        if (attachmentActionError) {
+            snackbar.showSnackbar(attachmentSaveError)
+            viewModel.clearAttachmentActionError()
         }
     }
     val editorEventDate = editingEvent?.let {
@@ -382,10 +394,13 @@ fun EventDetailScreen(
             },
             attachmentsError = attachmentsError,
             onRetryAttachments = viewModel::refreshAttachments,
-            busyAttachmentId = downloadingAttachment ?: deletingAttachment,
+            savedAttachmentIds = savedAttachmentIds,
+            busyAttachmentId = downloadingAttachment ?: attachmentOperationId ?: deletingAttachment,
             canDeleteAttachment = { it.uploadedBy == currentUserId || currentUserId in attachmentOwners },
             onOpenAttachment = { openAttachment(it, false) },
             onShareAttachment = { openAttachment(it, true) },
+            onSaveAttachmentOffline = viewModel::saveAttachmentOffline,
+            onRemoveLocalAttachmentCopy = viewModel::removeLocalAttachmentCopy,
             onDeleteAttachment = { deleteAttachment = it },
             onOpenLocation = { externalAction { openEventLocation(context, it) } },
             onOpenLink = { externalAction { openEventLink(context, it) } },
@@ -440,9 +455,12 @@ internal fun EventDetailContent(
     attachmentsError: Boolean = false,
     onRetryAttachments: () -> Unit = {},
     busyAttachmentId: String? = null,
+    savedAttachmentIds: Set<String> = emptySet(),
     canDeleteAttachment: (EventAttachmentDto) -> Boolean = { false },
     onOpenAttachment: (EventAttachmentDto) -> Unit = {},
     onShareAttachment: (EventAttachmentDto) -> Unit = {},
+    onSaveAttachmentOffline: (EventAttachmentDto) -> Unit = {},
+    onRemoveLocalAttachmentCopy: (EventAttachmentDto) -> Unit = {},
     onDeleteAttachment: (EventAttachmentDto) -> Unit = {},
     onOpenLocation: (String) -> Unit = {},
     onOpenLink: (String) -> Unit = {},
@@ -485,9 +503,18 @@ internal fun EventDetailContent(
             }
             if (attachmentsLoading) item("files_loading") { CircularProgressIndicator(Modifier.size(24.dp)) }
             items(attachments, key = { "file-${it.id}" }) { attachment ->
-                AttachmentRow(attachment, busyAttachmentId != null, busyAttachmentId == attachment.id,
-                    canDeleteAttachment(attachment), { onOpenAttachment(attachment) },
-                    { onShareAttachment(attachment) }, { onDeleteAttachment(attachment) })
+                AttachmentRow(
+                    attachment = attachment,
+                    disabled = busyAttachmentId != null,
+                    busy = busyAttachmentId == attachment.id,
+                    canDelete = canDeleteAttachment(attachment),
+                    savedOffline = attachment.id in savedAttachmentIds,
+                    onOpen = { onOpenAttachment(attachment) },
+                    onShare = { onShareAttachment(attachment) },
+                    onSaveOffline = { onSaveAttachmentOffline(attachment) },
+                    onRemoveLocalCopy = { onRemoveLocalAttachmentCopy(attachment) },
+                    onDelete = { onDeleteAttachment(attachment) },
+                )
             }
         }
         if (event?.visibility == "full") {
@@ -910,13 +937,16 @@ internal fun recurrenceSummary(event: Event): String {
 }
 
 @Composable
-private fun AttachmentRow(
+internal fun AttachmentRow(
     attachment: EventAttachmentDto,
     disabled: Boolean,
     busy: Boolean,
     canDelete: Boolean,
+    savedOffline: Boolean,
     onOpen: () -> Unit,
     onShare: () -> Unit,
+    onSaveOffline: () -> Unit,
+    onRemoveLocalCopy: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -947,6 +977,13 @@ private fun AttachmentRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMid,
                 )
+                if (savedOffline) {
+                    Text(
+                        text = stringResource(R.string.event_file_offline_available),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             if (busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             Box {
@@ -958,6 +995,19 @@ private fun AttachmentRow(
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) }, onClick = { menuOpen = false; onOpen() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.event_file_share)) },
                         leadingIcon = { Icon(Icons.Default.Share, null) }, onClick = { menuOpen = false; onShare() })
+                    if (savedOffline) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.event_file_remove_local_copy)) },
+                            leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
+                            onClick = { menuOpen = false; onRemoveLocalCopy() },
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.event_file_save_offline)) },
+                            leadingIcon = { Icon(Icons.Default.FileDownload, null) },
+                            onClick = { menuOpen = false; onSaveOffline() },
+                        )
+                    }
                     if (canDelete) DropdownMenuItem(text = { Text(stringResource(R.string.event_file_delete), color = MaterialTheme.colorScheme.error) },
                         leadingIcon = { Icon(Icons.Default.DeleteOutline, null) }, onClick = { menuOpen = false; onDelete() })
                 }
