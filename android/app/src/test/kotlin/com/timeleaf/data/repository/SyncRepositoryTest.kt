@@ -8,6 +8,8 @@ import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.db.entity.TaskEntity
+import com.timeleaf.data.db.TimeLeafDatabase
+import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.data.sync.ConflictEventBus
 import com.timeleaf.data.sync.ConflictSessionBoundary
@@ -18,9 +20,68 @@ import io.mockk.every
 import io.mockk.mockk
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Test
 
 class SyncRepositoryTest {
+    @Test
+    fun `logout reset fences an in flight pull before it can restore prior account data`() = runTest {
+        ConflictSessionBoundary.activate()
+        val context = mockk<Context>()
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { context.getSharedPreferences(any(), Context.MODE_PRIVATE) } returns prefs
+        val api = mockk<com.timeleaf.data.network.TimeLeafApi>()
+        val eventDao = mockk<EventDao>(relaxed = true)
+        val changes = CompletableDeferred<com.timeleaf.data.network.ApiResponse<com.timeleaf.data.network.SyncChanges>>()
+        val requestStarted = CompletableDeferred<Unit>()
+        coEvery { api.getChanges(any()) } coAnswers {
+            requestStarted.complete(Unit)
+            changes.await()
+        }
+        coEvery { api.getCalendars() } returns com.timeleaf.data.network.ApiResponse(emptyList(), null)
+        val database = mockk<TimeLeafDatabase>(relaxed = true)
+        val repository = SyncRepository(
+            context,
+            api,
+            database,
+            eventDao,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk<NotificationDao>(relaxed = true),
+            mockk<ReminderScheduler>(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+        )
+
+        val pull = async { repository.pullAll(force = false) }
+        requestStarted.await()
+        val reset = async { repository.resetLocalStateForEnvironmentSwitch() }
+        runCurrent()
+        changes.complete(
+            com.timeleaf.data.network.ApiResponse(
+                com.timeleaf.data.network.SyncChanges(
+                    calendars = emptyList(),
+                    events = emptyList(),
+                    tasks = emptyList(),
+                    notifications = emptyList(),
+                    eventSnapshot = true,
+                ),
+                null,
+            ),
+        )
+        pull.await()
+        reset.await()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { database.clearAllTables() }
+        coVerify(exactly = 0) { eventDao.upsertAll(any()) }
+        coVerify(exactly = 0) { eventDao.delete(any()) }
+    }
+
     @Test
     fun `environment reset clears conflicts and fences prior work`() = runTest {
         ConflictSessionBoundary.activate()

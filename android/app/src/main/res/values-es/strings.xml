@@ -121,6 +121,10 @@
     <string name="settings_version_value">%1$s (compilación %2$d)</string>
     <string name="settings_sign_out">Cerrar sesión</string>
     <string name="settings_sign_out_confirm">¿Seguro que quieres cerrar sesión?</string>
+    <string name="settings_sign_out_syncing">Sincronizando cambios sin conexión…</string>
+    <string name="settings_sign_out_pending_title">Cambios sin sincronizar</string>
+    <string name="settings_sign_out_pending_message">No se pudieron sincronizar algunos cambios sin conexión. Cancela para mantener la sesión y conservarlos, o descártalos y cierra sesión.</string>
+    <string name="settings_sign_out_discard">Descartar y cerrar sesión</string>
 
     <!-- Administration -->
     <string name="admin_title">Administración</string>
