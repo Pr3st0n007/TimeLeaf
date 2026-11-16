@@ -2783,7 +2783,7 @@ class DesignRenderingTest {
                     }
                 }
             }
-            compose.onNodeWithText("Everything is saved").assertIsDisplayed()
+            compose.onNodeWithText("Everything is saved").assertDoesNotExist()
             compose.onNodeWithText("Standard").assertIsSelected()
             compose.onNodeWithText("Compact").performClick()
             compose.onNodeWithText("Compact").assertIsSelected()
@@ -2796,7 +2796,7 @@ class DesignRenderingTest {
             }
             compose.waitUntil(5_000) { compose.onAllNodesWithText("Saved").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Saved").assertIsDisplayed()
-            compose.onNodeWithText("Everything is saved").assertIsDisplayed()
+            compose.onNodeWithText("Everything is saved").assertDoesNotExist()
             compose.onNodeWithText("Go home").performClick()
             compose.onNodeWithText("System default theme · Compact month view").assertIsDisplayed()
         } finally {
