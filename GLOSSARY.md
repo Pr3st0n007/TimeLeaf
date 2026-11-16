@@ -8,6 +8,19 @@ Domain terms for calendars, dates, people, and participation in calendar events.
 A color associated with a calendar that visually identifies that calendar and
 its events. An event's individual label color does not change this association.
 
+**Calendar Memo (Kalendernotiz)**:
+An unscheduled note associated with a calendar and visible to its accepted members.
+
+**Calendar Refresh (Kalenderaktualisierung)**:
+A request to retrieve current server data for a selected calendar date range. It does not by itself mean that other app data or pending local changes have synchronized.
+
+**App Synchronization (App-Synchronisierung)**:
+The process of reconciling local changes with server changes across the app's data. It is broader than refreshing the currently displayed calendar range.
+
+**Account Profile Picture (Konto-Profilbild)**:
+An image associated with an authenticated user account and used to visually represent that account to people who have permission to see it.
+_Avoid_: A managed person's profile picture, which represents a person profile without an account.
+
 **Event Label Color (Individuelle Terminfarbe)**:
 An optional color assigned to an individual event for visual distinction. It
 does not change which calendar the event belongs to.
@@ -15,14 +28,23 @@ does not change which calendar the event belongs to.
 **Event Participant (Beteiligte Person)**:
 A person assigned to an event, independently of whether their response is pending, accepted, or declined. Calendar membership alone does not make someone an event participant.
 
+**Private Event Note (Private Terminnotiz)**:
+A note associated with one event and visible only to the individual user for whom it is stored. It is distinct from a calendar memo.
+
 **Offline Attachment Copy (Offline-Kopie eines Anhangs)**:
 A separately saved copy of an event attachment on a device for access without a server connection. Removing the offline copy does not remove the event attachment from the server.
+
+**Offline Access (Offline-Zugriff)**:
+The ability to view previously synchronized data and record changes for later synchronization while the server is unreachable. Offline access is distinct from signing in to or validating an account with the server.
 
 **Optional Participant (Optionale beteiligte Person)**:
 An event participant whose participation is not required. Optionality is separate from the participant's response status.
 
 **Response Status (Teilnahmestatus)**:
 A participant's pending response, acceptance, or decline of an event. This does not determine whether their participation is optional or required.
+
+**Reaction (Reaktion)**:
+An emoji signal that a person adds to an event or comment. The person can remove their own reaction, and multiple people may use the same emoji.
 
 **Recurring Event Series (Serienterminserie)**:
 A recurring event definition that establishes a pattern for its dated event occurrences.
