@@ -9,6 +9,8 @@ import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.CalendarMemberDto
+import com.timeleaf.data.network.MembersResponse
 import com.timeleaf.data.network.UserDto
 import com.timeleaf.data.repository.CommentsRepository
 import com.timeleaf.data.repository.ReactionsRepository
@@ -108,6 +110,34 @@ class EventDetailViewModelTest {
         coVerify(exactly = 1) { api.setEventNote("event", mapOf("private_note" to note)) }
         assertEquals(note, viewModel.privateNote.value?.note)
         assertFalse(viewModel.privateNote.value!!.saving)
+    }
+
+    @Test
+    fun `comment author names come from calendar members and the current profile`() = runTest {
+        val (viewModel, _) = noteFixture()
+        coEvery { api.getCalendarMembers("calendar") } returns ApiResponse(
+            MembersResponse(
+                mockk(relaxed = true),
+                listOf(
+                    CalendarMemberDto(
+                        id = "member",
+                        calendarId = "calendar",
+                        userId = "comment-author",
+                        role = "member",
+                        invitedAt = instant.toString(),
+                        acceptedAt = instant.toString(),
+                        displayName = "Mina Lee",
+                        email = null,
+                        avatarUrl = null,
+                    ),
+                ),
+            ),
+            null,
+        )
+        runCurrent()
+
+        assertEquals("Viewer", viewModel.currentUserDisplayName.value)
+        assertEquals(mapOf("comment-author" to "Mina Lee"), viewModel.commentAuthorNames.value)
     }
 
     @Test
@@ -258,6 +288,7 @@ class EventDetailViewModelTest {
         coEvery { eventDao.upsert(any()) } coAnswers { local.value = firstArg() }
         val user = mockk<UserDto>()
         every { user.id } returns "viewer"
+        every { user.displayName } returns "Viewer"
         coEvery { api.getMe() } returns ApiResponse(user, null)
         coEvery { api.getEvent("event") } returns ApiResponse(EventDto(
             id = "event", calendarId = "calendar", createdBy = "organizer", title = "Synthetic event",

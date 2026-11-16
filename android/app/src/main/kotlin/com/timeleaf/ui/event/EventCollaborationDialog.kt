@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.timeleaf.R
@@ -98,19 +97,25 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                     if (attendees.isEmpty()) Text(stringResource(R.string.event_attendees_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     attendees.forEach { attendee ->
                         val person = people.firstOrNull { it.id == attendee.userId }
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(person?.displayName ?: attendee.displayName ?: stringResource(R.string.event_participant),
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (event?.canEdit != true) Text(
-                                        stringResource(if (attendee.isOptional) R.string.event_optional else R.string.event_required),
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val compact = maxWidth < 400.dp
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(person?.displayName ?: attendee.displayName ?: stringResource(R.string.event_participant))
+                                        if (event?.canEdit != true) Text(
+                                            stringResource(if (attendee.isOptional) R.string.event_optional else R.string.event_required),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (!compact) AttendeeResponse(attendee, person?.canManage == true, !busy) { id, response ->
+                                        run { api.respondEvent(eventId, id, mapOf("response_status" to response)).requiredData() }
+                                    }
                                 }
-                                AttendeeResponse(attendee, person?.canManage == true, !busy) { id, response ->
+                                if (compact) AttendeeResponse(attendee, person?.canManage == true, !busy) { id, response ->
                                     run { api.respondEvent(eventId, id, mapOf("response_status" to response)).requiredData() }
                                 }
-                            }
                                 if (event?.canEdit == true) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.bodySmall)
@@ -119,6 +124,7 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                                         })
                                     }
                                 }
+                            }
                         }
                     }
                     if (event?.canEdit == true) {
