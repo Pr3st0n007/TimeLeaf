@@ -412,6 +412,65 @@ class EventRepositoryTest {
     }
 
     @Test
+    fun `online event update is not replayed concurrently by the mutation queue`() = runTest {
+        com.timeleaf.data.sync.ConflictSessionBoundary.activate()
+        dao.upsert(entity("e1", version = 3))
+        var server = eventDto("e1", "Original", 3)
+        var requests = 0
+        val requestStarted = CompletableDeferred<Unit>()
+        val releaseRequest = CompletableDeferred<Unit>()
+        api.update = { _, _, _, changes ->
+            requests++
+            if (requests > 1) {
+                ApiResponse(null, ApiError(
+                    "CONFLICT",
+                    "Version conflict",
+                    mapOf("current_server_state" to mapOf("version" to server.version)),
+                ))
+            } else {
+                requestStarted.complete(Unit)
+                releaseRequest.await()
+                if (changes["version"] != server.version) {
+                    ApiResponse(null, ApiError(
+                        "CONFLICT",
+                        "Version conflict",
+                        mapOf("current_server_state" to mapOf("version" to server.version)),
+                    ))
+                } else {
+                    server = server.copy(title = changes["title"] as String, version = server.version + 1)
+                    ApiResponse(server, null)
+                }
+            }
+        }
+        api.event = { ApiResponse(server, null) }
+        val conflictBus = com.timeleaf.data.sync.ConflictEventBus()
+        val queue = com.timeleaf.data.sync.MutationQueue(
+            api,
+            dao,
+            Mockito.mock(com.timeleaf.data.db.dao.TaskDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.CalendarDao::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java),
+            conflictBus,
+        )
+        val directUpdate = async { repo.updateEvent("e1", draft(title = "Final title")) }
+        requestStarted.await()
+        val backgroundSync = async { queue.flushEvents() }
+        kotlinx.coroutines.test.runCurrent()
+        releaseRequest.complete(Unit)
+        directUpdate.await()
+        backgroundSync.await()
+
+        assertEquals(1, requests)
+        assertEquals("Final title", server.title)
+        assertEquals(4, server.version)
+        assertEquals("Final title", dao.storage["e1"]?.title)
+        assertEquals(4, dao.storage["e1"]?.version)
+        assertEquals(false, dao.storage["e1"]?.isDirty)
+        assertEquals(null, conflictBus.eventConflict("e1"))
+    }
+
+    @Test
     fun `updateEvent is no-op when event id unknown`() = runTest {
         repo.updateEvent("missing", draft(title = "Nope"))
         assertTrue(dao.storage.isEmpty())
@@ -702,6 +761,8 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     var peopleEvents: () -> ApiResponse<List<EventDto>> = { error("Unexpected people events request") }
     var events: (String, String, String) -> ApiResponse<List<EventDto>> = { _, _, _ -> ApiResponse(emptyList(), null) }
     var event: suspend (String) -> ApiResponse<EventDto> = { error("Unexpected event request") }
+    var update: suspend (String, String, String?, Map<String, Any?>) -> ApiResponse<EventDto> =
+        { _, _, _, _ -> updateResponse }
 
     override suspend fun getPeopleEvents(personIds: String, start: String, end: String, match: String) = peopleEvents()
 
@@ -749,7 +810,7 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
         lastUpdateScope = scope
         lastUpdateOccurrenceStart = occurrenceStart
         lastUpdatePayload = changes
-        return updateResponse
+        return update(id, scope, occurrenceStart, changes)
     }
 
     override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?, version: Int?): ApiResponse<Map<String, String>> {
