@@ -33,6 +33,10 @@ data class Notification(
     val confirmedAt: Long? = null,
     val nextReminderAt: Long? = null,
     val occurrenceStart: Long? = null,
+    val recurrenceScope: String? = null,
+    val targetUnavailable: Boolean = false,
+    val participant: Boolean? = null,
+    val responseStatus: String? = null,
 ) {
     val isUnread: Boolean get() = readAt == null
 }
@@ -57,10 +61,15 @@ class NotificationRepository @Inject constructor(
      */
     suspend fun sync(): Int {
         val ownerUserId = SessionStore.userId(context) ?: return 0
-        val response = api.getNotifications()
-        check(response.error == null) { response.error?.message ?: "Notification sync failed" }
-        val dtos = response.data.orEmpty().filter { it.userId == ownerUserId }
-        dao.removeHiddenEventNotifications(ownerUserId, dtos.map { it.id })
+        val dtos = mutableListOf<NotificationDto>()
+        var cursor: String? = null
+        do {
+            val response = api.getNotifications(cursor = cursor, limit = 100)
+            check(response.error == null) { response.error?.message ?: "Notification sync failed" }
+            val page = response.data ?: error("Notification response was empty")
+            dtos += page.items.filter { it.userId == ownerUserId }
+            cursor = page.nextCursor
+        } while (cursor != null)
         if (dtos.isNotEmpty()) {
             dao.upsertAll(dtos.map { dto ->
                 val remote = dto.toEntity(ownerUserId)
@@ -156,11 +165,17 @@ class NotificationRepository @Inject constructor(
             calendarReminder = payload?.get("calendar_reminder")?.takeUnless { it.isJsonNull }?.asBoolean == true,
             confirmedAt = timestamp("confirmed_at"),
             nextReminderAt = timestamp("next_reminder_at"),
+            recurrenceScope = payload?.get("recurrence_scope")?.takeUnless { it.isJsonNull }?.asString,
+            targetUnavailable = payload?.get("_target_unavailable")?.takeUnless { it.isJsonNull }?.asBoolean == true,
+            participant = payload?.get("participant")?.takeUnless { it.isJsonNull }?.asBoolean,
+            responseStatus = payload?.get("response_status")?.takeUnless { it.isJsonNull }?.asString,
         )
     }
 
     private fun NotificationDto.toEntity(ownerUserId: String): NotificationEntity {
-        val payloadMap = payload ?: emptyMap()
+        val payloadMap = (payload ?: emptyMap()).toMutableMap().apply {
+            if (targetUnavailable) put("_target_unavailable", true)
+        }
         val refType = referenceType
         val refId = referenceId
         val eventId = when (refType) { "event" -> refId; else -> null }
@@ -192,19 +207,7 @@ class NotificationRepository @Inject constructor(
     private fun parseInstantOrNull(value: String): Long? =
         runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
 
-    private fun defaultTitleForType(type: String): String = when (type) {
-        "reminder" -> "Reminder"
-        "invite" -> "Calendar invitation"
-        "update" -> "Calendar updated"
-        "comment" -> "New comment"
-        "reaction" -> "New reaction"
-        else -> "TimeLeaf"
-    }
+    private fun defaultTitleForType(@Suppress("UNUSED_PARAMETER") type: String): String = ""
 
-    private fun defaultBodyForType(type: String): String = when (type) {
-        "reminder" -> "You have an upcoming event."
-        "invite" -> "You were invited to a shared calendar."
-        "update" -> "A shared calendar was updated."
-        else -> ""
-    }
+    private fun defaultBodyForType(@Suppress("UNUSED_PARAMETER") type: String): String = ""
 }

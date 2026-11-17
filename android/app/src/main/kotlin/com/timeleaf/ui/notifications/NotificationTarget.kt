@@ -6,6 +6,7 @@ import java.time.Instant
 import java.util.UUID
 
 internal fun notificationTargetRoute(notification: Notification, currentUserId: String?): String? {
+    if (notification.type == "event_unavailable" || notification.targetUnavailable) return null
     val ownerUserId = notification.ownerUserId ?: return null
     if (ownerUserId != currentUserId || !isUuid(ownerUserId) || !isUuid(notification.id)) return null
     val targetId = notification.targetId ?: return null
@@ -25,12 +26,12 @@ internal fun notificationTargetRoute(notification: Notification, currentUserId: 
         }
         "task" -> "task/${Uri.encode(targetId)}?${params.joinToString("&")}"
         "calendar" -> {
-            if (notification.type == "invite") {
+            if (notification.type == "invite" || notification.type == "calendar_invite") {
                 val inviteId = notification.inviteId?.takeIf(::isUuid) ?: return null
                 params += "notificationInvite=${Uri.encode(inviteId)}"
                 params += "notificationCalendar=${Uri.encode(targetId)}"
                 "settings/calendars?${params.joinToString("&")}"
-            } else if (notification.type == "update") {
+            } else if (notification.type == "update" || notification.type == "calendar_membership") {
                 "calendar_detail/${Uri.encode(targetId)}?${params.joinToString("&")}"
             } else {
                 null
@@ -53,7 +54,7 @@ internal fun notificationIntentRoute(
     val occurrenceMillis = occurrenceStart?.let {
         runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() ?: return null
     }
-    val isInvite = notificationType == "invite"
+    val isInvite = notificationType == "invite" || notificationType == "calendar_invite"
     if (targetType == "calendar" && isInvite && inviteId == null) return null
     return notificationTargetRoute(
         Notification(

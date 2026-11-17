@@ -1,4 +1,54 @@
 import { getDb } from "../db/index.js";
+import type { z } from "zod";
+import type { NotificationPushPreferencesSchema } from "@timeleaf/shared";
+import { AppError, ErrorCodes } from "@timeleaf/shared";
+
+export type NotificationPushPreferences = z.infer<typeof NotificationPushPreferencesSchema>;
+
+export const DEFAULT_PUSH_PREFERENCES: NotificationPushPreferences = {
+  new_event: true,
+  event_update: true,
+  calendar_invite: true,
+  reminder: true,
+  task_assignment: true,
+  event_activity: true,
+  calendar_membership: true,
+};
+
+interface NotificationCursor {
+  priority: 0 | 1;
+  created_at: string;
+  id: string;
+}
+
+function encodeCursor(cursor: NotificationCursor): string {
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
+}
+
+function decodeCursor(cursor: string | undefined): NotificationCursor | null {
+  if (!cursor) return null;
+  try {
+    if (!/^[A-Za-z0-9_-]+$/.test(cursor)) throw new Error("invalid cursor encoding");
+    const encoded = Buffer.from(cursor, "base64url");
+    if (encoded.toString("base64url") !== cursor) throw new Error("non-canonical cursor encoding");
+    const parsed = JSON.parse(encoded.toString("utf8")) as Partial<NotificationCursor>;
+    if (!parsed || typeof parsed !== "object" ||
+        Object.keys(parsed).sort().join(",") !== "created_at,id,priority") {
+      throw new Error("invalid cursor shape");
+    }
+    if ((parsed.priority !== 0 && parsed.priority !== 1) ||
+        typeof parsed.created_at !== "string" ||
+        Number.isNaN(Date.parse(parsed.created_at)) ||
+        new Date(parsed.created_at).toISOString() !== parsed.created_at ||
+        typeof parsed.id !== "string" ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(parsed.id)) {
+      throw new Error("invalid cursor");
+    }
+    return parsed as NotificationCursor;
+  } catch {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, "Invalid notification cursor", 400);
+  }
+}
 
 export interface DbNotification {
   id: string;
@@ -45,32 +95,66 @@ export interface DbEventReminderDelivery {
   updated_at: Date;
 }
 
-export async function listNotifications(userId: string): Promise<DbNotification[]> {
+export async function listNotifications(
+  userId: string,
+  options: { cursor?: string; limit?: number } = {},
+): Promise<{ items: DbNotification[]; next_cursor: string | null }> {
   const sql = getDb();
-  return sql<DbNotification[]>`
-    WITH pinned_reminder_ids AS (
-      SELECT id
-      FROM notifications
-      WHERE user_id = ${userId}
-        AND created_at <= now()
-        AND trigger_at <= now()
-        AND calendar_reminder
-        AND confirmed_at IS NULL
-      ORDER BY created_at DESC
-      LIMIT 50
+  const cursor = decodeCursor(options.cursor);
+  const limit = Math.min(Math.max(1, Math.floor(options.limit ?? 50)), 100);
+  const rows = await sql<(DbNotification & { priority: 0 | 1 })[]>`
+    WITH visible AS (
+      SELECT n.*,
+        CASE WHEN n.calendar_reminder THEN 0 ELSE 1 END AS priority
+      FROM notifications n
+      WHERE n.user_id = ${userId}
+        AND n.created_at <= now()
+        AND n.trigger_at <= now()
     )
     SELECT
       n.id, n.user_id, n.reference_type, n.reference_id, n.type, n.channel, n.payload,
       n.trigger_at, n.sent_at, n.read_at, n.delivery_claimed_at, n.delivery_attempts,
-      n.created_at, n.updated_at, n.calendar_reminder, n.occurrence_start, n.next_reminder_at, n.confirmed_at
-    FROM notifications n
-    WHERE n.user_id = ${userId}
-      AND n.created_at <= now()
-      AND n.trigger_at <= now()
-      AND (NOT n.calendar_reminder OR n.confirmed_at IS NOT NULL OR n.id IN (SELECT id FROM pinned_reminder_ids))
-    ORDER BY (n.calendar_reminder AND n.confirmed_at IS NULL) DESC, n.created_at DESC
-    LIMIT 100
+      n.created_at, n.updated_at, n.calendar_reminder, n.occurrence_start, n.next_reminder_at, n.confirmed_at,
+      n.priority
+    FROM visible n
+    WHERE (${cursor?.priority ?? null}::integer IS NULL
+      OR n.priority > ${cursor?.priority ?? null}
+      OR (n.priority = ${cursor?.priority ?? null}
+        AND (n.created_at, n.id) < (${cursor?.created_at ?? null}::timestamptz, ${cursor?.id ?? null}::uuid)))
+    ORDER BY n.priority ASC, n.created_at DESC, n.id DESC
+    LIMIT ${limit + 1}
   `;
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const last = pageRows.at(-1);
+  return {
+    items: pageRows.map(({ priority: _priority, ...notification }) => notification),
+    next_cursor: hasMore && last
+      ? encodeCursor({ priority: last.priority, created_at: last.created_at.toISOString(), id: last.id })
+      : null,
+  };
+}
+
+export async function getPushPreferences(userId: string): Promise<NotificationPushPreferences> {
+  const [row] = await getDb()<{ push_preferences: NotificationPushPreferences }[]>`
+    SELECT push_preferences FROM user_notification_preferences WHERE user_id = ${userId}
+  `;
+  return { ...DEFAULT_PUSH_PREFERENCES, ...(row?.push_preferences ?? {}) };
+}
+
+export async function savePushPreferences(
+  userId: string,
+  preferences: NotificationPushPreferences,
+): Promise<NotificationPushPreferences> {
+  const [row] = await getDb()<{ push_preferences: NotificationPushPreferences }[]>`
+    INSERT INTO user_notification_preferences (user_id, push_preferences)
+    VALUES (${userId}, ${getDb().json(preferences as Parameters<ReturnType<typeof getDb>["json"]>[0])})
+    ON CONFLICT (user_id) DO UPDATE SET
+      push_preferences = EXCLUDED.push_preferences,
+      updated_at = now()
+    RETURNING push_preferences
+  `;
+  return { ...DEFAULT_PUSH_PREFERENCES, ...row.push_preferences };
 }
 
 export async function markNotificationRead(id: string, userId: string): Promise<DbNotification | null> {
@@ -116,6 +200,33 @@ export async function createNotification(params: {
       created_at, updated_at
   `;
   return rows[0];
+}
+
+export async function createEventUnavailableNotification(params: {
+  user_id: string;
+  reference_id: string;
+  channel: string;
+  payload?: Record<string, unknown>;
+  trigger_at: Date;
+}): Promise<DbNotification | null> {
+  const sql = getDb();
+  const rows = await sql<DbNotification[]>`
+    INSERT INTO notifications (
+      user_id, reference_type, reference_id, type, channel, payload, trigger_at
+    )
+    VALUES (
+      ${params.user_id}, 'event', ${params.reference_id}, 'event_unavailable',
+      ${params.channel}, ${sql.json((params.payload ?? {}) as Parameters<typeof sql.json>[0])}, ${params.trigger_at}
+    )
+    ON CONFLICT (user_id, reference_id)
+      WHERE reference_type = 'event' AND type = 'event_unavailable'
+      DO NOTHING
+    RETURNING
+      id, user_id, reference_type, reference_id, type, channel, payload,
+      trigger_at, sent_at, read_at, delivery_claimed_at, delivery_attempts,
+      created_at, updated_at
+  `;
+  return rows[0] ?? null;
 }
 
 export async function markAllNotificationsRead(userId: string): Promise<void> {

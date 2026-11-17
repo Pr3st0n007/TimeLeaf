@@ -67,7 +67,7 @@ export function resolveNotificationDestination(
     return { kind: 'task', targetId: notification.reference_id, url: `/tasks?${params.toString()}` };
   }
 
-  if (notification.reference_type === 'calendar' && notification.type === 'invite') {
+  if (notification.reference_type === 'calendar' && (notification.type === 'invite' || notification.type === 'calendar_invite')) {
     const inviteId = notification.payload.member_id;
     if (!isNotificationUuid(inviteId)) return null;
     const params = notificationParams(notification, currentUserId);
@@ -81,7 +81,8 @@ export function resolveNotificationDestination(
     };
   }
 
-  if (notification.reference_type === 'calendar' && notification.type === 'update') {
+  if (notification.reference_type === 'calendar' &&
+      (notification.type === 'update' || notification.type === 'calendar_membership')) {
     const params = notificationParams(notification, currentUserId);
     params.set('notificationCalendar', notification.reference_id);
     return { kind: 'calendar', targetId: notification.reference_id, url: `/calendar?${params.toString()}` };
