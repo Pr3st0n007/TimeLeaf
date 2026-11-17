@@ -112,6 +112,7 @@ object NetworkModule {
                     .build()
             }
             .build()
+        return client
     }
 
     @Provides

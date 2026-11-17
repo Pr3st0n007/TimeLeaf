@@ -197,7 +197,7 @@ class MutationQueue @Inject constructor(
                             continue
                         }
                         if (response.error?.code in setOf("RESOURCE_NOT_FOUND", "NOT_FOUND")) {
-                            emitEventConflict(event, response.error.details, generation)
+                            emitEventConflict(event, response.error?.details, generation)
                             continue
                         }
                         if (response.error != null) continue
@@ -297,7 +297,7 @@ class MutationQueue @Inject constructor(
                     } else if (response.error?.code == "CONFLICT") {
                         emitEventConflict(event, response.error.details, generation)
                     } else if (response.error?.code in setOf("RESOURCE_NOT_FOUND", "NOT_FOUND")) {
-                        emitEventConflict(event, response.error.details, generation)
+                        emitEventConflict(event, response.error?.details, generation)
                     } else if (response.data != null) {
                         val synced = event.copy(
                             pendingScope = "this",

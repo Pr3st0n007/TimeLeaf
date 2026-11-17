@@ -24,6 +24,7 @@ class LocalAvatarStore @Inject constructor(
 
     override suspend fun clearLegacyCache() = withContext(Dispatchers.IO) {
         File(context.filesDir, "avatars").deleteRecursively()
+        Unit
     }
 }
 
