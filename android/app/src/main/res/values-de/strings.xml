@@ -164,6 +164,7 @@
     <string name="profile_avatar_cd">Profilbild</string>
     <string name="profile_change_avatar">Profilbild ändern</string>
     <string name="profile_avatar_uploading">Bild wird hochgeladen…</string>
+    <string name="profile_avatar_upload_failed">Profilbild konnte nicht hochgeladen werden. Dein aktuelles Bild bleibt erhalten.</string>
     <string name="profile_updated">Profil gespeichert.</string>
     <string name="unsaved_changes_title">Ungespeicherte Änderungen verwerfen?</string>
     <string name="unsaved_changes_body">Deine Änderungen sind nicht gespeichert. Möchtest du die Seite verlassen und sie verwerfen?</string>

@@ -56,6 +56,14 @@ class TaskConflictQueueTest {
 
     private fun conflictException(): HttpException = HttpException(Response.error<Any>(409,
         """{"error":{"code":"CONFLICT","details":{"current_server_state":{"id":"task","title":"Server","version":4}}}}""".toResponseBody()))
+    private fun deletedConflictException(): HttpException = HttpException(Response.error<Any>(409,
+        """{"error":{"code":"CONFLICT","details":{"current_server_state":{"id":"task","title":"Server","version":4,"deleted":true,"deleted_at":"2026-11-17T00:00:00Z"}}}}""".toResponseBody()))
+    private fun deletedSnapshot() = com.timeleaf.data.network.SyncChanges(
+        calendars = emptyList(),
+        events = emptyList(),
+        tasks = listOf(dto.copy(deletedAt = "2026-11-17T00:00:00Z")),
+        notifications = emptyList(),
+    )
 
     @Test
     fun `http update conflict retains scoped changes and does not retry before decision`() = runTest {
@@ -69,6 +77,127 @@ class TaskConflictQueueTest {
         assertThat(conflict.localChanges["occurrence_due_date"]).isEqualTo("2026-11-16")
         assertThat(local.isDirty).isTrue()
         coVerify(exactly = 1) { api.updateTask(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `task create retry after a lost response reuses its idempotency key`() = runTest {
+        val requestId = "95e8a649-5cf2-4c0f-b8eb-894cc4a49a0e"
+        local = local.copy(id = "local-$requestId", syncedAt = null, isDirty = true)
+        setup()
+        val serverTasks = mutableMapOf<String, TaskDto>()
+        val requests = mutableListOf<Map<String, Any?>>()
+        coEvery { api.createTask(any()) } coAnswers {
+            val payload = firstArg<Map<String, Any?>>()
+            requests += payload
+            val key = payload["client_request_id"] as String
+            val existing = serverTasks[key]
+            if (existing != null) {
+                ApiResponse(existing, null)
+            } else {
+                val created = dto.copy(id = "server-task", title = payload["title"] as String)
+                serverTasks[key] = created
+                throw java.io.IOException("Response lost after server commit")
+            }
+        }
+        coEvery { dao.applySyncedCreate(any(), any()) } coAnswers {
+            if (local != firstArg()) false else {
+                local = secondArg()
+                true
+            }
+        }
+
+        queue.flushTasks()
+        assertThat(local.id).isEqualTo("local-$requestId")
+        assertThat(local.isDirty).isTrue()
+        assertThat(serverTasks).hasSize(1)
+
+        queue.flushTasks()
+
+        assertThat(requests).hasSize(2)
+        assertThat(requests.map { it["client_request_id"] }).containsExactly(requestId, requestId)
+        assertThat(serverTasks).hasSize(1)
+        assertThat(serverTasks[requestId]?.title).isEqualTo("Local")
+        assertThat(local.id).isEqualTo("server-task")
+        assertThat(local.title).isEqualTo("Local")
+        assertThat(local.isDirty).isFalse()
+    }
+
+    @Test
+    fun `server deletion conflict can be resolved by accepting the deletion`() = runTest {
+        setup()
+        coEvery { api.getTasks(any(), any(), any(), any()) } returns ApiResponse(emptyList(), null)
+        coEvery { api.getChanges(any()) } returns ApiResponse(deletedSnapshot(), null)
+        coEvery { api.updateTask(any(), any(), any(), any()) } throws deletedConflictException()
+        var localExists = true
+        coEvery { dao.deleteIfUnchanged(any()) } coAnswers {
+            if (localExists && local == firstArg()) {
+                localExists = false
+                true
+            } else false
+        }
+
+        queue.flushTasks()
+        val conflict = bus.taskConflict("task")!!
+
+        assertThat(conflict.serverState["deleted"]).isEqualTo(true)
+        assertThat(queue.resolveTaskConflict(conflict, serverWins = true)).isTrue()
+        assertThat(localExists).isFalse()
+        assertThat(bus.taskConflict("task")).isNull()
+    }
+
+    @Test
+    fun `keep mine recreates locally edited task after verifying server deletion`() = runTest {
+        setup()
+        coEvery { api.getTasks(any(), any(), any(), any()) } returns ApiResponse(emptyList(), null)
+        coEvery { api.getChanges(any()) } returns ApiResponse(deletedSnapshot(), null)
+        coEvery { api.updateTask(any(), any(), any(), any()) } throws deletedConflictException()
+        coEvery { api.createTask(any()) } coAnswers {
+            val payload = firstArg<Map<String, Any?>>()
+            ApiResponse(dto.copy(id = "recreated-task", title = payload["title"] as String), null)
+        }
+        coEvery { dao.replaceWithLocalCreateIfUnchanged(any(), any()) } coAnswers {
+            if (local == firstArg()) {
+                local = secondArg()
+                true
+            } else false
+        }
+        coEvery { dao.applySyncedCreate(any(), any()) } coAnswers {
+            if (local == firstArg()) {
+                local = secondArg()
+                true
+            } else false
+        }
+
+        queue.flushTasks()
+        val conflict = bus.taskConflict("task")!!
+
+        assertThat(queue.resolveTaskConflict(conflict, serverWins = false)).isTrue()
+        assertThat(local.id).isEqualTo("recreated-task")
+        assertThat(local.title).isEqualTo("Scoped edit")
+        assertThat(local.isDirty).isFalse()
+        assertThat(bus.taskConflict("task")).isNull()
+        coVerify(exactly = 1) { api.createTask(match { it["client_request_id"] != null }) }
+    }
+
+    @Test
+    fun `idempotent create retry preserves a server tombstone locally`() = runTest {
+        val requestId = "95e8a649-5cf2-4c0f-b8eb-894cc4a49a0e"
+        local = local.copy(id = "local-$requestId", syncedAt = null, isDirty = true)
+        setup()
+        val deleted = dto.copy(deletedAt = "2026-11-17T00:00:00Z")
+        coEvery { api.createTask(any()) } returns ApiResponse(deleted, null)
+        coEvery { dao.applySyncedCreate(any(), any()) } coAnswers {
+            if (local != firstArg()) false else {
+                local = secondArg()
+                true
+            }
+        }
+
+        queue.flushTasks()
+
+        assertThat(local.id).isEqualTo("task")
+        assertThat(local.isDeleted).isTrue()
+        assertThat(local.isDirty).isFalse()
     }
 
     @Test

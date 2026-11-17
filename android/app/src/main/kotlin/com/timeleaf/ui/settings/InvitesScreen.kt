@@ -36,30 +36,42 @@ import kotlinx.coroutines.launch
  * can dismiss the sheet.
  */
 @Composable
-fun InvitesScreen(onDone: () -> Unit) {
+fun InvitesScreen(onDone: () -> Unit, onAccepted: (PendingInviteDto) -> Boolean = { false }) {
     val ctx = LocalContext.current
-    val resources = LocalResources.current
     val repository = remember {
         EntryPointAccessors.fromApplication(
             ctx.applicationContext,
             InvitesEntryPoint::class.java,
         ).invitesRepository()
     }
+    InvitesContent(repository, onDone, onAccepted)
+}
+
+@Composable
+internal fun InvitesContent(
+    repository: InvitesRepository,
+    onDone: () -> Unit,
+    onAccepted: (PendingInviteDto) -> Boolean,
+) {
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var invites by remember { mutableStateOf<List<PendingInviteDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var responding by remember { mutableStateOf(false) }
 
-    suspend fun reload() {
+    suspend fun reload(): Boolean {
         loading = true
-        when (val r = repository.listPending()) {
+        val result = repository.listPending()
+        when (result) {
             is InvitesListResult.Success -> {
-                invites = r.invites
+                invites = result.invites
                 error = null
             }
-                is InvitesListResult.Failure -> error = resources.getString(apiErrorMessageResource(r.code))
+            is InvitesListResult.Failure -> error = resources.getString(apiErrorMessageResource(result.code))
         }
         loading = false
+        return result is InvitesListResult.Success && result.invites.isEmpty()
     }
 
     LaunchedEffect(Unit) { reload() }
@@ -87,20 +99,25 @@ fun InvitesScreen(onDone: () -> Unit) {
                 items(invites, key = { it.id }) { invite ->
                     InviteCard(
                         invite = invite,
+                        enabled = !responding,
                         onAccept = {
                             scope.launch {
-                                val r = repository.respond(invite.calendarId, invite.id, accept = true)
-                                if (r is InviteRespondResult.Failure) error = resources.getString(apiErrorMessageResource(r.code))
-                                reload()
-                                if (invites.isEmpty()) onDone()
+                                responding = true
+                                when (val result = repository.respond(invite.calendarId, invite.id, accept = true)) {
+                                    is InviteRespondResult.Failure -> error = resources.getString(apiErrorMessageResource(result.code))
+                                    InviteRespondResult.Success -> if (!onAccepted(invite) && reload()) onDone()
+                                }
+                                responding = false
                             }
                         },
                         onDecline = {
                             scope.launch {
-                                val r = repository.respond(invite.calendarId, invite.id, accept = false)
-                                if (r is InviteRespondResult.Failure) error = resources.getString(apiErrorMessageResource(r.code))
-                                reload()
-                                if (invites.isEmpty()) onDone()
+                                responding = true
+                                when (val result = repository.respond(invite.calendarId, invite.id, accept = false)) {
+                                    is InviteRespondResult.Failure -> error = resources.getString(apiErrorMessageResource(result.code))
+                                    InviteRespondResult.Success -> if (reload()) onDone()
+                                }
+                                responding = false
                             }
                         },
                     )
@@ -121,6 +138,7 @@ fun InvitesScreen(onDone: () -> Unit) {
 @Composable
 private fun InviteCard(
     invite: PendingInviteDto,
+    enabled: Boolean,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
 ) {
@@ -149,11 +167,13 @@ private fun InviteCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onAccept,
+                    enabled = enabled,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier.weight(1f),
                 ) { Text(stringResource(R.string.invites_accept)) }
                 OutlinedButton(
                     onClick = onDecline,
+                    enabled = enabled,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                 ) { Text(stringResource(R.string.invites_decline)) }

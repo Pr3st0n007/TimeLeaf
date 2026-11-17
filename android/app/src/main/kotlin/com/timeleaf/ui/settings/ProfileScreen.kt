@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
+import coil.request.ImageRequest
 import coil.compose.AsyncImage
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
@@ -323,9 +324,21 @@ fun ProfileScreen(navController: NavController) {
                 Box(contentAlignment = Alignment.BottomEnd) {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                         Box(Modifier.size(72.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
+                            val avatarScope = viewModel.currentAvatarScope()
                             val avatarUrl = localPrefs.avatarUrl
-                            if (avatarUrl != null) {
-                                AsyncImage(model = avatarUrl, contentDescription = avatarLabel,
+                                ?.takeIf { localPrefs.avatarScope == avatarScope }
+                                ?.let(viewModel::avatarImageUrl)
+                            val avatarRequest = remember(avatarUrl, avatarScope) {
+                                avatarUrl?.let {
+                                    ImageRequest.Builder(context)
+                                        .data(it)
+                                        .memoryCacheKey("$avatarScope|$it")
+                                        .diskCacheKey("$avatarScope|$it")
+                                        .build()
+                                }
+                            }
+                            if (avatarRequest != null) {
+                                AsyncImage(model = avatarRequest, contentDescription = avatarLabel,
                                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             } else {
                                 Text(
@@ -352,7 +365,7 @@ fun ProfileScreen(navController: NavController) {
                     }
                     when (avatarStatus) {
                         AvatarStatus.Uploading -> Text(stringResource(R.string.profile_avatar_uploading), style = MaterialTheme.typography.bodySmall)
-                        is AvatarStatus.Failed -> Text(stringResource(R.string.common_error_generic), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        is AvatarStatus.Failed -> Text(stringResource(R.string.profile_avatar_upload_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         AvatarStatus.Idle -> Unit
                     }
                 }

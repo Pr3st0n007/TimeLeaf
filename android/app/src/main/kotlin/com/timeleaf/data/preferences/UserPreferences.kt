@@ -43,6 +43,7 @@ data class UserFormatPrefs(
     val monthDensity: MonthDensity = MonthDensity.STANDARD,
     val germanState: String? = null,
     val publicHolidaysEnabled: Boolean = true,
+    val avatarScope: String? = null,
 ) {
     fun displayZone(deviceZone: ZoneId = ZoneId.systemDefault()): ZoneId =
         if (useDeviceTimezone) deviceZone
@@ -70,6 +71,7 @@ open class UserPreferencesRepository @Inject constructor(
         val TIME_FORMAT = stringPreferencesKey("time_format")
         val WEEK_START = intPreferencesKey("week_start")
         val AVATAR_URL = stringPreferencesKey("avatar_url")
+        val AVATAR_SCOPE = stringPreferencesKey("avatar_scope")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val TIMEZONE = stringPreferencesKey("timezone")
@@ -86,6 +88,7 @@ open class UserPreferencesRepository @Inject constructor(
                 timeFormat = p[Keys.TIME_FORMAT] ?: "auto",
                 weekStart = p[Keys.WEEK_START] ?: 1,
                 avatarUrl = p[Keys.AVATAR_URL],
+                avatarScope = p[Keys.AVATAR_SCOPE],
                 displayName = p[Keys.DISPLAY_NAME],
                 timezone = p[Keys.TIMEZONE] ?: "UTC",
                 useDeviceTimezone = p[Keys.USE_DEVICE_TIMEZONE] ?: false,
@@ -126,9 +129,10 @@ open class UserPreferencesRepository @Inject constructor(
         }
     }
 
-    open suspend fun setAvatarUrl(value: String?) {
+    open suspend fun setAvatarUrl(value: String?, scope: String) {
         context.dataStore.edit { prefs ->
             if (value == null) prefs.remove(Keys.AVATAR_URL) else prefs[Keys.AVATAR_URL] = value
+            prefs[Keys.AVATAR_SCOPE] = scope
         }
     }
 
@@ -155,6 +159,7 @@ open class UserPreferencesRepository @Inject constructor(
         timeFormat: String,
         weekStart: Int,
         avatarUrl: String?,
+        avatarScope: String,
         displayName: String?,
         germanState: String?,
         publicHolidaysEnabled: Boolean,
@@ -166,6 +171,7 @@ open class UserPreferencesRepository @Inject constructor(
             if (germanState == null) p.remove(Keys.GERMAN_STATE) else p[Keys.GERMAN_STATE] = germanState
             p[Keys.PUBLIC_HOLIDAYS_ENABLED] = publicHolidaysEnabled
             if (avatarUrl == null) p.remove(Keys.AVATAR_URL) else p[Keys.AVATAR_URL] = avatarUrl
+            p[Keys.AVATAR_SCOPE] = avatarScope
             if (displayName == null) p.remove(Keys.DISPLAY_NAME) else p[Keys.DISPLAY_NAME] = displayName
         }
     }

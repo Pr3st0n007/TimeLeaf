@@ -73,7 +73,7 @@ class InvitesRepository @Inject constructor(
         val action = if (accept) "accept" else "decline"
         return try {
             val response = api.respondToInvite(calendarId, inviteId, mapOf("action" to action))
-            if (response.data != null || response.error == null) InviteRespondResult.Success
+            if (response.error == null) InviteRespondResult.Success
             else InviteRespondResult.Failure(response.error.code())
         } catch (e: HttpException) {
             val err = e.toApiError()

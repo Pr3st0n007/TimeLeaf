@@ -4,7 +4,11 @@ import android.net.Uri
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.PushDeviceUpsertRequest
 import com.timeleaf.data.network.UpdateUserRequest
+import com.timeleaf.data.network.UserAvatarUploadDto
 import com.timeleaf.data.network.UserDto
+import com.timeleaf.data.auth.AvatarSession
+import com.timeleaf.data.auth.AvatarSessionSnapshot
+import com.timeleaf.data.auth.AvatarUploadSessionTag
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.ui.auth.BiometricLockController
@@ -24,6 +28,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import okhttp3.MultipartBody
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProfileViewModelTest {
@@ -142,27 +147,68 @@ class ProfileViewModelTest {
     }
 
     @Test
-    fun `avatar pick stores returned file uri and resets status to Idle`() = runTest(dispatcher) {
-        val (vm, repo, _, avatar) = setup()
-        avatar.next = "file:///tmp/test/me.jpg"
+    fun `avatar pick stores the server URL and clears legacy files after upload`() = runTest(dispatcher) {
+        val (vm, repo, api, avatar, session) = setup()
 
         vm.onAvatarPicked(org.mockito.Mockito.mock(Uri::class.java))
         advanceUntilIdle()
 
-        assertEquals("file:///tmp/test/me.jpg", repo.snapshot.avatarUrl)
+        assertEquals(api.uploadResultUrl, repo.snapshot.avatarUrl)
+        assertEquals(session.snapshot?.scope, repo.snapshot.avatarScope)
+        assertEquals(1, avatar.cleanupCount)
+        assertEquals(session.snapshot?.uploadUrl, api.uploadUrl)
+        assertEquals("Bearer " + "test" + "-token", api.uploadAuthorization)
         assertSame(AvatarStatus.Idle, vm.avatarStatus.value)
     }
 
     @Test
+    fun `avatar upload failure keeps the last server URL and reports Failed`() = runTest(dispatcher) {
+        val (vm, repo, api, avatar, session) = setup()
+        repo.setAvatarUrl("/api/v1/users/u1/avatar?v=old", session.snapshot!!.scope)
+        api.shouldThrowOnAvatarUpload = true
+
+        vm.onAvatarPicked(org.mockito.Mockito.mock(Uri::class.java))
+        advanceUntilIdle()
+
+        assertEquals("/api/v1/users/u1/avatar?v=old", repo.snapshot.avatarUrl)
+        assertTrue(vm.avatarStatus.value is AvatarStatus.Failed)
+        assertEquals(0, avatar.cleanupCount)
+    }
+
+    @Test
     fun `avatar pick reports failure when the store cannot decode`() = runTest(dispatcher) {
-        val (vm, repo, _, avatar) = setup()
+        val (vm, repo, _, avatar, session) = setup()
+        repo.setAvatarUrl("/api/v1/users/u1/avatar?v=old", session.snapshot!!.scope)
         avatar.next = null
 
         vm.onAvatarPicked(org.mockito.Mockito.mock(Uri::class.java))
         advanceUntilIdle()
 
-        assertNull(repo.snapshot.avatarUrl)
+        assertEquals("/api/v1/users/u1/avatar?v=old", repo.snapshot.avatarUrl)
         assertTrue(vm.avatarStatus.value is AvatarStatus.Failed)
+    }
+
+    @Test
+    fun `avatar response from a previous account cannot replace the current profile URL`() = runTest(dispatcher) {
+        val (vm, repo, api, _, session) = setup()
+        repo.setAvatarUrl("/api/v1/users/u1/avatar?v=old", session.snapshot!!.scope)
+        api.onAvatarUpload = { session.snapshot = AvatarSessionSnapshot("u2", "https://other.example", "other-token") }
+
+        vm.onAvatarPicked(org.mockito.Mockito.mock(Uri::class.java))
+        advanceUntilIdle()
+
+        assertEquals("/api/v1/users/u1/avatar?v=old", repo.snapshot.avatarUrl)
+        assertSame(AvatarStatus.Idle, vm.avatarStatus.value)
+    }
+
+    @Test
+    fun `coil URL uses the configured server and rejects untrusted avatar URLs`() = runTest(dispatcher) {
+        val (vm, _, _, _, _) = setup()
+        assertEquals(
+            "https://api.example.test/api/v1/users/u1/avatar?v=version",
+            vm.avatarImageUrl("/api/v1/users/u1/avatar?v=version"),
+        )
+        assertNull(vm.avatarImageUrl("https://outside.example/image.jpg"))
     }
 
     @Test
@@ -173,7 +219,7 @@ class ProfileViewModelTest {
             username = "xuser",
             email = "x@example.com",
             displayName = "X",
-            avatarUrl = null,
+            avatarUrl = "/api/v1/users/u1/avatar?v=server-version",
             timezone = "Europe/Berlin",
             useBrowserTimezone = true,
             dateFormat = "iso",
@@ -196,6 +242,8 @@ class ProfileViewModelTest {
         assertTrue(repo.snapshot.useDeviceTimezone)
         assertEquals("BE", repo.snapshot.germanState)
         assertEquals(false, repo.snapshot.publicHolidaysEnabled)
+        assertEquals("/api/v1/users/u1/avatar?v=server-version", repo.snapshot.avatarUrl)
+        assertEquals("https://api.example.test|u1", repo.snapshot.avatarScope)
     }
 
     // --- fakes ----------------------------------------------------------
@@ -205,16 +253,34 @@ class ProfileViewModelTest {
         val repo: FakeRepo,
         val api: FakeApi,
         val avatar: FakeAvatarStore,
+        val session: FakeAvatarSession,
     )
 
     private fun setup(): Fixture {
         val repo = FakeRepo()
         val api = FakeApi()
         val avatar = FakeAvatarStore()
+        val session = FakeAvatarSession()
+        api.nextUser = testAvatarUser()
         val controller = BiometricLockController()
-        val vm = ProfileViewModel(repo, api, avatar, controller)
-        return Fixture(vm, repo, api, avatar)
+        val vm = ProfileViewModel(repo, api, avatar, session, controller)
+        return Fixture(vm, repo, api, avatar, session)
     }
+
+    private fun testAvatarUser(avatarUrl: String? = null) = UserDto(
+        id = "u1",
+        username = "xuser",
+        email = "x@example.com",
+        displayName = "X",
+        avatarUrl = avatarUrl,
+        timezone = "UTC",
+        useBrowserTimezone = false,
+        dateFormat = "auto",
+        timeFormat = "h24",
+        weekStart = 1,
+        createdAt = "2026-01-01T00:00:00Z",
+        updatedAt = "2026-01-01T00:00:00Z",
+    )
 
     private class FakeRepo : UserPreferencesRepository(nullContext()) {
         private val state = MutableStateFlow(UserFormatPrefs.DEFAULT)
@@ -235,8 +301,8 @@ class ProfileViewModelTest {
         override suspend fun setTimezone(timezone: String, useDeviceTimezone: Boolean) {
             state.value = state.value.copy(timezone = timezone, useDeviceTimezone = useDeviceTimezone)
         }
-        override suspend fun setAvatarUrl(value: String?) {
-            state.value = state.value.copy(avatarUrl = value)
+        override suspend fun setAvatarUrl(value: String?, scope: String) {
+            state.value = state.value.copy(avatarUrl = value, avatarScope = scope)
         }
         override suspend fun setDisplayName(value: String?) {
             state.value = state.value.copy(displayName = value)
@@ -249,12 +315,13 @@ class ProfileViewModelTest {
             timeFormat: String,
             weekStart: Int,
             avatarUrl: String?,
+            avatarScope: String,
             displayName: String?,
             germanState: String?,
             publicHolidaysEnabled: Boolean,
         ) {
             state.value = state.value.copy(dateFormat = dateFormat, timeFormat = timeFormat,
-                weekStart = weekStart, avatarUrl = avatarUrl, displayName = displayName,
+                weekStart = weekStart, avatarUrl = avatarUrl, avatarScope = avatarScope, displayName = displayName,
                 germanState = germanState, publicHolidaysEnabled = publicHolidaysEnabled)
         }
     }
@@ -264,11 +331,29 @@ class ProfileViewModelTest {
     private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
         val calls = mutableListOf<UpdateUserRequest>()
         var shouldThrow = false
+        var shouldThrowOnAvatarUpload = false
         var nextUser: UserDto? = null
+        var uploadResultUrl = "/api/v1/users/u1/avatar?v=server-version"
+        var uploadUrl: String? = null
+        var uploadAuthorization: String? = null
+        var onAvatarUpload: (() -> Unit)? = null
 
         override suspend fun getUsersMe(): ApiResponse<UserDto> {
             val u = nextUser ?: throw IllegalStateException("no user staged")
             return ApiResponse(data = u, error = null)
+        }
+
+        override suspend fun uploadUserAvatar(
+            url: String,
+            authorization: String,
+            sessionTag: AvatarUploadSessionTag,
+            file: MultipartBody.Part,
+        ): ApiResponse<UserAvatarUploadDto> {
+            uploadUrl = url
+            uploadAuthorization = authorization
+            if (shouldThrowOnAvatarUpload) throw RuntimeException("network down")
+            onAvatarUpload?.invoke()
+            return ApiResponse(UserAvatarUploadDto(uploadResultUrl), null)
         }
 
         override suspend fun updateMe(changes: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<UserDto> =
@@ -360,8 +445,19 @@ class ProfileViewModelTest {
     }
 
     private class FakeAvatarStore : AvatarStore {
-        var next: String? = null
-        override suspend fun cacheLocally(source: Uri): String? = next
+        var next: ByteArray? = byteArrayOf(1, 2, 3)
+        var cleanupCount = 0
+        override suspend fun prepareJpeg(source: Uri): ByteArray? = next
+        override suspend fun clearLegacyCache() {
+            cleanupCount += 1
+        }
+    }
+
+    private class FakeAvatarSession : AvatarSession {
+        var snapshot: AvatarSessionSnapshot? =
+            AvatarSessionSnapshot("u1", "https://api.example.test", "test-token")
+
+        override fun current(): AvatarSessionSnapshot? = snapshot
     }
 }
 

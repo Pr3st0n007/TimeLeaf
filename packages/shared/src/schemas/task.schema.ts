@@ -45,6 +45,7 @@ export function taskOccurrenceKey(task: Pick<z.infer<typeof TaskSchema>, 'id' | 
 }
 
 export const CreateTaskSchema = z.object({
+  client_request_id: z.string().uuid().optional(),
   calendar_id: z.string().uuid().optional().nullable(),
   assignee_group_id: z.string().uuid().optional().nullable(),
   assigned_to: z.string().uuid().optional().nullable(),

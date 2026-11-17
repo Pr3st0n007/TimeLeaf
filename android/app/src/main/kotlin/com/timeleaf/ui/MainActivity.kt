@@ -266,12 +266,13 @@ class MainActivity : FragmentActivity() {
                     GroupDetailScreen(navController, backStackEntry.arguments?.getString("groupId").orEmpty())
                 }
                 composable(
-                    "settings/calendars?notificationId={notificationId}&notificationOwner={notificationOwner}&notificationInvite={notificationInvite}&notificationCalendar={notificationCalendar}",
+                    "settings/calendars?notificationId={notificationId}&notificationOwner={notificationOwner}&notificationInvite={notificationInvite}&notificationCalendar={notificationCalendar}&fromInbox={fromInbox}",
                     arguments = listOf(
                         navArgument("notificationId") { type = NavType.StringType; nullable = true; defaultValue = null },
                         navArgument("notificationOwner") { type = NavType.StringType; nullable = true; defaultValue = null },
                         navArgument("notificationInvite") { type = NavType.StringType; nullable = true; defaultValue = null },
                         navArgument("notificationCalendar") { type = NavType.StringType; nullable = true; defaultValue = null },
+                        navArgument("fromInbox") { type = NavType.BoolType; defaultValue = false },
                     ),
                 ) { entry ->
                     CalendarsScreen(
@@ -281,6 +282,9 @@ class MainActivity : FragmentActivity() {
                         notificationId = entry.arguments?.getString("notificationId"),
                         notificationOwner = entry.arguments?.getString("notificationOwner"),
                         onNotificationOpened = ::markNotificationOpened,
+                        onInboxInviteAccepted = if (entry.arguments?.getBoolean("fromInbox") == true) {
+                            { navController.popBackStack(Screen.Notifications.route, inclusive = false) }
+                        } else null,
                     )
                 }
                 composable(Screen.Admin.route) { AdminScreen(navController) }

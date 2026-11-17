@@ -6,6 +6,8 @@ import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.sync.ConflictSessionBoundary
+import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventEditScope
 import com.timeleaf.domain.model.EventStatus
@@ -59,6 +61,7 @@ class EventRepository @Inject constructor(
     private val eventDao: EventDao,
     private val api: TimeLeafApi,
     private val reminderScheduler: ReminderScheduler,
+    private val mutationQueue: MutationQueue,
 ) {
     suspend fun cachedParticipantSelection(eventId: String): EventParticipantSelection? {
         val entity = eventDao.getEventByIdIncludingDeleted(eventId) ?: return null
@@ -245,64 +248,76 @@ class EventRepository @Inject constructor(
      */
     suspend fun createEvent(draft: EventDraft, createdBy: String = ""): String {
         val tempId = UUID.randomUUID().toString()
-        val now = Instant.now()
-        val entity = EventEntity(
-            id = tempId,
-            calendarId = draft.calendarId,
-            createdBy = createdBy,
-            title = draft.title,
-            description = draft.description,
-            startAt = draft.startAt,
-            endAt = draft.endAt,
-            allDay = draft.allDay,
-            location = draft.location,
-            url = draft.url,
-            labelColor = draft.labelColor,
-            recurrenceRule = draft.recurrenceRule,
-            recurrenceUntil = draft.recurrenceUntil
-                ?: RecurrenceRule.parseOrNull(draft.recurrenceRule)?.until,
-            parentEventId = null,
-            reminderOffsets = draft.reminderOffsets,
-            pinned = draft.pinned,
-            status = draft.status.apiValue(),
-            version = 1,
-            syncedAt = null,
-            isDirty = true,
-            createdAt = now,
-            updatedAt = now,
-            canEdit = true,
-            participantIds = draft.participantIds.distinct(),
-            optionalParticipantIds = draft.optionalParticipantIds.distinct(),
-            filterPersonIds = draft.participantIds.distinct(),
-            attendeesLoaded = draft.attendeeSelectionLoaded,
-        )
-        eventDao.upsert(entity)
-        reminderScheduler.schedule(entity, now)
+        val generation = ConflictSessionBoundary.capture()
+        return mutationQueue.withEventMutation {
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation tempId
+            val now = Instant.now()
+            val entity = EventEntity(
+                id = tempId,
+                calendarId = draft.calendarId,
+                createdBy = createdBy,
+                title = draft.title,
+                description = draft.description,
+                startAt = draft.startAt,
+                endAt = draft.endAt,
+                allDay = draft.allDay,
+                location = draft.location,
+                url = draft.url,
+                labelColor = draft.labelColor,
+                recurrenceRule = draft.recurrenceRule,
+                recurrenceUntil = draft.recurrenceUntil
+                    ?: RecurrenceRule.parseOrNull(draft.recurrenceRule)?.until,
+                parentEventId = null,
+                reminderOffsets = draft.reminderOffsets,
+                pinned = draft.pinned,
+                status = draft.status.apiValue(),
+                version = 1,
+                syncedAt = null,
+                isDirty = true,
+                createdAt = now,
+                updatedAt = now,
+                canEdit = true,
+                participantIds = draft.participantIds.distinct(),
+                optionalParticipantIds = draft.optionalParticipantIds.distinct(),
+                attendeeGroupId = draft.attendeeGroupId,
+                filterPersonIds = draft.participantIds.distinct(),
+                attendeesLoaded = draft.attendeeSelectionLoaded,
+            )
+            eventDao.upsert(entity)
+            reminderScheduler.schedule(entity, now)
 
-        val response = try {
-            api.createEvent(draft.toApiPayload() + ("client_request_id" to tempId))
-        } catch (failure: CancellationException) {
-            throw failure
-        } catch (failure: HttpException) {
-            if (failure.code() < 500) throw failure
-            return tempId
-        } catch (failure: IOException) {
-            return tempId
+            val response = try {
+                api.createEvent(draft.toApiPayload() + mapOf(
+                    "client_request_id" to tempId,
+                    "participant_ids" to draft.participantIds.distinct(),
+                    "optional_participant_ids" to draft.optionalParticipantIds.distinct(),
+                ))
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: HttpException) {
+                if (failure.code() < 500) throw failure
+                return@withEventMutation tempId
+            } catch (failure: IOException) {
+                return@withEventMutation tempId
+            }
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation tempId
+            response.error?.let { throw ApiFailureException(it.code) }
+            val dto = checkNotNull(response.data) { "Event create response missing" }
+            val synced = entity.copy(
+                id = dto.id,
+                createdBy = dto.createdBy,
+                version = dto.version,
+                isDirty = false,
+                syncedAt = now,
+            )
+            if (eventDao.applySyncedCreate(entity, synced)) {
+                reminderScheduler.cancel(tempId, draft.reminderOffsets)
+                reminderScheduler.schedule(synced, now)
+                dto.id
+            } else {
+                tempId
+            }
         }
-        response.error?.let { throw ApiFailureException(it.code) }
-        val dto = checkNotNull(response.data) { "Event create response missing" }
-        eventDao.delete(tempId)
-        val synced = entity.copy(
-            id = dto.id,
-            createdBy = dto.createdBy,
-            version = dto.version,
-            isDirty = false,
-            syncedAt = now,
-        )
-        eventDao.upsert(synced)
-        reminderScheduler.cancel(tempId, draft.reminderOffsets)
-        reminderScheduler.schedule(synced, now)
-        return dto.id
     }
 
     /**
@@ -316,7 +331,10 @@ class EventRepository @Inject constructor(
         scope: EventEditScope = EventEditScope.THIS,
         occurrenceStart: Instant? = null,
     ): String? {
-        val existing = eventDao.getEventById(eventId) ?: return null
+        val generation = ConflictSessionBoundary.capture()
+        return mutationQueue.withEventMutation {
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation null
+        val existing = eventDao.getEventById(eventId) ?: return@withEventMutation null
         check(existing.canEdit || existing.syncedAt == null) { "Event is read-only" }
         val now = Instant.now()
         val staged = existing.copy(
@@ -343,6 +361,7 @@ class EventRepository @Inject constructor(
                 draft.participantIds.distinct()
             } else existing.filterPersonIds,
             attendeesLoaded = existing.attendeesLoaded || draft.attendeeSelectionLoaded,
+            attendeeGroupId = if (draft.attendeeSelectionLoaded) draft.attendeeGroupId else existing.attendeeGroupId,
             attendeeSyncPending = existing.attendeeSyncPending ||
                 (draft.attendeeSelectionLoaded &&
                     (draft.participantIds.toSet() != existing.participantIds.toSet() ||
@@ -353,6 +372,7 @@ class EventRepository @Inject constructor(
             pendingOccurrenceStart = occurrenceStart,
             updatedAt = now,
         )
+        if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation null
         eventDao.upsert(staged)
         reminderScheduler.schedule(staged, now)
 
@@ -369,11 +389,12 @@ class EventRepository @Inject constructor(
                 occurrenceStart = occurrenceStart?.toString(),
                 changes = draft.toApiPayload(version = existing.version),
             )
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation null
             if (response.error?.code == "FORBIDDEN") {
                 restoreAfterPermissionDenial()
                 throw ApiFailureException("FORBIDDEN")
             }
-            return response.data?.let { dto ->
+            response.data?.let { dto ->
                 val synced = staged.copy(
                     version = dto.version,
                     isDirty = staged.attendeeSyncPending,
@@ -387,6 +408,7 @@ class EventRepository @Inject constructor(
         } catch (failure: ApiFailureException) {
             throw failure
         } catch (failure: HttpException) {
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation null
             if (failure.code() == 403) {
                 restoreAfterPermissionDenial()
                 throw ApiFailureException("FORBIDDEN")
@@ -394,7 +416,8 @@ class EventRepository @Inject constructor(
         } catch (_: Exception) {
             // Stay dirty for retry by MutationQueue.
         }
-        return null
+            null
+        }
     }
 
     /**
@@ -407,7 +430,11 @@ class EventRepository @Inject constructor(
         scope: EventEditScope = EventEditScope.THIS,
         occurrenceStart: Instant? = null,
     ): EventDeleteResult {
-        val existing = eventDao.getEventById(eventId) ?: return EventDeleteResult.SERVER_CONFIRMED
+        val generation = ConflictSessionBoundary.capture()
+        return mutationQueue.withEventMutation {
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation EventDeleteResult.PENDING_SYNC
+        val existing = eventDao.getEventById(eventId)
+            ?: return@withEventMutation EventDeleteResult.SERVER_CONFIRMED
         check(existing.canEdit || existing.syncedAt == null) { "Event is read-only" }
         val staged = existing.copy(
             isDeleted = true,
@@ -416,6 +443,7 @@ class EventRepository @Inject constructor(
             pendingOccurrenceStart = occurrenceStart,
             updatedAt = Instant.now(),
         )
+        if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation EventDeleteResult.PENDING_SYNC
         eventDao.upsert(staged)
         reminderScheduler.cancel(eventId, existing.reminderOffsets)
         suspend fun restoreAfterRejection(permissionDenied: Boolean = false) {
@@ -432,19 +460,24 @@ class EventRepository @Inject constructor(
                 version = existing.version,
             )
         } catch (failure: HttpException) {
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation EventDeleteResult.PENDING_SYNC
             if (failure.code() == 403) {
                 restoreAfterRejection(permissionDenied = true)
                 throw ApiFailureException("FORBIDDEN")
             }
-            if (failure.code() == 409) return EventDeleteResult.PENDING_SYNC
+            if (failure.code() == 409) return@withEventMutation EventDeleteResult.PENDING_SYNC
+            if (failure.code() == 404) return@withEventMutation EventDeleteResult.PENDING_SYNC
             restoreAfterRejection()
             throw IllegalStateException(failure.message(), failure)
         } catch (_: Exception) {
             // MutationQueue will retry.
-            return EventDeleteResult.PENDING_SYNC
+            return@withEventMutation EventDeleteResult.PENDING_SYNC
         }
+        if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation EventDeleteResult.PENDING_SYNC
         response.error?.let { error ->
-            if (error.code == "CONFLICT") return EventDeleteResult.PENDING_SYNC
+            if (error.code in setOf("CONFLICT", "RESOURCE_NOT_FOUND", "NOT_FOUND")) {
+                return@withEventMutation EventDeleteResult.PENDING_SYNC
+            }
             restoreAfterRejection(permissionDenied = error.code == "FORBIDDEN")
             throw ApiFailureException(error.code)
         }
@@ -467,12 +500,14 @@ class EventRepository @Inject constructor(
                 version = existing.version + 1,
                 syncedAt = Instant.now(),
             )
-            eventDao.replaceIfUnchanged(staged, synced)
-            reminderScheduler.schedule(synced, Instant.now())
+            if (eventDao.replaceIfUnchanged(staged, synced)) {
+                reminderScheduler.schedule(synced, Instant.now())
+            }
         } else {
-            eventDao.delete(eventId)
+            eventDao.deleteIfUnchanged(staged)
         }
-        return EventDeleteResult.SERVER_CONFIRMED
+        EventDeleteResult.SERVER_CONFIRMED
+        }
     }
 
     private fun EventEntity.toDomain() = Event(
