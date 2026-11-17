@@ -34,12 +34,14 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -54,6 +56,8 @@ import com.timeleaf.data.network.GroupDto
 import com.timeleaf.data.network.GroupMemberDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.ui.BottomNavigationBar
 import com.timeleaf.ui.UiEntryPoint
@@ -63,6 +67,7 @@ import com.timeleaf.ui.shared.UnsavedChangesGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuardDialog
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.widgets.MonthCalendarWidget
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -360,18 +365,20 @@ class SettingsFlowsTest {
         content(guard) { PersonDetailScreen(rememberNavController(), "p-child") }
         compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Display name")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Save changes").assertDoesNotExist()
-        compose.onNodeWithText("Display name").performScrollTo().performTextInput("berly")
+        compose.onNodeWithText("Display name").performScrollTo().performTextReplacement("Kimberly")
         compose.onNodeWithText("Save changes").assertIsEnabled().performClick()
         compose.waitUntil(5_000) { attempts == 1 }
         compose.onNodeWithText("Saving…").assertIsNotEnabled()
         gate.complete(Unit)
-        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Something went wrong")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText("Something went wrong", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Display name").assertTextContains("Kimberly")
         compose.onNodeWithText("Discard").assertIsDisplayed()
         compose.onNodeWithText("Save changes").assertIsEnabled().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Saved")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Save changes").assertDoesNotExist()
-        compose.onNodeWithText("Display name").performScrollTo().performTextInput(" edited")
+        compose.onNodeWithText("Display name").performScrollTo().performTextReplacement("Unsaved name")
         compose.onNodeWithText("Discard").performClick()
         assertEquals("Kimberly", compose.onNodeWithText("Display name").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         compose.onNodeWithText("Save changes").assertDoesNotExist()
@@ -526,6 +533,143 @@ class SettingsFlowsTest {
         compose.onNodeWithText("Save and leave").performClick()
         compose.waitUntil(5_000) { left == 2 }
         screenshot("person-detail", 360, 800, 1f)
+    }
+
+    @Test
+    fun appearanceSaveThenBackNavigatesOnceWhenWidgetRefreshCompletes() {
+        every { SessionStore.themeMode(any()) } returns ThemeMode.SYSTEM
+        every { SessionStore.setThemeMode(any(), any()) } returns Unit
+        val repository = mockk<UserPreferencesRepository>()
+        coEvery { repository.setMonthDensity(MonthDensity.COMPACT) } returns Unit
+        val refreshStarted = CompletableDeferred<Unit>()
+        val finishRefresh = CompletableDeferred<Unit>()
+        mockkObject(MonthCalendarWidget.Companion)
+        coEvery { MonthCalendarWidget.refreshAll(any(), false) } coAnswers {
+            refreshStarted.complete(Unit)
+            finishRefresh.await()
+        }
+
+        val guard = UnsavedChangesGuard()
+        var firstLeaveCount = 0
+        var secondLeaveCount = 0
+        try {
+            content(guard) {
+                CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT) {
+                    AppearanceScreen(rememberNavController(), ThemeMode.SYSTEM, {}, repository)
+                }
+            }
+            compose.onNodeWithText("Compact").performClick()
+            compose.onNodeWithText("Save changes").performClick()
+            compose.waitUntil(5_000) { refreshStarted.isCompleted }
+            compose.runOnIdle {
+                guard.requestLeave { firstLeaveCount++ }
+                guard.requestLeave { secondLeaveCount++ }
+            }
+            assertTrue(guard.leavePending)
+
+            finishRefresh.complete(Unit)
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Saved").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitUntil(5_000) { !guard.isSaving }
+            compose.runOnIdle {
+                assertFalse("the completed save must clear its pending leave", guard.leavePending)
+                assertEquals(1, firstLeaveCount)
+                assertEquals(0, secondLeaveCount)
+            }
+        } finally {
+            finishRefresh.cancel()
+            unmockkObject(MonthCalendarWidget.Companion)
+        }
+    }
+
+    @Test
+    fun appearanceSaveStayHereCancelsQueuedBackNavigation() {
+        every { SessionStore.themeMode(any()) } returns ThemeMode.SYSTEM
+        every { SessionStore.setThemeMode(any(), any()) } returns Unit
+        val repository = mockk<UserPreferencesRepository>()
+        coEvery { repository.setMonthDensity(MonthDensity.COMPACT) } returns Unit
+        val refreshStarted = CompletableDeferred<Unit>()
+        val finishRefresh = CompletableDeferred<Unit>()
+        mockkObject(MonthCalendarWidget.Companion)
+        coEvery { MonthCalendarWidget.refreshAll(any(), false) } coAnswers {
+            refreshStarted.complete(Unit)
+            finishRefresh.await()
+        }
+
+        val guard = UnsavedChangesGuard()
+        var left = 0
+        try {
+            content(guard) {
+                CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT) {
+                    AppearanceScreen(rememberNavController(), ThemeMode.SYSTEM, {}, repository)
+                }
+            }
+            compose.onNodeWithText("Compact").performClick()
+            compose.onNodeWithText("Save changes").performClick()
+            compose.waitUntil(5_000) { refreshStarted.isCompleted }
+            compose.runOnIdle { guard.requestLeave { left++ } }
+            compose.onNodeWithText("Stay here").performClick()
+            finishRefresh.complete(Unit)
+
+            compose.waitUntil(5_000) { !guard.isSaving }
+            compose.runOnIdle {
+                assertFalse(guard.leavePending)
+                assertEquals(0, left)
+            }
+        } finally {
+            finishRefresh.cancel()
+            unmockkObject(MonthCalendarWidget.Companion)
+        }
+    }
+
+    @Test
+    fun appearanceSaveStalledInWidgetRefreshEndsPendingBackWithinFiveSeconds() {
+        every { SessionStore.themeMode(any()) } returns ThemeMode.SYSTEM
+        every { SessionStore.setThemeMode(any(), any()) } returns Unit
+        val repository = mockk<UserPreferencesRepository>()
+        var persistCalls = 0
+        coEvery { repository.setMonthDensity(MonthDensity.COMPACT) } coAnswers { persistCalls++ }
+        val refreshStarted = CompletableDeferred<Unit>()
+        val stalledRefresh = CompletableDeferred<Unit>()
+        var refreshCalls = 0
+        mockkObject(MonthCalendarWidget.Companion)
+        coEvery { MonthCalendarWidget.refreshAll(any(), false) } coAnswers {
+            refreshCalls++
+            refreshStarted.complete(Unit)
+            if (refreshCalls == 1) stalledRefresh.await()
+        }
+
+        val guard = UnsavedChangesGuard()
+        var left = 0
+        try {
+            content(guard) {
+                CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT) {
+                    AppearanceScreen(rememberNavController(), ThemeMode.SYSTEM, {}, repository)
+                }
+            }
+            compose.onNodeWithText("Compact").performClick()
+            compose.onNodeWithText("Save changes").performClick()
+            compose.waitUntil(5_000) { refreshStarted.isCompleted }
+            val backRequestedAtNanos = System.nanoTime()
+            compose.runOnIdle { guard.requestLeave { left++ } }
+            assertTrue(guard.leavePending)
+
+            compose.waitUntil(6_000) { !guard.leavePending && !guard.isSaving }
+            val elapsedMillis = (System.nanoTime() - backRequestedAtNanos) / 1_000_000
+            assertTrue("the appearance result took $elapsedMillis ms, exceeding five seconds", elapsedMillis <= 5_000)
+            assertEquals("a stalled refresh must not leave the back request pending", 0, left)
+            assertEquals(1, persistCalls)
+            assertEquals(1, refreshCalls)
+            compose.onNodeWithText("Month density is saved, but widgets could not be refreshed. Retry the widget update.").assertIsDisplayed()
+            compose.onNodeWithText("Retry").performClick()
+            compose.waitUntil(5_000) { !guard.isSaving && refreshCalls == 2 }
+            assertEquals("retrying the partial failure must not persist the density again", 1, persistCalls)
+            assertEquals(0, left)
+        } finally {
+            stalledRefresh.cancel()
+            unmockkObject(MonthCalendarWidget.Companion)
+        }
     }
 
     @Test

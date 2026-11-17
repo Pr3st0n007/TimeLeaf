@@ -122,13 +122,15 @@ fun CalendarRemindersDialog(calendarId: String? = null, eventId: String? = null,
         viewModel.save(calendarId, eventId, isOwner, onDismiss)
         return true
     }
+    val guardSaving = state.saving
+    val guardFailed = state.error != null
     SideEffect {
         unsavedChangesGuard.register(
             isDirty = isDirty,
-            saving = state.saving,
+            saving = guardSaving,
             discard = { baseline?.let(viewModel::change) },
             save = ::save,
-            failed = state.error != null,
+            failed = guardFailed,
             leaveWhenDone = true,
         )
     }

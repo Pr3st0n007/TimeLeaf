@@ -101,7 +101,7 @@ class UnsavedChangesGuard {
     }
 
     fun requestLeave(action: () -> Unit) {
-        if (confirmationVisible) return
+        if (confirmationVisible || leavePending) return
         if (isSaving) {
             if (leaveWhenDone) {
                 pendingAction = action

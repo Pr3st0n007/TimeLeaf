@@ -190,6 +190,8 @@
     <string name="settings_month_density_hint">Wie viele Termine in der Monatsansicht und in Monats-Widgets pro Tag Platz haben.</string>
     <string name="settings_density_standard">Standard</string>
     <string name="settings_density_compact">Kompakt</string>
+    <string name="settings_appearance_save_timeout">Das Speichern der Darstellung wurde nicht innerhalb von 5 Sekunden abgeschlossen. Prüfe die gespeicherten Werte und versuche es erneut.</string>
+    <string name="settings_appearance_widget_refresh_failed">Die Monatsdichte wurde gespeichert, aber die Widgets konnten nicht aktualisiert werden. Aktualisiere die Widgets erneut.</string>
     <string name="settings_section_sharing">Teilen</string>
     <string name="settings_section_server">Server</string>
     <string name="settings_section_data">Daten</string>

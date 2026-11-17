@@ -139,13 +139,15 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
         return true
     }
 
+    val guardSaving = runner.busy && loaded
+    val guardFailed = runner.lastFailed
     SideEffect {
         guard.register(
             isDirty = isDirty,
-            saving = runner.busy && loaded,
+            saving = guardSaving,
             discard = ::discard,
             save = ::save,
-            failed = runner.lastFailed,
+            failed = guardFailed,
             leaveWhenDone = true,
         )
     }

@@ -308,14 +308,16 @@ fun CalendarDetailScreen(
         return true
     }
     val dialogOpen = state.showInviteDialog || state.showEditDialog || showReminders
+    val guardSaving = savingRoles
+    val guardFailed = saveFailed
     if (!dialogOpen) {
         SideEffect {
             unsavedChangesGuard.register(
                 isDirty = rolesDirty,
-                saving = savingRoles,
+                saving = guardSaving,
                 discard = ::discardRoles,
                 save = ::saveRoles,
-                failed = saveFailed,
+                failed = guardFailed,
                 leaveWhenDone = true,
             )
         }
@@ -666,9 +668,11 @@ private fun InviteDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    val isDirty = username.isNotBlank()
+    val guardSaving = sending
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
-        unsavedChangesGuard.register(isDirty = username.isNotBlank(), saving = sending, discard = { username = "" })
+        unsavedChangesGuard.register(isDirty = isDirty, saving = guardSaving, discard = { username = "" })
     }
     DisposableEffect(unsavedChangesGuard) {
         onDispose { unsavedChangesGuard.unregister() }
@@ -808,8 +812,10 @@ private fun EditCalendarDialog(
         }
         return true
     }
+    val guardSaving = saving
+    val guardFailed = saveFailed
     SideEffect {
-        unsavedChangesGuard.register(isDirty = isDirty, saving = saving, discard = {
+        unsavedChangesGuard.register(isDirty = isDirty, saving = guardSaving, discard = {
             name = calendar.name
             color = initialColor
             description = originalDescription
@@ -818,7 +824,7 @@ private fun EditCalendarDialog(
             visibility = originalVisibility
             eventAssignment = originalEventAssignment
             taskAssignment = originalTaskAssignment
-        }, save = ::submit, failed = saveFailed, leaveWhenDone = true)
+        }, save = ::submit, failed = guardFailed, leaveWhenDone = true)
     }
     DisposableEffect(unsavedChangesGuard, calendar.id) {
         onDispose { unsavedChangesGuard.unregister() }

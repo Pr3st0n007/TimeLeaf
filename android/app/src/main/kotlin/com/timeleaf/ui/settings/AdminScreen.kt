@@ -90,9 +90,11 @@ fun AdminScreen(navController: NavController) {
     }
 
     val dialogOpen = showCreate || resetTarget != null || deleteTarget != null
+    val guardSaving = runner.busy && loaded
+    val guardFailed = runner.lastFailed
     if (!dialogOpen) {
         SideEffect {
-            guard.register(isDirty = isDirty, saving = runner.busy && loaded, discard = ::discard, save = ::save, failed = runner.lastFailed, leaveWhenDone = true)
+            guard.register(isDirty = isDirty, saving = guardSaving, discard = ::discard, save = ::save, failed = guardFailed, leaveWhenDone = true)
         }
     }
     DisposableEffect(guard) { onDispose { guard.unregister() } }
@@ -260,6 +262,7 @@ private fun AdminCreateUserDialog(
     var isAdmin by rememberSaveable { mutableStateOf(false) }
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val isDirty = displayName.isNotBlank() || username.isNotBlank() || email.isNotBlank() || password.isNotBlank() || isAdmin
+    val guardFailed = error != null
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
         unsavedChangesGuard.register(isDirty = isDirty, saving = busy, discard = {
@@ -268,7 +271,7 @@ private fun AdminCreateUserDialog(
             email = ""
             password = ""
             isAdmin = false
-        }, failed = error != null, leaveWhenDone = true)
+        }, failed = guardFailed, leaveWhenDone = true)
     }
     DisposableEffect(unsavedChangesGuard) {
         onDispose { unsavedChangesGuard.unregister() }
@@ -361,12 +364,13 @@ private fun AdminResetPasswordDialog(
     var confirm by rememberSaveable { mutableStateOf("") }
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val isDirty = password.isNotBlank() || confirm.isNotBlank()
+    val guardFailed = error != null
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
         unsavedChangesGuard.register(isDirty = isDirty, saving = busy, discard = {
             password = ""
             confirm = ""
-        }, failed = error != null, leaveWhenDone = true)
+        }, failed = guardFailed, leaveWhenDone = true)
     }
     DisposableEffect(unsavedChangesGuard, user.id) {
         onDispose { unsavedChangesGuard.unregister() }

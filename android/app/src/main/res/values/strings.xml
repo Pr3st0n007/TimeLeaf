@@ -190,6 +190,8 @@
     <string name="settings_month_density_hint">How many events fit into a day in the month view and in month widgets.</string>
     <string name="settings_density_standard">Standard</string>
     <string name="settings_density_compact">Compact</string>
+    <string name="settings_appearance_save_timeout">The appearance save did not finish within 5 seconds. Check the saved values and retry.</string>
+    <string name="settings_appearance_widget_refresh_failed">Month density is saved, but widgets could not be refreshed. Retry the widget update.</string>
     <string name="settings_section_sharing">Sharing</string>
     <string name="settings_section_server">Server</string>
     <string name="settings_section_data">Data</string>

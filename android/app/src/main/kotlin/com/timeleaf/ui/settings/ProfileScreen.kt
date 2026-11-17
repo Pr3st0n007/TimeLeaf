@@ -255,13 +255,15 @@ fun ProfileScreen(navController: NavController) {
         return true
     }
 
+    val guardSaving = saving
+    val guardFailed = saveFailed
     SideEffect {
         unsavedChangesGuard.register(
             isDirty = isDirty,
-            saving = saving,
+            saving = guardSaving,
             discard = ::discard,
             save = ::save,
-            failed = saveFailed,
+            failed = guardFailed,
             leaveWhenDone = true,
         )
     }

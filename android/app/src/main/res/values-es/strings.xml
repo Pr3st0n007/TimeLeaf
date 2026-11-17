@@ -192,6 +192,8 @@
     <string name="settings_month_density_hint">Cuántos eventos caben por día en la vista mensual y en los widgets de mes.</string>
     <string name="settings_density_standard">Estándar</string>
     <string name="settings_density_compact">Compacta</string>
+    <string name="settings_appearance_save_timeout">El guardado de la apariencia no terminó en 5 segundos. Comprueba los valores guardados e inténtalo de nuevo.</string>
+    <string name="settings_appearance_widget_refresh_failed">La densidad mensual se guardó, pero no se pudieron actualizar los widgets. Vuelve a intentar la actualización.</string>
     <string name="settings_section_sharing">Compartir</string>
     <string name="settings_section_server">Servidor</string>
     <string name="settings_section_data">Datos</string>

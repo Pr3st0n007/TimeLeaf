@@ -536,11 +536,13 @@ private fun CreateCalendarDialog(
     var visibility by remember { mutableStateOf("full") }
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
+    val isDirty = name.isNotBlank() || description.isNotBlank() || color != CALENDAR_COLOR_PRESETS.first() || owner != null || visibility != "full"
+    val guardSaving = submitting
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
         unsavedChangesGuard.register(
-            isDirty = name.isNotBlank() || description.isNotBlank() || color != CALENDAR_COLOR_PRESETS.first() || owner != null || visibility != "full",
-            saving = submitting,
+            isDirty = isDirty,
+            saving = guardSaving,
             discard = {
                 name = ""
                 description = ""

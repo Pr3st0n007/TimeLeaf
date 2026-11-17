@@ -31,10 +31,9 @@ sealed interface FormStatus {
 /**
  * Runs one request at a time and turns its outcome into a [FormStatus].
  *
- * [lastFailed] mirrors whether the most recent run failed before its operation
- * completed, which is what the unsaved-changes guard needs to decide whether a
- * queued leave may proceed. A refresh failure after a completed operation is
- * reported as [FormStatus.Partial] and does not count as a failure.
+ * [lastFailed] tells the unsaved-changes guard whether a queued leave may
+ * proceed. A refresh failure after a completed operation is reported as
+ * [FormStatus.Partial]; cancellations keep the user on the current screen.
  */
 @Stable
 class OperationRunner(
@@ -78,6 +77,14 @@ class OperationRunner(
                 refresh?.invoke()
                 if (current == version && successMessage != null) status = FormStatus.Success(successMessage)
             } catch (cancelled: CancellationException) {
+                if (current == version) {
+                    lastFailed = true
+                    status = if (completed) {
+                        FormStatus.Partial(listOfNotNull(successMessage?.trimEnd('.'), refreshFailedMessage).joinToString(". "))
+                    } else {
+                        FormStatus.Error(describe(cancelled), retry)
+                    }
+                }
                 throw cancelled
             } catch (failure: Exception) {
                 if (current == version) {
