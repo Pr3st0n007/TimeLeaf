@@ -45,6 +45,15 @@
                 android:visibility="gone" />
 
             <ImageView
+                android:id="@+id/widget_day_label_dot_1"
+                android:layout_width="4dp"
+                android:layout_height="4dp"
+                android:layout_marginStart="1dp"
+                android:src="@drawable/widget_dot"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+
+            <ImageView
                 android:id="@+id/widget_day_dot_2"
                 android:layout_width="5dp"
                 android:layout_height="5dp"
@@ -54,10 +63,28 @@
                 android:visibility="gone" />
 
             <ImageView
+                android:id="@+id/widget_day_label_dot_2"
+                android:layout_width="4dp"
+                android:layout_height="4dp"
+                android:layout_marginStart="1dp"
+                android:src="@drawable/widget_dot"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+
+            <ImageView
                 android:id="@+id/widget_day_dot_3"
                 android:layout_width="5dp"
                 android:layout_height="5dp"
                 android:layout_marginStart="2dp"
+                android:src="@drawable/widget_dot"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/widget_day_label_dot_3"
+                android:layout_width="4dp"
+                android:layout_height="4dp"
+                android:layout_marginStart="1dp"
                 android:src="@drawable/widget_dot"
                 android:importantForAccessibility="no"
                 android:visibility="gone" />

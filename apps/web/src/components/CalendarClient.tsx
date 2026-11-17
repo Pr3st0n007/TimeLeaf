@@ -362,8 +362,9 @@ export function CalendarClient() {
     const calendarId = (e as Event & { _calendarId: string })._calendarId ?? e.calendar_id;
     const color = calendarColorMap[calendarId] ?? '#2E6F40';
     const calendarName = calendarNameMap[calendarId];
-    const eventColor = colorForDisplay(e.label_color, color);
-    const hasEventLabelColor = e.label_color != null;
+    const labelColor = e.visibility === 'full' ? e.label_color : null;
+    const eventColor = colorForDisplay(labelColor, color);
+    const hasEventLabelColor = labelColor != null;
     const startStr = typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString();
     const endStr = typeof e.end_at === 'string' ? e.end_at : (e.end_at as Date).toISOString();
     const span = calendarDateSpan(startStr, endStr, e.all_day ? 'UTC' : displayTz);

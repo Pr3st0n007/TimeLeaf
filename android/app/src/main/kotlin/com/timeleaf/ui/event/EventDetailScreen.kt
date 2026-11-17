@@ -108,6 +108,7 @@ import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.settings.CalendarRemindersDialog
+import com.timeleaf.ui.calendar.parseHexColor
 import com.timeleaf.ui.calendar.EventEditorDialog
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
@@ -460,6 +461,7 @@ fun EventDetailScreen(
             onOpenLocation = { externalAction { openEventLocation(context, it) } },
             onOpenLink = { externalAction { openEventLink(context, it) } },
             calendarName = calendars.firstOrNull { it.id == event?.calendarId && !it.isDeleted }?.name,
+            calendarColor = calendars.firstOrNull { it.id == event?.calendarId && !it.isDeleted }?.color,
             attendees = attendees,
             manageablePeople = manageablePeople,
             attendeesLoading = attendeesLoading,
@@ -522,6 +524,7 @@ internal fun EventDetailContent(
     onOpenLocation: (String) -> Unit = {},
     onOpenLink: (String) -> Unit = {},
     calendarName: String? = null,
+    calendarColor: String? = null,
     attendees: List<EventAttendeeDto> = emptyList(),
     manageablePeople: Set<String> = emptySet(),
     attendeesLoading: Boolean = false,
@@ -557,7 +560,7 @@ internal fun EventDetailContent(
             }
         }
         eventDetails(event, eventLoading, onRetryEvent, onOpenLocation, onOpenLink,
-            calendarName, onOpenCollaboration, onOpenReminders, offline,
+            calendarName, calendarColor, onOpenCollaboration, onOpenReminders, offline,
             attendees, manageablePeople, attendeesLoading, attendeesError, onRetryAttendees, onRespond,
             permissionBlocked, onRetryPermission, visibleNote, noteDraft, { noteDraft = it }, onSavePrivateNote)
         if (event?.visibility == "full" && (attachments.isNotEmpty() || attachmentsLoading || attachmentsError)) {
@@ -632,6 +635,7 @@ private fun LazyListScope.eventDetails(
     onOpenLocation: (String) -> Unit,
     onOpenLink: (String) -> Unit,
     calendarName: String?,
+    calendarColor: String?,
     onOpenCollaboration: () -> Unit,
     onOpenReminders: () -> Unit,
     offline: Boolean,
@@ -658,11 +662,20 @@ private fun LazyListScope.eventDetails(
     }
     item("title") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-            if (event.visibility == "busy" || event.visibility == "none") stringResource(R.string.event_visibility_busy) else event.title,
-            style = MaterialTheme.typography.headlineLarge, color = TextHigh,
-            modifier = Modifier.fillMaxWidth().testTag("event_detail_heading"),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (event.visibility == "full" && event.labelColor != null) {
+                    Box(
+                        Modifier.size(10.dp).clip(CircleShape)
+                            .background(parseHexColor(event.labelColor, MaterialTheme.colorScheme.primary))
+                            .testTag("event-detail-label-color"),
+                    )
+                }
+                Text(
+                    if (event.visibility == "busy" || event.visibility == "none") stringResource(R.string.event_visibility_busy) else event.title,
+                    style = MaterialTheme.typography.headlineLarge, color = TextHigh,
+                    modifier = Modifier.weight(1f).testTag("event_detail_heading"),
+                )
+            }
             if (event.visibility == "full" && event.status == EventStatus.CANCELLED) {
                 Text(
                     stringResource(R.string.event_status_cancelled),
@@ -714,7 +727,12 @@ private fun LazyListScope.eventDetails(
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
             Column {
                 calendarName?.takeIf { it.isNotBlank() }?.let {
-                    EventMetadataRow(Icons.Default.CalendarToday, stringResource(R.string.event_calendar), it)
+                    EventMetadataRow(
+                        Icons.Default.CalendarToday,
+                        stringResource(R.string.event_calendar),
+                        it,
+                        calendarColor = calendarColor,
+                    )
                 }
                 event.recurrenceRule?.takeIf { it.isNotBlank() }?.let {
                     HorizontalDivider(Modifier.padding(start = 52.dp))
@@ -928,7 +946,14 @@ private fun EventSchedule(event: Event) {
 }
 
 @Composable
-private fun EventMetadataRow(icon: ImageVector, label: String, value: String? = null, onClick: (() -> Unit)? = null, tag: String = "") {
+private fun EventMetadataRow(
+    icon: ImageVector,
+    label: String,
+    value: String? = null,
+    onClick: (() -> Unit)? = null,
+    tag: String = "",
+    calendarColor: String? = null,
+) {
     Row(
         Modifier.fillMaxWidth().testTag(tag)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick, role = androidx.compose.ui.semantics.Role.Button) else Modifier)
@@ -940,7 +965,16 @@ private fun EventMetadataRow(icon: ImageVector, label: String, value: String? = 
             if (value == null) Text(label, style = MaterialTheme.typography.bodyLarge, color = TextHigh)
             else {
                 Text(label, style = MaterialTheme.typography.labelMedium, color = TextMid)
-                Text(value, style = MaterialTheme.typography.bodyLarge, color = TextHigh)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    calendarColor?.let {
+                        Box(
+                            Modifier.size(10.dp).clip(CircleShape)
+                                .background(parseHexColor(it, MaterialTheme.colorScheme.primary))
+                                .testTag("event-detail-calendar-color"),
+                        )
+                    }
+                    Text(value, style = MaterialTheme.typography.bodyLarge, color = TextHigh)
+                }
             }
         }
         if (onClick != null) Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextMid)

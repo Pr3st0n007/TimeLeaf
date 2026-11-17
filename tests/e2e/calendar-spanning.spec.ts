@@ -78,6 +78,7 @@ for (const width of [1440, 390]) {
       { ...base, id: 'overlap', title: 'Overlapping holiday '.repeat(12), label_color: '#00FF0000', start_at: '2026-10-16T12:00:00Z', end_at: '2026-10-20T10:00:00Z', pinned: true },
       { ...base, id: 'midnight', title: 'Midnight ending', start_at: '2026-10-18T18:00:00Z', end_at: '2026-10-19T00:00:00Z' },
       { ...base, id: 'boundary', title: 'Timezone boundary', start_at: '2026-10-18T23:00:00Z', end_at: '2026-10-19T01:00:00Z' },
+      { ...base, id: 'limited', title: 'Limited visibility', visibility: 'title', label_color: '#FF000080', start_at: '2026-10-18T14:00:00Z', end_at: '2026-10-18T15:00:00Z' },
     ];
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -110,6 +111,9 @@ for (const width of [1440, 390]) {
     await expect(noLabel).not.toHaveClass(/has-event-label-color/);
     await expect(noLabel).toHaveCSS('background-color', 'rgb(54, 143, 106)');
     await expect(noLabel).toHaveCSS('border-color', 'rgb(54, 143, 106)');
+    const limited = page.getByLabel(/^Limited visibility:/);
+    await expect(limited).not.toHaveClass(/has-event-label-color/);
+    await expect(limited).toHaveCSS('background-color', 'rgb(54, 143, 106)');
     const dayButton = await page.getByRole('button', { name: 'day', exact: true }).boundingBox();
     expect(dayButton!.x + dayButton!.width).toBeLessThanOrEqual(width);
     const dateWidth = await page.getByRole('gridcell', { name: 'October 14, 2026', exact: true }).evaluate(node => node.getBoundingClientRect().width);

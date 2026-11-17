@@ -227,7 +227,8 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
   }
 
   const calendarColor = colorForDisplay(calendar?.color);
-  const eventColor = colorForDisplay(event.label_color, calendarColor);
+  const labelColor = event.visibility === 'full' ? event.label_color : null;
+  const eventColor = colorForDisplay(labelColor, calendarColor);
   const whenLabel = event.all_day
     ? `${formatDate(event.start_at, { ...fmtOpts, tz: 'UTC' })} – ${formatDate(new Date(new Date(event.end_at).getTime() - 1), { ...fmtOpts, tz: 'UTC' })} (all day)`
     : `${formatDateTime(event.start_at, fmtOpts)} – ${formatDateTime(event.end_at, fmtOpts)}`;
@@ -246,7 +247,7 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
           {/* Header */}
           <div className="flex items-start justify-between gap-3 border-b border-gray-100 p-4">
             <div className="flex min-w-0 items-center gap-2">
-              {event.label_color != null && (
+              {labelColor != null && (
                 <span
                   className="event-label-color-marker mt-0.5 h-3 w-3 shrink-0 rounded-full"
                   style={{ backgroundColor: eventColor }}

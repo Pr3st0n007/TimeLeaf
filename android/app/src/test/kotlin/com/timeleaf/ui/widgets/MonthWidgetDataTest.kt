@@ -250,9 +250,11 @@ class MonthWidgetDataTest {
     fun `busy projection cannot expose title color names or invitation status`() {
         val result = projectMonthWidgetEntries(listOf(event("busy").copy(labelColor = "#ff0000")), people,
             mapOf("event" to listOf(EventAttendeeDto("attendance", "event", "child", "pending"))),
-            mapOf("calendar" to "#00ff00")).single()
+            mapOf("calendar" to "#00ff00"), mapOf("calendar" to "Family")).single()
         assertEquals("Belegt", result.title)
         assertNull(result.color)
+        assertNull(result.labelColor)
+        assertNull(result.calendarName)
         assertEquals("", result.people)
         assertFalse(result.pending)
         assertTrue(result.busy)
@@ -272,16 +274,31 @@ class MonthWidgetDataTest {
             labelColor = "#00FF00",
         )
         val result = projectMonthWidgetEntries(listOf(master, occurrence, allDay), people, emptyMap(),
-            mapOf("calendar" to "#00ff00"))
+            mapOf("calendar" to "#00ff00"), mapOf("calendar" to "Family"))
 
-        assertEquals("#FF000080", result.single { it.id == "event" }.color)
-        assertEquals("#0000FF40", result.single { it.id == "occurrence" }.color)
-        assertEquals("#00FF00", result.single { it.id == "all-day" }.color)
-        assertEquals(0x80FF0000.toInt(), parseCalendarColorInt(result.first().color))
+        assertEquals("#00ff00", result.single { it.id == "event" }.color)
+        assertEquals("#FF000080", result.single { it.id == "event" }.labelColor)
+        assertEquals("Family", result.single { it.id == "event" }.calendarName)
+        assertEquals("#00ff00", result.single { it.id == "occurrence" }.color)
+        assertEquals("#0000FF40", result.single { it.id == "occurrence" }.labelColor)
+        assertEquals("#00ff00", result.single { it.id == "all-day" }.color)
+        assertEquals("#00FF00", result.single { it.id == "all-day" }.labelColor)
+        assertEquals(0x80FF0000.toInt(), parseCalendarColorInt(result.first().labelColor))
+
+        val transparent = projectMonthWidgetEntries(
+            listOf(event().copy(labelColor = "#FF000000")),
+            people,
+            emptyMap(),
+            mapOf("calendar" to "#00ff00"),
+        ).single()
+        assertEquals("#00ff00", transparent.color)
+        assertEquals("#FF000000", transparent.labelColor)
+        assertEquals(0x00FF0000, parseCalendarColorInt(transparent.labelColor))
 
         val fallback = projectMonthWidgetEntries(listOf(event().copy(labelColor = null)), people,
             emptyMap(), mapOf("calendar" to "#00ff00")).single()
         assertEquals("#00ff00", fallback.color)
+        assertNull(fallback.labelColor)
     }
 
     @Test
@@ -295,6 +312,8 @@ class MonthWidgetDataTest {
             ).single()
 
             assertNull(result.color)
+            assertNull(result.labelColor)
+            assertNull(result.calendarName)
         }
     }
 
