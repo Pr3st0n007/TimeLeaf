@@ -171,6 +171,7 @@ import com.timeleaf.ui.calendar.DayEventsSheet
 import com.timeleaf.ui.calendar.formatDayEventAttendeeSummary
 import com.timeleaf.ui.calendar.MonthView
 import com.timeleaf.ui.calendar.WeekView
+import com.timeleaf.ui.calendar.eventsOverlappingWeek
 import com.timeleaf.ui.calendar.CalendarFilterRow
 import com.timeleaf.ui.calendar.CalendarSelectionPanel
 import com.timeleaf.ui.calendar.CalendarFilterPrefs
@@ -2912,6 +2913,49 @@ class DesignRenderingTest {
         compose.onAllNodesWithText("+1 more").onFirst().performClick()
         compose.onNodeWithText("Holiday 4", useUnmergedTree = true).assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("holiday-4", clicked?.id) }
+    }
+
+    @Test
+    fun weekViewLoadsEventsFromEveryDayOfTheWeek() {
+        val monday = LocalDate.of(2026, 10, 19)
+        val zone = ZoneId.systemDefault()
+        val events = (0..6).map { offset ->
+            val day = monday.plusDays(offset.toLong())
+            Event(
+                id = "week-day-$offset",
+                calendarId = "family",
+                createdBy = "alex",
+                title = "Day ${offset + 1}",
+                description = null,
+                startAt = day.atTime(1, 0).atZone(zone).toInstant(),
+                endAt = day.atTime(2, 0).atZone(zone).toInstant(),
+                allDay = false,
+                location = null,
+                recurrenceRule = null,
+                status = EventStatus.CONFIRMED,
+                version = 1,
+                syncedAt = null,
+                isDirty = false,
+            )
+        }
+
+        content(false, 1f) {
+            WeekView(
+                currentDate = monday.plusDays(2),
+                eventsLoader = { weekStart -> eventsOverlappingWeek(events, weekStart, zone) },
+                tasks = emptyList(),
+                calendarsById = emptyMap(),
+                fallbackColor = MaterialTheme.colorScheme.primary,
+                onWeekChanged = {},
+                onEventClick = {},
+                onTaskClick = {},
+                onCreateAt = { _, _ -> },
+            )
+        }
+
+        events.forEach { event ->
+            compose.onNodeWithTag("week-event-${event.id}", useUnmergedTree = true).assertIsDisplayed()
+        }
     }
 
     private fun spanningCalendars(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {

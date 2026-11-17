@@ -44,6 +44,7 @@ internal fun CalendarSpanBars(
     modifier: Modifier = Modifier,
     rowHeight: Dp = 19.5.dp,
     metrics: MonthChipMetrics = MonthChipMetrics(11f, 16f, 1f, 1.5f),
+    compact: Boolean = false,
 ) {
     Layout(
         modifier = modifier.fillMaxWidth().height(rowHeight * laneCount),
@@ -104,15 +105,15 @@ internal fun CalendarSpanBars(
                             (if (event.pinned) "📌 " else "") + event.title,
                         color = textColor,
                         modifier = Modifier.fillMaxWidth().padding(
-                            start = if (hasLabelColor) 10.dp else 8.dp,
-                            end = 8.dp,
+                            start = if (compact) 5.dp else if (hasLabelColor) 10.dp else 8.dp,
+                            end = if (compact) 2.dp else 8.dp,
                         ),
-                        textAlign = TextAlign.Center,
+                        textAlign = if (compact) TextAlign.Start else TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = metrics.fontSize.sp, lineHeight = metrics.lineHeight.sp),
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Clip,
+                        overflow = if (compact) TextOverflow.Ellipsis else TextOverflow.Clip,
                     )
                     if (span.continuesBefore) {
                         Text("\u2039", modifier = Modifier.align(Alignment.CenterStart),

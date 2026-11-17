@@ -185,6 +185,12 @@ internal fun weekIndexSinceEpoch(
     return java.time.temporal.ChronoUnit.WEEKS.between(anchor, monday)
 }
 
+internal fun weekStartDayOfWeek(preference: Int): DayOfWeek = when (preference) {
+    0 -> DayOfWeek.SUNDAY
+    6 -> DayOfWeek.SATURDAY
+    else -> DayOfWeek.MONDAY
+}
+
 private fun dateFromWeekIndex(
     index: Long,
     weekStart: DayOfWeek = DayOfWeek.MONDAY,
@@ -210,13 +216,14 @@ fun WeekView(
     onEventClick: (Event) -> Unit,
     onTaskClick: (Task) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
+    weekStart: DayOfWeek = DayOfWeek.MONDAY,
     holidays: List<GermanPublicHoliday> = emptyList(),
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     // Anchored bidirectional pager from zero through Int.MAX_VALUE, with the center page
     // representing the week containing [currentDate].
     val basePage = remember { Int.MAX_VALUE / 2 }
-    val initialIndex = remember(currentDate) { weekIndexSinceEpoch(currentDate) }
+    val anchorIndex = remember(weekStart) { weekIndexSinceEpoch(currentDate, weekStart) }
     val pagerState = rememberPagerState(
         initialPage = basePage,
         pageCount = { Int.MAX_VALUE },
@@ -224,8 +231,8 @@ fun WeekView(
 
     // When the parent changes [currentDate] (e.g. via header navigation), jump
     // the pager to the corresponding week if it doesn't already match.
-    LaunchedEffect(currentDate) {
-        val targetOffset = (weekIndexSinceEpoch(currentDate) - initialIndex).toInt()
+    LaunchedEffect(currentDate, weekStart, anchorIndex) {
+        val targetOffset = (weekIndexSinceEpoch(currentDate, weekStart) - anchorIndex).toInt()
         val targetPage = basePage + targetOffset
         if (pagerState.currentPage != targetPage) {
             pagerState.scrollToPage(targetPage)
@@ -239,8 +246,8 @@ fun WeekView(
             .distinctUntilChanged()
             .collect { page ->
                 val weekOffset = page - basePage
-                val monday = dateFromWeekIndex(initialIndex + weekOffset)
-                onWeekChanged(monday)
+                val pageWeekStart = dateFromWeekIndex(anchorIndex + weekOffset, weekStart)
+                onWeekChanged(pageWeekStart)
             }
     }
 
@@ -249,13 +256,13 @@ fun WeekView(
         modifier = Modifier.fillMaxSize(),
     ) { page ->
         val weekOffset = page - basePage
-        val monday = remember(initialIndex, weekOffset) {
-            dateFromWeekIndex(initialIndex + weekOffset)
+        val pageWeekStart = remember(anchorIndex, weekOffset, weekStart) {
+            dateFromWeekIndex(anchorIndex + weekOffset, weekStart)
         }
         WeekPage(
-            monday = monday,
+            weekStart = pageWeekStart,
             zone = zone,
-            events = eventsLoader(monday),
+            events = eventsLoader(pageWeekStart),
             tasks = tasks,
             calendarsById = calendarsById,
             fallbackColor = fallbackColor,
@@ -269,7 +276,7 @@ fun WeekView(
 
 @Composable
 private fun WeekPage(
-    monday: LocalDate,
+    weekStart: LocalDate,
     zone: ZoneId,
     events: List<Event>,
     tasks: List<Task>,
@@ -280,7 +287,7 @@ private fun WeekPage(
     onCreateAt: (LocalDate, LocalTime) -> Unit,
     holidays: List<GermanPublicHoliday>,
 ) {
-    val days = remember(monday) { (0..6).map { monday.plusDays(it.toLong()) } }
+    val days = remember(weekStart) { (0..6).map { weekStart.plusDays(it.toLong()) } }
     val today = remember { LocalDate.now() }
     val configuration = LocalConfiguration.current
     val locale = remember(configuration) { configuration.locales.get(0) ?: Locale.getDefault() }
@@ -400,7 +407,9 @@ private fun AllDayStrip(
             Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
             CalendarSpanBars(
                 spans.filter { it.lane < visibleRows }, visibleRows, calendarsById, fallbackColor,
-                onClick = { event, _ -> onEventClick(event) }, rowHeight = 24.dp,
+                onClick = { event, _ -> onEventClick(event) },
+                rowHeight = 24.dp,
+                compact = true,
             )
         }
         Row(

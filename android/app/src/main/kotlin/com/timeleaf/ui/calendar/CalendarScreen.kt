@@ -118,6 +118,14 @@ internal fun monthPrefetchRange(month: YearMonth): Pair<LocalDate, LocalDate> {
     return previousGrid.first to nextGrid.second
 }
 
+internal fun eventsOverlappingWeek(
+    events: List<Event>,
+    weekStart: LocalDate,
+    zone: ZoneId,
+): List<Event> = events.filter { event ->
+    (0..6).any { offset -> event.occursOn(weekStart.plusDays(offset.toLong()), zone) }
+}
+
 /**
  * Remembers which month grids were loaded since the last requested refresh. Swiping then only
  * loads months that are not prepared yet, and a prepared month is never shown as loading.
@@ -281,7 +289,11 @@ fun CalendarScreen(
                 gridStart.atStartOfDay(zone).toInstant() to gridEnd.atStartOfDay(zone).toInstant()
             }
             ViewMode.WEEK -> {
-                val weekStart = selectedDate.minusDays((selectedDate.dayOfWeek.value - 1).toLong())
+                val weekStart = selectedDate.with(
+                    java.time.temporal.TemporalAdjusters.previousOrSame(
+                        weekStartDayOfWeek(userPreferences.weekStart),
+                    ),
+                )
                 weekStart.atStartOfDay(zone).toInstant() to weekStart.plusWeeks(1).atStartOfDay(zone).toInstant()
             }
             ViewMode.DAY -> {
@@ -752,20 +764,21 @@ fun CalendarScreen(
                 )
                 ViewMode.WEEK -> WeekView(
                     currentDate = selectedDate,
-                    eventsLoader = { day ->
-                        events.filter { it.occursOn(day, zone) }
-                    },
+                    weekStart = weekStartDayOfWeek(userPreferences.weekStart),
+                    eventsLoader = { weekStart -> eventsOverlappingWeek(events, weekStart, zone) },
                     tasks = tasks,
                     calendarsById = calendarsById,
                     fallbackColor = fallbackColor,
-                    onWeekChanged = { newMonday ->
+                    onWeekChanged = { newWeekStart ->
                         // Keep selectedDate in the same week so the header label and
                         // the events query window track the visible page.
-                        val currentMonday = selectedDate.minusDays(
-                            (selectedDate.dayOfWeek.value - 1).toLong()
+                        val currentWeekStart = selectedDate.with(
+                            java.time.temporal.TemporalAdjusters.previousOrSame(
+                                weekStartDayOfWeek(userPreferences.weekStart),
+                            ),
                         )
-                        if (newMonday != currentMonday) {
-                            selectedDate = newMonday
+                        if (newWeekStart != currentWeekStart) {
+                            selectedDate = newWeekStart
                         }
                     },
                     onEventClick = { event ->

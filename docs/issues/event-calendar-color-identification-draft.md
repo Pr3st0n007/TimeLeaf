@@ -2,13 +2,13 @@
 
 ## Ziel-Repository und Freigabegrenzen
 
-Ziel: `Pr3st0n007/TimeLeaf` (`https://github.com/Pr3st0n007/TimeLeaf`), beim Entwurf als **privates** Repository verifiziert. Die Freigabe zur Veröffentlichung dieses Issue-Texts autorisiert weder Implementierung noch Issue-Schließung.
+Vorgesehenes Ziel: `Pr3st0n007/TimeLeaf` (`https://github.com/Pr3st0n007/TimeLeaf`). Das Repository und seine Sichtbarkeit müssen vor der Veröffentlichung erneut zusammen mit dem vollständigen Entwurf bestätigt werden. Die spätere Freigabe zur Veröffentlichung autorisiert weder Implementierung noch Issue-Schließung.
 
 Es sind keine Issue-Kommentare geplant; das vollständige verfügbare Interviewprotokoll steht unten.
 
 ## Datenschutzprüfung
 
-Die Originalnotiz enthält Produkt- und UI-Wünsche, aber keine Namen, Zugangsdaten, personenbezogenen Angaben oder Screenshots. Es wurden keine Inhalte redigiert. Das vorgesehene Repository ist privat.
+Die Notiz und das Interview enthalten Produkt- und UI-Wünsche, aber keine Namen, Zugangsdaten oder andere personenbezogenen Angaben. Der aktuell im Gespräch verwendete Screenshot zeigt ausschließlich die TimeLeaf-Oberfläche und Inventartermine; er ist nicht als Issue-Anhang vorgesehen. Es wurden keine Inhalte redigiert. Die Sichtbarkeit des vorgesehenen Repositories ist vor Veröffentlichung ausdrücklich zu bestätigen.
 
 ## Originalnotiz
 
@@ -19,11 +19,17 @@ Die Originalnotiz enthält Produkt- und UI-Wünsche, aber keine Namen, Zugangsda
      kalenders?
 ```
 
+Korrekturnotiz des Nutzers vom 18. November 2026:
+
+```text
+Bei custom color soll nicht mehr der hintergrund eingefärbt werden. Ich möchte dass der strich in der custom label farbe ist und der strich wiederum von der eigentlichen Kalenderfarbe umrandet ist
+```
+
 ## Problem und Ziel
 
 Wird für einen Termin eine individuelle Terminfarbe gewählt, soll die Zugehörigkeit zu seinem Kalender weiterhin erkennbar sein. Die Terminfarbe und die Kalenderfarbe sind zwei getrennte Merkmale: Die individuelle Farbe gestaltet den Termin, während die Kalenderfarbe seine Kalenderzugehörigkeit kennzeichnet.
 
-Derzeit gibt es dafür keine konsistente Darstellung. Je nach Client und Oberfläche wird eine der Farben ignoriert oder ersetzt die andere. Das Ziel ist, beide Merkmale auf allen vereinbarten sichtbaren Terminoberflächen beizubehalten, ohne Kalenderzugehörigkeit, Berechtigungen oder gespeicherte Farbdaten zu verändern.
+Derzeit gibt es dafür keine konsistente Darstellung. Je nach Client und Oberfläche wird eine der Farben ignoriert oder ersetzt die andere. Das ursprüngliche Konzept färbte die Android-Tageskarte bei einer individuellen Farbe dezent ein. Die Korrekturnotiz verwirft diese Flächentönung ausdrücklich: Der Kartenhintergrund bleibt neutral, die individuelle Farbe liegt im Strich, und der Strich wird von der Kalenderfarbe umrandet. Das Ziel ist, beide Merkmale auf allen vereinbarten sichtbaren Terminoberflächen beizubehalten, ohne Kalenderzugehörigkeit, Berechtigungen oder gespeicherte Farbdaten zu verändern.
 
 ## Nachvollziehen und Ist-/Soll-Verhalten
 
@@ -33,18 +39,21 @@ Dies ist ein Darstellungswunsch, kein berichteter Laufzeitfehler.
 2. Den Termin in Web und Android in Kalender-, Such-, Detail- und Widgetdarstellungen betrachten.
 3. Die dargestellte Terminfarbe und die Kennzeichnung des zugehörigen Kalenders vergleichen.
 
-**Ist, aus dem lokalen Code abgeleitet:** Web-Kalenderblöcke nutzen die individuelle Terminfarbe sowohl als Fläche als auch als Rand. Android-Monats- und Wochenblöcke verwenden dagegen nur die Kalenderfarbe; Tageskarten verwenden eine einzelne Akzentfarbe, wobei die individuelle Farbe Vorrang hat. Suche und Widgets haben je nach Client ebenfalls nur einen Farbpunkt oder -streifen.
+**Ist, aus dem lokalen Code abgeleitet:** Im lokalen Arbeitsstand nutzen Web- sowie Android-Monats-, Wochen- und Mehrtagesblöcke bei individueller Terminfarbe bereits eine Terminfarbfläche mit Kalenderfarbkennung. Die Android-Tageskarte tönt die Fläche jedoch dezent in individueller Farbe und verwendet den Kalenderstreifen links. Das Agenda-Widget verwendet Kalenderstreifen plus separaten Terminfarbpunkt. Diese letzten beiden Zuordnungen widersprechen der bestätigten Korrektur.
 
-**Soll:** Bei individueller Terminfarbe bleibt diese als Terminfarbe sichtbar; zusätzlich bleibt die Kalenderfarbe als Rand, Streifen oder separate Kalenderfarbmarkierung erkennbar. Ohne individuelle Farbe bleibt die Kalenderfarbe die Hauptfarbe. Die Markierung muss auch in kompakten und mehrtägigen Darstellungen eindeutig zugeordnet sein.
+**Soll:** Bei individueller Terminfarbe bleibt diese als Terminfarbe sichtbar; zusätzlich bleibt die Kalenderfarbe als Rand, Streifen oder separate Kalenderfarbmarkierung erkennbar. In der Android-Tagesagenda und im Android-Agenda-Widget bleibt der Hintergrund neutral: Der linke Terminstrich wird in individueller Farbe gefüllt und von der Kalenderfarbe umrandet. Ohne individuelle Farbe bleibt die Kalenderfarbe die Hauptfarbe. Die Markierung muss auch in kompakten und mehrtägigen Darstellungen eindeutig zugeordnet sein.
 
 ## Bestätigtes Konzept
 
 - In Kalenderblöcken bleibt die individuelle Terminfarbe die Fläche; ein schmaler Streifen oder Rand in Kalenderfarbe kennzeichnet zusätzlich den Kalender. Schraffuren werden nicht verwendet. [Q1/A1]
-- In der Android-Tagesagenda wird der bestehende linke Streifen zur Kalenderfarbe. Bei gesetzter individueller Farbe wird die Kartenfläche dezent in dieser Terminfarbe getönt. [Q3/A2]
-- Kompakte Suchergebnisse und Android-Widgets zeigen Kalenderfarbstreifen/-rand plus einen eigenen Punkt in der individuellen Terminfarbe. [Q6/A3]
+- **Korrektur:** In der Android-Tagesagenda und in gleichartigen linken Terminstrichen des Android-Agenda-Widgets bleibt der Hintergrund bei gesetzter individueller Farbe neutral. Der Strich wird in der individuellen Farbe gefüllt und außen von der Kalenderfarbe umrandet. [Korrektur Q1/A1]
+- Die bisherige dezente Tönung der Android-Tageskarte in individueller Farbe aus Q3/A2 wird damit aufgehoben. Sie bleibt nicht Teil des finalen Konzepts. [Korrektur A1]
+- Kompakte Suchergebnisse zeigen weiterhin einen Kalenderfarbstreifen/-rand plus einen eigenen Punkt in der individuellen Terminfarbe. Das Monatswidget behält seine getrennten Kalender- und Terminfarbmarker. [Q6/A3]
+- Das Agenda-Widget ist von der Korrektur ausdrücklich betroffen: Statt Kalenderfarbstreifen plus separatem Terminfarbpunkt verwendet es den linken Strich mit individueller Füllung und Kalenderfarbumrandung. [Korrektur Q2/A1]
 - Die individuelle Terminfarbe wird auch in den vereinbarten Ansichten sichtbar, die sie aktuell ignorieren. [Q5/A3]
-- Ohne individuelle Farbe bleibt das bisherige Verhalten erhalten: Kalenderfarbe als Hauptfarbe, ohne redundante Zusatzmarkierung. [Q7/A3]
+- Ohne individuelle Farbe bleibt das bisherige Verhalten erhalten: Kalenderfarbe als Hauptfarbe, ohne redundante Zusatzmarkierung. Im Agenda-Widget und in der Tageskarte zeigt der Strich vollständig die Kalenderfarbe. [Q7/A3, Korrektur Q3/A1]
 - Transparenz der individuellen Farbe bleibt erhalten, auch bei vollständig transparenter Farbe; die Kalenderkennzeichnung wird nicht als Ersatzfarbe verwendet. [Q8/A4]
+- **Klarstellung nach Korrektur:** Auch bei der neuen Strichdarstellung wird der Strich exakt mit dem gewählten Alpha-Wert gefüllt. Eine vollständig transparente Füllung bleibt vollständig transparent; nur die Kalenderfarbumrandung bleibt sichtbar. [Korrektur A2]
 - Wo der Kalendername verfügbar ist, wird er auch in der zugänglichen Beschriftung des Termineintrags genannt. Dafür wird kein zusätzlicher sichtbarer Text in dichten Kalenderblöcken hinzugefügt. Bestehende Sichtbarkeits- und Berechtigungsgrenzen bleiben unverändert. [Q9/A4]
 - In Termindetails bleibt die vorhandene Kalenderidentifikation erhalten: Web zeigt bereits Kalendername und Kalenderfarbe separat; Android zeigt den Kalendernamen. [Q4/A2]
 
@@ -68,18 +77,17 @@ Die Festlegung „alle Stellen“ meint die oben aufgezählten sichtbaren Termin
 
 ## Lokale Codebefunde
 
-Stand: lokaler Arbeitsstand auf `create-first-release`, nicht unabhängig gegen den veröffentlichten Hauptbranch verifiziert. Das Arbeitsverzeichnis enthält bereits uncommittete Android-Widget-Synchronisierungsänderungen; die geprüften Farbmappings in diesen Dateien waren von deren Diff nicht betroffen und werden hier nicht als Teil des Issues behandelt. Die neuen Glossarbegriffe unten sind ebenfalls lokal und uncommitted.
+Stand: lokaler Arbeitsstand auf `create-first-release`, nicht unabhängig gegen den veröffentlichten Hauptbranch verifiziert. Das Arbeitsverzeichnis enthält bereits uncommittete Änderungen in Android-Kalenderdateien und Widget-Arbeiten. Die aktuelle Farbdarstellung kann daher teilweise einer früheren, inzwischen korrigierten Variante entsprechen. Diese Codebefunde sind als Baseline für die spätere unabhängige Entwicklerprüfung gedacht; vorhandene Änderungen sind zu erhalten und nicht als Teil dieses Issue-Entwurfs zu publizieren oder zurückzurollen.
 
-- [`CalendarClient.tsx`](../../apps/web/src/components/CalendarClient.tsx#L223): Der Web-Kalender löst die Terminfarbe aus `label_color` mit Kalenderfarbe als Fallback auf und setzt anschließend sowohl `backgroundColor` als auch `borderColor` auf die individuelle Terminfarbe. Dadurch gibt es bei individuell gefärbten Terminen dort keinen Kalenderfarbrand.
-- [`EventSearch.tsx`](../../apps/web/src/components/calendar/EventSearch.tsx#L133): Das Web-Suchergebnis hat einen einzelnen Farbpunkt, der ebenfalls individuelle Terminfarbe oder ersatzweise Kalenderfarbe zeigt.
+- [`CalendarClient.tsx`](../../apps/web/src/components/CalendarClient.tsx#L365): Im lokalen Stand verwendet der Web-Kalender die individuelle Terminfarbe als Fläche und die Kalenderfarbe als Rand, wenn `label_color` gesetzt ist.
+- [`EventSearch.tsx`](../../apps/web/src/components/calendar/EventSearch.tsx#L133): Das Web-Suchergebnis zeigt lokal bereits Kalenderfarbstreifen und separaten Terminfarbpunkt.
 - [`EventDetailDialog.tsx`](../../apps/web/src/components/calendar/EventDetailDialog.tsx#L229): Web-Termindetails zeigen die Terminfarbe am Titel und Kalenderfarbe samt Kalendername separat. Diese Kalenderidentifikation soll erhalten bleiben.
-- [`CalendarScreen.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/calendar/CalendarScreen.kt#L1255) und [`WeekView.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/calendar/WeekView.kt#L593): Android-Monats- und Wochenblöcke lösen ihre Farbe derzeit aus der Kalenderfarbe.
-- [`CalendarScreen.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/calendar/CalendarScreen.kt#L1453): Android-Tageskarten erhalten die aufgelöste individuelle Terminfarbe mit Kalenderfarbe als Fallback als einzelne Akzentfarbe. [`EventCard`](../../android/app/src/main/kotlin/com/timeleaf/ui/calendar/CalendarScreen.kt#L1502) rendert diesen Akzent als 4-dp-Streifen links neben einer ansonsten neutralen Karte.
-- [`CalendarSpanBars.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/calendar/CalendarSpanBars.kt#L48): Android-Mehrtagestermine verwenden individuelle Terminfarbe oder Kalenderfarbe als gesamte Balkenfläche.
-- [`CalendarScreen.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/calendar/CalendarScreen.kt#L1729): Android-Suchergebnisse bekommen derzeit nur die Kalenderfarbe als einzelnen Farbpunkt.
+- [`CalendarScreen.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/calendar/CalendarScreen.kt#L1625), [`WeekView.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/calendar/WeekView.kt#L612) und [`CalendarSpanBars.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/calendar/CalendarSpanBars.kt#L55): Im lokalen Stand verwenden Android-Monats-, Wochen- und Mehrtagesblöcke die individuelle Farbe als Fläche mit separater Kalenderkennzeichnung.
+- [`CalendarScreen.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/calendar/CalendarScreen.kt#L1920): `EventCard` tönt die Kartenfläche aktuell mit acht Prozent der individuellen Terminfarbe und rendert den linken 4-dp-Streifen in Kalenderfarbe. Genau diese Zuordnung wird von der Korrekturnotiz aufgehoben.
+- [`CalendarScreen.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/calendar/CalendarScreen.kt#L2190): Android-Suchergebnisse zeigen im lokalen Stand einen Kalenderstreifen und, bei individueller Farbe, einen separaten Terminfarbpunkt.
 - [`EventDetailScreen.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/event/EventDetailScreen.kt#L560): Android-Termindetails zeigen den Kalendernamen als Metadatum.
-- [`AgendaWidget.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/widgets/AgendaWidget.kt#L188): Das Android-Agenda-Widget rendert einen farbigen Streifen; sein dargestellter Farbwert ist derzeit die Kalenderfarbe.
-- [`MonthWidgetData.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/widgets/MonthWidgetData.kt#L252): Die Android-Monatswidget-Projektion übergibt derzeit individuelle Terminfarbe oder Kalenderfarbe als einzelne Ereignisfarbe und führt beide Farbmerkmale nicht getrennt.
+- [`AgendaWidget.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/widgets/AgendaWidget.kt#L261): Das Android-Agenda-Widget rendert derzeit einen Streifen in Kalenderfarbe und einen separaten Punkt in individueller Farbe. Die Korrektur verlangt stattdessen eine individuelle Strichfüllung mit Kalenderfarbumrandung.
+- [`MonthCalendarWidget.kt`](../../android/app/src/main/kotlin/com/timeleaf/ui/widgets/MonthCalendarWidget.kt#L578): Das Android-Monatswidget führt im lokalen Stand Kalender- und individuelle Terminfarbe getrennt; seine kompakte Markerlogik bleibt von der Agenda-Widget-Korrektur unberührt.
 - [`color-alpha-compatibility.md`](../color-alpha-compatibility.md): Kalender- und individuelle Terminfarben unterstützen `#RRGGBB` und `#RRGGBBAA`; vollständig transparente individuelle Terminfarben bleiben ausdrücklich ausgewählte Farben und sind von der Deaktivierung individueller Farbe zu unterscheiden.
 
 ## Begriffe und Entscheidungsstand
@@ -98,23 +106,25 @@ Kein ADR vorgeschlagen: Die Darstellung ist leicht umkehrbar und begründet kein
 
 ## Abwägungen und offene technische Punkte
 
-- Ein schmaler Rand/Streifen erhält die Kalenderzugehörigkeit, ohne die individuelle Terminfläche zu ersetzen. Die Schraffur aus der Originalnotiz wurde zugunsten einer klaren, platzsparenden Markierung verworfen. [Q1/A1, Q3/A2]
-- Tageskarten und kompakte Zeilen besitzen keine durchgehend gefüllte Kalenderblockfläche. Dort trennt eine dezente Flächentönung beziehungsweise ein zusätzlicher Farbpunkt die zwei Bedeutungen. [Q3/A2, Q6/A3]
+- Ein schmaler Rand/Streifen erhält die Kalenderzugehörigkeit, ohne die individuelle Terminfläche zu ersetzen. Die Schraffur aus der Originalnotiz wurde zugunsten einer klaren, platzsparenden Markierung verworfen. [Q1/A1]
+- Bei Tagesagenda und Agenda-Widget trägt ein zweischichtiger Strich beide Bedeutungen: individuelle Füllung innen, Kalenderfarbe außen. Suchergebnisse und Monatswidget behalten ihre kompakte Marker-plus-Punkt-Darstellung. [Korrektur Q1/A1, Q6/A3]
 - In Ansichten, die individuelle Farbe bisher ignorieren, muss sie künftig ebenfalls sichtbar werden, statt nur eine Kalenderkennung hinzuzufügen. [Q5/A3]
 - Alpha-Werte dürfen nicht durch opaque Fallbacks überschrieben werden. Insbesondere bei vollständig transparenter individueller Farbe bleibt die Kalenderkennung als getrennte Markierung bestehen. [Q8/A4]
 - Kalendername in zugänglichen Beschriftungen ist nur dann zulässig, wenn er im jeweiligen autorisierten Kontext bereits verfügbar ist; keine neue Berechtigung und kein zusätzlicher Abruf aus nicht sichtbaren Daten. [Q9/A4]
-- Während der Implementierung sind Textkontrast, kleine Terminblöcke, überlappende Termine und beide Farbsignale in hellem und dunklem Design zu prüfen. Die genaue Opazität der dezenten Kartenfärbung ist ein Implementierungsdetail, solange die bestätigte Farbbedeutung und Lesbarkeit erhalten bleiben.
+- Der neutrale Android-Kartenhintergrund ist die bewusste Korrektur des früheren Tönungskonzepts. Monate und Wochen behalten dagegen die Terminfarbe als Fläche mit Kalenderkennzeichnung. [Korrektur Q1/A1, Korrektur Q2/A1]
+- Während der Implementierung sind Textkontrast, kleine Terminblöcke, überlappende Termine und beide Farbsignale in hellem und dunklem Design zu prüfen. Die genaue Breite der Kalenderfarbumrandung ist ein technisches Detail, solange die individuelle Strichfüllung und die äußere Kalenderkennung erkennbar bleiben.
 
 ## Verifizierbare Abnahmekriterien
 
 - [ ] Bei individuell gefärbten Web-Kalenderterminen bleibt die individuelle Farbe die Fläche; ein sichtbarer Rand oder Streifen in Kalenderfarbe macht die Kalenderzugehörigkeit zusätzlich erkennbar.
 - [ ] Android-Monats-, Wochen- und Mehrtagesbalken zeigen die individuelle Terminfarbe als Fläche und behalten eine getrennte Kennzeichnung in Kalenderfarbe.
-- [ ] Android-Tageskarten zeigen den Kalenderfarbstreifen links und bei individueller Terminfarbe eine dezente, kontrastverträgliche Tönung der Kartenfläche in dieser Farbe.
-- [ ] Web- und Android-Suchergebnisse sowie Android-Widgets zeigen bei individueller Terminfarbe eine Kalenderfarbmarkierung und zusätzlich einen separaten Punkt in individueller Terminfarbe.
+- [ ] Android-Tageskarten bleiben bei individueller Terminfarbe neutral; der linke Strich zeigt die individuelle Farbe und wird außen von der Kalenderfarbe umrandet.
+- [ ] Gleichartige linke Terminstriche im Android-Agenda-Widget folgen derselben Zuordnung: individuelle Füllung, Kalenderfarbumrandung, neutraler Eintragshintergrund.
+- [ ] Web- und Android-Suchergebnisse zeigen bei individueller Terminfarbe eine Kalenderfarbmarkierung und zusätzlich einen separaten Punkt in individueller Terminfarbe. Das Android-Monatswidget behält seine getrennten Kalender- und Terminfarbmarker.
 - [ ] Web-Termindetails zeigen weiterhin Terminfarbe und Kalendername/-farbe getrennt; Android-Termindetails behalten die vorhandene Kalendernamenanzeige.
 - [ ] Individuelle Terminfarbe wird auf allen eingeschlossenen Oberflächen dargestellt, auch in den Android-Ansichten und Widgets, die sie bisher ignorieren.
 - [ ] Termine ohne individuelle Farbe behalten ihre bestehende Darstellung mit Kalenderfarbe als Hauptfarbe und erhalten keine zusätzliche redundante Markierung.
-- [ ] Opaque, teiltransparente und vollständig transparente individuelle Farben behalten ihre Alpha-Semantik; ein transparentes Event-Label wird nicht durch Kalenderfarbe ersetzt.
+- [ ] Opaque, teiltransparente und vollständig transparente individuelle Farben behalten ihre Alpha-Semantik; ein transparenter Strich wird nicht durch Kalenderfarbe ersetzt. Bei vollständig transparenter Füllung bleibt die Kalenderfarbumrandung sichtbar.
 - [ ] Zugängliche Beschriftungen benennen den Kalender, sofern dessen Name in der Oberfläche verfügbar und für die betrachtende Person sichtbar ist. Farbige Markierungen sind nicht die einzige zugängliche Information.
 - [ ] Bestehende Berechtigungen, Sichtbarkeitsregeln, Kalenderzugehörigkeit, gespeicherte Farbdaten und Verhalten des Farbpickers bleiben unverändert.
 - [ ] Text bleibt in hellen und dunklen Designs lesbar; Farbmarkierungen und Bezeichnungen überlappen oder schneiden sich nicht in kompakten und mehrtägigen Ansichten.
@@ -122,8 +132,8 @@ Kein ADR vorgeschlagen: Die Darstellung ist leicht umkehrbar und begründet kein
 ## Prüfplan
 
 1. Web: fokussierte Playwright-Abdeckung für Kalenderblock/-rand, individuelle Farbe, fehlende individuelle Farbe, Suchergebnis, Termindetails und mehrtägige Balken. Das bestehende E2E-Testverzeichnis ist `tests/e2e`; ein dedizierter Farbidentifikationstest ist noch nicht vorhanden.
-2. Android-Kalender und Suche: fokussierte Renderingtests für Monat, Woche, Tag, Mehrtagesbalken und Suchzeile, einschließlich Kalenderfarbe allein sowie Kalender- und individueller Farbe zusammen.
-3. Android-Widgets: Rendering-/Datenprojektionstests für Agenda- und Monatswidget; beide Farben müssen bei individuell gefärbten Terminen getrennt prüfbar sein.
+2. Android-Kalender und Suche: fokussierte Renderingtests für Monat, Woche, Tag, Mehrtagesbalken und Suchzeile, einschließlich Kalenderfarbe allein sowie Kalender- und individueller Farbe zusammen. Für Tageskarten ausdrücklich neutralen Kartenhintergrund und individuelle Strichfüllung mit Kalenderfarbumrandung prüfen.
+3. Android-Widgets: Rendering-/Datenprojektionstests für Agenda- und Monatswidget; beide Farben müssen bei individuell gefärbten Terminen getrennt prüfbar sein. Der linke Agenda-Widget-Strich soll die neue gefüllt-plus-umrandet-Zuordnung verwenden; bestehende getrennte Marker im Monatswidget bleiben getrennt prüfbar.
 4. Alpha und Kontrast: Farben ohne Alpha, mit Teiltransparenz und vollständig transparent sowie helle/dunkle Darstellung prüfen. Vorhandene Alpha-Vertrags- und Parsingtests erweitern, statt eine parallele Farbsemantik einzuführen.
 5. Barrierefreiheit: zugängliche Beschriftung mit Kalendernamen bei verfügbaren Daten prüfen; bei nicht verfügbarem Namen weder falsche Zuordnung noch zusätzliche Offenlegung.
 6. Geeignete bestehende Android-Testbereiche umfassen [`DesignRenderingTest.kt`](../../android/app/src/test/kotlin/com/timeleaf/ui/design/DesignRenderingTest.kt), [`ColorParsingTest.kt`](../../android/app/src/test/kotlin/com/timeleaf/ui/calendar/ColorParsingTest.kt), [`AgendaWidgetColorTest.kt`](../../android/app/src/test/kotlin/com/timeleaf/ui/widgets/AgendaWidgetColorTest.kt) und [`MonthWidgetRenderingTest.kt`](../../android/app/src/test/kotlin/com/timeleaf/ui/widgets/MonthWidgetRenderingTest.kt). Bereits vorhandene lokale Änderungen an Widgettests und Widgets sind zu erhalten und zu integrieren.
@@ -132,6 +142,8 @@ Kein ADR vorgeschlagen: Die Darstellung ist leicht umkehrbar und begründet kein
 ## Vollständiges verfügbares Interviewprotokoll
 
 Die Originalnotiz steht oben. Nachfolgend stehen alle sichtbaren Interviewfragen und Nutzerantworten in der ursprünglichen Reihenfolge. Formularantworten sind in der vom Formular gelieferten Schreibweise wiedergegeben; Tippfehler wurden nicht korrigiert. Es gab keine geplanten Issue-Kommentare.
+
+Die Korrekturantworten am Ende ersetzen ausdrücklich die frühere Tageskarten-Tönung und die frühere Agenda-Widget-Regel. Die ursprünglichen Aussagen bleiben als Evidenz erhalten.
 
 <details>
 <summary>Interview Q1–Q9 und Bestätigung des gemeinsamen Verständnisses</summary>
@@ -255,6 +267,72 @@ Wenn das die gemeinsame fachliche Grundlage ist, erstelle ich als Nächstes den 
 
 ```text
 yes
+```
+
+### Assistent – Korrekturrunde 1 vom 18. November 2026
+
+Auf dem Screenshot ist die Android-Tagesagenda unter dem Monatskalender zu sehen. Dort wäre nach deiner neuen Notiz die Karte neutral, der linke Strich in der individuellen Terminfarbe und dieser Strich außen in der Kalenderfarbe umrandet. Das widerspricht dem bestehenden Entwurf, der die Kartenfläche dezent färbt und den Strich in Kalenderfarbe zeigt; ich behandle diese Runde deshalb als Korrekturprüfung, noch nicht als Freigabe zur Umsetzung.
+
+❓ **Korrektur Q1 – Zuordnung in der Tageskarte:** Soll bei einer individuellen Terminfarbe die Kartenfläche neutral bleiben; der vorhandene linke Strich erhält die individuelle Terminfarbe und wird ringsum von der eigentlichen Kalenderfarbe umrandet?
+
+➡️ Empfehlung: Ja. Das macht die individuelle Farbe eindeutig am Terminmarker sichtbar und bewahrt gleichzeitig die Kalenderzugehörigkeit, ohne die ganze Karte einzufärben.
+
+❓ **Korrektur Q2 – Geltungsbereich dieser Korrektur:** Gilt diese neue Zuordnung nur für die Android-Tageskarte aus dem Screenshot oder auch für vergleichbare Tages-/Agenda-Karten bzw. Widgetzeilen mit einem solchen linken Strich?
+
+➡️ Empfehlung: Für alle gleichartigen linken Striche in Android-Tagesagenda und Android-Agenda-Widget; Monats- und Wochenblöcke behalten ihre flächenbasierte Darstellung mit Kalenderfarbrand separat.
+
+❓ **Korrektur Q3 – Verhalten ohne individuelle Farbe:** Soll der linke Strich dann wie bisher vollständig die Kalenderfarbe zeigen, ohne zusätzliche Umrandung oder doppelte Kennzeichnung?
+
+➡️ Empfehlung: Ja. Nur mit individueller Terminfarbe entstehen zwei Farbschichten.
+
+❓ **Korrektur Q4 – Vollständig transparente individuelle Farbe:** Soll weiterhin „explizit transparent“ respektiert werden – der Strich hat dann zwar keine sichtbare Füllung, die Kalenderfarbumrandung bleibt aber als Kalenderidentifikation sichtbar?
+
+➡️ Empfehlung: Ja. Die Transparenz wird nicht als „keine individuelle Farbe“ interpretiert.
+
+### Nutzer – Antwort Korrektur A1
+
+```text
+q1_day_card=Ja, Kartenfläche neutral; Strich = individuelle Farbe, Umrandung = Kalenderfarbe, q2_scope=Tagesagenda und Agenda-Widget; Monats-/Wochenblöcke wie bisher, q3_no_custom=Ja, Strich vollständig in Kalenderfarbe, q4_transparent=Nein, sichtbare Ersatzfüllung
+```
+
+### Assistent – Korrekturrunde 2
+
+Deine bisherigen Antworten A1 dieser Korrekturrunde:
+- Tagesagenda und Agenda-Widget: Karten-/Zeilenhintergrund neutral.
+- Mit individueller Farbe: linker Strich in individueller Farbe, außen Kalenderfarbumrandung.
+- Ohne individuelle Farbe: Strich vollständig in Kalenderfarbe.
+- Monats- und Wochenblöcke: bisherige flächenbasierte Darstellung bleibt unverändert.
+
+Das frühere gemeinsame Verständnis sagte noch, vollständig transparente individuelle Farben müssten transparent bleiben. Du hast stattdessen „sichtbare Ersatzfüllung“ gewählt. Das ist eine bewusste Änderung der Bedeutung; wir müssen daher die Ersatzregel festlegen.
+
+❓ **Korrektur Q5 – Sichtbare Ersatzfüllung bei transparenter Custom-Farbe:** Wie soll der Strich bei einer vollständig transparenten individuellen Farbe gefüllt werden?
+
+➡️ Empfehlung: RGB-Wert der gewählten Custom-Farbe vollständig sichtbar (Alpha wird für den Marker auf 100 % gesetzt), während die Kalenderfarbe außen umrandet. So bleibt die gewählte Farbidentität sichtbar, statt ersatzweise die Kalenderfarbe zu verwenden.
+
+### Nutzer – Antwort Korrektur A2
+
+```text
+entschuldige. wenn der user transparenz gewählt hat, wird diese natürlichn dargstestellt. also so wie der user es eingetstellt hat
+```
+
+### Assistent – Bestätigung der Korrektur
+
+**Gemeinsames Verständnis der Korrektur:**
+
+- Betroffen sind die Android-Tageskarte aus dem Screenshot und gleichartige linke Terminstriche im Android-Agenda-Widget.
+- Monats- und Wochenblöcke sowie ihre bisherige flächenbasierte Darstellung bleiben unverändert.
+- Ohne individuelle Terminfarbe zeigt der Strich die Kalenderfarbe wie bisher.
+- Mit individueller Terminfarbe bleibt der Karten-/Zeilenhintergrund neutral. Der linke Strich wird in der individuellen Terminfarbe gefüllt und außen von der eigentlichen Kalenderfarbe umrandet.
+- Transparente individuelle Farben werden exakt mit ihrem Alpha-Wert dargestellt; eine vollständig transparente Füllung wird nicht durch die Kalenderfarbe ersetzt. Die Kalenderfarbumrandung bleibt sichtbar.
+- Suchergebnisse, Detailansichten und sonstige bereits im Entwurf beschriebene Farbregeln bleiben unverändert, soweit diese Korrektur sie nicht ausdrücklich betrifft.
+- Das ist nur ein aktualisiertes Fachkonzept. Es wurde nichts implementiert, veröffentlicht, committed oder geschlossen.
+
+❓ Ist das die gemeinsame fachliche Grundlage? Bei „Ja“ erstelle ich als Nächstes einen vollständigen, überarbeiteten Issue-Entwurf mit Originalnotiz, Korrektur des vorhandenen Entwurfs, Codebefunden, Abnahmekriterien, Prüfplan und vollständigem Interviewprotokoll.
+
+### Nutzer – Antwort Korrektur A3
+
+```text
+shared_understanding=Ja, das ist die gemeinsame fachliche Grundlage, correction=
 ```
 
 </details>
