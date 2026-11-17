@@ -26,6 +26,12 @@ declined, withdrawn, or is otherwise no longer reachable.
 _Avoid_: expired calendar invitation (abgelaufene Kalendereinladung), unless a
 time-based expiry is explicitly defined.
 
+**Unavailable Calendar Invitation (Nicht mehr verfügbare Kalendereinladung)**:
+A calendar invitation that is no longer pending because it has been accepted,
+declined, withdrawn, or is otherwise no longer reachable.
+_Avoid_: expired calendar invitation (abgelaufene Kalendereinladung), unless a
+time-based expiry is explicitly defined.
+
 **Calendar Memo (Kalendernotiz)**:
 An unscheduled note associated with a calendar and visible to its accepted members.
 
