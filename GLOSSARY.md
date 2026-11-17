@@ -65,6 +65,12 @@ _Avoid_: Serientermin when the series and an individual occurrence need to be di
 **Event Occurrence (Termin-Vorkommen)**:
 A single dated instance in a recurring event series.
 
+**Event Edit Scope (Bearbeitungsumfang)**:
+The selection of which occurrence or occurrences in a recurring event series an edit applies to: one occurrence, that occurrence and later ones, or the entire series.
+
+**Event Conflict (Terminkonflikt)**:
+Concurrent changes to an event conflict when they cannot be combined without losing or contradicting an intended change. Changes to independent fields can be combined.
+
 **Public Holiday (Gesetzlicher Feiertag)**:
 A date designated by law as a public holiday in a jurisdiction. Its applicability may vary by jurisdiction.
 _Avoid_: Holiday (ambiguous), school holiday
