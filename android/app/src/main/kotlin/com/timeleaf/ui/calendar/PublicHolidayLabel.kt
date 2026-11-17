@@ -2,10 +2,14 @@ package com.timeleaf.ui.calendar
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
@@ -14,29 +18,58 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.timeleaf.domain.model.GermanPublicHoliday
+import com.timeleaf.domain.model.GermanFederalStates
+import com.timeleaf.R
 
 @Composable
-internal fun PublicHolidayLabel(holiday: GermanPublicHoliday, modifier: Modifier = Modifier) {
+internal fun PublicHolidayLabel(
+    holiday: GermanPublicHoliday,
+    modifier: Modifier = Modifier,
+    showJurisdiction: Boolean = false,
+) {
+    val jurisdiction = when {
+        !showJurisdiction || holiday.applicableStates.isEmpty() -> null
+        holiday.isNationwide -> stringResource(R.string.calendar_holiday_nationwide)
+        else -> {
+            val names = GermanFederalStates.all
+                .filter { it.code in holiday.applicableStates }
+                .joinToString { it.name }
+            stringResource(R.string.calendar_holiday_applies_in, names)
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 18.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(MaterialTheme.colorScheme.tertiaryContainer)
-            .semantics { contentDescription = holiday.name }
+            .semantics {
+                contentDescription = listOfNotNull(holiday.name, jurisdiction).joinToString(", ")
+            }
             .padding(horizontal = 4.dp, vertical = 2.dp),
     ) {
-        Text(
-            text = holiday.name,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onTertiaryContainer,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = holiday.name,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (jurisdiction != null) {
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = jurisdiction,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+            }
+        }
     }
 }
 

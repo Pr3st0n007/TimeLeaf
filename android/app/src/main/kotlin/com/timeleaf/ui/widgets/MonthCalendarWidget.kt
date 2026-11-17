@@ -26,6 +26,8 @@ import androidx.glance.unit.ColorProvider
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.data.preferences.GermanPublicHolidayPreferences
+import com.timeleaf.domain.model.GermanPublicHolidays
 import com.timeleaf.ui.MainActivity
 import com.timeleaf.ui.shared.parsePickerHex
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +66,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
         super.onDeleted(context, appWidgetIds)
         appWidgetIds.forEach {
             MonthWidgetPrefs.clear(context, it)
+            GermanPublicHolidayPreferences.clearWidget(context, it)
             MonthWidgetStore.clearForDeletedWidget(context, it)
             androidx.work.WorkManager.getInstance(context).cancelUniqueWork("month-widget-$it")
         }
@@ -482,11 +485,20 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     cell.setTextColor(R.id.widget_day_more,
                         context.getColor(if (day.isCurrentMonth) R.color.widget_secondary else R.color.widget_muted))
                     cell.setViewVisibility(R.id.widget_day_more, if (hiddenCount > 0) android.view.View.VISIBLE else android.view.View.GONE)
+                    cell.setViewVisibility(
+                        R.id.widget_day_holiday,
+                        if (day.holidayNames.isNotEmpty()) android.view.View.VISIBLE else android.view.View.GONE,
+                    )
                     cell.setContentDescription(R.id.widget_day_click_target,
                         day.date.format(dateFormatter) +
                             (if (day.isSelected) context.getString(R.string.widget_day_selected_suffix) else if (day.isToday) context.getString(R.string.widget_day_today_suffix) else "") +
-                            (if (totalCount > 0) ", " + context.resources.getQuantityString(R.plurals.widget_day_entry_count, totalCount, totalCount) else "") +
-                            day.calendarNames.takeIf { it.isNotEmpty() }?.let { ", " + it.joinToString(", ") }.orEmpty())
+                            (if (totalCount + day.holidayNames.size > 0) ", " + context.resources.getQuantityString(
+                                R.plurals.widget_day_entry_count,
+                                totalCount + day.holidayNames.size,
+                                totalCount + day.holidayNames.size,
+                            ) else "") +
+                            day.calendarNames.takeIf { it.isNotEmpty() }?.let { ", " + it.joinToString(", ") }.orEmpty() +
+                            day.holidayNames.takeIf { it.isNotEmpty() }?.let { ", " + it.joinToString(", ") }.orEmpty())
 
                     val epochDay = day.date.toEpochDay()
                     val selectIntent = Intent(context, MonthCalendarWidget::class.java).apply {
@@ -554,7 +566,15 @@ class MonthCalendarWidget : AppWidgetProvider() {
             row.setTextViewTextSize(R.id.widget_event_time, TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12f)
             row.setTextViewText(R.id.widget_event_time, timeLabelText(context, event.timeLabel))
             row.setTextViewText(R.id.widget_event_title, if (event.isTask) "\u2611 ${event.title}" else event.title)
-            row.setInt(R.id.widget_event_color, "setColorFilter", if (event.busy) context.getColor(R.color.widget_muted) else event.colorInt)
+            row.setInt(
+                R.id.widget_event_color,
+                "setColorFilter",
+                when {
+                    event.isHoliday -> context.getColor(R.color.widget_holiday)
+                    event.busy -> context.getColor(R.color.widget_muted)
+                    else -> event.colorInt
+                },
+            )
             setDot(row, R.id.widget_event_label_color, event.labelColorInt, false, 255)
             row.setContentDescription(
                 R.id.widget_event_root,
@@ -895,6 +915,15 @@ internal object MonthWidgetDataSource {
         } else null
         val displayedSnapshot = snapshot ?: roomSnapshot
         val showTasks = MonthWidgetPrefs.getShowTasks(context, appWidgetId)
+        val accountKey = GermanPublicHolidayPreferences.activeAccountKey(context)
+        val accountHolidayPreferences =
+            GermanPublicHolidayPreferences.accountPreferences(context, accountKey)
+        val widgetHolidayPreferences = GermanPublicHolidayPreferences.widgetPreferences(
+            context,
+            appWidgetId,
+            accountKey,
+            accountHolidayPreferences.selectedStates,
+        )
         val occurrences = displayedSnapshot?.entries.orEmpty().filter { showTasks || !it.task }.map { entry ->
             WidgetOccurrence(entry.id, entry.title, Instant.parse(entry.start), Instant.parse(entry.end),
                 entry.allDay, entry.labelColor ?: entry.color ?: "#777777", entry.busy, entry.people, entry.pending,
@@ -904,6 +933,12 @@ internal object MonthWidgetDataSource {
 
         val weekCount = (currentMonth.dayOfWeek.value - 1 + currentMonth.lengthOfMonth() + 6) / 7
         val weeks = (0 until weekCount * 7).map { gridStart.plusDays(it.toLong()) }
+        val holidayNamesByDate = if (accountHolidayPreferences.profileEnabled && widgetHolidayPreferences.visible) {
+            (weeks.first().year.coerceAtLeast(1)..weeks.last().year.coerceAtMost(9999))
+                .flatMap { GermanPublicHolidays.forYear(it, widgetHolidayPreferences.selectedStates) }
+                .filter { it.date in weeks.first()..weeks.last() }
+                .groupBy({ it.date }, { it.name })
+        } else emptyMap()
 
         val dayCells = weeks.map { date ->
             val daily = occurrences.filter { it.overlaps(date, zone) }
@@ -919,10 +954,23 @@ internal object MonthWidgetDataSource {
                 labelDotColors = daily.take(3).map { it.labelColorHex?.let(::parseCalendarColorInt) },
                 calendarNames = daily.mapNotNull { it.calendarName }.distinct(),
                 hasMore = daily.size > 3,
+                holidayNames = holidayNamesByDate[date].orEmpty(),
             )
         }
 
-        val selectedEvents = occurrences
+        val selectedHolidayEvents = holidayNamesByDate[selectedDate].orEmpty().map { name ->
+            WidgetDayEvent(
+                id = "holiday-${selectedDate}-$name",
+                title = name,
+                timeLabel = context.getString(R.string.widget_public_holiday),
+                colorInt = context.getColor(R.color.widget_holiday),
+                busy = false,
+                people = "",
+                pending = false,
+                isHoliday = true,
+            )
+        }
+        val selectedEvents = selectedHolidayEvents + occurrences
             .asSequence()
             .filter { it.overlaps(selectedDate, zone) }
             .sortedWith(compareBy<WidgetOccurrence> { !it.allDay }.thenBy { it.start })
@@ -1059,6 +1107,7 @@ internal data class WidgetDayCell(
     val hasMore: Boolean,
     val labelDotColors: List<Int?> = emptyList(),
     val calendarNames: List<String> = emptyList(),
+    val holidayNames: List<String> = emptyList(),
 )
 
 internal data class WidgetOccurrence(
@@ -1125,9 +1174,11 @@ internal data class WidgetDayEvent(
     val isTask: Boolean = false,
     val labelColorInt: Int? = null,
     val calendarName: String? = null,
+    val isHoliday: Boolean = false,
 )
 
 internal fun WidgetDayEvent.deepLink(date: LocalDate): Uri = when {
+    isHoliday -> "timeleaf://calendar?date=$date".toUri()
     busy -> "timeleaf://calendar?date=$date".toUri()
     isTask -> Uri.Builder().scheme("timeleaf").authority("task").appendPath(id).build()
     else -> Uri.Builder().scheme("timeleaf").authority("event").appendPath(id)

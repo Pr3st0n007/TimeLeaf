@@ -17,15 +17,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.preferences.GermanPublicHolidayAccountPreferences
+import com.timeleaf.data.preferences.GermanPublicHolidayPreferences
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.ui.MainActivity
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.auth.BiometricGate
 import com.timeleaf.ui.auth.BiometricLockController
+import com.timeleaf.ui.calendar.GermanPublicHolidayFilterControls
+import com.timeleaf.ui.settings.requiredData
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,14 +46,17 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED)
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        if (AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider != ComponentName(this, MonthCalendarWidget::class.java)) {
+        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider
+        val monthWidget = provider == ComponentName(this, MonthCalendarWidget::class.java)
+        val agendaWidget = provider == ComponentName(this, AgendaWidgetReceiver::class.java)
+        if (!monthWidget && !agendaWidget) {
             finish()
             return
         }
         setContent {
             TimeLeafTheme {
                 BiometricGate(biometricLockController) {
-                    PeoplePicker(widgetId)
+                    if (monthWidget) PeoplePicker(widgetId) else AgendaHolidayPicker(widgetId)
                 }
             }
         }
@@ -61,11 +69,27 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
         var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }
         var selectedCalendars by remember { mutableStateOf(MonthWidgetPrefs.getCalendars(this, widgetId)) }
         var content by remember { mutableStateOf(MonthWidgetPrefs.getContent(this, widgetId)) }
+        val holidayAccountKey = GermanPublicHolidayPreferences.activeAccountKey(this)
+        var holidayPrefs by remember(widgetId, holidayAccountKey) {
+            mutableStateOf(
+                GermanPublicHolidayPreferences.widgetPreferences(
+                    this,
+                    widgetId,
+                    holidayAccountKey,
+                    GermanPublicHolidayPreferences.accountPreferences(this, holidayAccountKey).selectedStates,
+                ),
+            )
+        }
+        var profileHolidaysEnabled by remember(holidayAccountKey) {
+            mutableStateOf(
+                GermanPublicHolidayPreferences.accountPreferences(this, holidayAccountKey).profileEnabled,
+            )
+        }
         var loading by remember { mutableStateOf(true) }
         var failed by remember { mutableStateOf(false) }
         var attempt by remember { mutableIntStateOf(0) }
         val owner = remember { MonthWidgetStore.owner(this) }
-        LaunchedEffect(attempt) {
+        LaunchedEffect(attempt, holidayAccountKey) {
             loading = true
             failed = false
             try {
@@ -80,6 +104,14 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                     check(calendarResponse.error == null)
                     calendars = checkNotNull(calendarResponse.data).filter { it.deletedAt == null }
                     selectedCalendars = selectedCalendars.intersect(calendars.map { it.id }.toSet())
+                    val holidayAccount = loadWidgetHolidayAccount(checkNotNull(holidayAccountKey))
+                    profileHolidaysEnabled = holidayAccount.profileEnabled
+                    holidayPrefs = GermanPublicHolidayPreferences.widgetPreferences(
+                        this@MonthWidgetConfigureActivity,
+                        widgetId,
+                        holidayAccountKey,
+                        holidayAccount.selectedStates,
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -109,6 +141,22 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                         Text(stringResource(R.string.widget_people_title), Modifier.padding(top = 16.dp),
                             style = MaterialTheme.typography.titleMedium)
                     }
+                    item(key = "holidays") {
+                        Text(
+                            stringResource(R.string.widget_holidays_title),
+                            Modifier.padding(start = 16.dp, top = 16.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        GermanPublicHolidayFilterControls(
+                            selectedStates = holidayPrefs.selectedStates,
+                            visible = holidayPrefs.visible,
+                            enabled = profileHolidaysEnabled,
+                            onVisibleChange = { holidayPrefs = holidayPrefs.copy(visible = it) },
+                            onSelectedStatesChange = {
+                                holidayPrefs = holidayPrefs.copy(selectedStates = it)
+                            },
+                        )
+                    }
                     items(people, key = { "p-" + it.id }) { person ->
                         Row(Modifier.fillMaxWidth().toggleable(value = person.id in selected, role = Role.Checkbox,
                             onValueChange = { checked -> selected = if (checked) selected + person.id else selected - person.id }
@@ -132,11 +180,24 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                 }
                 Button(modifier = Modifier.fillMaxWidth(), enabled = !loading && !failed && owner != null,
                     onClick = {
-                        if (owner != MonthWidgetStore.owner(this@MonthWidgetConfigureActivity)) { finish(); return@Button }
+                        if (
+                            owner != MonthWidgetStore.owner(this@MonthWidgetConfigureActivity) ||
+                            holidayAccountKey != GermanPublicHolidayPreferences.activeAccountKey(this@MonthWidgetConfigureActivity)
+                        ) {
+                            finish()
+                            return@Button
+                        }
                         loading = true
                         lifecycleScope.launch {
                             withContext(Dispatchers.IO) {
                                 MonthWidgetPrefs.setPeople(this@MonthWidgetConfigureActivity, widgetId, selected, selectedCalendars, content)
+                                GermanPublicHolidayPreferences.setWidgetPreferences(
+                                    this@MonthWidgetConfigureActivity,
+                                    widgetId,
+                                    holidayPrefs.selectedStates,
+                                    holidayPrefs.visible,
+                                    holidayAccountKey,
+                                )
                                 MonthWidgetStore.clear(this@MonthWidgetConfigureActivity, widgetId)
                             }
                             MonthCalendarWidget.refreshSingle(this@MonthWidgetConfigureActivity, widgetId)
@@ -147,6 +208,145 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
             }
         }
     }
+
+    @Composable
+    private fun AgendaHolidayPicker(widgetId: Int) {
+        val holidayAccountKey = GermanPublicHolidayPreferences.activeAccountKey(this)
+        var holidayPrefs by remember(widgetId, holidayAccountKey) {
+            mutableStateOf(
+                GermanPublicHolidayPreferences.widgetPreferences(
+                    this,
+                    widgetId,
+                    holidayAccountKey,
+                    GermanPublicHolidayPreferences.accountPreferences(this, holidayAccountKey).selectedStates,
+                ),
+            )
+        }
+        var profileHolidaysEnabled by remember(holidayAccountKey) {
+            mutableStateOf(
+                GermanPublicHolidayPreferences.accountPreferences(this, holidayAccountKey).profileEnabled,
+            )
+        }
+        var loading by remember { mutableStateOf(true) }
+        var failed by remember { mutableStateOf(false) }
+        var attempt by remember { mutableIntStateOf(0) }
+
+        LaunchedEffect(attempt, holidayAccountKey) {
+            loading = true
+            failed = false
+            try {
+                if (holidayAccountKey != null) {
+                    val account = loadWidgetHolidayAccount(holidayAccountKey)
+                    profileHolidaysEnabled = account.profileEnabled
+                    holidayPrefs = GermanPublicHolidayPreferences.widgetPreferences(
+                        this@MonthWidgetConfigureActivity,
+                        widgetId,
+                        holidayAccountKey,
+                        account.selectedStates,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            } finally {
+                loading = false
+            }
+        }
+
+        Surface(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp),
+            ) {
+                Text(
+                    stringResource(R.string.agenda_widget_configuration_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Spacer(Modifier.height(16.dp))
+                when {
+                    !SessionStore.hasSession(this@MonthWidgetConfigureActivity) -> Button(
+                        onClick = {
+                            startActivity(Intent(this@MonthWidgetConfigureActivity, MainActivity::class.java))
+                            finish()
+                        },
+                    ) {
+                        Text(stringResource(R.string.widget_sign_in))
+                    }
+                    loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    failed -> {
+                        Text(stringResource(R.string.widget_people_error), color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = { attempt++ }) {
+                            Text(stringResource(R.string.widget_people_retry))
+                        }
+                    }
+                }
+                Text(
+                    stringResource(R.string.widget_holidays_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                GermanPublicHolidayFilterControls(
+                    selectedStates = holidayPrefs.selectedStates,
+                    visible = holidayPrefs.visible,
+                    enabled = profileHolidaysEnabled,
+                    onVisibleChange = { holidayPrefs = holidayPrefs.copy(visible = it) },
+                    onSelectedStatesChange = {
+                        holidayPrefs = holidayPrefs.copy(selectedStates = it)
+                    },
+                )
+                Spacer(Modifier.weight(1f))
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !loading && !failed && holidayAccountKey != null,
+                    onClick = {
+                        if (holidayAccountKey != GermanPublicHolidayPreferences.activeAccountKey(
+                                this@MonthWidgetConfigureActivity,
+                            )
+                        ) {
+                            finish()
+                            return@Button
+                        }
+                        loading = true
+                        lifecycleScope.launch {
+                            withContext(Dispatchers.IO) {
+                                GermanPublicHolidayPreferences.setWidgetPreferences(
+                                    this@MonthWidgetConfigureActivity,
+                                    widgetId,
+                                    holidayPrefs.selectedStates,
+                                    holidayPrefs.visible,
+                                    holidayAccountKey,
+                                )
+                            }
+                            val glanceManager = GlanceAppWidgetManager(this@MonthWidgetConfigureActivity)
+                            AgendaWidget().update(
+                                this@MonthWidgetConfigureActivity,
+                                glanceManager.getGlanceIdBy(widgetId),
+                            )
+                            setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+                            finish()
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.widget_people_save))
+                }
+            }
+        }
+    }
+}
+
+private suspend fun MonthWidgetConfigureActivity.loadWidgetHolidayAccount(
+    expectedAccountKey: String,
+): GermanPublicHolidayAccountPreferences {
+    val user = widgetDeps().api().getUsersMe().requiredData()
+    check(GermanPublicHolidayPreferences.activeAccountKey(this) == expectedAccountKey) {
+        "The signed-in account changed while loading widget settings"
+    }
+    GermanPublicHolidayPreferences.syncProfile(
+        applicationContext,
+        user.germanState,
+        user.publicHolidaysEnabled,
+        expectedAccountKey,
+    )
+    return GermanPublicHolidayPreferences.accountPreferences(this, expectedAccountKey)
 }
 
 @Composable

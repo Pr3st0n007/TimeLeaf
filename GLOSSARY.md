@@ -8,6 +8,10 @@ Domain terms for calendars, dates, people, and participation in calendar events.
 A color associated with a calendar that visually identifies that calendar and
 its events. An event's individual label color does not change this association.
 
+**Monats-Termindichte**:
+The number of event rows that fit per day in the month view and month widgets.
+_Avoid_: Termindichte im Monat.
+
 **Notification (Benachrichtigung)**:
 A user-specific message about an activity or an upcoming event, independent of
 how it is delivered.
@@ -64,3 +68,6 @@ A single dated instance in a recurring event series.
 **Public Holiday (Gesetzlicher Feiertag)**:
 A date designated by law as a public holiday in a jurisdiction. Its applicability may vary by jurisdiction.
 _Avoid_: Holiday (ambiguous), school holiday
+
+**Public Holiday Calendar (Feiertagskalender)**:
+An integrated, non-editable collection of public holidays shown alongside calendar events. It is not a shared or user-managed calendar.

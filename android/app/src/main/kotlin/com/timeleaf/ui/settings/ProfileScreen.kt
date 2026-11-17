@@ -73,14 +73,6 @@ private val WEEK_START_OPTIONS = listOf(
     6 to R.string.profile_weekstart_saturday,
 )
 
-private val GERMAN_STATE_OPTIONS = listOf(
-    "BW" to "Baden-Württemberg", "BY" to "Bayern", "BE" to "Berlin", "BB" to "Brandenburg",
-    "HB" to "Bremen", "HH" to "Hamburg", "HE" to "Hessen", "MV" to "Mecklenburg-Vorpommern",
-    "NI" to "Niedersachsen", "NW" to "Nordrhein-Westfalen", "RP" to "Rheinland-Pfalz",
-    "SL" to "Saarland", "SN" to "Sachsen", "ST" to "Sachsen-Anhalt",
-    "SH" to "Schleswig-Holstein", "TH" to "Thüringen",
-)
-
 internal val LANGUAGE_OPTIONS = listOf(
     AppLanguage.SYSTEM to R.string.profile_language_system,
     "en" to R.string.profile_language_en,
@@ -480,13 +472,6 @@ fun ProfileScreen(navController: NavController) {
 
             SettingsSection(title = stringResource(R.string.profile_section_holidays)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ChoiceDropdown(
-                        label = stringResource(R.string.profile_german_state),
-                        options = listOf("" to stringResource(R.string.profile_no_german_state)) + GERMAN_STATE_OPTIONS,
-                        selected = draft.germanState.orEmpty(),
-                        enabled = fieldsEnabled,
-                        onSelected = { draft = draft.copy(germanState = it.ifEmpty { null }) },
-                    )
                     SettingsSwitchRow(
                         title = stringResource(R.string.profile_show_public_holidays),
                         description = stringResource(R.string.profile_show_public_holidays_hint),

@@ -240,8 +240,6 @@
     <string name="profile_timezone_help">Used when the device time zone is not applied.</string>
     <string name="profile_section_format">Formats</string>
     <string name="profile_section_holidays">Public holidays</string>
-    <string name="profile_german_state">German federal state</string>
-    <string name="profile_no_german_state">No state selected (national holidays only)</string>
     <string name="profile_show_public_holidays">Show German public holidays</string>
     <string name="profile_show_public_holidays_hint">Display statutory holidays in the calendar</string>
     <string name="profile_date_format">Date format</string>
@@ -413,8 +411,8 @@
         <item quantity="other">%1$d comments</item>
     </plurals>
     <string name="calendar_show_tasks">Show tasks</string>
-    <string name="calendar_filters_hide">Hide people, task and calendar filters</string>
-    <string name="calendar_filters_show">Show people, task and calendar filters</string>
+    <string name="calendar_filters_hide">Hide people, task, calendar and holiday filters</string>
+    <string name="calendar_filters_show">Show people, task, calendar and holiday filters</string>
     <string name="calendar_filters_expanded">Filters shown</string>
     <string name="calendar_filters_collapsed">Filters hidden</string>
     <string name="calendar_filters_summary">People (%1$d) · Hidden calendars (%2$d) · Tasks: %3$s</string>
@@ -424,6 +422,16 @@
     <string name="calendar_filter_enabled">on</string>
     <string name="calendar_filter_disabled">off</string>
     <string name="calendar_filters_clear_people">Reset people selection</string>
+    <string name="calendar_holidays">Public holidays</string>
+    <string name="calendar_holidays_nationwide">Nationwide only</string>
+    <string name="calendar_holidays_nationwide_hint">No federal states selected means nationwide holidays only.</string>
+    <string name="calendar_holidays_select_states">Select federal states</string>
+    <string name="calendar_holiday_applies_in">Applies in: %1$s</string>
+    <string name="calendar_holiday_nationwide">Nationwide</string>
+    <plurals name="calendar_holidays_states_selected">
+        <item quantity="one">%1$d state selected</item>
+        <item quantity="other">%1$d states selected</item>
+    </plurals>
 
     <!-- Tasks screen -->
     <string name="tasks_title">Tasks</string>
@@ -596,9 +604,13 @@
     <string name="widget_choose_people">Choose people</string>
     <string name="widget_people_title">People for this widget</string>
     <string name="widget_calendars_title">Calendars</string>
+    <string name="widget_holidays_title">Public holidays for this widget</string>
+    <string name="widget_public_holiday">Public holiday</string>
+    <string name="widget_configure">Configure widget</string>
     <string name="widget_content_events">Events only</string>
     <string name="widget_content_both">Both</string>
     <string name="widget_configuration_title">Month widget</string>
+    <string name="agenda_widget_configuration_title">Agenda widget</string>
     <string name="widget_configure_content">Configure widget: %1$s, %2$s</string>
     <string name="widget_month_no_tasks">No tasks on this day</string>
     <string name="widget_month_no_items">No events or tasks on this day</string>

@@ -5,6 +5,7 @@
     full a day is while keeping its height fixed. "+N" sits in the top-end corner as a badge.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/widget_day_click_target"
     android:layout_width="0dp"
     android:layout_height="match_parent"
@@ -89,6 +90,16 @@
                 android:importantForAccessibility="no"
                 android:visibility="gone" />
         </LinearLayout>
+
+        <ImageView
+            android:id="@+id/widget_day_holiday"
+            android:layout_width="4dp"
+            android:layout_height="4dp"
+            android:layout_marginTop="1dp"
+            android:src="@drawable/widget_dot"
+            app:tint="@color/widget_holiday"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView

@@ -58,6 +58,7 @@ import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.EventDeleteResult
+import com.timeleaf.data.preferences.GermanPublicHolidayPreferences
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.sync.EventConflictEvent
 import com.timeleaf.domain.model.Event
@@ -216,10 +217,27 @@ fun CalendarScreen(
     val deps = remember(context) { context.uiDeps() }
     val preferencesRepository = remember(context) { UserPreferencesRepository(context.applicationContext) }
     val scope = rememberCoroutineScope()
-    val publicHolidays = remember(selectedDate.year, userPreferences.germanState, userPreferences.publicHolidaysEnabled) {
-        if (!userPreferences.publicHolidaysEnabled) emptyList()
+    val holidayAccountKey = GermanPublicHolidayPreferences.activeAccountKey(context)
+    var selectedHolidayStates by remember(holidayAccountKey) {
+        mutableStateOf(
+            GermanPublicHolidayPreferences.accountPreferences(context, holidayAccountKey).selectedStates,
+        )
+    }
+    var calendarHolidaysVisible by remember(holidayAccountKey) {
+        mutableStateOf(
+            GermanPublicHolidayPreferences.accountPreferences(context, holidayAccountKey).calendarVisible,
+        )
+    }
+    val publicHolidays = remember(
+        selectedDate.year,
+        userPreferences.publicHolidaysEnabled,
+        selectedHolidayStates,
+        calendarHolidaysVisible,
+        holidayAccountKey,
+    ) {
+        if (!userPreferences.publicHolidaysEnabled || !calendarHolidaysVisible) emptyList()
         else (maxOf(1, selectedDate.year - 1)..minOf(9999, selectedDate.year + 1))
-            .flatMap { GermanPublicHolidays.forYear(it, userPreferences.germanState) }
+            .flatMap { GermanPublicHolidays.forYear(it, selectedHolidayStates) }
     }
     val eventPermissionErrors by remember(deps) { deps.conflictEventBus().eventPermissionErrors }
         .collectAsStateWithLifecycle(initialValue = emptyMap())
@@ -338,10 +356,14 @@ fun CalendarScreen(
             formatDayEventAttendeeSummary(attendees, optionalAttendeeSuffix)?.let { eventId to it }
         }.toMap()
     }
-    LaunchedEffect(refreshTick) {
+    LaunchedEffect(refreshTick, holidayAccountKey) {
         try {
             val user = withContext(Dispatchers.IO) { deps.api().getUsersMe().requiredData() }
             preferencesRepository.setPublicHolidayPreferences(user.germanState, user.publicHolidaysEnabled)
+            val savedHolidayPreferences =
+                GermanPublicHolidayPreferences.accountPreferences(context, holidayAccountKey)
+            selectedHolidayStates = savedHolidayPreferences.selectedStates
+            calendarHolidaysVisible = savedHolidayPreferences.calendarVisible
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: Exception) {
@@ -670,6 +692,19 @@ fun CalendarScreen(
                         CalendarFilterPrefs.setHiddenIds(context, updated)
                     },
                 )
+                GermanPublicHolidayFilterControls(
+                    selectedStates = selectedHolidayStates,
+                    visible = calendarHolidaysVisible,
+                    enabled = userPreferences.publicHolidaysEnabled,
+                    onVisibleChange = {
+                        calendarHolidaysVisible = it
+                        GermanPublicHolidayPreferences.setCalendarVisible(context, it, holidayAccountKey)
+                    },
+                    onSelectedStatesChange = {
+                        selectedHolidayStates = it
+                        GermanPublicHolidayPreferences.setCalendarStates(context, it, holidayAccountKey)
+                    },
+                )
             }
             DeviceCalendarOverlay(
                 window = window.first..window.second,
@@ -830,6 +865,7 @@ fun CalendarScreen(
             calendarsById = calendarsById,
             fallbackColor = fallbackColor,
             attendeeSummaries = attendeeSummaries,
+            holidays = publicHolidays.filter { it.date == sheetDate },
             onDismiss = { daySheetDate = null },
             onEventClick = { event ->
                 daySheetDate = null
@@ -1637,6 +1673,7 @@ internal fun DayEventsSheet(
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     attendeeSummaries: Map<String, String>,
+    holidays: List<GermanPublicHoliday> = emptyList(),
     onDismiss: () -> Unit,
     onEventClick: (Event) -> Unit,
     onEditEvent: (Event) -> Unit,
@@ -1675,7 +1712,7 @@ internal fun DayEventsSheet(
             }
             Spacer(modifier = Modifier.height(12.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            if (events.isEmpty() && tasks.isEmpty()) {
+            if (events.isEmpty() && tasks.isEmpty() && holidays.isEmpty()) {
                 EmptyDayAgenda("No events or tasks")
             } else {
                 LazyColumn(
@@ -1685,6 +1722,13 @@ internal fun DayEventsSheet(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    items(holidays, key = { "holiday-${it.date}-${it.name}" }) { holiday ->
+                        PublicHolidayLabel(
+                            holiday = holiday,
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            showJurisdiction = true,
+                        )
+                    }
                     items(events) { event ->
                         val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
                         EventCard(
@@ -1804,7 +1848,7 @@ fun DayView(
         }
         holidays.forEach { holiday ->
             item(key = "holiday-${holiday.date}") {
-                PublicHolidayLabel(holiday, Modifier.padding(bottom = 6.dp))
+                PublicHolidayLabel(holiday, Modifier.padding(bottom = 6.dp), showJurisdiction = true)
             }
         }
         if (dayEvents.isEmpty() && dayTasks.isEmpty() && holidays.isEmpty()) {

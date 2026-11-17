@@ -554,6 +554,22 @@ class MonthWidgetRenderingTest {
     }
 
     @Test
+    fun `holiday click opens its calendar day`() {
+        val holiday = WidgetDayEvent(
+            id = "holiday-$day",
+            title = "Karfreitag",
+            timeLabel = "Public holiday",
+            colorInt = 0xFFA15C00.toInt(),
+            busy = false,
+            people = "",
+            pending = false,
+            isHoliday = true,
+        )
+
+        assertEquals("timeleaf://calendar?date=$day", holiday.deepLink(day).toString())
+    }
+
+    @Test
     fun `toggle broadcast accepts only this provider and twice preserves snapshot without fetching`() {
         val manager = AppWidgetManager.getInstance(context)
         shadowOf(manager).addBoundWidget(widgetId, AppWidgetProviderInfo().apply {

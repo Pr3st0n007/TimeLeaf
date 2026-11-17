@@ -2,6 +2,7 @@ package com.timeleaf.ui.widgets
 
 import android.content.Context
 import android.content.Intent
+import android.appwidget.AppWidgetManager
 import androidx.core.net.toUri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
@@ -9,11 +10,13 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.*
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.layout.*
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
@@ -24,8 +27,10 @@ import androidx.glance.unit.ColorProvider
 import java.time.*
 import java.time.format.DateTimeFormatter
 import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.data.preferences.GermanPublicHolidayPreferences
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.sync.ConflictSessionBoundary
+import com.timeleaf.domain.model.GermanPublicHolidays
 import kotlinx.coroutines.flow.first
 
 /**
@@ -40,6 +45,16 @@ class AgendaWidget : GlanceAppWidget() {
         val zone = UserPreferencesRepository(context).prefsFlow.first().displayZone()
         val now = Instant.now()
         val horizon = now.plus(Duration.ofDays(14))
+        val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
+        val accountKey = GermanPublicHolidayPreferences.activeAccountKey(context)
+        val accountHolidayPreferences =
+            GermanPublicHolidayPreferences.accountPreferences(context, accountKey)
+        val widgetHolidayPreferences = GermanPublicHolidayPreferences.widgetPreferences(
+            context,
+            widgetId,
+            accountKey,
+            accountHolidayPreferences.selectedStates,
+        )
 
         val deps = context.widgetDeps()
         val calendars = if (hasSession) runCatching { deps.calendarDao().getAllCalendarsOnce() }
@@ -69,19 +84,46 @@ class AgendaWidget : GlanceAppWidget() {
                     calendarName = calendar?.name?.takeIf { fullVisibility },
                 )
             }
+        val firstHolidayDate = now.atZone(zone).toLocalDate()
+        val lastHolidayDate = horizon.atZone(zone).toLocalDate()
+        val upcomingHolidays = if (accountHolidayPreferences.profileEnabled && widgetHolidayPreferences.visible) {
+            (firstHolidayDate.year..lastHolidayDate.year)
+                .flatMap { GermanPublicHolidays.forYear(it, widgetHolidayPreferences.selectedStates) }
+                .filter { it.date in firstHolidayDate..lastHolidayDate }
+                .map { holiday ->
+                    val start = holiday.date.atStartOfDay(zone)
+                    AgendaEvent(
+                        id = "holiday-${holiday.date}-${holiday.name}",
+                        title = holiday.name,
+                        startAt = start,
+                        endAt = start.plusDays(1),
+                        location = null,
+                        calendarColor = "#A15C00",
+                        allDay = true,
+                        isHoliday = true,
+                    )
+                }
+        } else emptyList()
         val visibleEvents = agendaEventsForSession(
             hasSession && SessionStore.hasSession(context) && ConflictSessionBoundary.isCurrent(generation),
-            upcoming,
+            (upcoming + upcomingHolidays).sortedWith(
+                compareBy<AgendaEvent> { it.startAt }.thenByDescending { it.isHoliday },
+            ),
         )
         val signedOut = !SessionStore.hasSession(context)
 
         provideContent {
-            AgendaContent(context, visibleEvents, signedOut)
+            AgendaContent(context, visibleEvents, signedOut, widgetId)
         }
     }
     
     @Composable
-    fun AgendaContent(context: Context, events: List<AgendaEvent>, signedOut: Boolean = false) {
+    fun AgendaContent(
+        context: Context,
+        events: List<AgendaEvent>,
+        signedOut: Boolean = false,
+        widgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+    ) {
         val colorScheme = ColorScheme(
             primary = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color(0xFF3B8752)),
             onPrimary = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color.White),
@@ -123,6 +165,25 @@ class AgendaWidget : GlanceAppWidget() {
                                 }
                             )
                         )
+                )
+                Spacer(modifier = GlanceModifier.defaultWeight())
+                Text(
+                    context.getString(com.timeleaf.R.string.widget_configure),
+                    style = TextStyle(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colorScheme.onSurfaceVariant,
+                    ),
+                    modifier = GlanceModifier.padding(8.dp).clickable(
+                        actionStartActivity(
+                            Intent(context, MonthWidgetConfigureActivity::class.java).apply {
+                                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                                data = "timeleaf://widget/agenda/$widgetId/configure".toUri()
+                            },
+                        ),
+                    ).semantics {
+                        contentDescription = context.getString(com.timeleaf.R.string.widget_configure)
+                    },
                 )
             }
             
@@ -185,14 +246,15 @@ class AgendaWidget : GlanceAppWidget() {
                 .fillMaxWidth()
                 .padding(vertical = 6.dp)
                 .clickable(
-                    androidx.glance.appwidget.action.actionStartActivity(
+                    actionStartActivity(
                         Intent(
                             Intent.ACTION_VIEW,
-                            "timeleaf://event/${event.id}".toUri()
+                            if (event.isHoliday) "timeleaf://calendar?date=${event.startAt.toLocalDate()}".toUri()
+                            else "timeleaf://event/${event.id}".toUri(),
                         ).apply {
                             setPackage(context.packageName)
-                        }
-                    )
+                        },
+                    ),
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -248,7 +310,8 @@ class AgendaWidget : GlanceAppWidget() {
                 Spacer(modifier = GlanceModifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (event.allDay) "All-day"
+                        if (event.isHoliday) context.getString(com.timeleaf.R.string.widget_public_holiday)
+                        else if (event.allDay) "All-day"
                         else event.startAt.format(DateTimeFormatter.ofPattern("HH:mm")),
                         style = TextStyle(
                             fontSize = 11.sp,
@@ -277,6 +340,11 @@ class AgendaWidget : GlanceAppWidget() {
  */
 class AgendaWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = AgendaWidget()
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        appWidgetIds.forEach { GermanPublicHolidayPreferences.clearWidget(context, it) }
+    }
 }
 
 // Data model for agenda events
@@ -290,6 +358,7 @@ data class AgendaEvent(
     val allDay: Boolean = false,
     val labelColor: String? = null,
     val calendarName: String? = null,
+    val isHoliday: Boolean = false,
 )
 
 internal fun agendaEventsForSession(hasSession: Boolean, events: List<AgendaEvent>): List<AgendaEvent> =

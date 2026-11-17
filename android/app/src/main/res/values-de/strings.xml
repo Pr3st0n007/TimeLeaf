@@ -240,8 +240,6 @@
     <string name="profile_timezone_help">Wird verwendet, wenn die Gerätezeitzone nicht gilt.</string>
     <string name="profile_section_format">Formate</string>
     <string name="profile_section_holidays">Feiertage</string>
-    <string name="profile_german_state">Bundesland</string>
-    <string name="profile_no_german_state">Kein Bundesland ausgewählt (nur bundesweite Feiertage)</string>
     <string name="profile_show_public_holidays">Deutsche gesetzliche Feiertage anzeigen</string>
     <string name="profile_show_public_holidays_hint">Gesetzliche Feiertage im Kalender anzeigen</string>
     <string name="profile_date_format">Datumsformat</string>
@@ -413,8 +411,8 @@
         <item quantity="other">%1$d Kommentare</item>
     </plurals>
     <string name="calendar_show_tasks">Aufgaben anzeigen</string>
-    <string name="calendar_filters_hide">Auswahl für Personen, Aufgaben und Kalender ausblenden</string>
-    <string name="calendar_filters_show">Auswahl für Personen, Aufgaben und Kalender einblenden</string>
+    <string name="calendar_filters_hide">Filter für Personen, Aufgaben, Kalender und Feiertage ausblenden</string>
+    <string name="calendar_filters_show">Filter für Personen, Aufgaben, Kalender und Feiertage einblenden</string>
     <string name="calendar_filters_expanded">Auswahl eingeblendet</string>
     <string name="calendar_filters_collapsed">Auswahl ausgeblendet</string>
     <string name="calendar_filters_summary">Personen (%1$d) · Ausgeblendete Kalender (%2$d) · Aufgaben: %3$s</string>
@@ -424,6 +422,16 @@
     <string name="calendar_filter_enabled">an</string>
     <string name="calendar_filter_disabled">aus</string>
     <string name="calendar_filters_clear_people">Personenauswahl zurücksetzen</string>
+    <string name="calendar_holidays">Feiertage</string>
+    <string name="calendar_holidays_nationwide">Nur bundesweite</string>
+    <string name="calendar_holidays_nationwide_hint">Ohne ausgewähltes Bundesland werden nur bundesweite Feiertage angezeigt.</string>
+    <string name="calendar_holidays_select_states">Bundesländer auswählen</string>
+    <string name="calendar_holiday_applies_in">Gilt in: %1$s</string>
+    <string name="calendar_holiday_nationwide">Bundesweit</string>
+    <plurals name="calendar_holidays_states_selected">
+        <item quantity="one">%1$d Bundesland ausgewählt</item>
+        <item quantity="other">%1$d Bundesländer ausgewählt</item>
+    </plurals>
 
     <!-- Tasks screen -->
     <string name="tasks_title">Aufgaben</string>
@@ -596,9 +604,13 @@
     <string name="widget_choose_people">Personen auswählen</string>
     <string name="widget_people_title">Personen für dieses Widget</string>
     <string name="widget_calendars_title">Kalender</string>
+    <string name="widget_holidays_title">Feiertage für dieses Widget</string>
+    <string name="widget_public_holiday">Feiertag</string>
+    <string name="widget_configure">Widget konfigurieren</string>
     <string name="widget_content_events">Nur Termine</string>
     <string name="widget_content_both">Beides</string>
     <string name="widget_configuration_title">Monatswidget</string>
+    <string name="agenda_widget_configuration_title">Agenda-Widget</string>
     <string name="widget_configure_content">Widget konfigurieren: %1$s, %2$s</string>
     <string name="widget_month_no_tasks">Keine Aufgaben an diesem Tag</string>
     <string name="widget_month_no_items">Keine Termine oder Aufgaben an diesem Tag</string>

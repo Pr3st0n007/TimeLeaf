@@ -154,6 +154,8 @@ import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.domain.model.GermanFederalStates
+import com.timeleaf.domain.model.GermanPublicHoliday
 import com.timeleaf.domain.model.Memo
 import com.timeleaf.domain.model.MemoComment
 import com.timeleaf.domain.model.MemoReaction
@@ -457,6 +459,65 @@ class DesignRenderingTest {
         compose.runOnIdle { displayedAttendeeSummary.value = null }
         compose.onAllNodesWithText("Alex · Emma (optional)").assertCountEquals(0)
         compose.onAllNodesWithText("Family").assertCountEquals(0)
+    }
+
+    @Test
+    fun publicHolidayDayDetails360Light() = publicHolidayDayDetails(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun publicHolidayDayDetails360Dark() = publicHolidayDayDetails(true, 360, 800, 1f)
+
+    @Test
+    fun publicHolidayDayDetails360LightLargeText() = publicHolidayDayDetails(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun publicHolidayDayDetails360DarkLargeText() = publicHolidayDayDetails(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun publicHolidayDayDetails480Light() = publicHolidayDayDetails(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun publicHolidayDayDetails480Dark() = publicHolidayDayDetails(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun publicHolidayDayDetails480LightLargeText() = publicHolidayDayDetails(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun publicHolidayDayDetails480DarkLargeText() = publicHolidayDayDetails(true, 480, 900, 1.3f)
+
+    private fun publicHolidayDayDetails(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val date = LocalDate.of(2026, 10, 31)
+        val holiday = GermanPublicHoliday(
+            date,
+            "Reformationstag",
+            setOf("BB", "MV", "SN", "ST", "TH", "HB", "HH", "NI", "SH"),
+        )
+        val stateNames = GermanFederalStates.all
+            .filter { it.code in holiday.applicableStates }
+            .joinToString { it.name }
+
+        content(dark, fontScale) {
+            DayView(
+                currentDate = date,
+                events = emptyList(),
+                tasks = emptyList(),
+                calendarsById = emptyMap(),
+                fallbackColor = androidx.compose.ui.graphics.Color.Blue,
+                holidays = listOf(holiday),
+                onEventClick = {},
+            )
+        }
+
+        compose.onNodeWithText("Reformationstag").assertIsDisplayed()
+        val jurisdiction = compose.activity.getString(R.string.calendar_holiday_applies_in, stateNames)
+        compose.onNodeWithText(jurisdiction).assertIsDisplayed()
+        screenshot("public-holiday-day-details", dark, width, height, fontScale)
     }
 
     @Test

@@ -120,6 +120,7 @@ open class UserPreferencesRepository @Inject constructor(
             if (germanState == null) prefs.remove(Keys.GERMAN_STATE) else prefs[Keys.GERMAN_STATE] = germanState
             prefs[Keys.PUBLIC_HOLIDAYS_ENABLED] = enabled
         }
+        GermanPublicHolidayPreferences.syncProfile(context, germanState, enabled)
     }
 
     open suspend fun setTimezone(timezone: String, useDeviceTimezone: Boolean) {
@@ -174,6 +175,7 @@ open class UserPreferencesRepository @Inject constructor(
             p[Keys.AVATAR_SCOPE] = avatarScope
             if (displayName == null) p.remove(Keys.DISPLAY_NAME) else p[Keys.DISPLAY_NAME] = displayName
         }
+        GermanPublicHolidayPreferences.syncProfile(context, germanState, publicHolidaysEnabled)
     }
 }
 

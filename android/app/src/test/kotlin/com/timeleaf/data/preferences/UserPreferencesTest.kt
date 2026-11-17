@@ -67,4 +67,52 @@ class UserPreferencesTest {
             repository.setPublicHolidayPreferences(null, true)
         }
     }
+
+    @Test
+    fun `holiday selections migrate once and widget preferences are isolated by account and instance`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val accountA = "https://one.example|user-a"
+        val accountB = "https://two.example|user-b"
+        GermanPublicHolidayPreferences.clearAll(context)
+        try {
+            GermanPublicHolidayPreferences.syncProfile(context, "BE", true, accountA)
+            assertEquals(
+                setOf("BE"),
+                GermanPublicHolidayPreferences.accountPreferences(context, accountA).selectedStates,
+            )
+
+            GermanPublicHolidayPreferences.setCalendarStates(context, emptySet(), accountA)
+            GermanPublicHolidayPreferences.syncProfile(context, "BY", false, accountA)
+            assertEquals(
+                emptySet<String>(),
+                GermanPublicHolidayPreferences.accountPreferences(context, accountA).selectedStates,
+            )
+            assertEquals(
+                false,
+                GermanPublicHolidayPreferences.accountPreferences(context, accountA).profileEnabled,
+            )
+            assertEquals(
+                emptySet<String>(),
+                GermanPublicHolidayPreferences.accountPreferences(context, accountB).selectedStates,
+            )
+
+            GermanPublicHolidayPreferences.setWidgetPreferences(
+                context, 17, setOf("SN"), false, accountA,
+            )
+            assertEquals(
+                GermanPublicHolidayWidgetPreferences(setOf("SN"), false),
+                GermanPublicHolidayPreferences.widgetPreferences(context, 17, accountA, emptySet()),
+            )
+            assertEquals(
+                GermanPublicHolidayWidgetPreferences(emptySet(), true),
+                GermanPublicHolidayPreferences.widgetPreferences(context, 17, accountB, emptySet()),
+            )
+            assertEquals(
+                GermanPublicHolidayWidgetPreferences(setOf("BY"), true),
+                GermanPublicHolidayPreferences.widgetPreferences(context, 18, accountA, setOf("BY")),
+            )
+        } finally {
+            GermanPublicHolidayPreferences.clearAll(context)
+        }
+    }
 }
