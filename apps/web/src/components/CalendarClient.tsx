@@ -87,9 +87,10 @@ function getReadableTextColor(color: string): string {
     : hex;
 
   const rgb = normalized.length === 8 ? normalized.slice(0, 6) : normalized;
-  const r = parseInt(rgb.slice(0, 2), 16);
-  const g = parseInt(rgb.slice(2, 4), 16);
-  const b = parseInt(rgb.slice(4, 6), 16);
+  const alpha = normalized.length === 8 ? parseInt(normalized.slice(6, 8), 16) / 255 : 1;
+  const r = parseInt(rgb.slice(0, 2), 16) * alpha + 255 * (1 - alpha);
+  const g = parseInt(rgb.slice(2, 4), 16) * alpha + 255 * (1 - alpha);
+  const b = parseInt(rgb.slice(4, 6), 16) * alpha + 255 * (1 - alpha);
   const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
 
   return luminance > 160 ? '#111827' : '#ffffff';
@@ -255,6 +256,7 @@ export function CalendarClient() {
 
   const calendars = calendarsRes?.data ?? [];
   const calendarColorMap = Object.fromEntries(calendars.map((c) => [c.id, colorForDisplay(c.color)]));
+  const calendarNameMap = Object.fromEntries(calendars.map((c) => [c.id, c.name]));
   const isCalendarVisible = useCallback((calendarId: string) => visibility[calendarId] !== false, [visibility]);
   const defaultCalendar = calendars.find((calendar) => calendar.id === user?.default_event_calendar_id);
   const preferredCalendar = defaultCalendar?.role !== 'reader' && defaultCalendar
@@ -357,8 +359,11 @@ export function CalendarClient() {
   const events: CalendarEvent[] = (eventsRes ?? [])
     .filter((event) => selectedPeople.length > 0 || isCalendarVisible(event.calendar_id))
     .map((e) => {
-    const color = calendarColorMap[(e as Event & { _calendarId: string })._calendarId ?? e.calendar_id] ?? '#2E6F40';
+    const calendarId = (e as Event & { _calendarId: string })._calendarId ?? e.calendar_id;
+    const color = calendarColorMap[calendarId] ?? '#2E6F40';
+    const calendarName = calendarNameMap[calendarId];
     const eventColor = colorForDisplay(e.label_color, color);
+    const hasEventLabelColor = e.label_color != null;
     const startStr = typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString();
     const endStr = typeof e.end_at === 'string' ? e.end_at : (e.end_at as Date).toISOString();
     const span = calendarDateSpan(startStr, endStr, e.all_day ? 'UTC' : displayTz);
@@ -375,13 +380,16 @@ export function CalendarClient() {
       start: e.all_day || promotedSpan ? span.startDate : startStr,
       end: e.all_day || promotedSpan ? span.endDateExclusive : endStr,
       allDay: e.all_day || promotedSpan,
-      classNames: span.multiDay ? ['calendar-span'] : [],
+      classNames: [
+        ...(span.multiDay ? ['calendar-span'] : []),
+        ...(hasEventLabelColor ? ['has-event-label-color'] : []),
+      ],
       backgroundColor: eventColor,
-      borderColor: eventColor,
+      borderColor: hasEventLabelColor ? color : eventColor,
       textColor: getReadableTextColor(eventColor),
       // pinnedSort feeds FullCalendar's eventOrder so pinned events sort
       // first within their day (0 = pinned, 1 = not pinned).
-      extendedProps: { raw: e, calendarColor: color, pinnedSort: e.pinned ? 0 : 1, spanSort: span.multiDay ? 0 : 1, promotedSpan },
+      extendedProps: { raw: e, calendarColor: color, calendarName, pinnedSort: e.pinned ? 0 : 1, spanSort: span.multiDay ? 0 : 1, promotedSpan },
       startEditable: !promotedSpan && e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
       durationEditable: !promotedSpan && e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
     };
@@ -661,7 +669,8 @@ export function CalendarClient() {
             return;
           }
           const formatter = new Intl.DateTimeFormat(prefs.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: displayTz });
-          const label = `${event.title}: ${formatter.format(new Date(raw.start_at))} - ${formatter.format(new Date(raw.end_at))}`;
+          const calendarName = event.extendedProps.calendarName as string | undefined;
+          const label = `${event.title}: ${calendarName ? `${calendarName}, ` : ''}${formatter.format(new Date(raw.start_at))} - ${formatter.format(new Date(raw.end_at))}`;
           el.title = label;
           el.setAttribute('aria-label', label);
         }}

@@ -59,7 +59,7 @@ export function EventSearch({ calendars, displayTz, onSelect }: Props) {
     enabled: open && debounced.length > 0,
   });
 
-  const calendarColorMap = Object.fromEntries(calendars.map((c) => [c.id, c.color]));
+  const calendarMap = Object.fromEntries(calendars.map((calendar) => [calendar.id, calendar]));
   const fmtOpts = { tz: displayTz, dateFormat: prefs.dateFormat, timeFormat: prefs.timeFormat, locale: prefs.locale };
 
   function handlePick(event: Event) {
@@ -131,21 +131,32 @@ export function EventSearch({ calendars, displayTz, onSelect }: Props) {
             <p className="px-4 py-3 text-center text-xs text-gray-400">No events found.</p>
           )}
           {(results ?? []).map((event) => {
-            const color = colorForDisplay(event.label_color, colorForDisplay(calendarColorMap[event.calendar_id]));
+            const calendar = calendarMap[event.calendar_id];
+            const calendarColor = colorForDisplay(calendar?.color);
+            const hasEventLabelColor = event.label_color != null;
+            const eventColor = colorForDisplay(event.label_color, calendarColor);
             return (
               <button
                 key={`${event.id}_${event.start_at}`}
                 type="button"
                 role="option"
                 aria-selected="false"
+                aria-label={`${event.title}${calendar?.name ? `, ${calendar.name}` : ''}, ${formatDate(event.start_at, fmtOpts)}`}
                 onClick={() => handlePick(event)}
                 className="flex w-full items-center gap-2 border-b border-gray-50 px-3 py-2 text-left hover:bg-gray-50"
               >
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: color }}
-                  aria-hidden="true"
-                />
+                <span className="flex shrink-0 items-center gap-1" aria-hidden="true">
+                  <span
+                    className="calendar-color-marker h-3 w-1 rounded-sm"
+                    style={{ backgroundColor: calendarColor }}
+                  />
+                  {hasEventLabelColor && (
+                    <span
+                      className="event-label-color-marker h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: eventColor }}
+                    />
+                  )}
+                </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-gray-800">
                     {event.pinned && <span aria-hidden="true">📌 </span>}
