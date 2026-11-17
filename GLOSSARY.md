@@ -16,15 +16,14 @@ _Avoid_: Termindichte im Monat.
 A user-specific message about an activity or an upcoming event, independent of
 how it is delivered.
 
+**Push Notification Preference (Push-Benachrichtigungspräferenz)**:
+A category-specific, user-specific decision about whether a notification may be
+delivered as a push notification. It does not remove the notification from the
+in-app notification history.
+
 **Notification Inbox (Benachrichtigungs-Posteingang)**:
 The in-app collection of a user's notifications, where each notification can be
 reviewed and marked read or unread.
-
-**Unavailable Calendar Invitation (Nicht mehr verfügbare Kalendereinladung)**:
-A calendar invitation that is no longer pending because it has been accepted,
-declined, withdrawn, or is otherwise no longer reachable.
-_Avoid_: expired calendar invitation (abgelaufene Kalendereinladung), unless a
-time-based expiry is explicitly defined.
 
 **Unavailable Calendar Invitation (Nicht mehr verfügbare Kalendereinladung)**:
 A calendar invitation that is no longer pending because it has been accepted,
