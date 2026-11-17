@@ -27,7 +27,7 @@ export const UserSchema = z.object({
   email: z.string().email().max(255).nullable(),
   display_name: z.string().min(1).max(120),
   is_admin: z.boolean().default(false),
-  avatar_url: z.string().url().nullable(),
+  avatar_url: z.string().max(512).nullable(),
   timezone: z.string().max(64).default('UTC'),
   use_browser_timezone: z.boolean().default(false),
   language: LanguageSchema.default('en'),
@@ -59,7 +59,6 @@ export const LoginSchema = z.object({
 
 export const UpdateUserSchema = z.object({
   display_name: z.string().min(1).max(120).optional(),
-  avatar_url: z.string().url().nullable().optional(),
   timezone: z.string().max(64).optional(),
   use_browser_timezone: z.boolean().optional(),
   language: LanguageSchema.optional(),

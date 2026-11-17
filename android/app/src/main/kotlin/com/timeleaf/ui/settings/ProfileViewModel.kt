@@ -3,6 +3,8 @@ package com.timeleaf.ui.settings
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.timeleaf.data.auth.AvatarSession
+import com.timeleaf.data.auth.AvatarSessionSnapshot
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.UpdateUserRequest
 import com.timeleaf.data.preferences.UserFormatPrefs
@@ -16,6 +18,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 
 sealed interface AvatarStatus {
     data object Idle : AvatarStatus
@@ -28,6 +34,7 @@ class ProfileViewModel @Inject constructor(
     private val prefs: UserPreferencesRepository,
     private val api: TimeLeafApi,
     private val avatarStore: AvatarStore,
+    private val avatarSession: AvatarSession,
     private val biometricLockController: BiometricLockController,
 ) : ViewModel() {
 
@@ -67,39 +74,91 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Photo-picker callback. Compresses to <=512x512 JPEG and caches locally;
-     * the cached `file://` URI is stored in DataStore so the image survives
-     * app restart. The dedicated server upload endpoint is deferred to T-D7.
-     */
+    fun currentAvatarScope(): String? = avatarSession.current()?.scope
+
+    fun avatarImageUrl(path: String): String? {
+        val session = avatarSession.current() ?: return null
+        val route = path.substringBefore('?')
+        if (!route.startsWith("/api/v1/users/") || !route.endsWith("/avatar")) return null
+        return "${session.serverBaseUrl.trimEnd('/')}$path"
+    }
+
     fun onAvatarPicked(uri: Uri) {
         viewModelScope.launch {
             _avatarStatus.value = AvatarStatus.Uploading
+            val session = avatarSession.current()
+            if (session == null) {
+                _avatarStatus.value = AvatarStatus.Failed("No active account")
+                return@launch
+            }
             try {
-                val fileUri = avatarStore.cacheLocally(uri)
-                if (fileUri == null) {
+                val image = avatarStore.prepareJpeg(uri)
+                if (image == null) {
                     _avatarStatus.value = AvatarStatus.Failed("Bild konnte nicht gelesen werden")
                     return@launch
                 }
-                prefs.setAvatarUrl(fileUri)
+                if (!isCurrent(session)) {
+                    _avatarStatus.value = AvatarStatus.Idle
+                    return@launch
+                }
+
+                val user = api.getUsersMe().data
+                if (user?.id != session.userId || !isCurrent(session)) {
+                    _avatarStatus.value = AvatarStatus.Idle
+                    return@launch
+                }
+                val uploadSession = avatarSession.current()?.takeIf { it.scope == session.scope }
+                if (uploadSession == null) {
+                    _avatarStatus.value = AvatarStatus.Idle
+                    return@launch
+                }
+
+                val requestBody = image.toRequestBody("image/jpeg".toMediaType())
+                val file = MultipartBody.Part.createFormData("file", "avatar.jpg", requestBody)
+                val response = api.uploadUserAvatar(
+                    url = session.uploadUrl,
+                    authorization = listOf("Bearer", uploadSession.accessToken).joinToString(" "),
+                    sessionTag = session.uploadTag,
+                    file = file,
+                )
+                if (!isCurrent(session)) {
+                    _avatarStatus.value = AvatarStatus.Idle
+                    return@launch
+                }
+                val avatarUrl = response.data?.avatarUrl
+                    ?: throw IllegalStateException("Avatar upload did not return a server URL")
+                prefs.setAvatarUrl(avatarUrl, session.scope)
+                runCatching { avatarStore.clearLegacyCache() }
                 _avatarStatus.value = AvatarStatus.Idle
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (t: Throwable) {
-                _avatarStatus.value = AvatarStatus.Failed(t.message ?: "Upload fehlgeschlagen")
+                _avatarStatus.value = if (isCurrent(session)) {
+                    AvatarStatus.Failed(t.message ?: "Upload failed")
+                } else {
+                    AvatarStatus.Idle
+                }
             }
         }
     }
 
+    private fun isCurrent(session: AvatarSessionSnapshot): Boolean =
+        avatarSession.current()?.scope == session.scope
+
     fun refreshFromServer() {
         viewModelScope.launch {
+            val session = avatarSession.current() ?: return@launch
             try {
                 val res = api.getUsersMe()
                 val user = res.data ?: return@launch
+                if (user.id != session.userId || !isCurrent(session)) return@launch
                 prefs.setTimezone(user.timezone, user.useBrowserTimezone)
                 prefs.applyFromServer(
                     dateFormat = user.dateFormat,
                     timeFormat = user.timeFormat,
                     weekStart = user.weekStart,
                     avatarUrl = user.avatarUrl,
+                    avatarScope = session.scope,
                     displayName = user.displayName,
                     germanState = user.germanState,
                     publicHolidaysEnabled = user.publicHolidaysEnabled,
@@ -108,6 +167,7 @@ class ProfileViewModel @Inject constructor(
                 // Offline / unauthenticated: keep local cache.
             }
         }
+
     }
 
     private suspend fun patch(req: UpdateUserRequest) {

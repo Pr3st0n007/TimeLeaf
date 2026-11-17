@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
   display_name VARCHAR(120) NOT NULL,
   is_admin BOOLEAN NOT NULL DEFAULT FALSE,
   avatar_url TEXT,
+  avatar_data BYTEA,
   timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
   use_browser_timezone BOOLEAN NOT NULL DEFAULT FALSE,
   language VARCHAR(8) NOT NULL DEFAULT 'en',

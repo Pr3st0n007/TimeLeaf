@@ -4,6 +4,8 @@ import android.app.Application
 import android.net.ConnectivityManager
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import coil.ImageLoader
+import coil.ImageLoaderFactory
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.sync.ForegroundSyncObserver
 import com.timeleaf.ui.auth.BiometricLockController
@@ -13,6 +15,7 @@ import com.timeleaf.ui.widgets.MonthWidgetConnectivityMonitor
 import com.timeleaf.ui.widgets.MonthWidgetOfflineCheck
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import okhttp3.OkHttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,11 +23,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @HiltAndroidApp
-class TimeLeafApplication : Application(), Configuration.Provider {
+class TimeLeafApplication : Application(), Configuration.Provider, ImageLoaderFactory {
     @Inject lateinit var biometricLockController: BiometricLockController
     @Inject lateinit var biometricLockLifecycleObserver: BiometricLockLifecycleObserver
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
     @Inject lateinit var foregroundSyncObserver: ForegroundSyncObserver
+    @Inject lateinit var authenticatedImageClient: OkHttpClient
+
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this)
+            .okHttpClient { authenticatedImageClient }
+            .build()
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val monthWidgetConnectivityMonitor by lazy {

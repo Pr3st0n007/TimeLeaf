@@ -41,7 +41,6 @@ export async function updateUser(
   id: string,
   params: {
     display_name?: string;
-    avatar_url?: string | null;
     timezone?: string;
     use_browser_timezone?: boolean;
     language?: Language;
@@ -59,9 +58,6 @@ export async function updateUser(
   const rows = await sql<DbUserPublic[]>`
     UPDATE users SET
       display_name = COALESCE(${params.display_name ?? null}, display_name),
-      avatar_url   = CASE WHEN ${params.avatar_url !== undefined}::boolean
-                      THEN ${params.avatar_url ?? null}
-                      ELSE avatar_url END,
       timezone     = COALESCE(${params.timezone ?? null}, timezone),
       use_browser_timezone = CASE WHEN ${params.use_browser_timezone !== undefined}::boolean
                               THEN ${params.use_browser_timezone ?? false}
@@ -89,6 +85,31 @@ export async function updateUser(
               created_at, updated_at, is_admin
   `;
   return rows[0] ?? null;
+}
+
+export async function updateUserAvatar(id: string, data: Buffer, avatarUrl: string): Promise<DbUserPublic | null> {
+  const sql = getDb();
+  const rows = await sql<DbUserPublic[]>`
+    UPDATE users
+    SET avatar_data = ${data}, avatar_url = ${avatarUrl}, updated_at = now()
+    WHERE id = ${id}
+    RETURNING id, username, email, display_name, avatar_url, timezone, use_browser_timezone,
+              language, date_format, time_format, week_start, default_event_calendar_id,
+              german_state, public_holidays_enabled, default_task_calendar_id, default_memo_calendar_id,
+              created_at, updated_at, is_admin
+  `;
+  return rows[0] ?? null;
+}
+
+export async function findUserAvatar(userId: string): Promise<Buffer | null> {
+  const sql = getDb();
+  const rows = await sql<{ avatar_data: Buffer | null }[]>`
+    SELECT avatar_data
+    FROM users
+    WHERE id = ${userId}
+    LIMIT 1
+  `;
+  return rows[0]?.avatar_data ?? null;
 }
 
 export async function searchUsers(query: string, visibleIds: string[], limit = 10): Promise<DbUserPublic[]> {
