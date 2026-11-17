@@ -71,6 +71,22 @@ interface EventDao {
     }
 
     @Transaction
+    suspend fun deleteRemoteIfClean(id: String): Boolean {
+        if (getEventByIdIncludingDeleted(id)?.isDirty == true) return false
+        delete(id)
+        return true
+    }
+
+    @Transaction
+    suspend fun applySyncedCreate(expected: EventEntity, saved: EventEntity): Boolean {
+        if (getEventByIdIncludingDeleted(expected.id) != expected) return false
+        if (saved.id != expected.id && getEventByIdIncludingDeleted(saved.id)?.isDirty == true) return false
+        delete(expected.id)
+        upsert(saved)
+        return true
+    }
+
+    @Transaction
     suspend fun replaceIfUnchanged(expected: EventEntity, replacement: EventEntity): Boolean {
         if (getEventByIdIncludingDeleted(expected.id) != expected) return false
         upsert(replacement)
