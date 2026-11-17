@@ -277,16 +277,18 @@ class MonthWidgetRenderingTest {
         val entry = MonthWidgetEntry("custom-color", "Custom color",
             day.atTime(6, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
             day.atTime(7, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
-            false, customHex, false, "", false)
+            false, "#368F6A", false, "", false, labelColor = customHex, calendarName = "Family")
         context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
             .edit(commit = true) {
                 putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry)))
             }
 
         val model = model()
-        assertEquals(customHex, model.selectedEvents.first { it.id == "custom-color" }.let {
-            "#%06X".format(it.colorInt and 0xFFFFFF)
-        })
+        val selected = model.selectedEvents.first { it.id == "custom-color" }
+        assertEquals("#368F6A", "#%06X".format(selected.colorInt and 0xFFFFFF))
+        assertEquals(0xFFE74C3C.toInt(), selected.labelColorInt)
+        assertEquals(listOf("Family"), model.dayCells.single { it.date == day }.calendarNames)
+        assertEquals(listOf(0xFFE74C3C.toInt()), model.dayCells.single { it.date == day }.labelDotColors)
         val root = render(480, "month-custom-event-color")
         val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
         val dayIndex = model.dayCells.indexOfFirst { it.date == day }
@@ -294,12 +296,23 @@ class MonthWidgetRenderingTest {
             .findViewById<LinearLayout>(R.id.widget_week_row)
             .getChildAt(dayIndex % 7)
         val dot = cell.findViewById<ImageView>(R.id.widget_day_dot_1)
+        val labelDot = cell.findViewById<ImageView>(R.id.widget_day_label_dot_1)
         val list = root.findViewById<ListView>(R.id.widget_month_events)
         val stripe = list.getChildAt(0).findViewById<ImageView>(R.id.widget_event_color)
-        val expected = 0xFFE74C3C.toInt()
+        val labelMarker = list.getChildAt(0).findViewById<ImageView>(R.id.widget_event_label_color)
 
-        assertEquals(expected, renderedPixelAtCenter(dot))
-        assertEquals(expected, renderedPixelAtCenter(stripe))
+        assertEquals(0xFF368F6A.toInt(), renderedPixelAtCenter(dot))
+        assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelDot))
+        assertEquals(0xFF368F6A.toInt(), renderedPixelAtCenter(stripe))
+        assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelMarker))
+        assertTrue(root.findViewById<View>(R.id.widget_day_click_target).contentDescription.toString().contains("Family"))
+
+        val unlabeledRow = MonthCalendarWidget.eventRow(
+            context,
+            selected.copy(labelColorInt = null, calendarName = null),
+            day,
+        ).apply(context, LinearLayout(context))
+        assertEquals(View.GONE, unlabeledRow.findViewById<ImageView>(R.id.widget_event_label_color).visibility)
     }
 
     private fun renderedPixelAtCenter(view: View): Int {

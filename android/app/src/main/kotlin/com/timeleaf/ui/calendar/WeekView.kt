@@ -605,27 +605,59 @@ private fun DayColumn(
             modifier = Modifier.fillMaxSize(),
             content = {
                 laid.forEach { item ->
-                    val color = parseHexColor(
-                        calendarsById[item.event.calendarId]?.color,
-                        fallbackColor,
-                    )
+                    val calendar = calendarsById[item.event.calendarId]?.takeUnless { it.isDeleted }
+                    val calendarColor = parseHexColor(calendar?.color, fallbackColor)
+                    val labelColor = item.event.labelColor.takeIf { item.event.visibility == "full" }
+                    val hasLabelColor = labelColor != null
+                    val color = parseHexColor(labelColor, calendarColor)
+                    val effectiveColor = if (hasLabelColor) color.compositeOver(MaterialTheme.colorScheme.surface)
+                        else color.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surface)
+                    val eventTextColor = if (hasLabelColor) {
+                        if (effectiveColor.luminance() > 0.55f) Color(0xFF111827) else Color.White
+                    } else MaterialTheme.colorScheme.onSurface
+                    val shape = RoundedCornerShape(6.dp)
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(color.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surface))
-                            .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                            .clip(shape)
+                            .background(effectiveColor)
+                            .border(
+                                1.dp,
+                                if (hasLabelColor) calendarColor else color.copy(alpha = 0.55f),
+                                shape,
+                            )
                             .clickable { onEventClick(item.event) }
-                            .semantics { contentDescription = item.event.title }
+                            .testTag("week-event-${item.event.id}")
+                            .semantics {
+                                contentDescription = listOfNotNull(
+                                    item.event.title,
+                                    calendar?.name?.takeIf(String::isNotBlank),
+                                ).joinToString(", ")
+                            }
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (hasLabelColor) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .width(3.dp)
+                                    .fillMaxHeight()
+                                    .testTag("week-calendar-marker-${item.event.id}")
+                                    .background(calendarColor),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(
+                                start = if (hasLabelColor) 5.dp else 0.dp,
+                            ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             Text(
                                 item.event.title.ifBlank { "(no title)" },
                                 modifier = Modifier.fillMaxWidth(),
                                 textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = eventTextColor,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 softWrap = false,
@@ -637,7 +669,8 @@ private fun DayColumn(
                                 Text(
                                     start.format(DateTimeFormatter.ofPattern("HH:mm")),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (hasLabelColor) eventTextColor.copy(alpha = 0.8f)
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                 )
                             }

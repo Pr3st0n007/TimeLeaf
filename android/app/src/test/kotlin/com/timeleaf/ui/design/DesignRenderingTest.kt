@@ -174,6 +174,7 @@ import com.timeleaf.ui.calendar.CalendarSelectionPanel
 import com.timeleaf.ui.calendar.CalendarFilterPrefs
 import com.timeleaf.ui.calendar.CalendarViewMenu
 import com.timeleaf.ui.calendar.CalendarTopBar
+import com.timeleaf.ui.calendar.SearchResultRow
 import com.timeleaf.ui.calendar.ViewMode
 import com.timeleaf.ui.tasks.TaskCard
 import com.timeleaf.ui.tasks.TaskDueDateFilter
@@ -301,17 +302,88 @@ class DesignRenderingTest {
         }
 
         render("#FF0000", "#00FF00")
-        assertEquals(0xFFFF0000.toInt(), renderedAccentPixel())
+        assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
+        assertEquals(0xFFFFEBEB.toInt(), renderedLabelTintPixel())
+        compose.onNodeWithContentDescription("Color event, Family").assertIsDisplayed()
         compose.onNodeWithText("Alex · Emma (optional)").assertIsDisplayed()
         compose.runOnIdle { displayedAttendeeSummary.value = null }
         compose.onAllNodesWithText("Alex · Emma (optional)").assertCountEquals(0)
-        compose.onAllNodesWithText("Family").assertCountEquals(0)
+
+        render("#FF000080", "#00FF00")
+        assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
+        assertEquals(0xFFFFF5F5.toInt(), renderedLabelTintPixel())
+
+        render("#00FF0000", "#00FF00")
+        assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
+        assertEquals(0xFFFFFFFF.toInt(), renderedLabelTintPixel())
 
         render(null, "#00FF00")
         assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
 
         render(null, "invalid")
         assertEquals(0xFF0000FF.toInt(), renderedAccentPixel())
+    }
+
+    @Test
+    fun searchResultKeepsCalendarAndLabelMarkersSeparate() {
+        val dto = EventDto(
+            id = "search-color",
+            calendarId = "color-calendar",
+            createdBy = "alex",
+            title = "Search color event",
+            description = null,
+            startAt = "2026-10-17T10:00:00Z",
+            endAt = "2026-10-17T11:00:00Z",
+            allDay = false,
+            location = null,
+            url = null,
+            labelColor = "#FF000080",
+            recurrenceRule = null,
+            recurrenceUntil = null,
+            reminderOffsets = emptyList(),
+            status = "confirmed",
+            version = 1,
+            createdAt = "2026-10-01T00:00:00Z",
+            updatedAt = "2026-10-01T00:00:00Z",
+            visibility = "full",
+        )
+        content(false, 1f) {
+            MaterialTheme {
+                SearchResultRow(
+                    dto = dto,
+                    calendarColor = androidx.compose.ui.graphics.Color(0xFF00FF00),
+                    labelColor = androidx.compose.ui.graphics.Color(0x80FF0000),
+                    calendarName = "Family",
+                    zone = ZoneId.of("UTC"),
+                    onClick = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("search-calendar-marker-search-color").assertIsDisplayed()
+        compose.onNodeWithTag("search-label-marker-search-color").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Search color event, Family, Sat, Oct 17, 2026 · 10:00")
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun eventDetailsKeepCalendarAndExplicitLabelColorsSeparate() {
+        val event = mutableStateOf(detailEvent().copy(labelColor = "#FF000080"))
+        content(false, 1f) {
+            EventDetailContent(
+                event = event.value,
+                attachments = emptyList(),
+                attachmentsLoading = false,
+                calendarName = "Family",
+                calendarColor = "#00FF00",
+            )
+        }
+
+        compose.onNodeWithTag("event-detail-label-color").assertIsDisplayed()
+        compose.onNodeWithTag("event-detail-calendar-color").assertIsDisplayed()
+        compose.runOnIdle { event.value = event.value.copy(labelColor = null) }
+        compose.onAllNodesWithTag("event-detail-label-color").assertCountEquals(0)
+        compose.onNodeWithTag("event-detail-calendar-color").assertIsDisplayed()
     }
 
     @Test
@@ -464,6 +536,16 @@ class DesignRenderingTest {
         val bitmap = createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
         return bitmap[bounds.center.x.toInt(), bounds.center.y.toInt()]
+    }
+
+    private fun renderedLabelTintPixel(): Int {
+        compose.waitForIdle()
+        val bounds = compose.onNodeWithTag("event-label-tint-color-event", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val root = compose.activity.window.decorView
+        val bitmap = createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bitmap))
+        return bitmap[bounds.right.toInt() - 8, bounds.top.toInt() + 8]
     }
 
     @Test
@@ -2776,11 +2858,14 @@ class DesignRenderingTest {
         val zone = ZoneId.systemDefault()
         val trip = Event("trip", "family", "alex", "Family trip", null,
             firstDay.atTime(18, 0).atZone(zone).toInstant(), firstDay.plusDays(5).atTime(10, 0).atZone(zone).toInstant(),
-            false, null, recurrenceRule = null, status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false)
+            false, null, labelColor = "#FF000080", recurrenceRule = null,
+            status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false)
         val events = listOf(trip, trip.copy(id = "second", title = "Overlapping holiday with a long title", pinned = true,
             startAt = firstDay.plusDays(1).atStartOfDay(zone).toInstant()),
             trip.copy(id = "single", title = "Coffee", startAt = firstDay.atTime(12, 0).atZone(zone).toInstant(),
                 endAt = firstDay.atTime(13, 0).atZone(zone).toInstant()))
+        val calendar = CalendarEntity("family", "alex", "Family", "#00FF00", null,
+            false, null, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)
         var week by mutableStateOf(false)
         var selected: LocalDate? = null
         var clicked: Event? = null
@@ -2788,15 +2873,19 @@ class DesignRenderingTest {
             Column {
                 TextButton(onClick = { week = !week }) { Text(if (week) "Month" else "Week") }
                 Box(modifier = Modifier.weight(1f)) {
-                    if (week) WeekView(firstDay, { events }, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                    if (week) WeekView(firstDay, { events }, emptyList(), mapOf("family" to calendar), MaterialTheme.colorScheme.primary,
                         {}, { clicked = it }, {}, { _, _ -> })
-                    else MonthView(YearMonth.from(firstDay), events, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                    else MonthView(YearMonth.from(firstDay), events, emptyList(), mapOf("family" to calendar), MaterialTheme.colorScheme.primary,
                         onDateClick = { selected = it })
                 }
             }
         }
         val monthBars = compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true)
         monthBars.assertCountEquals(2)
+        compose.onAllNodesWithTag("span-event-trip", useUnmergedTree = true).assertCountEquals(2)
+        compose.onAllNodesWithTag("span-calendar-marker-trip", useUnmergedTree = true).assertCountEquals(2)
+        compose.onNodeWithTag("month-event-fill-single", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("month-calendar-marker-single", useUnmergedTree = true).assertIsDisplayed()
         fun assertCenteredTitle() {
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()
@@ -2830,6 +2919,8 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(firstDay.plusDays(1), selected) }
         screenshot("month-spanning", dark, width, height, fontScale)
         compose.onNodeWithText("Week", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("week-event-single", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("week-calendar-marker-single", useUnmergedTree = true).assertIsDisplayed()
         assertCenteredTitle()
         compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()
             .assertIsDisplayed().performClick()

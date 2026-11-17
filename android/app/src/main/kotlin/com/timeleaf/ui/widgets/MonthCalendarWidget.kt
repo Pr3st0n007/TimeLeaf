@@ -471,8 +471,11 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     // Adjacent-month days keep their dots for orientation, but recede visually.
                     val dotAlpha = if (day.isCurrentMonth) 255 else 102
                     setDot(cell, R.id.widget_day_dot_1, day.dotColors.getOrNull(0), day.pendingDots.getOrNull(0) == true, dotAlpha)
+                    setDot(cell, R.id.widget_day_label_dot_1, day.labelDotColors.getOrNull(0), false, dotAlpha)
                     setDot(cell, R.id.widget_day_dot_2, day.dotColors.getOrNull(1), day.pendingDots.getOrNull(1) == true, dotAlpha)
+                    setDot(cell, R.id.widget_day_label_dot_2, day.labelDotColors.getOrNull(1), false, dotAlpha)
                     setDot(cell, R.id.widget_day_dot_3, day.dotColors.getOrNull(2), day.pendingDots.getOrNull(2) == true, dotAlpha)
+                    setDot(cell, R.id.widget_day_label_dot_3, day.labelDotColors.getOrNull(2), false, dotAlpha)
                     val totalCount = model.occurrences.count { it.overlaps(day.date, model.zone) }
                     val hiddenCount = (totalCount - day.dotColors.size).coerceAtLeast(0)
                     cell.setTextViewText(R.id.widget_day_more, "+$hiddenCount")
@@ -482,7 +485,8 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     cell.setContentDescription(R.id.widget_day_click_target,
                         day.date.format(dateFormatter) +
                             (if (day.isSelected) context.getString(R.string.widget_day_selected_suffix) else if (day.isToday) context.getString(R.string.widget_day_today_suffix) else "") +
-                            if (totalCount > 0) ", " + context.resources.getQuantityString(R.plurals.widget_day_entry_count, totalCount, totalCount) else "")
+                            (if (totalCount > 0) ", " + context.resources.getQuantityString(R.plurals.widget_day_entry_count, totalCount, totalCount) else "") +
+                            day.calendarNames.takeIf { it.isNotEmpty() }?.let { ", " + it.joinToString(", ") }.orEmpty())
 
                     val epochDay = day.date.toEpochDay()
                     val selectIntent = Intent(context, MonthCalendarWidget::class.java).apply {
@@ -551,6 +555,11 @@ class MonthCalendarWidget : AppWidgetProvider() {
             row.setTextViewText(R.id.widget_event_time, timeLabelText(context, event.timeLabel))
             row.setTextViewText(R.id.widget_event_title, if (event.isTask) "\u2611 ${event.title}" else event.title)
             row.setInt(R.id.widget_event_color, "setColorFilter", if (event.busy) context.getColor(R.color.widget_muted) else event.colorInt)
+            setDot(row, R.id.widget_event_label_color, event.labelColorInt, false, 255)
+            row.setContentDescription(
+                R.id.widget_event_root,
+                listOfNotNull(event.title, event.calendarName?.takeIf(String::isNotBlank)).joinToString(", "),
+            )
             val subtitle = event.people.ifBlank { if (event.pending) context.getString(R.string.widget_pending) else "" }
             row.setTextViewText(R.id.widget_event_people, subtitle)
             row.setViewVisibility(R.id.widget_event_people, if (subtitle.isBlank()) android.view.View.GONE else android.view.View.VISIBLE)
@@ -888,8 +897,9 @@ internal object MonthWidgetDataSource {
         val showTasks = MonthWidgetPrefs.getShowTasks(context, appWidgetId)
         val occurrences = displayedSnapshot?.entries.orEmpty().filter { showTasks || !it.task }.map { entry ->
             WidgetOccurrence(entry.id, entry.title, Instant.parse(entry.start), Instant.parse(entry.end),
-                entry.allDay, entry.color ?: "#777777", entry.busy, entry.people, entry.pending,
-                isTask = entry.task, pinned = entry.pinned)
+                entry.allDay, entry.labelColor ?: entry.color ?: "#777777", entry.busy, entry.people, entry.pending,
+                isTask = entry.task, pinned = entry.pinned, calendarColorHex = entry.color,
+                labelColorHex = entry.labelColor, calendarName = entry.calendarName)
         }
 
         val weekCount = (currentMonth.dayOfWeek.value - 1 + currentMonth.lengthOfMonth() + 6) / 7
@@ -904,8 +914,10 @@ internal object MonthWidgetDataSource {
                 isToday = date == today,
                 isSelected = date == selectedDate,
                 // Multi-day entries are dots on every day they cover, just like single-day ones.
-                dotColors = daily.take(3).map { parseCalendarColorInt(it.colorHex) },
+                dotColors = daily.take(3).map { parseCalendarColorInt(it.calendarColorHex ?: it.colorHex) },
                 pendingDots = daily.take(3).map { it.pending },
+                labelDotColors = daily.take(3).map { it.labelColorHex?.let(::parseCalendarColorInt) },
+                calendarNames = daily.mapNotNull { it.calendarName }.distinct(),
                 hasMore = daily.size > 3,
             )
         }
@@ -919,11 +931,13 @@ internal object MonthWidgetDataSource {
                     id = it.id,
                     title = it.title,
                     timeLabel = if (it.isTask) context.getString(R.string.widget_task_label) else it.toTimeLabel(context, selectedDate, zone),
-                    colorInt = parseCalendarColorInt(it.colorHex),
+                    colorInt = parseCalendarColorInt(it.calendarColorHex ?: it.colorHex),
+                    labelColorInt = it.labelColorHex?.let(::parseCalendarColorInt),
                     busy = it.busy,
                     people = it.people,
                     pending = it.pending,
                     isTask = it.isTask,
+                    calendarName = it.calendarName,
                 )
             }
             .toList()
@@ -971,6 +985,7 @@ internal object MonthWidgetDataSource {
             calendars.associate { it.id to it.color },
             from,
             to,
+            calendars.filter { it.id in selectedCalendars }.associate { it.id to it.name },
         )
         val taskEntries = projectMonthWidgetRoomTasks(
             dependencies.taskDao().getActiveTasks(),
@@ -1042,6 +1057,8 @@ internal data class WidgetDayCell(
     val dotColors: List<Int>,
     val pendingDots: List<Boolean>,
     val hasMore: Boolean,
+    val labelDotColors: List<Int?> = emptyList(),
+    val calendarNames: List<String> = emptyList(),
 )
 
 internal data class WidgetOccurrence(
@@ -1056,6 +1073,9 @@ internal data class WidgetOccurrence(
     val pending: Boolean,
     val isTask: Boolean = false,
     val pinned: Boolean = false,
+    val calendarColorHex: String? = null,
+    val labelColorHex: String? = null,
+    val calendarName: String? = null,
 )
 
 private fun WidgetOccurrence.calendarZone(zone: ZoneId): ZoneId =
@@ -1103,6 +1123,8 @@ internal data class WidgetDayEvent(
     val people: String,
     val pending: Boolean,
     val isTask: Boolean = false,
+    val labelColorInt: Int? = null,
+    val calendarName: String? = null,
 )
 
 internal fun WidgetDayEvent.deepLink(date: LocalDate): Uri = when {

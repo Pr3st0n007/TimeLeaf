@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -1583,14 +1584,18 @@ private fun MonthDayCell(
                 ) {
                     visibleHolidays.forEach { holiday -> PublicHolidayLabel(holiday) }
                     visibleEvents.forEach { event ->
-                        val eventColor = parseHexColor(
-                            calendarsById[event.calendarId]?.color,
-                            fallbackColor,
-                        )
+                        val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
+                        val calendarColor = parseHexColor(calendar?.color, fallbackColor)
+                        val labelColor = event.labelColor.takeIf { event.visibility == "full" }
+                        val eventColor = parseHexColor(labelColor, calendarColor)
                         MonthEventBar(
                             title = (if (event.isDirty) "\u21BB " else "") +
                                 (if (event.pinned) "📌 ${event.title}" else event.title),
                             backgroundColor = if (inMonth) eventColor else eventColor.copy(alpha = 0.45f),
+                            calendarColor = labelColor?.let {
+                                if (inMonth) calendarColor else calendarColor.copy(alpha = 0.45f)
+                            },
+                            eventId = event.id,
                         )
                     }
                     visibleTasks.forEach { task ->
@@ -1681,14 +1686,14 @@ internal fun DayEventsSheet(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     items(events) { event ->
+                        val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
                         EventCard(
                             event = event,
-                            accentColor = resolveEventColor(
-                                event.labelColor,
-                                calendarsById[event.calendarId]?.color,
-                                fallbackColor,
-                            ),
+                            calendarColor = parseHexColor(calendar?.color, fallbackColor),
                             attendeeSummary = attendeeSummaries[event.id],
+                            labelColor = event.labelColor.takeIf { event.visibility == "full" }
+                                ?.let { parseHexColor(it, fallbackColor) },
+                            calendarName = calendar?.name,
                             onClick = { onEventClick(event) },
                             onEdit = if (event.canEdit) ({ onEditEvent(event) }) else null,
                         )
@@ -1721,21 +1726,41 @@ private fun EmptyDayAgenda(label: String) {
 private fun MonthEventBar(
     title: String,
     backgroundColor: Color,
+    calendarColor: Color? = null,
+    eventId: String? = null,
 ) {
-    val textColor = if (backgroundColor.luminance() > 0.55f) Color(0xFF111827) else Color.White
+    val effectiveBackground = backgroundColor.compositeOver(MaterialTheme.colorScheme.surface)
+    val textColor = if (effectiveBackground.luminance() > 0.55f) Color(0xFF111827) else Color.White
     val metrics = com.timeleaf.ui.settings.LocalUserPreferences.current.monthDensity.chipMetrics()
+    val shape = RoundedCornerShape(4.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(monthChipHeight(metrics))
-            .clip(RoundedCornerShape(4.dp))
+            .clip(shape)
             .background(backgroundColor)
-            .padding(horizontal = 5.dp, vertical = metrics.verticalPadding.dp),
+            .then(if (eventId != null) Modifier.testTag("month-event-fill-$eventId") else Modifier)
+            .then(if (calendarColor != null) Modifier.border(1.dp, calendarColor, shape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
+        if (calendarColor != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .then(if (eventId != null) Modifier.testTag("month-calendar-marker-$eventId") else Modifier)
+                    .background(calendarColor),
+            )
+        }
         Text(
             text = title,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(
+                start = if (calendarColor != null) 10.dp else 5.dp,
+                end = 5.dp,
+                top = metrics.verticalPadding.dp,
+                bottom = metrics.verticalPadding.dp,
+            ),
             textAlign = TextAlign.Center,
             color = textColor,
             style = MaterialTheme.typography.labelSmall.copy(
@@ -1788,15 +1813,14 @@ fun DayView(
             }
         } else {
             items(dayEvents) { event ->
-                val color = resolveEventColor(
-                    event.labelColor,
-                    calendarsById[event.calendarId]?.color,
-                    fallbackColor,
-                )
+                val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
                 EventCard(
                     event = event,
-                    accentColor = color,
+                    calendarColor = parseHexColor(calendar?.color, fallbackColor),
                     attendeeSummary = attendeeSummaries[event.id],
+                    labelColor = event.labelColor.takeIf { event.visibility == "full" }
+                        ?.let { parseHexColor(it, fallbackColor) },
+                    calendarName = calendar?.name,
                     onClick = { onEventClick(event) },
                     onEdit = if (event.canEdit) onEditEvent?.let { edit -> { edit(event) } } else null,
                 )
@@ -1847,17 +1871,29 @@ private fun CalendarTaskCard(task: Task, onClick: () -> Unit) {
 @Composable
 fun EventCard(
     event: Event,
-    accentColor: Color,
+    calendarColor: Color,
     attendeeSummary: String?,
+    labelColor: Color? = null,
+    calendarName: String? = null,
     onClick: () -> Unit = {},
     onEdit: (() -> Unit)? = null,
 ) {
+    val surface = MaterialTheme.colorScheme.surface
+    val labelTint = labelColor?.copy(alpha = labelColor.alpha * 0.08f)
+        ?.compositeOver(surface) ?: surface
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .testTag("event-label-tint-${event.id}")
+            .semantics {
+                contentDescription = listOfNotNull(
+                    event.title,
+                    calendarName?.takeIf(String::isNotBlank),
+                ).joinToString(", ")
+            },
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = labelTint
         ),
         shape = MaterialTheme.shapes.small,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
@@ -1885,7 +1921,7 @@ fun EventCard(
                     .height(48.dp)
                     .testTag("event-accent-${event.id}")
                     .background(
-                        accentColor,
+                        calendarColor,
                         shape = RoundedCornerShape(2.dp)
                     )
             )
@@ -2081,12 +2117,13 @@ private fun EventSearchDialog(
                     }
                     else -> LazyColumn(modifier = Modifier.weight(1f)) {
                         items(results, key = { "${it.id}-${it.startAt}" }) { dto ->
-                            SearchResultRow(
-                                dto = dto,
-                                accentColor = parseHexColor(
-                                    calendarsById[dto.calendarId]?.color,
-                                    fallbackColor,
-                                ),
+                                    val calendar = calendarsById[dto.calendarId]?.takeUnless { it.isDeleted }
+                                    SearchResultRow(
+                                        dto = dto,
+                                        calendarColor = parseHexColor(calendar?.color, fallbackColor),
+                                        labelColor = dto.labelColor.takeIf { dto.visibility == "full" }
+                                            ?.let { parseHexColor(it, fallbackColor) },
+                                        calendarName = calendar?.name,
                                 zone = zone,
                                 onClick = { onEventSelected(dto) },
                             )
@@ -2103,9 +2140,11 @@ private fun EventSearchDialog(
 }
 
 @Composable
-private fun SearchResultRow(
+internal fun SearchResultRow(
     dto: EventDto,
-    accentColor: Color,
+    calendarColor: Color,
+    labelColor: Color?,
+    calendarName: String?,
     zone: ZoneId,
     onClick: () -> Unit,
 ) {
@@ -2122,16 +2161,34 @@ private fun SearchResultRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = listOfNotNull(
+                    dto.title,
+                    calendarName?.takeIf(String::isNotBlank),
+                    dateLabel.takeIf(String::isNotBlank),
+                ).joinToString(", ")
+            }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(accentColor),
+                .width(4.dp)
+                .height(24.dp)
+                .testTag("search-calendar-marker-${dto.id}")
+                .background(calendarColor, RoundedCornerShape(2.dp)),
         )
-        Spacer(modifier = Modifier.width(12.dp))
+        if (labelColor != null) {
+            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .testTag("search-label-marker-${dto.id}")
+                    .background(labelColor),
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 if (dto.pinned) "📌 ${dto.title}" else dto.title,

@@ -46,7 +46,7 @@ import com.timeleaf.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.flow.first
 import retrofit2.HttpException
 
-internal const val MONTH_WIDGET_PROJECTION_VERSION = 2
+internal const val MONTH_WIDGET_PROJECTION_VERSION = 3
 private const val OFFLINE_CONNECTION_FAILURES = 3
 internal const val MONTH_WIDGET_OFFLINE_DELAY_MS = 15_000L
 
@@ -66,6 +66,8 @@ internal data class MonthWidgetEntry(
     val pending: Boolean,
     val pinned: Boolean = false,
     val task: Boolean = false,
+    val labelColor: String? = null,
+    val calendarName: String? = null,
 )
 
 internal data class MonthWidgetSnapshot(
@@ -246,6 +248,7 @@ internal object MonthWidgetStore {
         val allCalendars = if (requestedCalendars.isNotEmpty() || events.any { it.visibility == "full" })
             request(context, widgetId, version, ownerAtStart) { api.getCalendars() }.filter { it.deletedAt == null } else emptyList()
         val calendars = allCalendars.associate { it.id to it.color }
+        val calendarNames = allCalendars.associate { it.id to it.name }
         val attendees = mutableMapOf<String, List<EventAttendeeDto>>()
         for ((id) in events.filter { it.visibility == "full" || it.visibility == "title" }
             .distinctBy { it.id }) {
@@ -261,7 +264,7 @@ internal object MonthWidgetStore {
         }
         // Union, not intersection. Both endpoints return per-event authorized projections;
         // calendar membership must never upgrade a busy event to a title/details entry.
-        val entries = projectMonthWidgetEntries(events + calendarEvents, selected, attendees, calendars)
+        val entries = projectMonthWidgetEntries(events + calendarEvents, selected, attendees, calendars, calendarNames)
         // Read the authorized API projection, not Room's potentially stale membership cache.
         // Cache tasks even while hidden so toggling never needs a network request.
         val taskEntries = if (selected.isEmpty() && chosenCalendars.isEmpty()) emptyList() else
@@ -375,6 +378,7 @@ internal fun projectMonthWidgetRoomEvents(
     calendarColors: Map<String, String>,
     from: Instant,
     to: Instant,
+    calendarNames: Map<String, String> = emptyMap(),
 ): List<MonthWidgetEntry> {
     val overriddenStarts = events.filter { it.parentEventId != null }
         .groupBy { it.parentEventId }
@@ -425,11 +429,14 @@ internal fun projectMonthWidgetRoomEvents(
                         end = start.plus(duration).toString(),
                         allDay = event.allDay,
                         color = if (busy || event.visibility != "full") null
-                            else event.labelColor ?: calendarColors[event.calendarId],
+                            else calendarColors[event.calendarId],
                         busy = busy,
                         people = if (matchedPeople.size > 1) matchedPeople.joinToString(" · ") else "",
                         pending = event.isDirty,
                         pinned = !busy && event.pinned,
+                        labelColor = if (busy || event.visibility != "full") null else event.labelColor,
+                        calendarName = if (event.calendarId in selectedCalendars && event.visibility == "full")
+                            calendarNames[event.calendarId] else null,
                     )
                 }
         }
@@ -442,6 +449,7 @@ internal fun projectMonthWidgetEntries(
     selected: List<PersonDto>,
     attendees: Map<String, List<EventAttendeeDto>>,
     calendarColors: Map<String, String>,
+    calendarNames: Map<String, String> = emptyMap(),
 ): List<MonthWidgetEntry> = events.asSequence()
     .filter { it.visibility in setOf("busy", "title", "full") && it.deletedAt == null && it.status != "cancelled" }
     // A people-side busy placeholder must not suppress authorized calendar details.
@@ -461,10 +469,11 @@ internal fun projectMonthWidgetEntries(
         }.joinToString(" · ") else ""
         MonthWidgetEntry(event.id, if (busy) "Belegt" else event.title,
             Instant.parse(event.startAt).toString(), Instant.parse(event.endAt).toString(), event.allDay,
-            if (busy || event.visibility != "full") null
-            else event.labelColor ?: calendarColors[event.calendarId], busy, names,
+            if (busy || event.visibility != "full") null else calendarColors[event.calendarId], busy, names,
             !busy && visibleAttendees.isNotEmpty() && visibleAttendees.all { it.responseStatus == "pending" },
-            pinned = !busy && event.pinned)
+            pinned = !busy && event.pinned,
+            labelColor = if (busy || event.visibility != "full") null else event.labelColor,
+            calendarName = if (event.visibility == "full") calendarNames[event.calendarId] else null)
     }.toList()
 
 class MonthWidgetSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {

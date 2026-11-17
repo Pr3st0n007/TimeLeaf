@@ -133,8 +133,9 @@ export function EventSearch({ calendars, displayTz, onSelect }: Props) {
           {(results ?? []).map((event) => {
             const calendar = calendarMap[event.calendar_id];
             const calendarColor = colorForDisplay(calendar?.color);
-            const hasEventLabelColor = event.label_color != null;
-            const eventColor = colorForDisplay(event.label_color, calendarColor);
+            const labelColor = event.visibility === 'full' ? event.label_color : null;
+            const hasEventLabelColor = labelColor != null;
+            const eventColor = colorForDisplay(labelColor, calendarColor);
             return (
               <button
                 key={`${event.id}_${event.start_at}`}

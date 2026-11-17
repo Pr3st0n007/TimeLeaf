@@ -14,12 +14,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -45,18 +47,27 @@ internal fun CalendarSpanBars(
         content = {
             spans.forEach { span ->
                 val event = span.item
-                val color = parseHexColor(event.labelColor ?: calendarsById[event.calendarId]?.color, fallbackColor)
+                val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
+                val calendarColor = parseHexColor(calendar?.color, fallbackColor)
+                val labelColor = event.labelColor.takeIf { event.visibility == "full" }
+                val hasLabelColor = labelColor != null
+                val color = parseHexColor(labelColor, calendarColor)
+                val shape = RoundedCornerShape(
+                    topStart = if (span.continuesBefore) 0.dp else 4.dp,
+                    bottomStart = if (span.continuesBefore) 0.dp else 4.dp,
+                    topEnd = if (span.continuesAfter) 0.dp else 4.dp,
+                    bottomEnd = if (span.continuesAfter) 0.dp else 4.dp,
+                )
+                val textColor = if (color.compositeOver(MaterialTheme.colorScheme.surface).luminance() > 0.55f)
+                    Color(0xFF111827) else Color.White
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 1.5.dp)
                         .padding(bottom = metrics.gap.dp)
-                        .clip(RoundedCornerShape(
-                            topStart = if (span.continuesBefore) 0.dp else 4.dp,
-                            bottomStart = if (span.continuesBefore) 0.dp else 4.dp,
-                            topEnd = if (span.continuesAfter) 0.dp else 4.dp,
-                            bottomEnd = if (span.continuesAfter) 0.dp else 4.dp,
-                        ))
+                        .clip(shape)
                         .background(color)
+                        .testTag("span-event-${event.id}")
+                        .then(if (hasLabelColor) Modifier.border(1.dp, calendarColor, shape) else Modifier)
                         .pointerInput(span, onClick) {
                             detectTapGestures { position ->
                                 val day = span.startDay + (position.x / size.width * (span.endDayExclusive - span.startDay))
@@ -65,17 +76,34 @@ internal fun CalendarSpanBars(
                             }
                         }
                         .semantics {
-                            contentDescription = "${event.title}, ${event.startAt} - ${event.endAt}"
+                            contentDescription = listOfNotNull(
+                                event.title,
+                                calendar?.name?.takeIf(String::isNotBlank),
+                                "${event.startAt} - ${event.endAt}",
+                            ).joinToString(", ")
                             onClick { onClick(event, span.startDay); true }
                         }
                         .padding(horizontal = 4.dp, vertical = metrics.verticalPadding.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    if (hasLabelColor) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .testTag("span-calendar-marker-${event.id}")
+                                .background(calendarColor),
+                        )
+                    }
                     Text(
                         text = (if (event.isDirty) "\u21BB " else "") +
                             (if (event.pinned) "📌 " else "") + event.title,
-                        color = if (color.luminance() > 0.55f) Color(0xFF111827) else Color.White,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        color = textColor,
+                        modifier = Modifier.fillMaxWidth().padding(
+                            start = if (hasLabelColor) 10.dp else 8.dp,
+                            end = 8.dp,
+                        ),
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = metrics.fontSize.sp, lineHeight = metrics.lineHeight.sp),
@@ -85,12 +113,12 @@ internal fun CalendarSpanBars(
                     )
                     if (span.continuesBefore) {
                         Text("\u2039", modifier = Modifier.align(Alignment.CenterStart),
-                            color = if (color.luminance() > 0.55f) Color(0xFF111827) else Color.White,
+                            color = textColor,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.fontSize.sp))
                     }
                     if (span.continuesAfter) {
                         Text("\u203a", modifier = Modifier.align(Alignment.CenterEnd),
-                            color = if (color.luminance() > 0.55f) Color(0xFF111827) else Color.White,
+                            color = textColor,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.fontSize.sp))
                     }
                 }

@@ -15,6 +15,8 @@ import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.layout.*
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -42,7 +44,7 @@ class AgendaWidget : GlanceAppWidget() {
         val deps = context.widgetDeps()
         val calendars = if (hasSession) runCatching { deps.calendarDao().getAllCalendarsOnce() }
             .getOrDefault(emptyList())
-            .associateBy({ it.id }, { it.color })
+            .associateBy { it.id }
         else emptyMap()
         val events = if (hasSession) runCatching {
             deps.eventDao().getEventsBetween(from = now, to = horizon, limit = 50)
@@ -53,14 +55,18 @@ class AgendaWidget : GlanceAppWidget() {
             .filter { it.endAt.isAfter(now) }
             .take(20)
             .map { event ->
+                val calendar = calendars[event.calendarId]
+                val fullVisibility = event.visibility == "full"
                 AgendaEvent(
                     id = event.id,
                     title = event.title,
                     startAt = event.startAt.atZone(if (event.allDay) ZoneOffset.UTC else zone),
                     endAt = event.endAt.atZone(if (event.allDay) ZoneOffset.UTC else zone),
                     location = event.location,
-                    calendarColor = calendars[event.calendarId] ?: "#3B8752",
+                    calendarColor = calendar?.color ?: "#3B8752",
                     allDay = event.allDay,
+                    labelColor = event.labelColor.takeIf { fullVisibility },
+                    calendarName = calendar?.name?.takeIf { fullVisibility },
                 )
             }
         val visibleEvents = agendaEventsForSession(
@@ -212,15 +218,33 @@ class AgendaWidget : GlanceAppWidget() {
                     )
                 )
                 Spacer(modifier = GlanceModifier.height(2.dp))
-                Text(
-                    event.title,
-                    style = TextStyle(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colorScheme.onSurface
-                    ),
-                    maxLines = 1
-                )
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth().semantics {
+                        contentDescription = listOfNotNull(
+                            event.title,
+                            event.calendarName?.takeIf(String::isNotBlank),
+                        ).joinToString(", ")
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        event.title,
+                        style = TextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colorScheme.onSurface
+                        ),
+                        maxLines = 1,
+                        modifier = GlanceModifier.defaultWeight(),
+                    )
+                    event.labelColor?.let {
+                        Spacer(modifier = GlanceModifier.width(4.dp))
+                        Box(
+                            modifier = GlanceModifier.size(6.dp).cornerRadius(3.dp)
+                                .background(agendaEventColorProvider(it)),
+                        ) {}
+                    }
+                }
                 Spacer(modifier = GlanceModifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -264,6 +288,8 @@ data class AgendaEvent(
     val location: String?,
     val calendarColor: String,
     val allDay: Boolean = false,
+    val labelColor: String? = null,
+    val calendarName: String? = null,
 )
 
 internal fun agendaEventsForSession(hasSession: Boolean, events: List<AgendaEvent>): List<AgendaEvent> =
