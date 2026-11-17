@@ -264,7 +264,7 @@ describe('GET /api/v1/notifications', () => {
     const busyInbox = await app.inject({
       method: 'GET',
       url: '/api/v1/notifications?limit=100',
-      headers: { authorization: `****** },
+      headers: { authorization: ['Bearer', busyToken].join(' ') },
     });
     expect(busyInbox.json().data.items).toEqual(expect.arrayContaining([
       expect.objectContaining({
@@ -338,7 +338,7 @@ describe('GET /api/v1/notifications', () => {
     const ordinaryUpdate = await app.inject({
       method: 'PATCH',
       url: `/api/v1/events/${ordinary.id}`,
-      headers: { authorization: `****** },
+      headers: { authorization: ['Bearer', token].join(' ') },
       payload: { version: 1, title: 'Ordinary event updated' },
     });
     expect(ordinaryUpdate.statusCode).toBe(200);
@@ -358,7 +358,7 @@ describe('GET /api/v1/notifications', () => {
     const futureUpdate = await app.inject({
       method: 'PATCH',
       url: `/api/v1/events/${recurring.id}?scope=this_and_future&occurrence_start=${encodeURIComponent(occurrenceStart)}`,
-      headers: { authorization: `****** },
+      headers: { authorization: ['Bearer', token].join(' ') },
       payload: { version: 1, title: 'Future series title' },
     });
     expect(futureUpdate.statusCode).toBe(200);
@@ -390,7 +390,7 @@ describe('GET /api/v1/notifications', () => {
     const deleted = await app.inject({
       method: 'DELETE',
       url: `/api/v1/events/${event.id}`,
-      headers: { authorization: `****** },
+      headers: { authorization: ['Bearer', token].join(' ') },
     });
     expect(deleted.statusCode).toBe(200);
     const rows = await sql<{ type: string; payload: Record<string, unknown> }[]>`
@@ -449,7 +449,7 @@ describe('GET /api/v1/notifications', () => {
     const res = await app.inject({
       method: 'GET',
       url: '/api/v1/notifications?cursor=e30',
-      headers: { authorization: `****** },
+      headers: { authorization: ['Bearer', token].join(' ') },
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe('VALIDATION_ERROR');
