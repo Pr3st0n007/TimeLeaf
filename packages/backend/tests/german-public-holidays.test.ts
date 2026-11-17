@@ -29,6 +29,8 @@ describe('German statutory public holidays', () => {
 
   it('includes Brandenburg statutory Sundays and rules for years beyond the present', () => {
     const brandenburg = getGermanPublicHolidays(2126, 'BB');
+    const saxonyBußUndBettag = getGermanPublicHolidays(2022, 'SN');
+    const nationwideBußUndBettag = getGermanPublicHolidays(1994);
     const thuringiaBeforeChildrensDay = getGermanPublicHolidays(2018, 'TH');
     const thuringiaAfterChildrensDay = getGermanPublicHolidays(2019, 'TH');
     const oneOffReformationDay = getGermanPublicHolidays(2017);
@@ -37,6 +39,8 @@ describe('German statutory public holidays', () => {
 
     expect(brandenburg.map(({ name }) => name)).toEqual(expect.arrayContaining(['Ostersonntag', 'Pfingstsonntag']));
     expect(brandenburg.find(({ name }) => name === 'Christi Himmelfahrt')?.date).toMatch(/^2126-/);
+    expect(saxonyBußUndBettag.find(({ name }) => name === 'Buß- und Bettag')?.date).toBe('2022-11-16');
+    expect(nationwideBußUndBettag.find(({ name }) => name === 'Buß- und Bettag')?.date).toBe('1994-11-16');
     expect(thuringiaBeforeChildrensDay.some(({ name }) => name === 'Weltkindertag')).toBe(false);
     expect(thuringiaAfterChildrensDay.find(({ name }) => name === 'Weltkindertag')?.date).toBe('2019-09-20');
     expect(oneOffReformationDay.find(({ name }) => name === 'Reformationstag')?.date).toBe('2017-10-31');

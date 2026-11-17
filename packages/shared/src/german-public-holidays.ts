@@ -38,13 +38,11 @@ function dateWithOffset(year: number, month: number, day: number, offset = 0): s
 }
 
 function repentanceAndPrayerDay(year: number): string {
-  const novemberFirst = new Date(0);
-  novemberFirst.setUTCHours(0, 0, 0, 0);
-  novemberFirst.setUTCFullYear(year, 10, 1);
-  const daysUntilWednesday = (3 - novemberFirst.getUTCDay() + 7) % 7;
-  const firstWednesday = 1 + daysUntilWednesday;
-  const day = firstWednesday + 21;
-  return dateWithOffset(year, 11, day);
+  const november23 = new Date(0);
+  november23.setUTCHours(0, 0, 0, 0);
+  november23.setUTCFullYear(year, 10, 23);
+  const daysSinceWednesday = (november23.getUTCDay() - 3 + 7) % 7 || 7;
+  return dateWithOffset(year, 11, 23, -daysSinceWednesday);
 }
 
 export function getGermanPublicHolidays(year: number, state: GermanState | null = null): GermanPublicHoliday[] {

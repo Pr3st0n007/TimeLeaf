@@ -33,6 +33,14 @@ class GermanPublicHolidaysTest {
     }
 
     @Test
+    fun `Repentance and Prayer Day is the Wednesday before November 23`() {
+        assertThat(GermanPublicHolidays.forYear(2022, "SN"))
+            .contains(GermanPublicHoliday(LocalDate.of(2022, 11, 16), "Buß- und Bettag"))
+        assertThat(GermanPublicHolidays.forYear(1994))
+            .contains(GermanPublicHoliday(LocalDate.of(1994, 11, 16), "Buß- und Bettag"))
+    }
+
+    @Test
     fun `Thuringia Childrens Day and the nationwide 2017 Reformation holiday are included`() {
         assertThat(GermanPublicHolidays.forYear(2018, "TH").map { it.name })
             .doesNotContain("Weltkindertag")
