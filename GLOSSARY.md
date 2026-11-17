@@ -8,6 +8,14 @@ Domain terms for calendars, dates, people, and participation in calendar events.
 A color associated with a calendar that visually identifies that calendar and
 its events. An event's individual label color does not change this association.
 
+**Notification (Benachrichtigung)**:
+A user-specific message about an activity or an upcoming event, independent of
+how it is delivered.
+
+**Notification Inbox (Benachrichtigungs-Posteingang)**:
+The in-app collection of a user's notifications, where each notification can be
+reviewed and marked read or unread.
+
 **Calendar Memo (Kalendernotiz)**:
 An unscheduled note associated with a calendar and visible to its accepted members.
 
