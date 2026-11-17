@@ -64,6 +64,25 @@ data class CalendarsUiState(
 /** A person or group that may own a new calendar; `null` id means the signed-in user. */
 data class CalendarOwnerOption(val id: String?, val label: String, val isGroup: Boolean)
 
+internal fun completeInboxInvite(
+    invite: PendingInviteDto,
+    openInviteId: String?,
+    notificationCalendarId: String?,
+    onInboxInviteAccepted: (() -> Unit)?,
+): Boolean {
+    if (invite.id != openInviteId || invite.calendarId != notificationCalendarId || onInboxInviteAccepted == null) return false
+    onInboxInviteAccepted()
+    return true
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun InvitationSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        content()
+    }
+}
+
 @HiltViewModel
 class CalendarsViewModel @Inject constructor(
     private val api: TimeLeafApi,
@@ -199,6 +218,7 @@ fun CalendarsScreen(
     notificationId: String? = null,
     notificationOwner: String? = null,
     onNotificationOpened: (String, String) -> Unit = { _, _ -> },
+    onInboxInviteAccepted: (() -> Unit)? = null,
 ) {
     val vm: CalendarsViewModel = hiltViewModel()
     val state by vm.state.collectAsState()
@@ -213,6 +233,7 @@ fun CalendarsScreen(
 
     LaunchedEffect(openInviteId, notificationCalendarId, notificationId, notificationOwner, currentUserId, state.pendingInvites, state.calendars, state.loading) {
         if (notificationId == null || notificationOwner == null) return@LaunchedEffect
+        if (notificationOpened) return@LaunchedEffect
         if (notificationOwner != currentUserId) {
             notificationError = true
             return@LaunchedEffect
@@ -291,13 +312,6 @@ fun CalendarsScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            if (notificationError) {
-                Text(
-                    stringResource(R.string.notification_target_unavailable),
-                    modifier = Modifier.align(Alignment.TopCenter).padding(16.dp),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
             when {
                 state.loading -> CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.Center),
@@ -308,6 +322,13 @@ fun CalendarsScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (notificationError) item {
+                        Text(
+                            stringResource(R.string.notification_target_unavailable),
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -374,14 +395,14 @@ fun CalendarsScreen(
             }
 
             if (showInvites) {
-                ModalBottomSheet(
-                    onDismissRequest = { showInvites = false },
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ) {
+                InvitationSheet(onDismiss = { showInvites = false }) {
                     InvitesScreen(
                         onDone = {
                             showInvites = false
                             vm.refresh()
+                        },
+                        onAccepted = { invite ->
+                            completeInboxInvite(invite, openInviteId, notificationCalendarId, onInboxInviteAccepted)
                         },
                     )
                 }

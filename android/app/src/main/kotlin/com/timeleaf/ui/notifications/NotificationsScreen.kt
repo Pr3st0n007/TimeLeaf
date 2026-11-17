@@ -153,7 +153,14 @@ fun NotificationsScreen(navController: NavController) {
                         if (targetRoute == null) {
                             navigationError = true
                         } else {
-                            unsavedChangesGuard.requestLeave { navController.navigate(targetRoute) }
+                            unsavedChangesGuard.requestLeave {
+                                val route = if (notification.targetType == "calendar" && notification.type == "invite") {
+                                    "$targetRoute&fromInbox=true"
+                                } else {
+                                    targetRoute
+                                }
+                                navController.navigate(route)
+                            }
                         }
                     }
                     NotificationCard(notification, state.actionPending,
