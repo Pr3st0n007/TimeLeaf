@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.glance.appwidget.updateAll
 import androidx.work.WorkManager
 import com.timeleaf.BuildConfig
 import com.timeleaf.R
@@ -54,13 +55,39 @@ import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.network.LogoutRequest
 import com.timeleaf.data.sync.SyncWorker
+import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.shared.CompactTopAppBar
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.widgets.AgendaWidget
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal enum class LogoutPreparation { READY, CONFIRM_DISCARD }
+
+internal suspend fun prepareLogout(
+    syncPendingChanges: suspend () -> Unit,
+    hasPendingChanges: suspend () -> Boolean,
+): LogoutPreparation {
+    try {
+        syncPendingChanges()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+    }
+
+    val pending = try {
+        hasPendingChanges()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        true
+    }
+    return if (pending) LogoutPreparation.CONFIRM_DISCARD else LogoutPreparation.READY
+}
 
 /** Settings home: navigation only. Every editable value lives on a sub-screen with its own Save. */
 @Composable
@@ -70,6 +97,8 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showPendingLogoutDialog by remember { mutableStateOf(false) }
+    var logoutInProgress by remember { mutableStateOf(false) }
     val monthDensity = LocalUserPreferences.current.monthDensity
 
     val unknownUser = stringResource(R.string.settings_unknown_user)
@@ -77,12 +106,39 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
     val userEmail = remember { SessionStore.email(context).ifBlank { "–" } }
     val isAdmin = remember { SessionStore.isAdmin(context) }
     val syncStartedMessage = stringResource(R.string.settings_sync_started)
+    val logoutSyncingMessage = stringResource(R.string.settings_sign_out_syncing)
+    val logoutPendingErrorMessage = stringResource(R.string.settings_sign_out_pending_message)
+    val logoutFailedMessage = stringResource(R.string.common_error_generic)
     val initials = remember(displayName) {
         displayName.trim().split(" ").filter { it.isNotBlank() }
             .take(2).map { it.first().uppercaseChar() }
             .joinToString("").ifBlank { "?" }
     }
     val navigate = { route: String -> unsavedChangesGuard.requestLeave { navController.navigate(route) } }
+    val completeLogout: suspend () -> Unit = {
+        val refreshToken = SessionStore.refreshToken(context)
+        ConflictSessionBoundary.invalidate()
+        context.uiDeps().foregroundSync().stop()
+        context.uiDeps().syncRepository().cancelSync()
+        if (refreshToken != null) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.uiDeps().api().logout(LogoutRequest(refreshToken))
+                }
+            }
+        }
+        context.uiDeps().syncRepository().resetLocalStateForEnvironmentSwitch()
+        SessionStore.clear(context)
+        try {
+            AgendaWidget().updateAll(context)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+        }
+        navController.navigate(Screen.Login.route) {
+            popUpTo(0) { inclusive = true }
+        }
+    }
 
     Scaffold(
         topBar = { CompactTopAppBar(title = { Text(stringResource(R.string.nav_settings)) }) },
@@ -202,29 +258,80 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                 TextButton(
                     onClick = {
                         showLogoutDialog = false
+                        logoutInProgress = true
                         scope.launch {
-                            com.timeleaf.data.sync.ConflictSessionBoundary.invalidate()
-                            context.uiDeps().foregroundSync().stop()
-                            context.uiDeps().syncRepository().cancelSync()
-                            // Best-effort server-side revocation of the refresh token.
-                            val refreshToken = SessionStore.refreshToken(context)
-                            if (refreshToken != null) {
-                                runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        context.uiDeps().api().logout(LogoutRequest(refreshToken))
-                                    }
+                            try {
+                                val preparation = withContext(Dispatchers.IO) {
+                                    val deps = context.uiDeps()
+                                    prepareLogout(
+                                        syncPendingChanges = {
+                                            deps.mutationQueue().flush()
+                                            deps.subtaskRepository().flushPendingChanges()
+                                        },
+                                        hasPendingChanges = {
+                                            deps.mutationQueue().hasPendingChanges() ||
+                                                deps.subtaskRepository().hasPendingChanges()
+                                        },
+                                    )
                                 }
-                            }
-                            SessionStore.clear(context)
-                            navController.navigate(Screen.Login.route) {
-                                popUpTo(0) { inclusive = true }
+                                if (preparation == LogoutPreparation.CONFIRM_DISCARD) {
+                                    showPendingLogoutDialog = true
+                                    logoutInProgress = false
+                                } else {
+                                    completeLogout()
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                logoutInProgress = false
+                                snackbarHost.showSnackbar(logoutFailedMessage)
                             }
                         }
                     }
-                ) { Text(stringResource(R.string.settings_sign_out)) }
+                ) { Text(if (logoutInProgress) logoutSyncingMessage else stringResource(R.string.settings_sign_out)) }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) { Text(stringResource(R.string.event_cancel)) }
+            },
+        )
+    }
+
+    if (logoutInProgress) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.settings_sign_out)) },
+            text = { Text(logoutSyncingMessage) },
+            confirmButton = {},
+        )
+    }
+
+    if (showPendingLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showPendingLogoutDialog = false },
+            title = { Text(stringResource(R.string.settings_sign_out_pending_title)) },
+            text = { Text(logoutPendingErrorMessage) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showPendingLogoutDialog = false
+                        logoutInProgress = true
+                        scope.launch {
+                            try {
+                                completeLogout()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                logoutInProgress = false
+                                snackbarHost.showSnackbar(logoutFailedMessage)
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.settings_sign_out_discard)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPendingLogoutDialog = false }) {
+                    Text(stringResource(R.string.event_cancel))
+                }
             },
         )
     }

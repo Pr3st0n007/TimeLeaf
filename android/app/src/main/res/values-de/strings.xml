@@ -120,6 +120,10 @@
     <string name="settings_version_value">%1$s (Build %2$d)</string>
     <string name="settings_sign_out">Abmelden</string>
     <string name="settings_sign_out_confirm">Möchtest du dich wirklich abmelden?</string>
+    <string name="settings_sign_out_syncing">Offline-Änderungen werden synchronisiert …</string>
+    <string name="settings_sign_out_pending_title">Nicht synchronisierte Änderungen</string>
+    <string name="settings_sign_out_pending_message">Einige Offline-Änderungen konnten nicht synchronisiert werden. Wähle Abbrechen, um angemeldet zu bleiben und sie zu behalten, oder Verwerfen und abmelden.</string>
+    <string name="settings_sign_out_discard">Verwerfen und abmelden</string>
 
     <!-- Administration -->
     <string name="admin_title">Verwaltung</string>

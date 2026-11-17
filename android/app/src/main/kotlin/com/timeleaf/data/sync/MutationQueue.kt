@@ -33,13 +33,21 @@ class MutationQueue @Inject constructor(
     suspend fun flush() {
         val generation = ConflictSessionBoundary.capture()
         if (!ConflictSessionBoundary.isCurrent(generation)) return
-        flushCalendars()
+        flushCalendars(generation)
         if (!ConflictSessionBoundary.isCurrent(generation)) return
         flushEvents(generation)
         replayTasks(null, null, generation)
         if (!ConflictSessionBoundary.isCurrent(generation)) return
-        flushNotifications()
+        flushNotifications(generation)
     }
+
+    suspend fun hasPendingChanges(): Boolean =
+        calendarDao.getDirtyCalendars().isNotEmpty() ||
+            eventDao.getDirtyEvents().isNotEmpty() ||
+            taskDao.getDirtyTasks().isNotEmpty() ||
+            context?.let { appContext ->
+                SessionStore.userId(appContext)?.let { notificationDao.getDirty(it).isNotEmpty() }
+            } == true
 
     /**
      * Mark a local task entity as dirty so it will be picked up on the next
@@ -88,13 +96,16 @@ class MutationQueue @Inject constructor(
         flushCalendars()
     }
 
-    private suspend fun flushCalendars() {
+    private suspend fun flushCalendars(generation: Long = ConflictSessionBoundary.capture()) {
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
         val dirty = calendarDao.getDirtyCalendars()
         for (calendar in dirty) {
+            if (!ConflictSessionBoundary.isCurrent(generation)) return
             try {
                 if (calendar.isDeleted) {
                     if (calendar.syncedAt != null) {
-                        api.deleteCalendar(calendar.id)
+                        val response = api.deleteCalendar(calendar.id)
+                        if (response.error != null || !ConflictSessionBoundary.isCurrent(generation)) continue
                     }
                     calendarDao.delete(calendar.id)
                 } else if (calendar.syncedAt == null) {
@@ -107,7 +118,7 @@ class MutationQueue @Inject constructor(
                         )
                     )
                     val created = response.data
-                    if (created != null) {
+                    if (response.error == null && created != null && ConflictSessionBoundary.isCurrent(generation)) {
                         calendarDao.delete(calendar.id)
                         calendarDao.upsert(
                             calendar.copy(
@@ -131,7 +142,9 @@ class MutationQueue @Inject constructor(
                             "description" to calendar.description,
                         )
                     )
-                    if (response.data != null) {
+                    if (response.error == null && response.data != null &&
+                        ConflictSessionBoundary.isCurrent(generation)
+                    ) {
                         calendarDao.upsert(
                             calendar.copy(
                                 isDirty = false,
@@ -850,7 +863,8 @@ class MutationQueue @Inject constructor(
         }
     }
 
-    private suspend fun flushNotifications() {
+    private suspend fun flushNotifications(generation: Long = ConflictSessionBoundary.capture()) {
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
         val context = context ?: return
         val ownerUserId = SessionStore.userId(context) ?: return
         val dirty = notificationDao.getDirty(ownerUserId)
@@ -858,10 +872,10 @@ class MutationQueue @Inject constructor(
         @Suppress("DestructuringDeclaration")
         for (n in dirty) {
             try {
-                if (SessionStore.userId(context) != ownerUserId) return
+                if (!ConflictSessionBoundary.isCurrent(generation) || SessionStore.userId(context) != ownerUserId) return
                 if (n.readAt != null) {
                     val response = api.markNotificationRead(n.id)
-                    check(response.error == null) { "Read synchronization failed" }
+                    if (response.error != null || !ConflictSessionBoundary.isCurrent(generation)) continue
                 }
                 notificationDao.clearDirty(n.id, ownerUserId)
             } catch (cancelled: CancellationException) {

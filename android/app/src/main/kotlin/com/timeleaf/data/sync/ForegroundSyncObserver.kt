@@ -13,6 +13,7 @@ import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.TokenRefreshCoordinator
 import com.timeleaf.data.repository.SyncRepository
+import com.timeleaf.data.repository.SubtaskRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -37,6 +38,7 @@ class ForegroundSyncObserver @Inject constructor(
     private val tokenRefreshCoordinator: TokenRefreshCoordinator,
     private val syncRepository: SyncRepository,
     private val mutationQueue: MutationQueue,
+    private val subtaskRepository: SubtaskRepository,
     private val connectivityManager: ConnectivityManager,
     private val calendarRefreshBus: VisibleCalendarRefreshBus,
 ) : DefaultLifecycleObserver {
@@ -133,6 +135,7 @@ class ForegroundSyncObserver @Inject constructor(
                 catchUpRequested = false
                 try {
                     mutationQueue.flush()
+                    subtaskRepository.flushPendingChanges()
                     syncRepository.pullAll(force = false)
                 } catch (cancelled: CancellationException) {
                     throw cancelled

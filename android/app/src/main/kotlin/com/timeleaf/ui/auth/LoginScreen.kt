@@ -39,6 +39,8 @@ import java.io.IOException
 import android.content.res.Resources
 import androidx.compose.ui.res.stringResource
 import com.timeleaf.R
+import androidx.glance.appwidget.updateAll
+import com.timeleaf.ui.widgets.AgendaWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URI
@@ -252,6 +254,13 @@ fun LoginScreen(navController: NavController) {
                                     // Isolate both backend and account changes before hydration.
                                     syncRepository.cancelSync()
                                     syncRepository.resetLocalStateForEnvironmentSwitch()
+                                    SessionStore.clear(context)
+                                    try {
+                                        AgendaWidget().updateAll(context)
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                    }
                                 }
                                 SessionStore.saveSession(
                                     context = context,
