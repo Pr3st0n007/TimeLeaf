@@ -246,11 +246,13 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
           {/* Header */}
           <div className="flex items-start justify-between gap-3 border-b border-gray-100 p-4">
             <div className="flex min-w-0 items-center gap-2">
-              <span
-                className="mt-0.5 h-3 w-3 shrink-0 rounded-full"
-                style={{ backgroundColor: eventColor }}
-                aria-hidden="true"
-              />
+              {event.label_color != null && (
+                <span
+                  className="event-label-color-marker mt-0.5 h-3 w-3 shrink-0 rounded-full"
+                  style={{ backgroundColor: eventColor }}
+                  aria-hidden="true"
+                />
+              )}
               <h2 className="min-w-0 truncate text-lg font-semibold text-gray-800">
                 {event.pinned && (
                   <span title="Pinned event" aria-label="Pinned" className="mr-1">📌</span>
@@ -334,7 +336,7 @@ export function EventDetailDialog({ event: initialEvent, calendars, displayTz, o
                 <dd className="flex items-center gap-1.5 text-gray-800">
                   {calendar && (
                     <span
-                      className="h-2.5 w-2.5 rounded-full"
+                      className="calendar-color-marker h-2.5 w-2.5 rounded-full"
                       style={{ backgroundColor: colorForDisplay(calendar.color) }}
                       aria-hidden="true"
                     />
