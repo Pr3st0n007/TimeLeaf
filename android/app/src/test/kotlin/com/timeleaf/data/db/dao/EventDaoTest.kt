@@ -63,6 +63,28 @@ class EventDaoTest {
     }
 
     @Test
+    fun remoteDeletePreservesPendingEventChanges() = runTest {
+        val pending = event("event").copy(title = "Local", isDirty = true)
+        dao.upsert(pending)
+
+        assertThat(dao.deleteRemoteIfClean("event")).isFalse()
+        assertThat(dao.getEventByIdIncludingDeleted("event")).isEqualTo(pending)
+    }
+
+    @Test
+    fun syncedCreateDoesNotReplaceAChangedLocalDraft() = runTest {
+        val original = event("local").copy(syncedAt = null, isDirty = true)
+        val edited = original.copy(title = "Newer local edit")
+        val server = original.copy(id = "server", syncedAt = now, isDirty = false)
+        dao.upsert(original)
+        dao.upsert(edited)
+
+        assertThat(dao.applySyncedCreate(original, server)).isFalse()
+        assertThat(dao.getEventByIdIncludingDeleted("local")).isEqualTo(edited)
+        assertThat(dao.getEventByIdIncludingDeleted("server")).isNull()
+    }
+
+    @Test
     fun reconciliationDoesNotDeleteRowsDirtiedAfterSelection() = runTest {
         dao.upsert(event("event"))
         val selected = dao.getReconcilableIdsInRange("calendar", now.minusSeconds(1), now.plusSeconds(7200), now)

@@ -49,6 +49,54 @@ describe('Tasks', () => {
     expect(body.data.length).toBeGreaterThan(0);
   });
 
+  it('returns the original task when an idempotent create request is retried', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: 'Bearer ' + token };
+    const requestId = '95e8a649-5cf2-4c0f-b8eb-894cc4a49a0e';
+    const payload = {
+      client_request_id: requestId,
+      title: 'Retry-safe task',
+      description: 'Original request',
+    };
+
+    const first = await app.inject({ method: 'POST', url: '/api/v1/tasks', headers, payload });
+    const retry = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tasks',
+      headers,
+      payload: { ...payload, title: 'Retry with stale request body' },
+    });
+
+    expect(first.statusCode).toBe(201);
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json().data.id).toBe(first.json().data.id);
+    expect(retry.json().data.title).toBe('Retry-safe task');
+    const tasks = await app.inject({ method: 'GET', url: '/api/v1/tasks', headers });
+    expect(tasks.json().data.filter((task: { id: string }) => task.id === first.json().data.id)).toHaveLength(1);
+
+    const deleted = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/tasks/${first.json().data.id}`,
+      headers,
+    });
+    expect(deleted.statusCode).toBe(200);
+    const retryAfterDelete = await app.inject({ method: 'POST', url: '/api/v1/tasks', headers, payload });
+    expect(retryAfterDelete.statusCode).toBe(201);
+    expect(retryAfterDelete.json().data.id).toBe(first.json().data.id);
+    expect(retryAfterDelete.json().data.deleted_at).not.toBeNull();
+    const staleUpdate = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/tasks/${first.json().data.id}`,
+      headers,
+      payload: { version: first.json().data.version, title: 'Concurrent edit' },
+    });
+    expect(staleUpdate.statusCode).toBe(409);
+    expect(staleUpdate.json().error.details.current_server_state.deleted).toBe(true);
+    const activeTasks = await app.inject({ method: 'GET', url: '/api/v1/tasks', headers });
+    expect(activeTasks.json().data.some((task: { id: string }) => task.id === first.json().data.id)).toBe(false);
+  });
+
   it('assigns tasks to multiple accepted calendar members', async () => {
     const owner = await createTestUser();
     const member = await createTestUser();

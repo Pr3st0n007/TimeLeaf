@@ -168,4 +168,77 @@ class SyncRepositoryTest {
             row.seriesOrderDate == "2020-01-03" && row.recurrenceExceptions == dto.recurrenceExceptions }) }
     }
 
+    @Test
+    fun `SSE and pull event changes use dirty-row guards for updates and deletes`() = runTest {
+        ConflictSessionBoundary.activate()
+        val context = mockk<Context>()
+        every { context.getSharedPreferences(any(), Context.MODE_PRIVATE) } returns
+            mockk<SharedPreferences>(relaxed = true)
+        val event = com.timeleaf.data.network.EventDto(
+            id = "event",
+            calendarId = "calendar",
+            createdBy = "user",
+            title = "Server",
+            description = null,
+            startAt = "2026-01-01T10:00:00Z",
+            endAt = "2026-01-01T11:00:00Z",
+            allDay = false,
+            location = null,
+            url = null,
+            labelColor = null,
+            recurrenceRule = null,
+            recurrenceUntil = null,
+            reminderOffsets = emptyList(),
+            status = "confirmed",
+            version = 2,
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-01-01T00:00:00Z",
+            canEdit = false,
+            visibility = "busy",
+        )
+        val events = mockk<EventDao>(relaxed = true)
+        val pendingEvent = mockk<EventEntity>()
+        every { pendingEvent.id } returns "event"
+        every { pendingEvent.isDirty } returns true
+        every { pendingEvent.reminderOffsets } returns listOf(15)
+        coEvery { events.getEventById("event") } returns pendingEvent
+        coEvery { events.upsertRemoteIfClean(any()) } returns false
+        val api = mockk<com.timeleaf.data.network.TimeLeafApi>()
+        coEvery { api.getChanges(any()) } returns com.timeleaf.data.network.ApiResponse(
+            com.timeleaf.data.network.SyncChanges(
+                calendars = emptyList(),
+                events = listOf(event),
+                tasks = emptyList(),
+                notifications = emptyList(),
+                eventSnapshot = true,
+            ),
+            null,
+        )
+        coEvery { api.getCalendars() } returns com.timeleaf.data.network.ApiResponse(emptyList(), null)
+        val reminders = mockk<ReminderScheduler>(relaxed = true)
+        val repository = SyncRepository(
+            context,
+            api,
+            mockk<TimeLeafDatabase>(relaxed = true),
+            events,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk<NotificationDao>(relaxed = true),
+            reminders,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+        )
+
+        repository.applyRemoteEvent(event)
+        repository.applyRemoteEventDelete("event")
+        repository.pullAll(force = false)
+
+        coVerify(exactly = 2) { events.upsertRemoteIfClean(match { it.id == "event" && it.title == "Server" }) }
+        coVerify(exactly = 1) { events.deleteRemoteIfClean("event") }
+        coVerify(exactly = 0) { events.upsertAll(any()) }
+        coVerify(exactly = 0) { events.delete("event") }
+        coVerify(exactly = 0) { reminders.cancel("event", listOf(15)) }
+    }
+
 }

@@ -192,6 +192,7 @@ async function validateAssignees(calendarId: string, userId: string, assigneeIds
 }
 
 export async function createTask(userId: string, params: {
+  client_request_id?: string;
   calendar_id?: string | null;
   assignee_group_id?: string | null;
   assigned_to?: string | null;
@@ -253,7 +254,7 @@ export async function createTask(userId: string, params: {
     assigned_to: null,
     assignee_ids: assigneeIds,
   });
-  if (task.due_date && task.reminder_offsets && task.reminder_offsets.length > 0) {
+  if (!task.deleted_at && task.due_date && task.reminder_offsets && task.reminder_offsets.length > 0) {
     await scheduleTaskReminders(task, userId);
   }
   return task;
@@ -280,7 +281,18 @@ async function updateTaskInTransaction(
   occurrenceDueDate?: string,
 ): Promise<repo.DbTask & { next_task?: repo.DbTask | null }> {
   const existing = await repo.findTaskById(id);
-  if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Task not found", 404);
+  if (!existing) {
+    const deleted = await repo.findTaskById(id, true);
+    if (deleted?.deleted_at) {
+      const member = await findMemberByCalendarAndUser(deleted.calendar_id, userId);
+      if (!member?.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);
+      throw new ConflictError("Task was deleted", {
+        your_changes: params,
+        current_server_state: { ...deleted, deleted: true },
+      });
+    }
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Task not found", 404);
+  }
 
   const member = await findMemberByCalendarAndUser(existing.calendar_id, userId);
   if (!member || !member.accepted_at) throw new AppError(ErrorCodes.FORBIDDEN, "Access denied", 403);

@@ -83,6 +83,69 @@ class EventMutationQueueTest {
     }
 
     @Test
+    fun `server choice applies the currently verified server event`() = runTest {
+        val server = event(version = 4, title = "Server")
+        coEvery { api.updateEvent(any(), any(), any(), any()) } returns ApiResponse(
+            null,
+            ApiError("CONFLICT", "Version conflict", mapOf("current_server_state" to mapOf("version" to 4))),
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(server.toDto(), null)
+
+        queue.flushEvents()
+        val conflict = bus.eventConflict("event")!!
+
+        assertThat(queue.resolveEventConflict(conflict, serverWins = true)).isTrue()
+        assertThat(local.title).isEqualTo("Server")
+        assertThat(local.version).isEqualTo(4)
+        assertThat(local.isDirty).isFalse()
+        assertThat(bus.eventConflict("event")).isNull()
+    }
+
+    @Test
+    fun `server choice requires another decision when the server changed since conflict`() = runTest {
+        val server = event(version = 4, title = "Server")
+        coEvery { api.updateEvent(any(), any(), any(), any()) } returns ApiResponse(
+            null,
+            ApiError("CONFLICT", "Version conflict", mapOf("current_server_state" to mapOf("version" to 4))),
+        )
+        coEvery { api.getEvent("event") } returnsMany listOf(
+            ApiResponse(server.toDto(), null),
+            ApiResponse(server.copy(version = 5, title = "Newer server").toDto(), null),
+        )
+
+        queue.flushEvents()
+        val conflict = bus.eventConflict("event")!!
+
+        assertThat(queue.resolveEventConflict(conflict, serverWins = true)).isFalse()
+        assertThat(local.title).isEqualTo("Local")
+        assertThat(local.isDirty).isTrue()
+        assertThat(bus.eventConflict("event")?.serverVersion).isEqualTo(5)
+        assertThat(bus.eventConflict("event")?.serverState?.get("title")).isEqualTo("Newer server")
+    }
+
+    @Test
+    fun `failed keep mine retry retains the conflict and local changes`() = runTest {
+        val server = event(version = 4, title = "Server")
+        coEvery { api.updateEvent(any(), any(), any(), any()) } returnsMany listOf(
+            ApiResponse(
+                null,
+                ApiError("CONFLICT", "Version conflict", mapOf("current_server_state" to mapOf("version" to 4))),
+            ),
+            ApiResponse(null, ApiError("UNAVAILABLE", "Retry later", null)),
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(server.toDto(), null)
+
+        queue.flushEvents()
+        val conflict = bus.eventConflict("event")!!
+
+        assertThat(queue.resolveEventConflict(conflict, serverWins = false)).isFalse()
+        assertThat(local.title).isEqualTo("Local")
+        assertThat(local.version).isEqualTo(4)
+        assertThat(local.isDirty).isTrue()
+        assertThat(bus.eventConflict("event")?.localEvent).isEqualTo(local)
+    }
+
+    @Test
     fun `participant additions and removals replay before clearing pending state`() = runTest {
         local = event(version = 2, isDirty = true).copy(
             participantIds = listOf("wanted"),

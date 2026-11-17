@@ -145,9 +145,10 @@ class SyncRepository @Inject constructor(
 
             if (changes.eventSnapshot) {
                 val visibleIds = changes.events.filter { it.deletedAt == null }.map { it.id }.toSet()
-                eventDao.getSyncedEvents().filter { it.id !in visibleIds }.forEach {
-                    reminderScheduler.cancel(it.id, it.reminderOffsets)
-                    eventDao.delete(it.id)
+                eventDao.getSyncedEvents().filter { !it.isDirty && it.id !in visibleIds }.forEach {
+                    if (eventDao.deleteIfUnchanged(it)) {
+                        reminderScheduler.cancel(it.id, it.reminderOffsets)
+                    }
                 }
             }
 
@@ -157,17 +158,14 @@ class SyncRepository @Inject constructor(
         // The /sync/changes endpoint returns soft-deleted rows too (deleted_at
         // set, updated_at bumped). Partition them so deletions are applied
         // locally instead of being re-inserted as visible rows.
-            val dirtyEventIds = eventDao.getDirtyEvents().map { it.id }.toSet()
             val (deletedEvents, activeEvents) = changes.events.partition { it.deletedAt != null }
-            deletedEvents
-                .filter { it.id !in dirtyEventIds }
-                .forEach { eventDao.delete(it.id) }
-            val activeEntities = activeEvents.filter { !it.canEdit || it.id !in dirtyEventIds }.map { it.toEntity() }
-            activeEntities.filter { it.visibility != "full" }.forEach { redacted ->
-                eventDao.getEventById(redacted.id)?.let { previous -> reminderScheduler.cancel(previous.id, previous.reminderOffsets) }
-            }
-            if (activeEntities.isNotEmpty()) {
-                eventDao.upsertAll(activeEntities)
+            deletedEvents.forEach { eventDao.deleteRemoteIfClean(it.id) }
+            val activeEntities = activeEvents.map { it.toEntity() }
+            activeEntities.forEach { entity ->
+                val previous = if (entity.visibility != "full") eventDao.getEventById(entity.id) else null
+                if (eventDao.upsertRemoteIfClean(entity) && previous != null) {
+                    reminderScheduler.cancel(previous.id, previous.reminderOffsets)
+                }
             }
 
             val (deletedTasks, activeTasks) = changes.tasks.partition { it.deletedAt != null }
@@ -238,7 +236,7 @@ class SyncRepository @Inject constructor(
         val generation = ConflictSessionBoundary.capture()
         if (!ConflictSessionBoundary.isCurrent(generation)) return
         localStateMutex.withLock {
-            if (ConflictSessionBoundary.isCurrent(generation)) eventDao.upsert(dto.toEntity())
+            if (ConflictSessionBoundary.isCurrent(generation)) eventDao.upsertRemoteIfClean(dto.toEntity())
         }
     }
 
@@ -246,7 +244,7 @@ class SyncRepository @Inject constructor(
         val generation = ConflictSessionBoundary.capture()
         if (!ConflictSessionBoundary.isCurrent(generation)) return
         localStateMutex.withLock {
-            if (ConflictSessionBoundary.isCurrent(generation)) eventDao.delete(eventId)
+            if (ConflictSessionBoundary.isCurrent(generation)) eventDao.deleteRemoteIfClean(eventId)
         }
     }
 
@@ -412,6 +410,7 @@ internal fun TaskDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolea
         version = version,
         syncedAt = syncedAt,
         isDirty = isDirty,
+        isDeleted = deletedAt != null,
         createdAt = parseInstant(createdAt, now),
         updatedAt = parseInstant(updatedAt, now),
         recurrenceRule = recurrenceRule,

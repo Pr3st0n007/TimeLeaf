@@ -74,6 +74,24 @@ interface TaskDao {
     }
 
     @Transaction
+    suspend fun applySyncedCreate(expected: TaskEntity, saved: TaskEntity): Boolean {
+        if (getTaskByIdIncludingDeleted(expected.id) != expected) return false
+        if (saved.id != expected.id && getTaskByIdIncludingDeleted(saved.id)?.isDirty == true) return false
+        delete(expected.id)
+        upsert(saved)
+        return true
+    }
+
+    @Transaction
+    suspend fun replaceWithLocalCreateIfUnchanged(expected: TaskEntity, replacement: TaskEntity): Boolean {
+        if (getTaskByIdIncludingDeleted(expected.id) != expected) return false
+        if (getTaskByIdIncludingDeleted(replacement.id) != null) return false
+        delete(expected.id)
+        upsert(replacement)
+        return true
+    }
+
+    @Transaction
     suspend fun deleteIfUnchanged(expected: TaskEntity): Boolean {
         if (getTaskByIdIncludingDeleted(expected.id) != expected) return false
         delete(expected.id)
@@ -112,4 +130,3 @@ interface TaskDao {
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun delete(id: String)
 }
-

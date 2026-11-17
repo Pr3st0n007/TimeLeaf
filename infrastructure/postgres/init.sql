@@ -449,6 +449,7 @@ CREATE INDEX IF NOT EXISTS idx_calendars_group ON calendars(group_id) WHERE dele
 
 CREATE TABLE IF NOT EXISTS tasks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_request_id UUID,
   calendar_id UUID REFERENCES calendars(id),
   assignee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL,
   created_by UUID NOT NULL REFERENCES users(id),
@@ -516,6 +517,10 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurrence_until TIMESTAMPTZ;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurrence_exceptions TIMESTAMPTZ[] NOT NULL DEFAULT '{}';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS parent_task_id UUID REFERENCES tasks(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reminder_offsets INTEGER[] NOT NULL DEFAULT '{}';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS client_request_id UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_created_by_client_request
+  ON tasks (created_by, client_request_id)
+  WHERE client_request_id IS NOT NULL;
 
 UPDATE tasks t
 SET calendar_id = c.id
