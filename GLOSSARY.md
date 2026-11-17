@@ -20,6 +20,12 @@ how it is delivered.
 The in-app collection of a user's notifications, where each notification can be
 reviewed and marked read or unread.
 
+**Unavailable Calendar Invitation (Nicht mehr verfügbare Kalendereinladung)**:
+A calendar invitation that is no longer pending because it has been accepted,
+declined, withdrawn, or is otherwise no longer reachable.
+_Avoid_: expired calendar invitation (abgelaufene Kalendereinladung), unless a
+time-based expiry is explicitly defined.
+
 **Calendar Memo (Kalendernotiz)**:
 An unscheduled note associated with a calendar and visible to its accepted members.
 
