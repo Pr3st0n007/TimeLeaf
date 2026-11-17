@@ -207,7 +207,7 @@ export async function inviteUserWithNotification(calendarId: string, username: s
       user_id: member.user_id,
       reference_type: 'calendar',
       reference_id: calendarId,
-      type: 'invite',
+      type: 'calendar_invite',
       channel: 'browser',
       payload: { calendar_id: calendarId, invited_by: invitingUserId, member_id: member.id },
       trigger_at: new Date(),

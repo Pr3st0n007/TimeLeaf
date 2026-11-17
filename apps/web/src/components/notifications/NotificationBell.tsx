@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { formatDateTime } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
@@ -19,6 +19,11 @@ interface Notification extends NotificationNavigationInput {
   calendar_reminder?: boolean;
   confirmed_at?: string | null;
   next_reminder_at?: string | null;
+}
+
+interface NotificationPage {
+  items: Notification[];
+  next_cursor: string | null;
 }
 
 interface PendingInvite {
@@ -84,9 +89,15 @@ export function NotificationBell() {
     refetchInterval: 30_000,
   });
 
-  const { data: notifRes } = useQuery({
-    queryKey: ['notifications'],
-    queryFn: () => getApiClient().get<Notification[]>('/api/v1/notifications'),
+  const notificationQuery = useInfiniteQuery({
+    queryKey: ['notifications', 'history'],
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ limit: '50' });
+      if (pageParam) params.set('cursor', pageParam);
+      return getApiClient().get<NotificationPage>(`/api/v1/notifications?${params.toString()}`);
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.data?.next_cursor ?? undefined,
     enabled: open,
     refetchInterval: open ? 30_000 : false,
   });
@@ -136,7 +147,7 @@ export function NotificationBell() {
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   });
-  const notifications = notifRes?.data ?? [];
+  const notifications = notificationQuery.data?.pages.flatMap((page) => page.data?.items ?? []) ?? [];
 
   const onOpened = useCallback((event: Event) => {
     const detail = (event as CustomEvent<{ notificationId: string; ownerUserId: string }>).detail;
@@ -233,9 +244,19 @@ export function NotificationBell() {
   }
 
   function getLabel(n: Notification) {
-    if (n.type === 'invite') return tr('notifications.invite');
-    if (n.type === 'reminder') return tr('notifications.reminder');
-    return tr('notifications.update');
+    switch (n.type) {
+      case 'invite':
+      case 'calendar_invite': return tr('notifications.invite');
+      case 'reminder': return tr('notifications.reminder');
+      case 'new_event': return tr('notifications.newEvent');
+      case 'event_update':
+      case 'update': return tr('notifications.eventUpdate');
+      case 'task_assignment': return tr('notifications.taskAssignment');
+      case 'event_activity': return tr('notifications.eventActivity');
+      case 'calendar_membership': return tr('notifications.membershipChange');
+      case 'event_unavailable': return tr('notifications.unavailable');
+      default: return tr('notifications.update');
+    }
   }
 
   return (
@@ -276,25 +297,85 @@ export function NotificationBell() {
             {notifications.length === 0 && (
               <p className="text-gray-400 text-sm text-center py-8">{tr('notifications.none')}</p>
             )}
-            {notifications.slice(0, 20).map((n) => (
+            {notifications.map((n) => (
               <div key={n.id} className={`px-4 py-3 border-b border-gray-50 ${!n.read_at ? 'bg-green-50' : ''}`}>
+                {n.type === 'event_unavailable' ? (
+                  <div className="flex items-start gap-2">
+                    <span aria-hidden="true" className="text-base">🔔</span>
+                    <span className="min-w-0 flex-1 text-sm text-gray-700">
+                      <span className="block">{tr('notifications.unavailable')}</span>
+                      {(n.payload.recurrence_scope === 'series' || n.payload.recurrence_scope === 'occurrence') && (
+                        <span className="mt-1 block text-xs text-gray-500">
+                          {tr(n.payload.recurrence_scope === 'series' ? 'notifications.series' : 'notifications.occurrence')}
+                        </span>
+                      )}
+                      {n.payload.recurrence_scope === 'this_and_future' && (
+                        <span className="mt-1 block text-xs text-gray-500">{tr('notifications.thisAndFuture')}</span>
+                      )}
+                    </span>
+                    {!n.read_at && (
+                      <button
+                        type="button"
+                        onClick={() => user?.id && markReadMut.mutate({ id: n.id, ownerUserId: user.id })}
+                        className="min-h-11 px-2 text-xs text-green-800 underline"
+                      >{tr('notifications.markRead')}</button>
+                    )}
+                  </div>
+                ) : n.target_unavailable ? (
+                  <div className="flex items-start gap-2">
+                    <span aria-hidden="true" className="text-base">🔔</span>
+                    <span className="min-w-0 flex-1 text-sm text-gray-700">
+                      <span className="block font-medium">{getLabel(n)}</span>
+                      <span className="mt-0.5 block text-xs text-gray-400">
+                        {formatDateTime(n.created_at, prefs)}
+                      </span>
+                    </span>
+                    {!n.read_at && (
+                      <button
+                        type="button"
+                        onClick={() => user?.id && markReadMut.mutate({ id: n.id, ownerUserId: user.id })}
+                        className="min-h-11 px-2 text-xs text-green-800 underline"
+                      >{tr('notifications.markRead')}</button>
+                    )}
+                  </div>
+                ) : (
                 <button
                   type="button"
                   disabled={openingId === n.id}
                   onClick={() => void openNotification(n)}
                   className="flex w-full items-start gap-2 text-left hover:bg-gray-50 disabled:opacity-60"
                 >
-                  <span className="text-base">{n.type === 'invite' ? '📨' : n.type === 'reminder' ? '⏰' : '🔔'}</span>
+                  <span aria-hidden="true" className="text-base">{n.type === 'invite' || n.type === 'calendar_invite' ? '📨' : n.type === 'reminder' ? '⏰' : '🔔'}</span>
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm font-medium text-gray-800">{getLabel(n)}</span>
                     {typeof n.payload.title === 'string' && <span className="block break-words text-sm text-gray-700">{n.payload.title}</span>}
                     <span className="mt-0.5 block text-xs text-gray-400">
-                      {formatDateTime(n.occurrence_start ?? n.created_at, prefs)}
+                      {formatDateTime(
+                        n.occurrence_start ?? (typeof n.payload.occurrence_start === 'string' ? n.payload.occurrence_start : n.created_at),
+                        prefs,
+                      )}
                     </span>
+                    {(n.payload.recurrence_scope === 'series' || n.payload.recurrence_scope === 'occurrence') && (
+                      <span className="mt-1 block text-xs text-gray-500">
+                        {tr(n.payload.recurrence_scope === 'series' ? 'notifications.series' : 'notifications.occurrence')}
+                      </span>
+                    )}
+                    {n.payload.recurrence_scope === 'this_and_future' && (
+                      <span className="mt-1 block text-xs text-gray-500">{tr('notifications.thisAndFuture')}</span>
+                    )}
+                    {n.reference_type === 'event' && typeof n.payload.participant === 'boolean' && (
+                      <span className="mt-1 block text-xs text-gray-500">
+                        {n.payload.participant ? tr('notifications.participant') : tr('notifications.viewer')}
+                        {typeof n.payload.response_status === 'string' && (
+                          <> · {tr('notifications.responseStatus')}: {tr(`notifications.response.${n.payload.response_status}`)}</>
+                        )}
+                      </span>
+                    )}
                   </span>
                   {!n.read_at && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-green-500" />}
                 </button>
-                {n.calendar_reminder && (n.confirmed_at ? <p className="mt-2 text-xs text-green-700">{tr('reminders.confirmed')}</p> :
+                )}
+                {n.calendar_reminder && !n.target_unavailable && (n.confirmed_at ? <p className="mt-2 text-xs text-green-700">{tr('reminders.confirmed')}</p> :
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <button disabled={action.isPending} onClick={() => action.mutate({ id: n.id })} className="inline-flex items-center gap-1 rounded bg-green-700 px-2 py-1.5 text-xs text-white disabled:opacity-50"><Check size={14} />{tr('reminders.confirm')}</button>
                     <label className="flex items-center gap-1 text-xs text-gray-600"><Clock size={14} aria-hidden="true" />
@@ -306,6 +387,16 @@ export function NotificationBell() {
                   </div>)}
               </div>
             ))}
+            {notificationQuery.hasNextPage && (
+              <div className="p-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => void notificationQuery.fetchNextPage()}
+                  disabled={notificationQuery.isFetchingNextPage}
+                  className="min-h-11 px-3 text-sm text-green-800 underline disabled:opacity-60"
+                >{notificationQuery.isFetchingNextPage ? tr('reminders.loading') : tr('notifications.loadMore')}</button>
+              </div>
+            )}
           </div>
 
           <div className="px-4 py-2 border-t border-gray-100">

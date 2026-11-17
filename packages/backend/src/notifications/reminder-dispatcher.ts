@@ -4,15 +4,17 @@ import { dispatchPushToUser } from "./ntfy.js";
 import { getEvent } from '../events/events.service.js';
 import { dispatchCalendarReminders } from './calendar-reminders.service.js';
 import { notificationPushTags } from './notification-target.js';
+import { getTask } from '../tasks/tasks.service.js';
+import { shouldDispatchPush } from './notifications.service.js';
 
 const DISPATCH_INTERVAL_MS = 30_000;
 const EVENT_REMINDER_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 let dispatchInProgress = false;
 
-function reminderMessage(title: string | null): { title: string; message: string } {
+function reminderMessage(): { title: string; message: string } {
   return {
-    title: "Reminder",
-    message: title ? `Upcoming: ${title}` : "You have an upcoming calendar item",
+    title: "TimeLeaf",
+    message: "You have an upcoming reminder",
   };
 }
 
@@ -46,11 +48,6 @@ function dueOccurrences(
   }
 }
 
-function notificationTitle(notification: repo.DbNotification): string | null {
-  const title = notification.payload.title;
-  return typeof title === "string" && title.length > 0 ? title : null;
-}
-
 export async function dispatchDueNotifications(): Promise<void> {
   if (dispatchInProgress) return;
   dispatchInProgress = true;
@@ -64,13 +61,23 @@ export async function dispatchDueNotifications(): Promise<void> {
         const visibleEvent = notification.reference_type === 'event'
           ? await getEvent(notification.reference_id, notification.user_id).catch(() => null)
           : null;
+        const visibleTask = notification.reference_type === 'task'
+          ? await getTask(notification.reference_id, notification.user_id).catch(() => null)
+          : null;
         if (notification.reference_type === 'event' && !visibleEvent) {
           await repo.markNotificationSent(notification.id);
           continue;
         }
-        const message = reminderMessage(visibleEvent?.title ?? notificationTitle(notification));
+        if (notification.reference_type === 'task' && !visibleTask) {
+          await repo.markNotificationSent(notification.id);
+          continue;
+        }
+        if (!await shouldDispatchPush(notification.user_id, notification.type)) {
+          await repo.markNotificationSent(notification.id);
+          continue;
+        }
         if (!await dispatchPushToUser(notification.user_id, {
-          ...message,
+          ...reminderMessage(),
           tags: notificationPushTags(notification),
         })) {
           throw new Error("Push delivery was not accepted by any registered device");
@@ -96,9 +103,12 @@ export async function dispatchDueNotifications(): Promise<void> {
         });
         if (!delivery) continue;
         try {
-          const message = reminderMessage(reminder.title);
+          if (!await shouldDispatchPush(reminder.user_id, 'reminder')) {
+            await repo.markEventReminderDeliverySent(delivery.id);
+            continue;
+          }
           if (!await dispatchPushToUser(reminder.user_id, {
-            ...message,
+            ...reminderMessage(),
             tags: notificationPushTags({
               id: delivery.notification_id ?? undefined,
               user_id: reminder.user_id,

@@ -1,13 +1,14 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { CalendarDays, ShieldCheck, UserRound, UsersRound } from 'lucide-react';
+import { Bell, CalendarDays, ShieldCheck, UserRound, UsersRound } from 'lucide-react';
 import { ProfileSettings } from '@/components/settings/ProfileSettings';
 import { CalendarSettings } from '@/components/settings/CalendarSettings';
 import { AdminSettingsSection } from '@/components/settings/AdminSettingsSection';
 import { useI18n } from '@/lib/useI18n';
 import { PeopleSettings } from '@/components/settings/PeopleSettings';
 import { useAuthStore } from '@/store/auth.store';
+import { NotificationSettings } from '@/components/settings/NotificationSettings';
 
 function subscribeToSection(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -29,6 +30,7 @@ export default function SettingsPage() {
     { id: 'account-settings', label: 'Account', icon: UserRound, content: <ProfileSettings /> },
     { id: 'people-settings', label: 'People and groups', icon: UsersRound, content: <PeopleSettings /> },
     { id: 'calendar-settings', label: 'Calendars', icon: CalendarDays, content: <div role="region" aria-label="Calendar settings"><CalendarSettings /></div> },
+    { id: 'notification-settings', label: tr('notifications.settingsTitle'), icon: Bell, content: <NotificationSettings /> },
     ...(isAdmin ? [{ id: 'admin-settings', label: 'Admin', icon: ShieldCheck, content: <AdminSettingsSection /> }] : []),
   ];
   const activeSection = tabs.some((tab) => tab.id === section) ? section : 'account-settings';

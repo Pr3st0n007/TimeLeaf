@@ -8,6 +8,7 @@ import { calendarReminderOccurrences, calendarReminderTrigger } from './calendar
 import * as repo from './calendar-reminders.repo.js';
 import type { CalendarReminderSettings, EventReminderPreference } from './calendar-reminders.schema.js';
 import { notificationPushTags } from './notification-target.js';
+import { shouldDispatchPush } from './notifications.service.js';
 
 async function assertCalendar(calendarId: string, userId: string, owner = false) {
   const calendar = (await listCalendarsForUser(userId)).find((item) => item.id === calendarId);
@@ -156,9 +157,10 @@ export async function dispatchCalendarReminders() {
       }
       await repo.deliverClaimed(notification.id, notification.delivery_claimed_at, timing.repeat_minutes, async () => {
         changed(notification.user_id);
+        if (!await shouldDispatchPush(notification.user_id, 'reminder')) return true;
         return dispatchPushToUser(notification.user_id, {
           title: 'TimeLeaf',
-          message: event.title,
+          message: 'You have an upcoming reminder',
           tags: notificationPushTags({
             id: notification.id,
             user_id: notification.user_id,

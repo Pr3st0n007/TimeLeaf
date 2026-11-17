@@ -141,7 +141,8 @@ fun NotificationsScreen(navController: NavController) {
                 if (notifications.isNotEmpty()) item {
                     val unreadCount = notifications.count { it.isUnread }
                     Text(
-                        if (unreadCount > 0) "$unreadCount unread" else "All read",
+                        if (unreadCount > 0) stringResource(R.string.notification_unread_count, unreadCount)
+                        else stringResource(R.string.notification_all_read),
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -154,7 +155,8 @@ fun NotificationsScreen(navController: NavController) {
                             navigationError = true
                         } else {
                             unsavedChangesGuard.requestLeave {
-                                val route = if (notification.targetType == "calendar" && notification.type == "invite") {
+                                val route = if (notification.targetType == "calendar" &&
+                                    notification.type in setOf("invite", "calendar_invite")) {
                                     "$targetRoute&fromInbox=true"
                                 } else {
                                     targetRoute
@@ -166,7 +168,8 @@ fun NotificationsScreen(navController: NavController) {
                     NotificationCard(notification, state.actionPending,
                         onConfirm = { viewModel.reminderAction(notification.id) },
                         onSnooze = { viewModel.reminderAction(notification.id, it) },
-                        onOpen = openTarget)
+                        onOpen = openTarget,
+                        onMarkRead = { viewModel.markRead(notification.id) })
                 }
             }
         }
@@ -174,12 +177,23 @@ fun NotificationsScreen(navController: NavController) {
 }
 
 @Composable
-private fun NotificationCard(notification: Notification, pending: Boolean, onConfirm: () -> Unit, onSnooze: (Long) -> Unit, onOpen: () -> Unit) {
+private fun NotificationCard(
+    notification: Notification,
+    pending: Boolean,
+    onConfirm: () -> Unit,
+    onSnooze: (Long) -> Unit,
+    onOpen: () -> Unit,
+    onMarkRead: () -> Unit,
+) {
     var snoozeOpen by remember { mutableStateOf(false) }
+    val readStateDescription = stringResource(
+        if (notification.isUnread) R.string.notification_unread else R.string.notification_read,
+    )
     Surface(
         onClick = onOpen,
+        enabled = notification.type != "event_unavailable" && !notification.targetUnavailable,
         modifier = Modifier.fillMaxWidth().semantics {
-            stateDescription = if (notification.isUnread) "Unread" else "Read"
+            stateDescription = readStateDescription
         },
         color = if (!notification.isUnread)
                 MaterialTheme.colorScheme.surface
@@ -214,14 +228,59 @@ private fun NotificationCard(notification: Notification, pending: Boolean, onCon
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        notification.title,
+                        notificationTypeTitle(notification.type),
                         maxLines = 3,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = if (notification.isUnread) FontWeight.SemiBold else FontWeight.Normal,
                     )
+                    if (notification.title.isNotBlank()) {
+                        Text(
+                            notification.title,
+                            maxLines = 3,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    notification.recurrenceScope?.let { scope ->
+                        if (scope in setOf("series", "occurrence", "this_and_future")) {
+                            Text(
+                                stringResource(
+                                    when (scope) {
+                                        "series" -> R.string.notification_series
+                                        "this_and_future" -> R.string.notification_this_and_future
+                                        else -> R.string.notification_occurrence
+                                    },
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    notification.participant?.let { participant ->
+                        val participationLabel = stringResource(
+                            if (participant) R.string.notification_participant else R.string.notification_viewer,
+                        )
+                        val responseLabel = notification.responseStatus?.let { status ->
+                            stringResource(when (status) {
+                                "accepted" -> R.string.notification_response_accepted
+                                "declined" -> R.string.notification_response_declined
+                                "tentative" -> R.string.notification_response_tentative
+                                "pending" -> R.string.notification_response_pending
+                                else -> R.string.notification_response_status
+                            })
+                        }
+                        Text(
+                            if (responseLabel == null) participationLabel
+                            else "$participationLabel · ${stringResource(R.string.notification_response_status)}: $responseLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text(
-                        (if (notification.isUnread) "Unread · " else "") + Instant.ofEpochMilli(notification.occurrenceStart ?: notification.createdAt)
+                        (if (notification.isUnread) stringResource(R.string.notification_unread) + " · " else "") +
+                            Instant.ofEpochMilli(notification.occurrenceStart ?: notification.createdAt)
                             .atZone(ZoneId.systemDefault())
                             .format(DateTimeFormatter.ofPattern("MMM d, HH:mm")),
                         style = MaterialTheme.typography.labelSmall,
@@ -229,13 +288,15 @@ private fun NotificationCard(notification: Notification, pending: Boolean, onCon
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    notification.body,
-                    maxLines = 3,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (notification.body.isNotBlank()) {
+                    Text(
+                        notification.body,
+                        maxLines = 3,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (notification.calendarReminder) {
                     if (notification.confirmedAt != null) Text(stringResource(R.string.reminder_confirmed), color = MaterialTheme.colorScheme.primary)
                     else {
@@ -263,13 +324,34 @@ private fun NotificationCard(notification: Notification, pending: Boolean, onCon
                         }
                     }
                 }
-                if (notification.eventId != null) TextButton(onClick = onOpen) {
+                if (notification.eventId != null && notification.type != "event_unavailable" && !notification.targetUnavailable) TextButton(onClick = onOpen) {
                     Icon(Icons.Default.Event, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.reminder_open_event))
                 }
+                if ((notification.type == "event_unavailable" || notification.targetUnavailable) && notification.isUnread) {
+                    TextButton(onClick = onMarkRead, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.notification_mark_read))
+                    }
+                }
             }
+
         }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 }
+
+@Composable
+private fun notificationTypeTitle(type: String): String = stringResource(
+    when (type) {
+        "new_event" -> R.string.notification_type_new_event
+        "event_update", "update" -> R.string.notification_type_event_update
+        "invite", "calendar_invite" -> R.string.notification_type_calendar_invite
+        "reminder" -> R.string.notification_type_reminder
+        "task_assignment" -> R.string.notification_type_task_assignment
+        "event_activity", "comment", "reaction" -> R.string.notification_type_event_activity
+        "calendar_membership" -> R.string.notification_type_calendar_membership
+        "event_unavailable" -> R.string.notification_type_unavailable
+        else -> R.string.reminder_notifications
+    }
+)

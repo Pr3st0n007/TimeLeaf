@@ -5,6 +5,7 @@ import { listCalendarMembers } from '../calendars/calendars.repo.js';
 import { broadcastToUser } from '../sync/sse.js';
 import { assertEventDetails } from './events.service.js';
 import { findCommentById } from './event-comments.repo.js';
+import { notifyEventParticipants } from '../notifications/notification-activity.service.js';
 
 const MAX_USERS_PER_AGGREGATE = 20;
 
@@ -64,8 +65,9 @@ export async function listReactions(eventId: string, userId: string): Promise<Ev
 export async function addReaction(eventId: string, userId: string, emoji: string): Promise<EventReactionAggregate[]> {
   const event = await loadEventOrThrow(eventId);
   await assertEventDetails(eventId, userId);
-  await repo.addReaction(eventId, userId, emoji);
+  const added = await repo.addReaction(eventId, userId, emoji);
   const rows = await repo.listReactionsForEvent(eventId);
+  if (added) await notifyEventParticipants(event, userId, 'event_activity');
   void broadcastReactionChange(event.calendar_id, eventId, rows);
   return aggregate(rows, userId);
 }
@@ -96,8 +98,13 @@ export async function listCommentReactions(eventId: string, commentId: string, u
 
 export async function changeCommentReaction(eventId: string, commentId: string, userId: string, emoji: string, add: boolean) {
   await assertComment(eventId, commentId, userId);
-  if (add) await repo.addCommentReaction(commentId, userId, emoji);
+  let added = false;
+  if (add) added = await repo.addCommentReaction(commentId, userId, emoji);
   else await repo.removeCommentReaction(commentId, userId, emoji);
+  if (added) {
+    const event = await loadEventOrThrow(eventId);
+    await notifyEventParticipants(event, userId, 'event_activity');
+  }
   return aggregate(await repo.listCommentReactions(commentId), userId);
 }
 

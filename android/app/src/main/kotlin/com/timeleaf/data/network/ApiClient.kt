@@ -353,7 +353,25 @@ data class NotificationDto(
     @field:SerializedName("created_at") val createdAt: String,
     @field:SerializedName("updated_at") val updatedAt: String?,
     @field:SerializedName("occurrence_start") val occurrenceStart: String? = null,
+    @field:SerializedName("target_unavailable") val targetUnavailable: Boolean = false,
 )
+
+data class NotificationPageDto(
+    val items: List<NotificationDto>,
+    @field:SerializedName("next_cursor") val nextCursor: String?,
+)
+
+data class NotificationPushPreferencesDto(
+    @field:SerializedName("new_event") val newEvent: Boolean = true,
+    @field:SerializedName("event_update") val eventUpdate: Boolean = true,
+    @field:SerializedName("calendar_invite") val calendarInvite: Boolean = true,
+    val reminder: Boolean = true,
+    @field:SerializedName("task_assignment") val taskAssignment: Boolean = true,
+    @field:SerializedName("event_activity") val eventActivity: Boolean = true,
+    @field:SerializedName("calendar_membership") val calendarMembership: Boolean = true,
+)
+
+data class NotificationPreferencesDto(val push: NotificationPushPreferencesDto)
 
 data class UnreadCountDto(val count: Int)
 
@@ -793,7 +811,16 @@ interface TimeLeafApi {
     ): ApiResponse<CalendarMemberDto>
 
     @GET("api/v1/notifications")
-    suspend fun getNotifications(): ApiResponse<List<NotificationDto>>
+    suspend fun getNotifications(
+        @Query("cursor") cursor: String? = null,
+        @Query("limit") limit: Int = 50,
+    ): ApiResponse<NotificationPageDto>
+
+    @GET("api/v1/notifications/preferences")
+    suspend fun getNotificationPreferences(): ApiResponse<NotificationPreferencesDto>
+
+    @PUT("api/v1/notifications/preferences")
+    suspend fun saveNotificationPreferences(@Body preferences: NotificationPreferencesDto): ApiResponse<NotificationPreferencesDto>
 
     @GET("api/v1/calendars/{id}/reminders")
     suspend fun getCalendarReminders(@Path("id") id: String): ApiResponse<CalendarReminderSettingsDto>
