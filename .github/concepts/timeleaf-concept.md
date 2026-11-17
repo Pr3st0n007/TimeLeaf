@@ -564,8 +564,18 @@ POST /api/v1/auth/logout     → 204                        + Cookie löschen, T
 | Method | Path        | Beschreibung                               | Auth |
 | ------ | ----------- | ------------------------------------------ | ---- |
 | GET    | `/users/me` | Eigenes Profil                             | JWT  |
-| PATCH  | `/users/me` | Profil bearbeiten (Name, Timezone, Avatar) | JWT  |
+| PATCH  | `/users/me` | Profil bearbeiten (Name, Zeitzone, Präferenzen) | JWT  |
+| PUT    | `/users/me/avatar` | Eigenes Konto-Profilbild als JPEG (max. 512 px / 1 MiB) hochladen oder ersetzen | JWT |
+| GET    | `/users/:userId/avatar` | Geschütztes Konto-Profilbild abrufen; eigenes Bild oder für den Aufrufer sichtbare Personen | JWT |
 | DELETE | `/users/me` | Account löschen (soft)                     | JWT  |
+
+`PUT /users/me/avatar` accepts one multipart `file` part with `Content-Type: image/jpeg`.
+The server validates the JPEG frame dimensions and size, stores the bytes on the authenticated
+account, and returns a versioned relative `avatar_url` protected by the Bearer-authenticated
+GET route. Retrieval is allowed for the account owner or an account whose person profile is
+visible through the existing people-sharing rules; otherwise the route returns 404. Avatar
+URLs contain no credentials and are not anonymously accessible. Replacement is atomic, so an
+invalid or failed upload leaves the previous image and URL unchanged.
 
 #### Calendars (`/api/v1/calendars/...`)
 

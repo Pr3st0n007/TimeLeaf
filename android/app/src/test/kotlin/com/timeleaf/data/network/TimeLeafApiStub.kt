@@ -1,5 +1,8 @@
 package com.timeleaf.data.network
 
+import com.timeleaf.data.auth.AvatarUploadSessionTag
+import okhttp3.MultipartBody
+
 // Parameters in these fallback implementations are required by the API contract.
 @Suppress("unused", "RedundantSuppression")
 abstract class TimeLeafApiStub : TimeLeafApi {
@@ -12,6 +15,12 @@ abstract class TimeLeafApiStub : TimeLeafApi {
     override suspend fun resetAdminUserPassword(id: String, request: AdminResetPasswordRequest): ApiResponse<Map<String, Boolean>> = error("Unexpected admin password reset")
     override suspend fun deleteAdminUser(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected admin user deletion")
     override suspend fun searchUsers(query: String): ApiResponse<UserSearchPageDto> = error("Unexpected user search")
+    override suspend fun uploadUserAvatar(
+        url: String,
+        authorization: String,
+        sessionTag: AvatarUploadSessionTag,
+        file: MultipartBody.Part,
+    ): ApiResponse<UserAvatarUploadDto> = error("Unexpected avatar upload")
     override suspend fun duplicateEvent(id: String): ApiResponse<EventDto> = error("Unexpected event duplication")
     override suspend fun restoreEventOccurrences(id: String, body: RestoreOccurrencesRequest): ApiResponse<EventDto> = error("Unexpected event restore")
     override suspend fun getCalendarReminders(id: String): ApiResponse<CalendarReminderSettingsDto> = error("Unexpected reminders request")

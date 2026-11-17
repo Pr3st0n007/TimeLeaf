@@ -1,6 +1,7 @@
 package com.timeleaf.data.network
 
 import com.google.gson.annotations.SerializedName
+import com.timeleaf.data.auth.AvatarUploadSessionTag
 import okhttp3.OkHttpClient
 import okhttp3.MultipartBody
 import okhttp3.logging.HttpLoggingInterceptor
@@ -103,7 +104,6 @@ data class UserDto(
 
 data class UpdateUserRequest(
     @field:SerializedName("display_name") val displayName: String? = null,
-    @field:SerializedName("avatar_url") val avatarUrl: String? = null,
     val timezone: String? = null,
     @field:SerializedName("use_browser_timezone") val useBrowserTimezone: Boolean? = null,
     val language: String? = null,
@@ -115,6 +115,10 @@ data class UpdateUserRequest(
     @field:SerializedName("default_event_calendar_id") val defaultEventCalendarId: String? = null,
     @field:SerializedName("default_task_calendar_id") val defaultTaskCalendarId: String? = null,
     @field:SerializedName("default_memo_calendar_id") val defaultMemoCalendarId: String? = null,
+)
+
+data class UserAvatarUploadDto(
+    @field:SerializedName("avatar_url") val avatarUrl: String,
 )
 
 // ---- First-run setup / bootstrap -------------------------------------------
@@ -486,6 +490,15 @@ interface TimeLeafApi {
 
     @GET("api/v1/users/me")
     suspend fun getUsersMe(): ApiResponse<UserDto>
+
+    @Multipart
+    @PUT
+    suspend fun uploadUserAvatar(
+        @Url url: String,
+        @Header("Authorization") authorization: String,
+        @Tag sessionTag: AvatarUploadSessionTag,
+        @Part file: MultipartBody.Part,
+    ): ApiResponse<UserAvatarUploadDto>
 
     @PATCH("api/v1/users/me")
     suspend fun updateMe(@Body changes: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<UserDto>
