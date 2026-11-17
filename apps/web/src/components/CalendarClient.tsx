@@ -8,7 +8,7 @@ import luxon3Plugin from '@fullcalendar/luxon3';
 import type { DateSelectArg, EventClickArg, EventDropArg } from "@fullcalendar/core";
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import { taskOccurrenceKey, type ConflictDetails, type Event, type Task, type Person } from "@timeleaf/shared";
+import { getGermanPublicHolidays, taskOccurrenceKey, type ConflictDetails, type Event, type Task, type Person } from "@timeleaf/shared";
 import { useAuthStore } from '@/store/auth.store';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
 import { EventDetailDialog } from './calendar/EventDetailDialog';
@@ -53,11 +53,12 @@ interface CalendarEvent {
   borderColor: string;
   textColor: string;
   extendedProps: {
-    raw: Event;
-    calendarColor: string;
-    pinnedSort: number;
-    spanSort: number;
-    promotedSpan: boolean;
+    raw?: Event;
+    calendarColor?: string;
+    pinnedSort?: number;
+    spanSort?: number;
+    promotedSpan?: boolean;
+    publicHoliday?: boolean;
   };
   classNames?: string[];
   startEditable?: boolean;
@@ -327,6 +328,32 @@ export function CalendarClient() {
       durationEditable: false,
     }));
 
+  const rangeStart = dateRange.start.slice(0, 10);
+  const rangeEnd = dateRange.end.slice(0, 10);
+  const publicHolidayEvents: CalendarEvent[] = user?.public_holidays_enabled === false
+    ? []
+    : Array.from(
+      { length: Number(rangeEnd.slice(0, 4)) - Number(rangeStart.slice(0, 4)) + 1 },
+      (_, index) => Number(rangeStart.slice(0, 4)) + index,
+    ).flatMap((year) => getGermanPublicHolidays(year, user?.german_state ?? null))
+      .filter(({ date }) => date >= rangeStart && date < rangeEnd)
+      .map(({ date, name }) => ({
+        id: `public-holiday-${date}`,
+        title: name,
+        start: date,
+        end: new Date(new Date(`${date}T00:00:00Z`).getTime() + 24 * 60 * 60_000).toISOString().slice(0, 10),
+        allDay: true,
+        backgroundColor: '#fef3c7',
+        borderColor: '#d97706',
+        textColor: '#78350f',
+        classNames: ['public-holiday'],
+        extendedProps: { publicHoliday: true },
+        pinnedSort: 1,
+        spanSort: 1,
+        startEditable: false,
+        durationEditable: false,
+      }));
+
   const events: CalendarEvent[] = (eventsRes ?? [])
     .filter((event) => selectedPeople.length > 0 || isCalendarVisible(event.calendar_id))
     .map((e) => {
@@ -386,6 +413,7 @@ export function CalendarClient() {
   );
 
   const handleEventClick = useCallback((arg: EventClickArg) => {
+    if (arg.event.extendedProps.publicHoliday) return;
     if (arg.event.extendedProps.isTask) {
       setEditingTask(arg.event.extendedProps.rawTask as Task);
       return;
@@ -621,14 +649,17 @@ export function CalendarClient() {
             buttonText: tr('calendarClient.threeDays'),
           },
         }}
-        events={[...events, ...taskChips]}
+        events={[...events, ...taskChips, ...publicHolidayEvents]}
         eventOrder="spanSort,pinnedSort,start,-duration,allDay,title"
         eventOrderStrict
         eventDisplay="block"
         nextDayThreshold="00:00:00"
         eventDidMount={({ event, el }) => {
           const raw = event.extendedProps.raw as Event | undefined;
-          if (!raw) return;
+          if (!raw) {
+            if (event.extendedProps.publicHoliday) el.setAttribute('aria-label', event.title);
+            return;
+          }
           const formatter = new Intl.DateTimeFormat(prefs.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: displayTz });
           const label = `${event.title}: ${formatter.format(new Date(raw.start_at))} - ${formatter.format(new Date(raw.end_at))}`;
           el.title = label;

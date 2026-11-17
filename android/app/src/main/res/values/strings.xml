@@ -234,6 +234,11 @@
     <string name="profile_default_timezone">Default time zone</string>
     <string name="profile_timezone_help">Used when the device time zone is not applied.</string>
     <string name="profile_section_format">Formats</string>
+    <string name="profile_section_holidays">Public holidays</string>
+    <string name="profile_german_state">German federal state</string>
+    <string name="profile_no_german_state">No state selected (national holidays only)</string>
+    <string name="profile_show_public_holidays">Show German public holidays</string>
+    <string name="profile_show_public_holidays_hint">Display statutory holidays in the calendar</string>
     <string name="profile_date_format">Date format</string>
     <string name="profile_date_auto">Automatic (device)</string>
     <string name="profile_date_iso" tools:ignore="TypographyDashes">2026-10-21 (ISO)</string>
@@ -291,6 +296,7 @@
     <string name="calendar_view_day">Day</string>
     <string name="calendar_view_menu_description">Calendar view: %1$s</string>
     <string name="calendar_view_selected">Selected</string>
+    <string name="calendar_retry">Retry</string>
     <string name="conflict_title">Conflict detected</string>
     <string name="conflict_body">This item was modified by someone else.</string>
     <string name="conflict_your_changes">Your changes</string>

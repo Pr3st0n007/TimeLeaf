@@ -72,6 +72,14 @@ private val WEEK_START_OPTIONS = listOf(
     6 to R.string.profile_weekstart_saturday,
 )
 
+private val GERMAN_STATE_OPTIONS = listOf(
+    "BW" to "Baden-Württemberg", "BY" to "Bayern", "BE" to "Berlin", "BB" to "Brandenburg",
+    "HB" to "Bremen", "HH" to "Hamburg", "HE" to "Hessen", "MV" to "Mecklenburg-Vorpommern",
+    "NI" to "Niedersachsen", "NW" to "Nordrhein-Westfalen", "RP" to "Rheinland-Pfalz",
+    "SL" to "Saarland", "SN" to "Sachsen", "ST" to "Sachsen-Anhalt",
+    "SH" to "Schleswig-Holstein", "TH" to "Thüringen",
+)
+
 internal val LANGUAGE_OPTIONS = listOf(
     AppLanguage.SYSTEM to R.string.profile_language_system,
     "en" to R.string.profile_language_en,
@@ -88,6 +96,8 @@ private data class ProfileDraftValues(
     val timeFormat: String,
     val weekStart: Int,
     val language: String,
+    val germanState: String?,
+    val publicHolidaysEnabled: Boolean,
     val defaultEventCalendarId: String,
     val defaultTaskCalendarId: String,
     val defaultMemoCalendarId: String,
@@ -119,6 +129,7 @@ fun ProfileScreen(navController: NavController) {
             ProfileDraftValues(
                 displayName = SessionStore.displayName(context), timezone = "UTC", useDeviceTimezone = false,
                 dateFormat = "auto", timeFormat = "auto", weekStart = 1, language = AppLanguage.current(context),
+                germanState = null, publicHolidaysEnabled = true,
                 defaultEventCalendarId = "", defaultTaskCalendarId = "", defaultMemoCalendarId = "", biometricEnabled = false,
             ),
         )
@@ -151,6 +162,7 @@ fun ProfileScreen(navController: NavController) {
             calendars = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars().requiredData() }
             val user = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().requiredData() }
             preferencesRepository.setTimezone(user.timezone, user.useBrowserTimezone)
+            preferencesRepository.setPublicHolidayPreferences(user.germanState, user.publicHolidaysEnabled)
             SessionStore.setIsAdmin(context, user.isAdmin)
             SessionStore.setDefaultCalendarIds(context, user.defaultEventCalendarId, user.defaultTaskCalendarId)
             username = user.username
@@ -164,6 +176,8 @@ fun ProfileScreen(navController: NavController) {
                 dateFormat = user.dateFormat,
                 timeFormat = user.timeFormat,
                 weekStart = user.weekStart,
+                germanState = user.germanState,
+                publicHolidaysEnabled = user.publicHolidaysEnabled,
                 // A local override wins until the user explicitly saves a different language.
                 language = AppLanguage.current(context).takeIf { it != AppLanguage.SYSTEM } ?: AppLanguage.fromServer(user.language),
                 defaultEventCalendarId = user.defaultEventCalendarId ?: fallbackId,
@@ -205,6 +219,8 @@ fun ProfileScreen(navController: NavController) {
                         "date_format" to values.dateFormat,
                         "time_format" to values.timeFormat,
                         "week_start" to values.weekStart,
+                        "german_state" to (values.germanState ?: ""),
+                        "public_holidays_enabled" to values.publicHolidaysEnabled,
                     )
                     if (values.language != AppLanguage.SYSTEM) changes["language"] = values.language
                     if (values.defaultEventCalendarId.isNotBlank()) changes["default_event_calendar_id"] = values.defaultEventCalendarId
@@ -220,6 +236,7 @@ fun ProfileScreen(navController: NavController) {
                     preferencesRepository.setDateFormat(saved.dateFormat)
                     preferencesRepository.setTimeFormat(saved.timeFormat)
                     preferencesRepository.setWeekStart(saved.weekStart)
+                    preferencesRepository.setPublicHolidayPreferences(saved.germanState, saved.publicHolidaysEnabled)
                     preferencesRepository.setDisplayName(saved.displayName)
                     if (values.biometricEnabled != current.biometricEnabled) viewModel.setBiometricEnabled(values.biometricEnabled)
                     baseline = values
@@ -444,6 +461,25 @@ fun ProfileScreen(navController: NavController) {
                         selected = draft.weekStart.toString(),
                         enabled = fieldsEnabled,
                         onSelected = { draft = draft.copy(weekStart = it.toInt()) },
+                    )
+                }
+            }
+
+            SettingsSection(title = stringResource(R.string.profile_section_holidays)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ChoiceDropdown(
+                        label = stringResource(R.string.profile_german_state),
+                        options = listOf("" to stringResource(R.string.profile_no_german_state)) + GERMAN_STATE_OPTIONS,
+                        selected = draft.germanState.orEmpty(),
+                        enabled = fieldsEnabled,
+                        onSelected = { draft = draft.copy(germanState = it.ifEmpty { null }) },
+                    )
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.profile_show_public_holidays),
+                        description = stringResource(R.string.profile_show_public_holidays_hint),
+                        checked = draft.publicHolidaysEnabled,
+                        enabled = fieldsEnabled,
+                        onCheckedChange = { draft = draft.copy(publicHolidaysEnabled = it) },
                     )
                 }
             }

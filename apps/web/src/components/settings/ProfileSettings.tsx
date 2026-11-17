@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
-import type { User, DateFormat, TimeFormat, WeekStart } from '@timeleaf/shared';
+import type { User, DateFormat, GermanState, TimeFormat, WeekStart } from '@timeleaf/shared';
 import { TIMEZONES, getBrowserTimezone } from '@/lib/timezones';
 import { formatDate, formatTime } from '@/lib/formatting';
 import { LanguageSelect } from '@/components/i18n/LanguageSelect';
@@ -29,6 +29,17 @@ const WEEK_START_OPTIONS: { value: WeekStart; labelKey: string }[] = [
   { value: 0, labelKey: 'profile.sunday' },
 ];
 
+const GERMAN_STATE_OPTIONS: { value: GermanState; label: string }[] = [
+  { value: 'BW', label: 'Baden-Württemberg' }, { value: 'BY', label: 'Bayern' },
+  { value: 'BE', label: 'Berlin' }, { value: 'BB', label: 'Brandenburg' },
+  { value: 'HB', label: 'Bremen' }, { value: 'HH', label: 'Hamburg' },
+  { value: 'HE', label: 'Hessen' }, { value: 'MV', label: 'Mecklenburg-Vorpommern' },
+  { value: 'NI', label: 'Niedersachsen' }, { value: 'NW', label: 'Nordrhein-Westfalen' },
+  { value: 'RP', label: 'Rheinland-Pfalz' }, { value: 'SL', label: 'Saarland' },
+  { value: 'SN', label: 'Sachsen' }, { value: 'ST', label: 'Sachsen-Anhalt' },
+  { value: 'SH', label: 'Schleswig-Holstein' }, { value: 'TH', label: 'Thüringen' },
+];
+
 export function ProfileSettings() {
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
@@ -39,6 +50,8 @@ export function ProfileSettings() {
   const [dateFormat, setDateFormat] = useState<DateFormat>((user?.date_format ?? 'auto') as DateFormat);
   const [timeFormat, setTimeFormat] = useState<TimeFormat>((user?.time_format ?? 'auto') as TimeFormat);
   const [weekStart, setWeekStart] = useState<WeekStart>(((user?.week_start ?? 1) as WeekStart));
+  const [germanState, setGermanState] = useState<GermanState | ''>(user?.german_state ?? '');
+  const [publicHolidaysEnabled, setPublicHolidaysEnabled] = useState(user?.public_holidays_enabled ?? true);
   const [defaultEventCalendarId, setDefaultEventCalendarId] = useState(user?.default_event_calendar_id ?? '');
   const [defaultTaskCalendarId, setDefaultTaskCalendarId] = useState(user?.default_task_calendar_id ?? '');
   const [defaultMemoCalendarId, setDefaultMemoCalendarId] = useState(user?.default_memo_calendar_id ?? '');
@@ -64,6 +77,8 @@ export function ProfileSettings() {
       setDateFormat((user.date_format ?? 'auto') as DateFormat);
       setTimeFormat((user.time_format ?? 'auto') as TimeFormat);
       setWeekStart((user.week_start ?? 1) as WeekStart);
+      setGermanState(user.german_state ?? '');
+      setPublicHolidaysEnabled(user.public_holidays_enabled ?? true);
       setDefaultEventCalendarId(user.default_event_calendar_id);
       setDefaultTaskCalendarId(user.default_task_calendar_id);
       setDefaultMemoCalendarId(user.default_memo_calendar_id);
@@ -85,6 +100,8 @@ export function ProfileSettings() {
         date_format: dateFormat,
         time_format: timeFormat,
         week_start: weekStart,
+        german_state: germanState || null,
+        public_holidays_enabled: publicHolidaysEnabled,
         default_event_calendar_id: defaultEventCalendarId,
         default_task_calendar_id: defaultTaskCalendarId,
         default_memo_calendar_id: defaultMemoCalendarId,
@@ -207,6 +224,28 @@ export function ProfileSettings() {
               <option key={o.value} value={o.value}>{t(language, o.labelKey)}</option>
             ))}
           </select>
+        </div>
+
+        <div>
+          <label htmlFor="german-state" className="block text-sm font-medium text-gray-700 mb-1">{t(language, 'profile.germanState')}</label>
+          <select
+            id="german-state"
+            value={germanState}
+            onChange={(event) => setGermanState(event.target.value as GermanState | '')}
+            className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+          >
+            <option value="">{t(language, 'profile.noGermanState')}</option>
+            {GERMAN_STATE_OPTIONS.map((state) => <option key={state.value} value={state.value}>{state.label}</option>)}
+          </select>
+          <label className="mt-3 flex items-center gap-2 text-sm font-medium text-gray-700">
+            <input
+              type="checkbox"
+              checked={publicHolidaysEnabled}
+              onChange={(event) => setPublicHolidaysEnabled(event.target.checked)}
+              className="h-4 w-4"
+            />
+            {t(language, 'profile.showPublicHolidays')}
+          </label>
         </div>
 
         {([

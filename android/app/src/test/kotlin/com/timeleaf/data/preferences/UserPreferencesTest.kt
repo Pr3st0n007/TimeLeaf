@@ -30,7 +30,7 @@ class UserPreferencesTest {
             assertEquals(MonthDensity.COMPACT, updated.await().monthDensity)
             val reopened = UserPreferencesRepository(context)
             assertEquals(MonthDensity.COMPACT, reopened.prefsFlow.first().monthDensity)
-            reopened.applyFromServer("iso", "h24", 0, null, "Alex")
+            reopened.applyFromServer("iso", "h24", 0, null, "Alex", null, true)
             val preferences = reopened.prefsFlow.first()
             assertEquals(MonthDensity.COMPACT, preferences.monthDensity)
             assertEquals("iso", preferences.dateFormat)
@@ -40,6 +40,29 @@ class UserPreferencesTest {
             assertEquals(MonthDensity.STANDARD, repository.prefsFlow.first().monthDensity)
         } finally {
             repository.setMonthDensity(MonthDensity.STANDARD)
+        }
+    }
+
+    @Test
+    fun `public holiday preferences default enabled and persist account state`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repository = UserPreferencesRepository(context)
+        try {
+            repository.setPublicHolidayPreferences(null, true)
+            assertEquals(null, repository.prefsFlow.first().germanState)
+            assertEquals(true, repository.prefsFlow.first().publicHolidaysEnabled)
+
+            repository.setPublicHolidayPreferences("BE", false)
+            val reopened = UserPreferencesRepository(context).prefsFlow.first()
+            assertEquals("BE", reopened.germanState)
+            assertEquals(false, reopened.publicHolidaysEnabled)
+
+            repository.setPublicHolidayPreferences(null, true)
+            val reset = repository.prefsFlow.first()
+            assertEquals(null, reset.germanState)
+            assertEquals(true, reset.publicHolidaysEnabled)
+        } finally {
+            repository.setPublicHolidayPreferences(null, true)
         }
     }
 }

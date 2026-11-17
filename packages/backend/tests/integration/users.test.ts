@@ -37,6 +37,8 @@ describe('GET /api/v1/users/me', () => {
     expect(body.data.email).toBe('me@example.com');
     expect(body.data.password_hash).toBeUndefined();
     expect(body.data.default_event_calendar_id).toBeTruthy();
+    expect(body.data.german_state).toBeNull();
+    expect(body.data.public_holidays_enabled).toBe(true);
     expect(body.data.default_task_calendar_id).toBe(body.data.default_event_calendar_id);
     expect(body.data.default_memo_calendar_id).toBe(body.data.default_event_calendar_id);
     const calendars = await app.inject({
@@ -114,11 +116,34 @@ describe('PATCH /api/v1/users/me', () => {
     expect(body.data.week_start).toBe(0);
   });
 
-  it('accepts Saturday (6) as week_start', async () => {
+  it('accepts Saturday (6) as week_start and round-trips holiday preferences', async () => {
     const { accessToken: token } = await createAndLoginTestUser(app, {
       email: 'sat@example.com',
       display_name: 'sat',
     });
+
+    const { accessToken: holidayToken } = await createAndLoginTestUser(app, {
+      email: 'holidays@example.com',
+      display_name: 'holidays',
+    });
+    const holidayResponse = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me',
+      headers: { authorization: ['Bearer', holidayToken].join(' ') },
+      payload: { german_state: 'BE', public_holidays_enabled: false },
+    });
+    expect(holidayResponse.statusCode).toBe(200);
+    expect(holidayResponse.json().data).toMatchObject({ german_state: 'BE', public_holidays_enabled: false });
+
+    const cleared = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me',
+      headers: { authorization: ['Bearer', holidayToken].join(' ') },
+      payload: { german_state: '' },
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().data.german_state).toBeNull();
+    expect(cleared.json().data.public_holidays_enabled).toBe(false);
     const res = await app.inject({
       method: 'PATCH',
       url: '/api/v1/users/me',

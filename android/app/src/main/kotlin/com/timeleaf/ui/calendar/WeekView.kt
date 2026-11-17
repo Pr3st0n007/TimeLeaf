@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.GermanPublicHoliday
 import com.timeleaf.domain.model.Task
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.DayOfWeek
@@ -207,6 +208,7 @@ fun WeekView(
     onEventClick: (Event) -> Unit,
     onTaskClick: (Task) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
+    holidays: List<GermanPublicHoliday> = emptyList(),
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     // Anchored bidirectional pager from zero through Int.MAX_VALUE, with the center page
@@ -258,6 +260,7 @@ fun WeekView(
             onEventClick = onEventClick,
             onTaskClick = onTaskClick,
             onCreateAt = onCreateAt,
+            holidays = holidays,
         )
     }
 }
@@ -273,6 +276,7 @@ private fun WeekPage(
     onEventClick: (Event) -> Unit,
     onTaskClick: (Task) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
+    holidays: List<GermanPublicHoliday>,
 ) {
     val days = remember(monday) { (0..6).map { monday.plusDays(it.toLong()) } }
     val today = remember { LocalDate.now() }
@@ -337,6 +341,7 @@ private fun WeekPage(
             fallbackColor = fallbackColor,
             onEventClick = onEventClick,
             onTaskClick = onTaskClick,
+            holidays = holidays,
         )
 
         // Hourly grid + positioned event blocks.
@@ -365,6 +370,7 @@ private fun AllDayStrip(
     fallbackColor: Color,
     onEventClick: (Event) -> Unit,
     onTaskClick: (Task) -> Unit,
+    holidays: List<GermanPublicHoliday>,
 ) {
     val spans = remember(days, events, zone) {
         layoutCalendarSpans(events.filter { it.allDay || eventSpansDays(it.startAt, it.endAt, zone) },
@@ -374,8 +380,12 @@ private fun AllDayStrip(
     val tasksByDay = remember(days, tasks) {
         days.associateWith { day -> tasks.filter { it.dueDate == day } }
     }
+    val holidaysByDay = remember(days, holidays) {
+        days.associateWith { day -> holidays.filter { it.date == day } }
+    }
     val maxCount = days.maxOfOrNull { day ->
-        spans.count { days.indexOf(day) in it.startDay until it.endDayExclusive } + tasksByDay[day].orEmpty().size
+        spans.count { days.indexOf(day) in it.startDay until it.endDayExclusive } +
+            tasksByDay[day].orEmpty().size + holidaysByDay[day].orEmpty().size
     } ?: 0
     if (maxCount == 0) {
         Spacer(modifier = Modifier.height(4.dp))
@@ -397,13 +407,18 @@ private fun AllDayStrip(
             Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
             days.forEachIndexed { dayIndex, day ->
                 val dayTasks = tasksByDay[day].orEmpty()
+                val dayHolidays = holidaysByDay[day].orEmpty()
                 val hiddenEvents = spans.count { it.lane >= visibleRows && dayIndex in it.startDay until it.endDayExclusive }
+                val visibleHolidays = dayHolidays.take(ALL_DAY_MAX_ROWS)
+                val visibleTasks = dayTasks.take((ALL_DAY_MAX_ROWS - visibleHolidays.size).coerceAtLeast(0))
                 Column(
                     modifier = Modifier.weight(1f).padding(horizontal = 1.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    val visibleTasks = dayTasks.take(ALL_DAY_MAX_ROWS)
-                    val overflow = hiddenEvents + dayTasks.size - visibleTasks.size
+                    val overflow = hiddenEvents + dayTasks.size - visibleTasks.size + dayHolidays.size - visibleHolidays.size
+                    visibleHolidays.forEach { holiday ->
+                        PublicHolidayLabel(holiday, Modifier.height(ALL_DAY_ROW_HEIGHT_DP))
+                    }
                     visibleTasks.forEach { task ->
                         Box(
                             modifier = Modifier
@@ -446,6 +461,7 @@ private fun AllDayStrip(
                     spans.filter { days.indexOf(day) in it.startDay until it.endDayExclusive }.forEach { span ->
                         TextButton(onClick = { overflowDay = null; onEventClick(span.item) }) { Text(span.item.title) }
                     }
+                    holidaysByDay[day].orEmpty().forEach { holiday -> Text(holiday.name) }
                     tasksByDay[day].orEmpty().forEach { task ->
                         TextButton(onClick = { overflowDay = null; onTaskClick(task) }) { Text(task.title) }
                     }
