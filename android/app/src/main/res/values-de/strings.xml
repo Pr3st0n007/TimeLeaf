@@ -238,6 +238,11 @@
     <string name="profile_default_timezone">Standard-Zeitzone</string>
     <string name="profile_timezone_help">Wird verwendet, wenn die Gerätezeitzone nicht gilt.</string>
     <string name="profile_section_format">Formate</string>
+    <string name="profile_section_holidays">Feiertage</string>
+    <string name="profile_german_state">Bundesland</string>
+    <string name="profile_no_german_state">Kein Bundesland ausgewählt (nur bundesweite Feiertage)</string>
+    <string name="profile_show_public_holidays">Deutsche gesetzliche Feiertage anzeigen</string>
+    <string name="profile_show_public_holidays_hint">Gesetzliche Feiertage im Kalender anzeigen</string>
     <string name="profile_date_format">Datumsformat</string>
     <string name="profile_date_auto">Automatisch (Gerät)</string>
     <string name="profile_date_iso" tools:ignore="TypographyDashes">2026-10-21 (ISO)</string>
@@ -295,6 +300,7 @@
     <string name="calendar_view_day">Tag</string>
     <string name="calendar_view_menu_description">Kalenderansicht: %1$s</string>
     <string name="calendar_view_selected">Ausgewählt</string>
+    <string name="calendar_retry">Erneut versuchen</string>
     <string name="conflict_title">Konflikt erkannt</string>
     <string name="conflict_body">Dieser Eintrag wurde von jemand anderem geändert.</string>
     <string name="conflict_your_changes">Deine Änderungen</string>

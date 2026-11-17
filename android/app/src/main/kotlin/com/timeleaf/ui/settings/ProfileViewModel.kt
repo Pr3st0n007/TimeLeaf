@@ -101,6 +101,8 @@ class ProfileViewModel @Inject constructor(
                     weekStart = user.weekStart,
                     avatarUrl = user.avatarUrl,
                     displayName = user.displayName,
+                    germanState = user.germanState,
+                    publicHolidaysEnabled = user.publicHolidaysEnabled,
                 )
             } catch (_: Throwable) {
                 // Offline / unauthenticated: keep local cache.

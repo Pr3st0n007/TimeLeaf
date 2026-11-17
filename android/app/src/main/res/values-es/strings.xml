@@ -240,6 +240,11 @@
     <string name="profile_default_timezone">Zona horaria predeterminada</string>
     <string name="profile_timezone_help">Se usa cuando no se aplica la zona horaria del dispositivo.</string>
     <string name="profile_section_format">Formatos</string>
+    <string name="profile_section_holidays">Festivos</string>
+    <string name="profile_german_state">Estado federado alemán</string>
+    <string name="profile_no_german_state">Ningún estado seleccionado (solo festivos nacionales)</string>
+    <string name="profile_show_public_holidays">Mostrar festivos oficiales alemanes</string>
+    <string name="profile_show_public_holidays_hint">Mostrar los festivos oficiales en el calendario</string>
     <string name="profile_date_format">Formato de fecha</string>
     <string name="profile_date_auto">Automático (dispositivo)</string>
     <string name="profile_date_iso" tools:ignore="TypographyDashes">2026-10-21 (ISO)</string>
@@ -297,6 +302,7 @@
     <string name="calendar_view_day">Día</string>
     <string name="calendar_view_menu_description">Vista del calendario: %1$s</string>
     <string name="calendar_view_selected">Seleccionado</string>
+    <string name="calendar_retry">Reintentar</string>
     <string name="conflict_title">Conflicto detectado</string>
     <string name="conflict_body">Otra persona modificó este elemento.</string>
     <string name="conflict_your_changes">Tus cambios</string>

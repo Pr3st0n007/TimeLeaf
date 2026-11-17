@@ -57,8 +57,11 @@ import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.repository.EventDeleteResult
+import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.sync.EventConflictEvent
 import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.GermanPublicHoliday
+import com.timeleaf.domain.model.GermanPublicHolidays
 import com.timeleaf.domain.model.Task
 import com.timeleaf.util.expandTaskOccurrences
 import com.timeleaf.domain.model.TaskStatus
@@ -68,6 +71,7 @@ import com.timeleaf.ui.tasks.TaskEditorDialog
 import com.timeleaf.ui.conflict.ConflictDialog
 import com.timeleaf.ui.util.apiErrorMessageResource
 import com.timeleaf.ui.util.userFacingErrorMessage
+import com.timeleaf.ui.settings.requiredData
 import com.timeleaf.R
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.CancellationException
@@ -205,10 +209,17 @@ fun CalendarScreen(
 
     val context = LocalContext.current
     val resources = LocalResources.current
+    val userPreferences = com.timeleaf.ui.settings.LocalUserPreferences.current
     val eventDeleteSuccess = stringResource(R.string.event_delete_success)
     val eventDeletePending = stringResource(R.string.event_delete_pending)
     val deps = remember(context) { context.uiDeps() }
+    val preferencesRepository = remember(context) { UserPreferencesRepository(context.applicationContext) }
     val scope = rememberCoroutineScope()
+    val publicHolidays = remember(selectedDate.year, userPreferences.germanState, userPreferences.publicHolidaysEnabled) {
+        if (!userPreferences.publicHolidaysEnabled) emptyList()
+        else (maxOf(1, selectedDate.year - 1)..minOf(9999, selectedDate.year + 1))
+            .flatMap { GermanPublicHolidays.forYear(it, userPreferences.germanState) }
+    }
     val eventPermissionErrors by remember(deps) { deps.conflictEventBus().eventPermissionErrors }
         .collectAsStateWithLifecycle(initialValue = emptyMap())
     val eventConflicts by remember(deps) { deps.conflictEventBus().eventConflicts }
@@ -227,6 +238,7 @@ fun CalendarScreen(
     var peopleOptionsCached by remember { mutableStateOf(false) }
     var calendarDataLoading by remember { mutableStateOf(false) }
     var calendarDataMessage by remember { mutableStateOf<String?>(null) }
+    var calendarDataRetryAvailable by remember { mutableStateOf(false) }
 
     // Calendars observed from the local DB so events from every calendar can be
     // shown in their own color. The DB is populated by the refresh effect below.
@@ -327,6 +339,16 @@ fun CalendarScreen(
     }
     LaunchedEffect(refreshTick) {
         try {
+            val user = withContext(Dispatchers.IO) { deps.api().getUsersMe().requiredData() }
+            preferencesRepository.setPublicHolidayPreferences(user.germanState, user.publicHolidaysEnabled)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            // Keep the last account preferences while offline.
+        }
+    }
+    LaunchedEffect(refreshTick) {
+        try {
             val result = deps.calendarOptionsRepository().people()
             people = result.values
             peopleOptionsCached = result.isCached
@@ -376,6 +398,11 @@ fun CalendarScreen(
     val monthRefreshTracker = remember { MonthRefreshTracker() }
     val refreshGeneration = remember { intArrayOf(0) }
     var calendarOptionsCached by remember { mutableStateOf(false) }
+    LaunchedEffect(deps) {
+        deps.visibleCalendarRefreshBus().requests.collect {
+            refreshTick++
+        }
+    }
     LaunchedEffect(dataWindow, refreshTick, lifecycleOwner) {
         val generation = ++refreshGeneration[0]
         val monthMode = viewMode == ViewMode.MONTH
@@ -393,10 +420,12 @@ fun CalendarScreen(
                         calendarDataMessage = if (calendarOptionsCached || peopleOptionsCached) {
                             resources.getString(R.string.widget_sync_cached)
                         } else null
+                        calendarDataRetryAvailable = false
                         break
                     }
                     calendarDataLoading = firstAttempt &&
                         (!monthMode || !monthRefreshTracker.isPrepared(visibleMonth, refreshTick))
+                    if (calendarDataLoading) calendarDataRetryAvailable = false
                     firstAttempt = false
                     var failure: Exception? = null
                     var incomplete = false
@@ -448,8 +477,7 @@ fun CalendarScreen(
                         incomplete = true
                     }
                     calendarDataLoading = false
-                    val visibleIncomplete =
-                        if (monthMode) !monthRefreshTracker.isPrepared(visibleMonth, refreshTick) else incomplete
+                    val visibleIncomplete = incomplete
                     calendarDataMessage = when {
                         visibleIncomplete -> {
                             val hasCachedEvents = withContext(Dispatchers.IO) {
@@ -465,6 +493,7 @@ fun CalendarScreen(
                         calendarOptionsCached || peopleOptionsCached -> resources.getString(R.string.widget_sync_cached)
                         else -> null
                     }
+                    calendarDataRetryAvailable = visibleIncomplete
                     if (!incomplete) break
                     delay(retryDelay)
                     retryDelay = (retryDelay * 2).coerceAtMost(CALENDAR_REFRESH_RETRY_MAX_MS)
@@ -655,8 +684,13 @@ fun CalendarScreen(
             Box(modifier = Modifier.fillMaxWidth().height(4.dp)) {
                 if (calendarDataLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            calendarDataMessage?.let {
-                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+            calendarDataMessage?.let { message ->
+                CalendarDataStatus(
+                    message = message,
+                    retryAvailable = calendarDataRetryAvailable,
+                    retryLabel = stringResource(R.string.calendar_retry),
+                    onRetry = { refreshTick++ },
+                )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             when (viewMode) {
@@ -665,6 +699,7 @@ fun CalendarScreen(
                     zone = zone,
                     events = events,
                     tasks = tasks,
+                    holidays = publicHolidays,
                     calendarsById = calendarsById,
                     fallbackColor = fallbackColor,
                     // Swipe → keep selectedDate (and the events window) in sync.
@@ -709,6 +744,7 @@ fun CalendarScreen(
                         creatingEndTime = time.plusHours(1)
                         showEventEditor = true
                     },
+                    holidays = publicHolidays,
                 )
                 ViewMode.DAY -> DayView(
                     currentDate = selectedDate,
@@ -728,6 +764,7 @@ fun CalendarScreen(
                     },
                     onTaskClick = { editingTask = it },
                     attendeeSummaries = attendeeSummaries,
+                    holidays = publicHolidays.filter { it.date == selectedDate },
                 )
             }
         }
@@ -1148,6 +1185,7 @@ internal fun CalendarMonthPager(
     onMonthSettled: (YearMonth) -> Unit,
     onDateClick: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
+    holidays: List<GermanPublicHoliday> = emptyList(),
 ) {
     val anchorMonth = remember { YearMonth.of(Year.now().value - 100, 1) }
     val monthPageCount = 201 * 12
@@ -1188,6 +1226,9 @@ internal fun CalendarMonthPager(
         val pageTasks = remember(tasks, month) {
             tasks.filter { it.dueDate?.let { date -> date >= gridStart && date < gridEnd } == true }
         }
+        val pageHolidays = remember(holidays, month) {
+            holidays.filter { it.date >= gridStart && it.date < gridEnd }
+        }
         MonthView(
             month = month,
             events = pageEvents,
@@ -1195,6 +1236,7 @@ internal fun CalendarMonthPager(
             calendarsById = calendarsById,
             fallbackColor = fallbackColor,
             onDateClick = onDateClick,
+            holidays = pageHolidays,
         )
     }
 }
@@ -1213,6 +1255,7 @@ fun MonthView(
     fallbackColor: Color,
     onDateClick: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
+    holidays: List<GermanPublicHoliday> = emptyList(),
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     val metrics = com.timeleaf.ui.settings.LocalUserPreferences.current.monthDensity.chipMetrics()
@@ -1293,9 +1336,12 @@ fun MonthView(
                     val tasksByDay = (0..6).map { dayIndex ->
                         tasks.filter { it.dueDate == weekStart.plusDays(dayIndex.toLong()) }
                     }
+                    val holidaysByDay = (0..6).map { dayIndex ->
+                        holidays.filter { it.date == weekStart.plusDays(dayIndex.toLong()) }
+                    }
                     val spanRows = monthVisibleSpanRows(
                         spans = spans,
-                        dayItemCounts = (0..6).map { eventsByDay[it].size + tasksByDay[it].size },
+                        dayItemCounts = (0..6).map { eventsByDay[it].size + tasksByDay[it].size + holidaysByDay[it].size },
                         availableHeight = (maxHeight - 30.dp).value,
                         rowHeight = rowHeight.value,
                         chipHeight = chipHeight.value,
@@ -1310,6 +1356,7 @@ fun MonthView(
                                 isToday = date == today,
                                 events = eventsByDay[dayIndex],
                                 tasks = tasksByDay[dayIndex],
+                                holidays = holidaysByDay[dayIndex],
                                 spanRows = monthSpanRowsForDay(spans, spanRows, dayIndex),
                                 hiddenSpans = spans.count { it.lane >= spanRows && dayIndex in it.startDay until it.endDayExclusive },
                                 calendarsById = calendarsById,
@@ -1470,6 +1517,7 @@ private fun MonthDayCell(
     modifier: Modifier = Modifier,
     spanRows: Int = 0,
     hiddenSpans: Int = 0,
+    holidays: List<GermanPublicHoliday> = emptyList(),
 ) {
     val accent = weekdayAccent(date.dayOfWeek, MaterialTheme.colorScheme.onSurface)
     val overflowLineHeight = monthOverflowHeight()
@@ -1482,10 +1530,15 @@ private fun MonthDayCell(
         modifier = modifier
             .background(if (inMonth) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) }
+            .semantics {
+                contentDescription = listOf(
+                    date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
+                    holidays.joinToString { it.name },
+                ).filter(String::isNotBlank).joinToString(", ")
+            }
             .padding(horizontal = 1.5.dp, vertical = 2.dp),
     ) {
-        val itemCount = events.size + tasks.size
+        val itemCount = events.size + tasks.size + holidays.size
         val visibleCount = monthVisibleCount(
             itemCount = itemCount,
             availableHeight = (maxHeight - 26.dp - rowHeight * spanRows).value,
@@ -1494,8 +1547,10 @@ private fun MonthDayCell(
             overflowHeight = overflowLineHeight.value,
             hiddenSpans = hiddenSpans,
         )
-        val visibleEvents = events.take(visibleCount)
-        val visibleTasks = tasks.take((visibleCount - visibleEvents.size).coerceAtLeast(0))
+        val visibleHolidays = holidays.take(visibleCount)
+        val remainingCapacity = (visibleCount - visibleHolidays.size).coerceAtLeast(0)
+        val visibleEvents = events.take(remainingCapacity)
+        val visibleTasks = tasks.take((remainingCapacity - visibleEvents.size).coerceAtLeast(0))
         val hiddenCount = itemCount - visibleCount + hiddenSpans
 
         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
@@ -1526,6 +1581,7 @@ private fun MonthDayCell(
                     verticalArrangement = Arrangement.spacedBy(chipGap),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    visibleHolidays.forEach { holiday -> PublicHolidayLabel(holiday) }
                     visibleEvents.forEach { event ->
                         val eventColor = parseHexColor(
                             calendarsById[event.calendarId]?.color,
@@ -1705,6 +1761,7 @@ fun DayView(
     onEditEvent: ((Event) -> Unit)? = null,
     onTaskClick: (Task) -> Unit = {},
     attendeeSummaries: Map<String, String> = emptyMap(),
+    holidays: List<GermanPublicHoliday> = emptyList(),
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     val dayEvents = events.filter { it.occursOn(currentDate, zone) }
@@ -1720,7 +1777,12 @@ fun DayView(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(bottom = 12.dp))
         }
-        if (dayEvents.isEmpty() && dayTasks.isEmpty()) {
+        holidays.forEach { holiday ->
+            item(key = "holiday-${holiday.date}") {
+                PublicHolidayLabel(holiday, Modifier.padding(bottom = 6.dp))
+            }
+        }
+        if (dayEvents.isEmpty() && dayTasks.isEmpty() && holidays.isEmpty()) {
             item {
                 EmptyDayAgenda("No events or tasks on this day")
             }

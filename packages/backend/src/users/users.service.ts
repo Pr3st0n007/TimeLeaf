@@ -1,5 +1,5 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
-import type { DateFormat, Language, TimeFormat, WeekStart } from '@timeleaf/shared';
+import type { DateFormat, GermanState, Language, TimeFormat, WeekStart } from '@timeleaf/shared';
 import * as repo from './users.repo.js';
 import { listPeople } from '../people/people.repo.js';
 import { listCalendarsForUser } from '../calendars/calendars.repo.js';
@@ -21,6 +21,8 @@ export async function updateMe(
     date_format?: DateFormat;
     time_format?: TimeFormat;
     week_start?: WeekStart;
+    german_state?: GermanState | null;
+    public_holidays_enabled?: boolean;
     default_event_calendar_id?: string;
     default_task_calendar_id?: string;
     default_memo_calendar_id?: string;

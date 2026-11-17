@@ -13,6 +13,7 @@ import com.timeleaf.data.repository.TaskRepository
 import com.timeleaf.data.sync.ForegroundSyncObserver
 import com.timeleaf.data.sync.ConflictEventBus
 import com.timeleaf.data.sync.MutationQueue
+import com.timeleaf.data.sync.VisibleCalendarRefreshBus
 import com.timeleaf.domain.usecase.CreateEventUseCase
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -31,6 +32,7 @@ interface UiEntryPoint {
     fun createEvent(): CreateEventUseCase
     fun syncRepository(): SyncRepository
     fun foregroundSync(): ForegroundSyncObserver
+    fun visibleCalendarRefreshBus(): VisibleCalendarRefreshBus
     fun conflictEventBus(): ConflictEventBus
     fun mutationQueue(): MutationQueue
     fun eventRepository(): EventRepository

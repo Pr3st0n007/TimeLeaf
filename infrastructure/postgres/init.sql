@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS users (
   date_format VARCHAR(16) NOT NULL DEFAULT 'auto',
   time_format VARCHAR(8) NOT NULL DEFAULT 'auto',
   week_start SMALLINT NOT NULL DEFAULT 1,
+  german_state VARCHAR(2),
+  public_holidays_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -24,6 +26,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS language VARCHAR(8) NOT NULL DEFAULT 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS date_format VARCHAR(16) NOT NULL DEFAULT 'auto';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS time_format VARCHAR(8) NOT NULL DEFAULT 'auto';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS week_start SMALLINT NOT NULL DEFAULT 1;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS german_state VARCHAR(2);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS public_holidays_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(40);
 ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
 
@@ -49,6 +53,13 @@ ALTER TABLE users DROP CONSTRAINT IF EXISTS users_time_format_check;
 ALTER TABLE users ADD CONSTRAINT users_time_format_check CHECK (time_format IN ('auto', 'h24', 'h12'));
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_week_start_check;
 ALTER TABLE users ADD CONSTRAINT users_week_start_check CHECK (week_start IN (0, 1, 6));
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_german_state_check;
+ALTER TABLE users ADD CONSTRAINT users_german_state_check CHECK (
+  german_state IS NULL OR german_state IN (
+    'BW', 'BY', 'BE', 'BB', 'HB', 'HH', 'HE', 'MV',
+    'NI', 'NW', 'RP', 'SL', 'SN', 'ST', 'SH', 'TH'
+  )
+);
 
 CREATE TABLE IF NOT EXISTS app_settings (
   id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),

@@ -41,6 +41,8 @@ data class UserFormatPrefs(
     val timezone: String = "UTC",
     val useDeviceTimezone: Boolean = false,
     val monthDensity: MonthDensity = MonthDensity.STANDARD,
+    val germanState: String? = null,
+    val publicHolidaysEnabled: Boolean = true,
 ) {
     fun displayZone(deviceZone: ZoneId = ZoneId.systemDefault()): ZoneId =
         if (useDeviceTimezone) deviceZone
@@ -73,6 +75,8 @@ open class UserPreferencesRepository @Inject constructor(
         val TIMEZONE = stringPreferencesKey("timezone")
         val USE_DEVICE_TIMEZONE = booleanPreferencesKey("use_device_timezone")
         val MONTH_DENSITY = stringPreferencesKey("month_density")
+        val GERMAN_STATE = stringPreferencesKey("german_state")
+        val PUBLIC_HOLIDAYS_ENABLED = booleanPreferencesKey("public_holidays_enabled")
     }
 
     open val prefsFlow: Flow<UserFormatPrefs>
@@ -87,6 +91,8 @@ open class UserPreferencesRepository @Inject constructor(
                 useDeviceTimezone = p[Keys.USE_DEVICE_TIMEZONE] ?: false,
                 monthDensity = MonthDensity.entries.firstOrNull { it.name == p[Keys.MONTH_DENSITY] }
                     ?: MonthDensity.STANDARD,
+                germanState = p[Keys.GERMAN_STATE],
+                publicHolidaysEnabled = p[Keys.PUBLIC_HOLIDAYS_ENABLED] ?: true,
             )
         }
 
@@ -104,6 +110,13 @@ open class UserPreferencesRepository @Inject constructor(
 
     open suspend fun setWeekStart(value: Int) {
         context.dataStore.edit { it[Keys.WEEK_START] = value }
+    }
+
+    open suspend fun setPublicHolidayPreferences(germanState: String?, enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            if (germanState == null) prefs.remove(Keys.GERMAN_STATE) else prefs[Keys.GERMAN_STATE] = germanState
+            prefs[Keys.PUBLIC_HOLIDAYS_ENABLED] = enabled
+        }
     }
 
     open suspend fun setTimezone(timezone: String, useDeviceTimezone: Boolean) {
@@ -143,11 +156,15 @@ open class UserPreferencesRepository @Inject constructor(
         weekStart: Int,
         avatarUrl: String?,
         displayName: String?,
+        germanState: String?,
+        publicHolidaysEnabled: Boolean,
     ) {
         context.dataStore.edit { p ->
             p[Keys.DATE_FORMAT] = dateFormat
             p[Keys.TIME_FORMAT] = timeFormat
             p[Keys.WEEK_START] = weekStart
+            if (germanState == null) p.remove(Keys.GERMAN_STATE) else p[Keys.GERMAN_STATE] = germanState
+            p[Keys.PUBLIC_HOLIDAYS_ENABLED] = publicHolidaysEnabled
             if (avatarUrl == null) p.remove(Keys.AVATAR_URL) else p[Keys.AVATAR_URL] = avatarUrl
             if (displayName == null) p.remove(Keys.DISPLAY_NAME) else p[Keys.DISPLAY_NAME] = displayName
         }

@@ -1,5 +1,5 @@
 import { getDb } from '../db/index.js';
-import type { DateFormat, Language, TimeFormat, WeekStart } from '@timeleaf/shared';
+import type { DateFormat, GermanState, Language, TimeFormat, WeekStart } from '@timeleaf/shared';
 
 export type DeleteUserStatus = 'deleted' | 'not_found' | 'last_admin';
 
@@ -16,6 +16,8 @@ export interface DbUserPublic {
   date_format: DateFormat;
   time_format: TimeFormat;
   week_start: WeekStart;
+  german_state: GermanState | null;
+  public_holidays_enabled: boolean;
   default_event_calendar_id: string;
   default_task_calendar_id: string;
   default_memo_calendar_id: string;
@@ -28,7 +30,8 @@ export async function findUserById(id: string): Promise<DbUserPublic | null> {
   const rows = await sql<DbUserPublic[]>`
     SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
           language, date_format, time_format, week_start, default_event_calendar_id,
-          default_task_calendar_id, default_memo_calendar_id, created_at, updated_at
+          german_state, public_holidays_enabled, default_task_calendar_id, default_memo_calendar_id,
+          created_at, updated_at
     FROM users WHERE id = ${id} LIMIT 1
   `;
   return rows[0] ?? null;
@@ -45,6 +48,8 @@ export async function updateUser(
     date_format?: DateFormat;
     time_format?: TimeFormat;
     week_start?: WeekStart;
+    german_state?: GermanState | null;
+    public_holidays_enabled?: boolean;
     default_event_calendar_id?: string;
     default_task_calendar_id?: string;
     default_memo_calendar_id?: string;
@@ -67,6 +72,12 @@ export async function updateUser(
       week_start   = CASE WHEN ${params.week_start !== undefined}::boolean
                       THEN ${params.week_start ?? 1}
                       ELSE week_start END,
+      german_state = CASE WHEN ${params.german_state !== undefined}::boolean
+                      THEN ${params.german_state ?? null}
+                      ELSE german_state END,
+      public_holidays_enabled = CASE WHEN ${params.public_holidays_enabled !== undefined}::boolean
+                                 THEN ${params.public_holidays_enabled ?? true}
+                                 ELSE public_holidays_enabled END,
               default_event_calendar_id = COALESCE(${params.default_event_calendar_id ?? null}, default_event_calendar_id),
               default_task_calendar_id = COALESCE(${params.default_task_calendar_id ?? null}, default_task_calendar_id),
               default_memo_calendar_id = COALESCE(${params.default_memo_calendar_id ?? null}, default_memo_calendar_id),
@@ -74,7 +85,8 @@ export async function updateUser(
     WHERE id = ${id}
     RETURNING id, username, email, display_name, avatar_url, timezone, use_browser_timezone,
               language, date_format, time_format, week_start, default_event_calendar_id,
-              default_task_calendar_id, default_memo_calendar_id, created_at, updated_at, is_admin
+              german_state, public_holidays_enabled, default_task_calendar_id, default_memo_calendar_id,
+              created_at, updated_at, is_admin
   `;
   return rows[0] ?? null;
 }
@@ -85,7 +97,8 @@ export async function searchUsers(query: string, visibleIds: string[], limit = 1
   return sql<DbUserPublic[]>`
     SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
       language, date_format, time_format, week_start, default_event_calendar_id,
-      default_task_calendar_id, default_memo_calendar_id, created_at, updated_at
+      german_state, public_holidays_enabled, default_task_calendar_id, default_memo_calendar_id,
+      created_at, updated_at
     FROM users
     WHERE (id = ANY(${visibleIds}::uuid[]) OR lower(username) = ${needle}) AND (
       strpos(lower(display_name), ${needle}) > 0
@@ -101,7 +114,8 @@ export async function listUsersForAdmin(limit = 100): Promise<DbUserPublic[]> {
   return sql<DbUserPublic[]>`
     SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
       language, date_format, time_format, week_start, default_event_calendar_id,
-      default_task_calendar_id, default_memo_calendar_id, created_at, updated_at
+      german_state, public_holidays_enabled, default_task_calendar_id, default_memo_calendar_id,
+      created_at, updated_at
     FROM users
     ORDER BY created_at DESC
     LIMIT ${limit}

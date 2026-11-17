@@ -40,6 +40,7 @@ class ForegroundSyncObserver @Inject constructor(
     private val mutationQueue: MutationQueue,
     private val subtaskRepository: SubtaskRepository,
     private val connectivityManager: ConnectivityManager,
+    private val calendarRefreshBus: VisibleCalendarRefreshBus,
 ) : DefaultLifecycleObserver {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var attached = false
@@ -49,11 +50,22 @@ class ForegroundSyncObserver @Inject constructor(
     private var catchUpJob: Job? = null
     private var catchUpRequested = false
     private var networkCallbackRegistered = false
+    private var hasValidatedNetwork = false
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                if (!hasValidatedNetwork) {
+                    hasValidatedNetwork = true
+                    if (visible && !sessionSuspended) calendarRefreshBus.requestRefresh()
+                }
                 scope.launch { scheduleCatchUp() }
+            } else {
+                hasValidatedNetwork = false
             }
+        }
+
+        override fun onLost(network: Network) {
+            hasValidatedNetwork = false
         }
     }
 
@@ -138,6 +150,7 @@ class ForegroundSyncObserver @Inject constructor(
         catchUpJob?.cancel()
         catchUpJob = null
         catchUpRequested = false
+        hasValidatedNetwork = false
         if (networkCallbackRegistered) {
             connectivityManager.unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
