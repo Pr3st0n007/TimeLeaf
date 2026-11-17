@@ -104,7 +104,7 @@ class SyncRepositoryTest {
     }
 
     @Test
-    fun `revoked calendar removes dirty drafts tasks and reminders but preserves visible attendance`() = runTest {
+    fun `revoked calendar removes clean children but preserves visible attendance and pending writes`() = runTest {
         val context = mockk<Context>()
         every {
             context.getSharedPreferences(any(), Context.MODE_PRIVATE)
@@ -123,22 +123,38 @@ class SyncRepositoryTest {
         val draft = mockk<EventEntity>()
         every { draft.id } returns "draft"
         every { draft.reminderOffsets } returns listOf(10)
+        val pendingEvent = mockk<EventEntity>()
+        every { pendingEvent.id } returns "pending-event"
+        every { pendingEvent.reminderOffsets } returns listOf(20)
         val attendance = mockk<EventEntity>()
         every { attendance.id } returns "attending"
-        coEvery { events.getEventsForCalendar("removed") } returns listOf(draft, attendance)
+        coEvery { events.getEventsForCalendar("removed") } returns listOf(draft, pendingEvent, attendance)
+        coEvery { events.deleteRemoteIfClean("draft") } returns true
+        coEvery { events.deleteRemoteIfClean("pending-event") } returns false
         val task = mockk<TaskEntity>()
         every { task.id } returns "task"
         every { task.reminderOffsets } returns listOf(30)
-        coEvery { tasks.getTasksForCalendar("removed") } returns listOf(task)
+        val pendingTask = mockk<TaskEntity>()
+        every { pendingTask.id } returns "pending-task"
+        every { pendingTask.reminderOffsets } returns listOf(40)
+        coEvery { tasks.getTasksForCalendar("removed") } returns listOf(task, pendingTask)
+        coEvery { tasks.deleteRemoteIfClean("task") } returns true
+        coEvery { tasks.deleteRemoteIfClean("pending-task") } returns false
         val repository = SyncRepository(context, mockk(), mockk(), events, tasks, calendars, mockk(), reminders,
             mockk(relaxed = true), mockk(relaxed = true), mockk())
 
         repository.reconcileCalendarSnapshot(emptyList(), setOf("attending"))
 
-        coVerify { events.delete("draft") }
-        coVerify { tasks.delete("task") }
+        coVerify { events.deleteRemoteIfClean("draft") }
+        coVerify { events.deleteRemoteIfClean("pending-event") }
+        coVerify { tasks.deleteRemoteIfClean("task") }
+        coVerify { tasks.deleteRemoteIfClean("pending-task") }
+        coVerify(exactly = 0) { events.delete(any()) }
+        coVerify(exactly = 0) { tasks.delete(any()) }
         coVerify { reminders.cancel("draft", listOf(10)) }
         coVerify { reminders.cancelTaskReminders("task", listOf(30)) }
+        coVerify(exactly = 0) { reminders.cancel("pending-event", any()) }
+        coVerify(exactly = 0) { reminders.cancelTaskReminders("pending-task", any()) }
         coVerify { calendars.delete("removed") }
         coVerify(exactly = 0) { events.delete("attending") }
         coVerify(exactly = 0) { calendars.delete("offline") }
