@@ -34,7 +34,7 @@ async function fixture() {
 async function inbox(headers: { authorization: string }) {
   const response = await app.inject({ method: 'GET', url: '/api/v1/notifications', headers });
   expect(response.statusCode).toBe(200);
-  return response.json().data;
+  return response.json().data.items;
 }
 
 describe('personal calendar reminders', () => {

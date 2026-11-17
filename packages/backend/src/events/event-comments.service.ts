@@ -4,6 +4,7 @@ import * as eventRepo from './events.repo.js';
 import { findMemberByCalendarAndUser, listCalendarMembers } from '../calendars/calendars.repo.js';
 import { broadcastToUser } from '../sync/sse.js';
 import { assertEventDetails } from './events.service.js';
+import { notifyEventParticipants } from '../notifications/notification-activity.service.js';
 
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 100;
@@ -58,6 +59,7 @@ export async function createEventComment(eventId: string, userId: string, body: 
   const event = await loadEventOrThrow(eventId);
   await assertEventDetails(eventId, userId);
   const comment = await repo.insertComment({ event_id: eventId, author_id: userId, body });
+  await notifyEventParticipants(event, userId, 'event_activity');
   void broadcastCommentEvent(event.calendar_id, 'comment.upserted', {
     action: 'created',
     event_id: eventId,

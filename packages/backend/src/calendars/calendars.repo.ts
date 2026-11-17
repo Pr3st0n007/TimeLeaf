@@ -284,15 +284,6 @@ export async function removeMember(memberId: string): Promise<void> {
       WHERE user_id = ${member.user_id}
         AND event_id IN (SELECT id FROM events WHERE calendar_id = ${member.calendar_id})
     `;
-    await tx`
-      DELETE FROM notifications n
-      WHERE n.user_id = ${member.user_id}
-        AND (
-          (n.reference_type = 'calendar' AND n.reference_id = ${member.calendar_id})
-          OR (n.reference_type = 'event' AND n.reference_id IN (SELECT id FROM events WHERE calendar_id = ${member.calendar_id}))
-          OR (n.reference_type = 'task' AND n.reference_id IN (SELECT id FROM tasks WHERE calendar_id = ${member.calendar_id}))
-        )
-    `;
   });
 }
 

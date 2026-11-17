@@ -572,13 +572,31 @@ CREATE TABLE IF NOT EXISTS notifications (
   user_id UUID NOT NULL REFERENCES users(id),
   reference_type VARCHAR(16) NOT NULL CHECK (reference_type IN ('event', 'task', 'calendar')),
   reference_id UUID NOT NULL,
-  type VARCHAR(16) NOT NULL CHECK (type IN ('reminder', 'invite', 'update')),
+  type VARCHAR(32) NOT NULL CHECK (type IN (
+    'reminder', 'invite', 'update', 'new_event', 'event_update',
+    'calendar_invite', 'task_assignment', 'event_activity',
+    'calendar_membership', 'event_unavailable'
+  )),
   channel VARCHAR(16) NOT NULL CHECK (channel IN ('push', 'browser', 'email')),
   payload JSONB NOT NULL DEFAULT '{}'::jsonb,
   trigger_at TIMESTAMPTZ NOT NULL,
   sent_at TIMESTAMPTZ,
   read_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS user_notification_preferences (
+  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  push_preferences JSONB NOT NULL DEFAULT '{
+    "new_event": true,
+    "event_update": true,
+    "calendar_invite": true,
+    "reminder": true,
+    "task_assignment": true,
+    "event_activity": true,
+    "calendar_membership": true
+  }'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -596,6 +614,11 @@ CREATE INDEX IF NOT EXISTS idx_notifications_calendar_reminder_due
 CREATE INDEX IF NOT EXISTS idx_notifications_due_unclaimed
   ON notifications(trigger_at, delivery_claimed_at)
   WHERE sent_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_notifications_user_history
+  ON notifications (user_id, created_at DESC, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_event_unavailable_once
+  ON notifications (user_id, reference_id)
+  WHERE reference_type = 'event' AND type = 'event_unavailable';
 
 CREATE TABLE IF NOT EXISTS event_reminder_deliveries (
   id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),

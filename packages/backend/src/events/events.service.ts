@@ -78,6 +78,7 @@ export async function projectEvents(events: repo.DbEvent[], userId: string) {
       access.visibility === 'full' || personId === userId || access.managedParticipantIds.includes(personId));
     result.push({ ...projected, filter_person_ids: filterPersonIds, can_edit: access.canEdit, visibility: access.visibility,
       can_manage_permissions: access.canManagePermissions,
+      participant: access.participant,
       private_note: access.private_note, response_status: access.response_status,
       reminder_offsets: access.visibility === 'full' ? access.reminder_offsets : [],
     });

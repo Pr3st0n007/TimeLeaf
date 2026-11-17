@@ -20,6 +20,12 @@ async function updateGroupCalendarAccess(tx: postgres.TransactionSql, groupId: s
     return;
   }
 
+  const events = await tx<DbEvent[]>`
+    SELECT e.* FROM events e
+    WHERE e.calendar_id = ANY(${calendars.map((calendar) => calendar.id)}::uuid[])
+      AND e.deleted_at IS NULL
+  `;
+  const before = await eventAccess(userId, events, false, tx);
   const [personal] = await tx<{ id: string }[]>`
     SELECT id FROM calendars WHERE personal_user_id = ${userId} AND deleted_at IS NULL
   `;
@@ -41,16 +47,25 @@ async function updateGroupCalendarAccess(tx: postgres.TransactionSql, groupId: s
     }
     await tx`DELETE FROM event_reminders
       WHERE user_id = ${userId} AND event_id IN (SELECT id FROM events WHERE calendar_id = ${calendar.id})`;
-    await tx`
-      DELETE FROM notifications n
-      WHERE n.user_id = ${userId}
-        AND (
-          (n.reference_type = 'calendar' AND n.reference_id = ${calendar.id})
-          OR (n.reference_type = 'event' AND n.reference_id IN (SELECT id FROM events WHERE calendar_id = ${calendar.id}))
-          OR (n.reference_type = 'task' AND n.reference_id IN (SELECT id FROM tasks WHERE calendar_id = ${calendar.id}))
-        )
-    `;
   }
+  const after = await eventAccess(userId, events, false, tx);
+  const lostEvents = events.filter((event) =>
+    before.get(event.id)?.visibility !== 'none' && after.get(event.id)?.visibility === 'none');
+  for (const event of lostEvents) await insertEventUnavailableNotice(tx, userId, event.id);
+}
+
+async function insertEventUnavailableNotice(
+  tx: postgres.TransactionSql,
+  userId: string,
+  eventId: string,
+) {
+  await tx`
+    INSERT INTO notifications (user_id, reference_type, reference_id, type, channel, payload, trigger_at)
+    VALUES (${userId}, 'event', ${eventId}, 'event_unavailable', 'browser', ${tx.json({})}, now())
+    ON CONFLICT (user_id, reference_id)
+      WHERE reference_type = 'event' AND type = 'event_unavailable'
+      DO NOTHING
+  `;
 }
 
 export async function canManage(actorId: string, personId: string): Promise<boolean> {
@@ -131,10 +146,6 @@ async function archiveCalendars(tx: postgres.TransactionSql, calendarIds: string
   `;
   await tx`DELETE FROM calendar_members WHERE calendar_id = ANY(${calendarIds}::uuid[])`;
   await tx`DELETE FROM event_reminders WHERE event_id IN (SELECT id FROM events WHERE calendar_id = ANY(${calendarIds}::uuid[]))`;
-  await tx`DELETE FROM notifications WHERE
-    (reference_type = 'calendar' AND reference_id = ANY(${calendarIds}::uuid[]))
-    OR (reference_type = 'event' AND reference_id IN (SELECT id FROM events WHERE calendar_id = ANY(${calendarIds}::uuid[])))
-    OR (reference_type = 'task' AND reference_id IN (SELECT id FROM tasks WHERE calendar_id = ANY(${calendarIds}::uuid[])))`;
   await tx`UPDATE calendars SET deleted_at = now(), updated_at = now() WHERE id = ANY(${calendarIds}::uuid[])`;
 }
 
@@ -263,12 +274,6 @@ export async function releasePerson(actorId: string, personId: string) {
       }
       await tx`DELETE FROM event_reminders
         WHERE user_id = ${actorId} AND event_id IN (SELECT id FROM events WHERE calendar_id = ${calendar.id})`;
-      await tx`DELETE FROM notifications n
-        WHERE n.user_id = ${actorId} AND (
-          (n.reference_type = 'calendar' AND n.reference_id = ${calendar.id})
-          OR (n.reference_type = 'event' AND n.reference_id IN (SELECT id FROM events WHERE calendar_id = ${calendar.id}))
-          OR (n.reference_type = 'task' AND n.reference_id IN (SELECT id FROM tasks WHERE calendar_id = ${calendar.id}))
-        )`;
     }
     return 'released' as const;
   });
@@ -353,11 +358,27 @@ export async function listShares(personId: string) {
 }
 
 export async function setShare(personId: string, recipientId: string, visibility: Visibility) {
-  const sql = getDb();
-  const [row] = await sql`INSERT INTO person_shares (person_id, recipient_id, visibility)
-    VALUES (${personId}, ${recipientId}, ${visibility}) ON CONFLICT (person_id, recipient_id)
-    DO UPDATE SET visibility = EXCLUDED.visibility, updated_at = now() RETURNING recipient_id, visibility`;
-  return row;
+  return getDb().begin(async (tx) => {
+    const events = await tx<DbEvent[]>`
+      SELECT e.* FROM events e
+      JOIN calendars c ON c.id = e.calendar_id AND c.deleted_at IS NULL
+      WHERE e.deleted_at IS NULL AND (
+        c.owner_id = ${personId}
+        OR COALESCE(e.parent_event_id, e.id) IN (
+          SELECT event_id FROM event_attendees WHERE user_id = ${personId}
+        )
+      )
+    `;
+    const before = await eventAccess(recipientId, events, false, tx);
+    const [row] = await tx`INSERT INTO person_shares (person_id, recipient_id, visibility)
+      VALUES (${personId}, ${recipientId}, ${visibility}) ON CONFLICT (person_id, recipient_id)
+      DO UPDATE SET visibility = EXCLUDED.visibility, updated_at = now() RETURNING recipient_id, visibility`;
+    const after = await eventAccess(recipientId, events, false, tx);
+    const lostEvents = events.filter((event) =>
+      before.get(event.id)?.visibility !== 'none' && after.get(event.id)?.visibility === 'none');
+    for (const event of lostEvents) await insertEventUnavailableNotice(tx, recipientId, event.id);
+    return row;
+  });
 }
 
 async function lockManagedPerson(tx: postgres.TransactionSql, actorId: string, personId: string) {
@@ -425,6 +446,7 @@ export async function removeManager(actorId: string, personId: string, managerId
     const lostEvents = events.filter((event) => before.get(event.id)?.visibility !== 'none' && after.get(event.id)?.visibility === 'none').map((event) => event.id);
     const lostDetails = events.filter((event) => before.get(event.id)?.visibility === 'full' && after.get(event.id)?.visibility !== 'full').map((event) => event.id);
     const staleEvents = [...new Set([...lostEvents, ...lostDetails])];
+    for (const eventId of lostEvents) await insertEventUnavailableNotice(tx, managerId, eventId);
     const calendars = await tx<{ id: string; shared: boolean }[]>`
       SELECT c.id, EXISTS (SELECT 1 FROM person_shares ps WHERE ps.person_id = c.owner_id
         AND ps.recipient_id = ${managerId} AND ps.visibility <> 'none') AS shared
@@ -444,10 +466,6 @@ export async function removeManager(actorId: string, personId: string, managerId
       updated_at = now()
       FROM calendars personal WHERE personal.personal_user_id = u.id AND personal.deleted_at IS NULL AND u.id = ${managerId}`;
     await tx`DELETE FROM event_reminders WHERE user_id = ${managerId} AND event_id = ANY(${staleEvents}::uuid[])`;
-    await tx`DELETE FROM notifications WHERE user_id = ${managerId} AND (
-      (reference_type = 'event' AND reference_id = ANY(${staleEvents}::uuid[]))
-      OR (reference_type = 'calendar' AND reference_id = ANY(${lostCalendars}::uuid[]))
-      OR (reference_type = 'task' AND reference_id IN (SELECT id FROM tasks WHERE calendar_id = ANY(${lostCalendars}::uuid[]))))`;
     await tx`UPDATE events SET updated_at = now() WHERE id = ANY(${events.map((event) => event.id)}::uuid[])`;
     return { recipients: [...new Set([...recipients, managerId])] };
   });

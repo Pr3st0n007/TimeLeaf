@@ -57,6 +57,14 @@ class NotificationTargetTest {
         ), owner))
     }
 
+    @Test
+    fun `notifications whose target access was lost cannot navigate`() {
+        assertNull(notificationTargetRoute(notification(
+            targetType = "event",
+            targetId = targetId,
+        ).copy(targetUnavailable = true), owner))
+    }
+
     private fun notification(
         type: String = "reminder",
         targetType: String?,
