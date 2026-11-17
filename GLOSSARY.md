@@ -77,3 +77,8 @@ _Avoid_: Holiday (ambiguous), school holiday
 
 **Public Holiday Calendar (Feiertagskalender)**:
 An integrated, non-editable collection of public holidays shown alongside calendar events. It is not a shared or user-managed calendar.
+
+**Public Holiday State Selection (Feiertags-Bundeslandauswahl)**:
+A set of German federal states whose state-specific public holidays should be
+included in a user's public holiday calendar. An empty selection means
+nationwide public holidays only; it does not mean all states.
