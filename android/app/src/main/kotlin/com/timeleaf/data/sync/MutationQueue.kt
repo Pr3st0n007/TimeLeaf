@@ -105,7 +105,7 @@ class MutationQueue @Inject constructor(
                 if (calendar.isDeleted) {
                     if (calendar.syncedAt != null) {
                         val response = api.deleteCalendar(calendar.id)
-                        if (response.error != null || !ConflictSessionBoundary.isCurrent(generation)) continue
+                        if (!response.isSuccessful || !ConflictSessionBoundary.isCurrent(generation)) continue
                     }
                     calendarDao.delete(calendar.id)
                 } else if (calendar.syncedAt == null) {

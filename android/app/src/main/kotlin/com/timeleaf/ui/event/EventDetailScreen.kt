@@ -166,7 +166,7 @@ fun EventDetailScreen(
     occurrenceStart: String? = null,
     onNotificationOpened: (String, String) -> Unit = { _, _ -> },
 ) {
-    val loadedEvent by viewModel.event.collectAsStateWithLifecycle()
+    val loadedEvent = viewModel.event.collectAsStateWithLifecycle().value
     val comments by viewModel.comments.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val reactionsState by viewModel.reactionsState.collectAsStateWithLifecycle()
@@ -617,7 +617,7 @@ internal fun EventDetailContent(
                     ReactionsBar(reactions.aggregates, currentUserId != null && !reactions.loading && reactions.error == null,
                         onToggle = { onToggleCommentReaction(comment.id, it) },
                         onShowPeople = { onShowReactionPeople(comment.id, it) }, tagPrefix = "comment_${comment.id}_",
-                        alignEnd = isOwn)
+                        alignEnd = comment.authorId == currentUserId)
                     ReactionFeedback(reactions) { onRetryCommentReactions(comment.id) }
                 }
             }

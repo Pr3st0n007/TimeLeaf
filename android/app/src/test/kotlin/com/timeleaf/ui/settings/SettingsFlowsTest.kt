@@ -175,10 +175,14 @@ class SettingsFlowsTest {
         val dirtyBottom = compose.onNodeWithTag("settings-content").getUnclippedBoundsInRoot().bottom
         assertTrue("the dirty footer reserves space", dirtyBottom < cleanBottom)
         val saveBarBounds = compose.onNodeWithTag("settings-save-bar").getUnclippedBoundsInRoot()
-        assertTrue("the save bar stays within 64 dp at normal text size", saveBarBounds.height <= 64f)
+        assertTrue(
+            "the save bar stays within 64 dp at normal text size",
+            (saveBarBounds.bottom - saveBarBounds.top) <= 64.dp,
+        )
+        val saveActionBounds = compose.onNodeWithText("Save changes").getUnclippedBoundsInRoot()
         assertTrue(
             "the save action keeps a 48 dp touch target",
-            compose.onNodeWithText("Save changes").getUnclippedBoundsInRoot().height >= 48f,
+            (saveActionBounds.bottom - saveActionBounds.top) >= 48.dp,
         )
         compose.runOnIdle { valid = true }
         compose.onNodeWithText("Save changes").assertIsEnabled()
@@ -262,10 +266,11 @@ class SettingsFlowsTest {
 
         insetRoutes.forEach { routeValue ->
             compose.runOnIdle { route = routeValue }
+            val bottom = compose.onNodeWithTag("nested-insets").getUnclippedBoundsInRoot().bottom
             assertEquals(
                 "the nested $routeValue page must not apply the outer bottom inset a second time",
                 776f,
-                compose.onNodeWithTag("nested-insets").getUnclippedBoundsInRoot().bottom,
+                bottom.value,
                 0.5f,
             )
         }
@@ -312,18 +317,18 @@ class SettingsFlowsTest {
         compose.onNodeWithText(saveLabel).assertIsDisplayed()
         val discardBounds = compose.onNodeWithText(discardLabel).getUnclippedBoundsInRoot()
         val saveBounds = compose.onNodeWithText(saveLabel).getUnclippedBoundsInRoot()
-        assertTrue("the Discard action remains at least 48 dp high", discardBounds.height >= 48f)
+        assertTrue("the Discard action remains at least 48 dp high", (discardBounds.bottom - discardBounds.top) >= 48.dp)
         assertTrue(
             "both translated actions stay within the screen width",
-            discardBounds.left >= 0f && discardBounds.right <= 360f &&
-                saveBounds.left >= 0f && saveBounds.right <= 360f,
+            discardBounds.left >= 0.dp && discardBounds.right <= 360.dp &&
+                saveBounds.left >= 0.dp && saveBounds.right <= 360.dp,
         )
         assertTrue(
             "the translated actions do not overlap",
             discardBounds.right <= saveBounds.left || saveBounds.right <= discardBounds.left ||
                 discardBounds.bottom <= saveBounds.top || saveBounds.bottom <= discardBounds.top,
         )
-        assertTrue("the Save action remains at least 48 dp high", saveBounds.height >= 48f)
+        assertTrue("the Save action remains at least 48 dp high", (saveBounds.bottom - saveBounds.top) >= 48.dp)
         compose.onNodeWithText(discardLabel).performClick()
         compose.onNodeWithText(saveLabel).performClick()
         compose.runOnIdle {

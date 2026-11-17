@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
@@ -64,6 +65,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasClickAction
@@ -101,7 +103,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -2093,7 +2094,7 @@ class DesignRenderingTest {
         detailNode(hasTestTag("reaction_chip_👍")).assertIsSelected().performClick()
         compose.runOnIdle { assertEquals(null to "👍", reaction) }
         compose.onNodeWithTag("reaction_count_👍", useUnmergedTree = true)
-            .performTouchInput { click(Offset(size.width - 1f, size.height / 2f)) }
+            .performTouchInput { click(Offset(visibleSize.width - 1f, visibleSize.height / 2f)) }
         compose.runOnIdle { assertEquals(null to "👍", reaction); assertEquals(null, people) }
         assertReactionTargetsAndLongPress("", width)
         compose.runOnIdle {
@@ -2126,7 +2127,7 @@ class DesignRenderingTest {
         detailNode(hasTestTag("comment_comment_reaction_chip_👍")).assertIsSelected().performClick()
         compose.runOnIdle { assertEquals("comment" to "👍", reaction) }
         compose.onNodeWithTag("comment_comment_reaction_count_👍", useUnmergedTree = true)
-            .performTouchInput { click(Offset(size.width - 1f, size.height / 2f)) }
+            .performTouchInput { click(Offset(visibleSize.width - 1f, visibleSize.height / 2f)) }
         compose.runOnIdle { assertEquals("comment" to "👍", reaction); assertEquals(null, people) }
         assertReactionTargetsAndLongPress("comment_comment_", width)
         compose.runOnIdle {
@@ -2154,7 +2155,7 @@ class DesignRenderingTest {
         assertTrue("Reaction chip target stays at least 48dp", bounds.width >= 48f && bounds.height >= 48f)
         target.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
             .performTouchInput { longClick() }
-        val peopleAction = node.config[SemanticsProperties.CustomActions]
+        val peopleAction = node.config[SemanticsActions.CustomActions]
             .single { it.label == compose.activity.getString(R.string.reaction_people_title) }
         assertTrue("Screen-reader action opens the people list", peopleAction.action())
     }
