@@ -212,12 +212,14 @@ class SyncRepository @Inject constructor(
             .filter { !it.isDirty && it.id !in authoritativeIds }
             .forEach { calendar ->
                 eventDao.getEventsForCalendar(calendar.id).filter { it.id !in visibleEventIds }.forEach { event ->
-                    reminderScheduler.cancel(event.id, event.reminderOffsets)
-                    eventDao.delete(event.id)
+                    if (eventDao.deleteRemoteIfClean(event.id)) {
+                        reminderScheduler.cancel(event.id, event.reminderOffsets)
+                    }
                 }
                 taskDao.getTasksForCalendar(calendar.id).forEach { task ->
-                    reminderScheduler.cancelTaskReminders(task.id, task.reminderOffsets)
-                    taskDao.delete(task.id)
+                    if (taskDao.deleteRemoteIfClean(task.id)) {
+                        reminderScheduler.cancelTaskReminders(task.id, task.reminderOffsets)
+                    }
                 }
                 commentsRepository.clearAll()
                 reactionsRepository.clearAll()
