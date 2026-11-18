@@ -771,6 +771,7 @@
     <string name="event_editor_end_before_start">Das Ende muss nach dem Start liegen</string>
     <string name="event_editor_create_failed">Termin konnte nicht erstellt werden: %1$s</string>
     <string name="event_editor_update_failed">Termin konnte nicht gespeichert werden: %1$s</string>
+    <string name="event_editor_target_deleted">Dieser Termin wurde inzwischen gelöscht. Deine ungespeicherte Änderung wurde verworfen.</string>
     <string name="event_editor_delete_failed">Termin konnte nicht gelöscht werden: %1$s</string>
     <string name="event_delete_success">Termin gelöscht.</string>
     <string name="event_delete_pending">Löschung vorgemerkt; Synchronisierung steht noch aus.</string>

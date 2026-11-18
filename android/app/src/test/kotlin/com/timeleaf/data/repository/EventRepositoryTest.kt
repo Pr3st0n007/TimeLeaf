@@ -413,6 +413,7 @@ class EventRepositoryTest {
         assertEquals("future-series", savedId)
         assertEquals("this_and_future", api.lastUpdateScope)
         assertEquals(3, api.lastUpdatePayload?.get("version"))
+        assertEquals("T", (api.lastUpdatePayload?.get("base_values") as? Map<*, *>)?.get("title"))
     assertEquals("2026-05-14T10:00:00Z", api.lastUpdateOccurrenceStart)
     assertEquals(null, api.lastUpdatePayload?.get("occurrence_start"))
         val stored = dao.storage["e1"]!!
@@ -534,6 +535,27 @@ class EventRepositoryTest {
     }
 
     @Test
+    fun `deleteEvent removes moved override without resurrecting original occurrence`() = runTest {
+        val occurrence = Instant.parse("2026-05-15T10:00:00Z")
+        val master = entity("series", recurrenceRule = "FREQ=DAILY;COUNT=3").copy(version = 6)
+        val override = entity("override", version = 2, parentEventId = "series").copy(
+            startAt = Instant.parse("2026-05-16T16:00:00Z"),
+            endAt = Instant.parse("2026-05-16T17:00:00Z"),
+            recurrenceSeriesId = "series",
+            occurrenceStart = occurrence,
+            seriesVersion = 6,
+        )
+        dao.storage["series"] = master
+        dao.storage["override"] = override
+
+        repo.deleteEvent("override", EventEditScope.THIS, occurrence)
+
+        assertNull(dao.storage["override"])
+        assertEquals(listOf(occurrence.toString()), dao.storage["series"]?.recurrenceExceptions)
+        assertEquals(7, dao.storage["series"]?.version)
+    }
+
+    @Test
     fun `deleteEvent keeps local deletion pending on version conflict`() = runTest {
         val existing = entity("e1", version = 3)
         dao.storage["e1"] = existing
@@ -629,6 +651,46 @@ class EventRepositoryTest {
         )
     }
 
+    @Test
+    fun `online deleted occurrence is discarded instead of queued for resurrection`() = runTest {
+        val occurrence = Instant.parse("2026-05-15T10:00:00Z")
+        val master = entity("e1", recurrenceRule = "FREQ=DAILY;COUNT=3")
+        dao.storage["e1"] = master
+        api.updateResponse = ApiResponse(
+            null,
+            ApiError(
+                "CONFLICT",
+                "Occurrence deleted",
+                mapOf("reason" to "target_deleted", "occurrence_start" to occurrence.toString()),
+            ),
+        )
+        api.event = {
+            ApiResponse(
+                eventDto("e1", master.title, 4).copy(
+                    recurrenceRule = master.recurrenceRule,
+                    recurrenceExceptions = listOf(occurrence.toString()),
+                ),
+                null,
+            )
+        }
+
+        val failure = runCatching {
+            repo.updateEvent(
+                "e1",
+                draft("Discard this"),
+                EventEditScope.THIS,
+                occurrence,
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is EventTargetDeletedException)
+        val stored = dao.storage["e1"]!!
+        assertFalse(stored.isDirty)
+        assertFalse(stored.isDeleted)
+        assertEquals(master.title, stored.title)
+        assertEquals(listOf(occurrence.toString()), stored.recurrenceExceptions)
+    }
+
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
@@ -713,6 +775,8 @@ class EventRepositoryTest {
         version = version,
         createdAt = "2026-05-13T00:00:00Z",
         updatedAt = "2026-05-13T00:00:00Z",
+        canEdit = true,
+        visibility = "full",
     )
 }
 

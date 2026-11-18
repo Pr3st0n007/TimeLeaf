@@ -17,6 +17,8 @@ data class Event(
     val recurrenceRule: String?,
     val recurrenceUntil: Instant? = null,
     val parentEventId: String? = null,
+    val recurrenceSeriesId: String? = null,
+    val seriesVersion: Int? = null,
     val reminderOffsets: List<Int> = emptyList(),
     /** Pinned events sort first in day cells and the day sheet (T-E1). */
     val pinned: Boolean = false,

@@ -368,6 +368,9 @@ internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boole
         recurrenceUntil = recurrenceUntil?.takeIf { it.isNotBlank() }?.let { parseInstant(it, syncedAt) }
             ?: RecurrenceRule.parseOrNull(recurrenceRule)?.until,
         parentEventId = parentEventId,
+        recurrenceSeriesId = recurrenceSeriesId,
+        occurrenceStart = occurrenceStart?.takeIf { it.isNotBlank() }?.let { parseInstant(it, syncedAt) },
+        seriesVersion = seriesVersion,
         reminderOffsets = reminderOffsets ?: emptyList(),
         pinned = pinned,
         status = status,

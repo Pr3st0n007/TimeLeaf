@@ -6,7 +6,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.timeleaf.data.db.TimeLeafDatabase
 import com.timeleaf.data.db.entity.EventEntity
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.repository.EventDraft
+import com.timeleaf.data.repository.EventRepository
+import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.notifications.ReminderScheduler
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.flow.first
+import org.mockito.Mockito
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -94,4 +103,114 @@ class EventDaoTest {
 
         assertThat(dao.getEventById("event")?.title).isEqualTo("Local")
     }
+
+    @Test
+    fun successfulOnlineUpdateIsAcknowledgedAfterRoomInstantRoundTripAndNotFlushedAgain() = runTest {
+        val existing = event("event").copy(
+            recurrenceRule = "FREQ=DAILY;COUNT=3",
+            version = 7,
+            updatedAt = Instant.parse("2026-05-13T12:00:00.123456789Z"),
+        )
+        dao.upsert(existing)
+        val api = Mockito.mock(TimeLeafApi::class.java)
+        val response = dto("override", title = "Changed", version = 1).copy(
+            parentEventId = "event",
+            recurrenceSeriesId = "event",
+            occurrenceStart = "2026-05-15T10:00:00.000Z",
+            seriesVersion = 8,
+            startAt = "2026-05-15T16:00:00Z",
+            endAt = "2026-05-15T17:00:00Z",
+        )
+        Mockito.`when`(api.updateEvent(
+            Mockito.anyString(),
+            Mockito.anyString(),
+            Mockito.anyString(),
+            Mockito.anyMap(),
+        )).thenReturn(ApiResponse(response, null))
+        val bus = com.timeleaf.data.sync.ConflictEventBus()
+        val queue = com.timeleaf.data.sync.MutationQueue(
+            api,
+            dao,
+            Mockito.mock(com.timeleaf.data.db.dao.TaskDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.CalendarDao::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java),
+            bus,
+        )
+        val repository = EventRepository(
+            dao,
+            api,
+            Mockito.mock(ReminderScheduler::class.java),
+            queue,
+        )
+
+        repository.updateEvent(
+            "event",
+            EventDraft(
+                calendarId = "calendar",
+                title = "Changed",
+                description = null,
+                startAt = Instant.parse("2026-05-15T10:00:00Z"),
+                endAt = Instant.parse("2026-05-15T11:00:00Z"),
+                allDay = false,
+                location = null,
+                url = null,
+                labelColor = null,
+                recurrenceRule = existing.recurrenceRule,
+                recurrenceUntil = null,
+                reminderOffsets = emptyList(),
+                status = EventStatus.CONFIRMED,
+            ),
+            occurrenceStart = Instant.parse("2026-05-15T10:00:00Z"),
+        )
+        queue.flushEvents()
+
+        assertThat(dao.getDirtyEvents()).isEmpty()
+        Mockito.verify(api, Mockito.times(1)).updateEvent(
+            Mockito.anyString(),
+            Mockito.anyString(),
+            Mockito.anyString(),
+            Mockito.anyMap(),
+        )
+        assertThat(dao.getEventByIdIncludingDeleted("event")?.version).isEqualTo(8)
+        assertThat(dao.getEventByIdIncludingDeleted("event")?.title).isEqualTo("Original")
+        assertThat(dao.getEventByIdIncludingDeleted("override")?.version).isEqualTo(1)
+        assertThat(dao.getEventByIdIncludingDeleted("override")?.occurrenceStart.toString())
+            .isEqualTo("2026-05-15T10:00:00Z")
+        val occurrences = repository.getEventsInRange(
+            Instant.parse("2026-05-15T00:00:00Z"),
+            Instant.parse("2026-05-16T00:00:00Z"),
+        ).first()
+        assertThat(occurrences.map { it.startAt }).containsExactly(
+            Instant.parse("2026-05-15T16:00:00Z"),
+        )
+    }
+
+    private fun dto(
+        id: String,
+        title: String,
+        version: Int,
+    ) = EventDto(
+        id = id,
+        calendarId = "calendar",
+        createdBy = "user",
+        title = title,
+        description = null,
+        startAt = "2026-05-15T10:00:00Z",
+        endAt = "2026-05-15T11:00:00Z",
+        allDay = false,
+        location = null,
+        url = null,
+        labelColor = null,
+        recurrenceRule = null,
+        recurrenceUntil = null,
+        parentEventId = null,
+        reminderOffsets = emptyList(),
+        status = "confirmed",
+        version = version,
+        createdAt = "2026-05-13T00:00:00Z",
+        updatedAt = "2026-05-13T00:00:00Z",
+        canEdit = true,
+        visibility = "full",
+    )
 }

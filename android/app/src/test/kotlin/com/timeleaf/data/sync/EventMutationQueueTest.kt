@@ -124,6 +124,102 @@ class EventMutationQueueTest {
     }
 
     @Test
+    fun `offline update sends baseline and acknowledges merged independent fields`() = runTest {
+        local = event(version = 2, title = "Local title", isDirty = true).copy(
+            location = "Local room",
+            pendingEventBaseValues = """{"title":"Original title","location":"Original room"}""",
+        )
+        val payload = io.mockk.slot<Map<String, Any?>>()
+        coEvery { api.updateEvent(any(), any(), any(), capture(payload)) } returns ApiResponse(
+            local.copy(title = "Local title", location = "Server room", version = 3).toDto(),
+            null,
+        )
+
+        queue.flushEvents()
+
+        assertThat((payload.captured["base_values"] as Map<*, *>)["title"]).isEqualTo("Original title")
+        assertThat(local.title).isEqualTo("Local title")
+        assertThat(local.location).isEqualTo("Server room")
+        assertThat(local.version).isEqualTo(3)
+        assertThat(local.isDirty).isFalse()
+    }
+
+    @Test
+    fun `same field conflict remains pending`() = runTest {
+        local = event(version = 2, title = "Local title", isDirty = true).copy(
+            pendingEventBaseValues = """{"title":"Original title"}""",
+        )
+        coEvery { api.updateEvent(any(), any(), any(), any()) } returns ApiResponse(
+            null,
+            ApiError(
+                "CONFLICT",
+                "Conflicting title",
+                mapOf(
+                    "reason" to "field_conflict",
+                    "conflicting_fields" to listOf("title"),
+                    "current_server_state" to mapOf(
+                        "version" to 3,
+                        "id" to "event",
+                        "calendar_id" to "calendar",
+                        "created_by" to "user",
+                        "title" to "Server title",
+                        "description" to null,
+                        "start_at" to instant.toString(),
+                        "end_at" to instant.plusSeconds(3600).toString(),
+                        "all_day" to false,
+                        "recurrence_rule" to null,
+                        "created_at" to instant.toString(),
+                        "updated_at" to instant.toString(),
+                    ),
+                ),
+            ),
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(event(version = 3, title = "Server title").toDto(), null)
+
+        queue.flushEvents()
+
+        assertThat(local.isDirty).isTrue()
+        assertThat(bus.eventConflict("event")?.serverState?.get("title")).isEqualTo("Server title")
+        coVerify(exactly = 1) { api.updateEvent(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `deleted recurrence target is discarded without resurrection`() = runTest {
+        val deletedOccurrence = instant.plusSeconds(86_400)
+        local = event(version = 2, title = "Local title", isDirty = true).copy(
+            recurrenceRule = "FREQ=DAILY;COUNT=3",
+            pendingScope = "this",
+            pendingOccurrenceStart = deletedOccurrence,
+            pendingEventBaseValues = """{"title":"Original title"}""",
+        )
+        val originalMaster = local.restoredForTest()
+        coEvery { api.updateEvent(any(), any(), any(), any()) } returns ApiResponse(
+            null,
+            ApiError(
+                "CONFLICT",
+                "Target deleted",
+                mapOf(
+                    "reason" to "target_deleted",
+                    "occurrence_start" to deletedOccurrence.toString(),
+                ),
+            ),
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(originalMaster.toDto().copy(
+            recurrenceExceptions = listOf(deletedOccurrence.toString()),
+            version = 3,
+        ), null)
+
+        queue.flushEvents()
+
+        assertThat(local.isDirty).isFalse()
+        assertThat(local.isDeleted).isFalse()
+        assertThat(local.title).isEqualTo("Original title")
+        assertThat(local.recurrenceExceptions).contains(deletedOccurrence.toString())
+        assertThat(bus.eventConflict("event")).isNull()
+        assertThat(bus.eventTargetDeletedNotices.value).containsKey("event")
+    }
+
+    @Test
     fun `failed keep mine retry retains the conflict and local changes`() = runTest {
         val server = event(version = 4, title = "Server")
         coEvery { api.updateEvent(any(), any(), any(), any()) } returnsMany listOf(
@@ -283,6 +379,8 @@ class EventMutationQueueTest {
         canEdit = true,
         visibility = "full",
     )
+
+    private fun EventEntity.restoredForTest() = copy(title = "Original title", isDirty = false)
 
     private fun attendee(personId: String, optional: Boolean) = EventAttendeeDto(
         id = "attendee-$personId",

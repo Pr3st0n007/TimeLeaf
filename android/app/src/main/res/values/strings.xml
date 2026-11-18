@@ -771,6 +771,7 @@
     <string name="event_editor_end_before_start">End must be after start</string>
     <string name="event_editor_create_failed">Failed to create event: %1$s</string>
     <string name="event_editor_update_failed">Failed to update event: %1$s</string>
+    <string name="event_editor_target_deleted">This occurrence was deleted in the meantime. Your unsaved change was discarded.</string>
     <string name="event_editor_delete_failed">Failed to delete event: %1$s</string>
     <string name="event_delete_success">Event deleted.</string>
     <string name="event_delete_pending">Deletion queued; waiting to sync.</string>

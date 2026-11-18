@@ -781,6 +781,7 @@
     <string name="event_editor_end_before_start">El fin debe ser posterior al inicio</string>
     <string name="event_editor_create_failed">No se pudo crear el evento: %1$s</string>
     <string name="event_editor_update_failed">No se pudo actualizar el evento: %1$s</string>
+    <string name="event_editor_target_deleted">Esta repetición se eliminó mientras tanto. Tu cambio sin guardar se descartó.</string>
     <string name="event_editor_delete_failed">No se pudo eliminar el evento: %1$s</string>
     <string name="event_delete_success">Evento eliminado.</string>
     <string name="event_delete_pending">Eliminación pendiente de sincronización.</string>

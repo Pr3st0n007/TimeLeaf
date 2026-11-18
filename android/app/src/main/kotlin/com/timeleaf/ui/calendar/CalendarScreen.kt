@@ -251,6 +251,13 @@ fun CalendarScreen(
         .collectAsStateWithLifecycle(initialValue = emptyMap())
     val eventConflicts by remember(deps) { deps.conflictEventBus().eventConflicts }
         .collectAsStateWithLifecycle(initialValue = emptyMap())
+    val eventTargetDeletedNotices by remember(deps) { deps.conflictEventBus().eventTargetDeletedNotices }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
+    LaunchedEffect(eventTargetDeletedNotices) {
+        val notice = eventTargetDeletedNotices.values.firstOrNull() ?: return@LaunchedEffect
+        android.widget.Toast.makeText(context, R.string.event_editor_target_deleted, android.widget.Toast.LENGTH_LONG).show()
+        deps.conflictEventBus().clearEventTargetDeletedNotice(notice.eventId)
+    }
     var dismissedEventConflict by remember { mutableStateOf<EventConflictEvent?>(null) }
     var resolvingEventConflict by remember { mutableStateOf(false) }
     var eventConflictError by remember { mutableStateOf<Int?>(null) }
