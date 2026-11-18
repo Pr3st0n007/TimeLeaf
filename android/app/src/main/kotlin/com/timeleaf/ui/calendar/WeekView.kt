@@ -101,9 +101,11 @@ internal fun layoutDayEvents(
     events: List<Event>,
     day: LocalDate,
     zone: ZoneId,
+    locale: Locale = Locale.getDefault(),
 ): List<TimedEventLayout> {
     val dayStart = day.atStartOfDay(zone).toInstant()
     val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant()
+    val tieComparator = calendarEventTieComparator(locale)
 
     data class Interval(val event: Event, val start: Int, val end: Int)
 
@@ -121,7 +123,13 @@ internal fun layoutDayEvents(
             val end = max(start + 1, rawEnd.coerceIn(0, MINUTES_PER_DAY))
             Interval(ev, start, end)
         }
-        .sortedWith(compareBy({ it.start }, { it.end }))
+        .sortedWith(
+            compareBy<Interval> { it.start }
+                .thenBy { it.end }
+                .thenComparator { first, second ->
+                    tieComparator.compare(first.event, second.event)
+                },
+        )
         .toList()
 
     val result = mutableListOf<TimedEventLayout>()
@@ -381,9 +389,12 @@ private fun AllDayStrip(
     onTaskClick: (Task) -> Unit,
     holidays: List<GermanPublicHoliday>,
 ) {
-    val spans = remember(days, events, zone) {
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val spans = remember(days, events, zone, locale) {
         layoutCalendarSpans(events.filter { it.allDay || eventSpansDays(it.startAt, it.endAt, zone) },
-            days.first(), 7, zone, Event::startAt, Event::endAt, Event::pinned, allDay = Event::allDay)
+            days.first(), 7, zone, Event::startAt, Event::endAt, Event::pinned, allDay = Event::allDay,
+            tieBreaker = calendarEventTieComparator(locale),
+        )
     }
     var overflowDay by remember { mutableStateOf<LocalDate?>(null) }
     val tasksByDay = remember(days, tasks) {
@@ -564,7 +575,8 @@ private fun DayColumn(
     onEventClick: (Event) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
 ) {
-    val laid = remember(day, events) { layoutDayEvents(events, day, zone) }
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val laid = remember(day, events, zone, locale) { layoutDayEvents(events, day, zone, locale) }
     val hourHeight = HOUR_HEIGHT_DP
 
     Box(
