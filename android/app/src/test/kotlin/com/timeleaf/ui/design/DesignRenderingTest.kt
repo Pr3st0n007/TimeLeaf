@@ -315,12 +315,12 @@ class DesignRenderingTest {
 
         render("#FF000080", "#00FF00")
         assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
-        assertEquals(0xFF807F00.toInt(), renderedAccentCenterPixel())
+        assertEquals(0xFFFF7F7F.toInt(), renderedAccentCenterPixel())
         assertEquals(0xFFFFFFFF.toInt(), renderedCardSurfacePixel())
 
         render("#00FF0000", "#00FF00")
         assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
-        assertEquals(0xFF00FF00.toInt(), renderedAccentCenterPixel())
+        assertEquals(0xFFFFFFFF.toInt(), renderedAccentCenterPixel())
         assertEquals(0xFFFFFFFF.toInt(), renderedCardSurfacePixel())
 
         render(null, "#00FF00")
@@ -3256,6 +3256,11 @@ class DesignRenderingTest {
         val events = (1..12).map { event.copy(id = "density-$it", title = "Density item $it with a long title") } +
             (1..2).map { event.copy(id = "trip-$it", title = "Density trip $it", startAt = start.minusSeconds(86400),
                 endAt = start.plusSeconds(2 * 86400), allDay = true) }
+        val holiday = GermanPublicHoliday(
+            date = day,
+            name = "A statutory holiday with a long name",
+            applicableStates = GermanFederalStates.codes,
+        )
         var density by mutableStateOf(MonthDensity.STANDARD)
         var selected: LocalDate? = null
         content(dark, fontScale) {
@@ -3264,7 +3269,7 @@ class DesignRenderingTest {
                     TextButton(onClick = { density = MonthDensity.COMPACT }) { Text("Compact density") }
                     Box(Modifier.weight(1f)) {
                         MonthView(YearMonth.from(day), events, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
-                            onDateClick = { selected = it })
+                            onDateClick = { selected = it }, holidays = listOf(holiday))
                     }
                 }
             }
@@ -3286,6 +3291,13 @@ class DesignRenderingTest {
                 assertEquals(1, layouts.single().lineCount)
                 assertTrue("Text must fit vertically", layouts.single().getLineBottom(0) <= layouts.single().size.height + 1f)
             }
+            val holidayBounds = compose.onNodeWithTag(
+                "holiday-clip-${holiday.date}-${holiday.name}",
+                useUnmergedTree = true,
+            ).getUnclippedBoundsInRoot()
+            val eventBounds = compose.onNodeWithTag("month-event-fill-density-1", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertEquals(holidayBounds.height, eventBounds.height)
             screenshot("month-density-${density.name.lowercase()}", dark, width, height, fontScale)
             return visible
         }

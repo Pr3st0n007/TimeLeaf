@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.updateAll
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.timeleaf.domain.model.GermanFederalStates
@@ -40,6 +41,8 @@ import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.ui.auth.BiometricAvailability
 import com.timeleaf.ui.shared.DateTimeFormats
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.ui.widgets.AgendaWidget
+import com.timeleaf.ui.widgets.MonthCalendarWidget
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.util.apiErrorMessageResource
 import com.timeleaf.ui.util.userFacingErrorMessage
@@ -240,6 +243,16 @@ fun ProfileScreen(navController: NavController) {
                     preferencesRepository.setWeekStart(saved.weekStart)
                     preferencesRepository.setPublicHolidayPreferences(saved.germanStatesForProfile(), saved.publicHolidaysEnabled)
                     preferencesRepository.setDisplayName(saved.displayName)
+                    try {
+                        withContext(Dispatchers.IO) {
+                            MonthCalendarWidget.refreshAll(context, fetch = false)
+                        }
+                        AgendaWidget().updateAll(context)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // The saved account settings remain authoritative; the next widget update reads them.
+                    }
                     if (values.biometricEnabled != current.biometricEnabled) viewModel.setBiometricEnabled(values.biometricEnabled)
                     baseline = values
                     status = FormStatus.Success(resources.getString(R.string.profile_updated))

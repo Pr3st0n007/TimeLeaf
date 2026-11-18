@@ -246,10 +246,18 @@ class AgendaWidget : GlanceAppWidget() {
                     Box(
                         modifier = GlanceModifier
                             .width(2.dp)
-                            .height(36.dp)
+                            .height(38.dp)
                             .cornerRadius(1.dp)
-                            .background(agendaEventColorProvider(it)),
-                    ) {}
+                            .background(colorScheme.surface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxHeight()
+                                .fillMaxWidth()
+                                .background(agendaEventColorProvider(it)),
+                        ) {}
+                    }
                 }
             }
             
