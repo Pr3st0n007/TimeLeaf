@@ -46,6 +46,10 @@ describe('German statutory public holidays', () => {
     expect(oneOffReformationDay.find(({ name }) => name === 'Reformationstag')?.date).toBe('2017-10-31');
     expect(berlinLiberationDay.find(({ name }) => name === 'Tag der Befreiung')?.date).toBe('2020-05-08');
     expect(berlinEightiethAnniversary.find(({ name }) => name === 'Tag der Befreiung')?.date).toBe('2025-05-08');
+    const berlinUprisingAnniversary = getGermanPublicHolidays(2028, 'BE');
+    expect(berlinUprisingAnniversary.find(({ name }) => name === '75. Jahrestag des Aufstandes vom 17. Juni 1953')?.date)
+      .toBe('2028-06-17');
+    expect(getGermanPublicHolidays(2028, 'BY').some(({ date }) => date === '2028-06-17')).toBe(false);
   });
 
   it('defaults new user holiday settings and validates account preference updates', () => {

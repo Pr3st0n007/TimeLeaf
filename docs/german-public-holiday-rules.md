@@ -77,3 +77,66 @@ It does not determine individual employment, school, or service entitlements.
 The Saxony-Anhalt primary source is a JavaScript-rendered portal; its public
 record was available as a source link but could not be statically extracted
 during this review.
+
+## Account settings contract and client migration handoff
+
+This section is for client authors (web, Android). It describes the backend
+contract only; no UI behaviour is implemented here.
+
+### Canonical fields
+
+- `public_holidays_enabled` (boolean, default `true`): account-level switch.
+- `german_states` (array of 2-letter codes, default `[]`): the canonical
+  multi-state selection. Codes come from the 16 federal states above. The array
+  is sorted and deduplicated on write.
+- `german_state` (string or `null`): **legacy mirror** of `german_states`. It is
+  always the first sorted code, or `null` when the selection is empty. Pre-023
+  clients keep working through it. New clients should read and write
+  `german_states`.
+
+### Selection semantics
+
+- An empty `german_states` means **nationwide statutory holidays only**. It never
+  means "all states".
+- Several states produce the **union** of nationwide holidays and each selected
+  state's holidays. A holiday that applies in several selected states (same date
+  and name) appears once.
+- The selection persists while `public_holidays_enabled` is `false`. Turning the
+  switch back on restores the same selection.
+
+### PATCH `/api/v1/users/me` precedence
+
+| Request contains | Result |
+| --- | --- |
+| `german_states` (with or without `german_state`) | `german_states` is authoritative. `german_state` is ignored. |
+| only `german_state: "XX"` | Replaces the whole selection with `["XX"]`. |
+| only `german_state: null` or `""` | Clears the selection to `[]`. |
+| neither field | The selection is unchanged. |
+
+Legacy singular PATCH therefore still replaces the whole set. It does not add
+to it. Clients that manage several states must send `german_states`.
+
+Invalid codes, lowercase codes, or more than 64 entries are rejected with a
+validation error, and nothing is written.
+
+### Migration 023
+
+`023_user_german_states.sql` is additive. It adds `users.german_states
+VARCHAR(2)[] NOT NULL DEFAULT '{}'`, backfills `ARRAY[german_state]` for rows that
+have a legacy state, and adds a check that every code is one of the 16 allowed
+values and that the array holds at most 16 entries. The down migration drops the
+column and its check.
+
+### Rollout caveats
+
+- **Stale mirror during mixed versions.** A pre-023 backend that writes only
+  `german_state` leaves `german_states` unchanged. Run the 023 backend everywhere
+  before clients start writing multi-state selections.
+- **Rollback is lossy.** Rolling back to a pre-023 backend keeps only the
+  `german_state` mirror (the first sorted code). Multi-state selections are lost
+  on rollback. Dedupe is enforced only in the application layer. The database
+  check enforces the 16-code allow-list and the 16-entry length cap. The API
+  accepts up to 64 input entries, which are deduplicated before storage.
+- **Client handoff.** Clients should read `german_states` when present and fall
+  back to `german_state` only for older responses. They should send
+  `german_states` for any multi-state edit.
