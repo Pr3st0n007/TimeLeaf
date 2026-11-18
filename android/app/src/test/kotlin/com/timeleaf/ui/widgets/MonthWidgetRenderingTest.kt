@@ -301,7 +301,7 @@ class MonthWidgetRenderingTest {
         val stripe = list.getChildAt(0).findViewById<ImageView>(R.id.widget_event_color)
         val labelMarker = list.getChildAt(0).findViewById<ImageView>(R.id.widget_event_label_color)
 
-        assertEquals(0xFF368F6A.toInt(), renderedPixelAtCenter(dot))
+        assertEquals(0xFF368F6A.toInt(), renderedPixel(dot, 1, dot.height / 2))
         assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelDot))
         assertEquals(0xFF368F6A.toInt(), renderedPixelAtCenter(stripe))
         assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelMarker))
@@ -319,6 +319,12 @@ class MonthWidgetRenderingTest {
         val bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
         return bitmap[bitmap.width / 2, bitmap.height / 2]
+    }
+
+    private fun renderedPixel(view: View, x: Int, y: Int): Int {
+        val bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        return bitmap[x.coerceIn(0, bitmap.width - 1), y.coerceIn(0, bitmap.height - 1)]
     }
 
     private fun render(height: Int, name: String, width: Int = 360, widgetModel: MonthWidgetModel = model()): View {

@@ -93,6 +93,7 @@ data class UserDto(
     @field:SerializedName("date_format") val dateFormat: String = "auto",
     @field:SerializedName("time_format") val timeFormat: String = "auto",
     @field:SerializedName("week_start") val weekStart: Int = 1,
+    @field:SerializedName("german_states") val germanStates: List<String>? = null,
     @field:SerializedName("german_state") val germanState: String? = null,
     @field:SerializedName("public_holidays_enabled") val publicHolidaysEnabled: Boolean = true,
     @field:SerializedName("default_event_calendar_id") val defaultEventCalendarId: String? = null,
@@ -110,12 +111,23 @@ data class UpdateUserRequest(
     @field:SerializedName("date_format") val dateFormat: String? = null,
     @field:SerializedName("time_format") val timeFormat: String? = null,
     @field:SerializedName("week_start") val weekStart: Int? = null,
+    @field:SerializedName("german_states") val germanStates: List<String>? = null,
     @field:SerializedName("german_state") val germanState: String? = null,
     @field:SerializedName("public_holidays_enabled") val publicHolidaysEnabled: Boolean? = null,
     @field:SerializedName("default_event_calendar_id") val defaultEventCalendarId: String? = null,
     @field:SerializedName("default_task_calendar_id") val defaultTaskCalendarId: String? = null,
     @field:SerializedName("default_memo_calendar_id") val defaultMemoCalendarId: String? = null,
 )
+
+fun UserDto.germanStatesForProfile(): Set<String> {
+    val normalized = germanStates
+        ?.map { it.trim().uppercase() }
+        ?.filter { it.length == 2 }
+        ?.toSortedSet()
+    if (normalized != null) return normalized
+    val legacy = germanState?.trim()?.uppercase()
+    return if (legacy != null && legacy.length == 2) setOf(legacy) else emptySet()
+}
 
 data class UserAvatarUploadDto(
     @field:SerializedName("avatar_url") val avatarUrl: String,

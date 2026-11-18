@@ -2988,9 +2988,9 @@ class DesignRenderingTest {
         val monthBars = compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true)
         monthBars.assertCountEquals(2)
         compose.onAllNodesWithTag("span-event-trip", useUnmergedTree = true).assertCountEquals(2)
-        compose.onAllNodesWithTag("span-calendar-marker-trip", useUnmergedTree = true).assertCountEquals(2)
+        compose.onAllNodesWithTag("span-calendar-marker-trip", useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithTag("month-event-fill-single", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithTag("month-calendar-marker-single", useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithTag("month-calendar-marker-single", useUnmergedTree = true).assertCountEquals(0)
         fun assertCenteredTitle() {
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()

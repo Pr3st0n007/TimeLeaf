@@ -49,12 +49,6 @@ class AgendaWidget : GlanceAppWidget() {
         val accountKey = GermanPublicHolidayPreferences.activeAccountKey(context)
         val accountHolidayPreferences =
             GermanPublicHolidayPreferences.accountPreferences(context, accountKey)
-        val widgetHolidayPreferences = GermanPublicHolidayPreferences.widgetPreferences(
-            context,
-            widgetId,
-            accountKey,
-            accountHolidayPreferences.selectedStates,
-        )
 
         val deps = context.widgetDeps()
         val calendars = if (hasSession) runCatching { deps.calendarDao().getAllCalendarsOnce() }
@@ -86,9 +80,9 @@ class AgendaWidget : GlanceAppWidget() {
             }
         val firstHolidayDate = now.atZone(zone).toLocalDate()
         val lastHolidayDate = horizon.atZone(zone).toLocalDate()
-        val upcomingHolidays = if (accountHolidayPreferences.profileEnabled && widgetHolidayPreferences.visible) {
+        val upcomingHolidays = if (accountHolidayPreferences.profileEnabled) {
             (firstHolidayDate.year..lastHolidayDate.year)
-                .flatMap { GermanPublicHolidays.forYear(it, widgetHolidayPreferences.selectedStates) }
+                .flatMap { GermanPublicHolidays.forYear(it, accountHolidayPreferences.selectedStates) }
                 .filter { it.date in firstHolidayDate..lastHolidayDate }
                 .map { holiday ->
                     val start = holiday.date.atStartOfDay(zone)
@@ -167,24 +161,6 @@ class AgendaWidget : GlanceAppWidget() {
                         )
                 )
                 Spacer(modifier = GlanceModifier.defaultWeight())
-                Text(
-                    context.getString(com.timeleaf.R.string.widget_configure),
-                    style = TextStyle(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colorScheme.onSurfaceVariant,
-                    ),
-                    modifier = GlanceModifier.padding(8.dp).clickable(
-                        actionStartActivity(
-                            Intent(context, MonthWidgetConfigureActivity::class.java).apply {
-                                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                                data = "timeleaf://widget/agenda/$widgetId/configure".toUri()
-                            },
-                        ),
-                    ).semantics {
-                        contentDescription = context.getString(com.timeleaf.R.string.widget_configure)
-                    },
-                )
             }
             
             if (events.isEmpty()) {

@@ -428,7 +428,7 @@ private fun AllDayStrip(
                 ) {
                     val overflow = hiddenEvents + dayTasks.size - visibleTasks.size + dayHolidays.size - visibleHolidays.size
                     visibleHolidays.forEach { holiday ->
-                        PublicHolidayLabel(holiday, Modifier.height(ALL_DAY_ROW_HEIGHT_DP))
+                        PublicHolidayLabel(holiday = holiday, clipHeight = ALL_DAY_ROW_HEIGHT_DP)
                     }
                     visibleTasks.forEach { task ->
                         Box(
@@ -437,6 +437,7 @@ private fun AllDayStrip(
                                 .height(ALL_DAY_ROW_HEIGHT_DP)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .testTag("week-task-chip-${task.id}")
                                 .clickable { onTaskClick(task) }
                                 .semantics { contentDescription = task.title }
                                 .padding(horizontal = 4.dp),

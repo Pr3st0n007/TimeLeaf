@@ -9,19 +9,13 @@ import java.security.MessageDigest
 
 data class GermanPublicHolidayAccountPreferences(
     val selectedStates: Set<String>,
-    val calendarVisible: Boolean,
     val profileEnabled: Boolean,
-)
-
-data class GermanPublicHolidayWidgetPreferences(
-    val selectedStates: Set<String>,
-    val visible: Boolean,
 )
 
 object GermanPublicHolidayPreferences {
     private const val PREFERENCES_NAME = "german_public_holiday_preferences"
     private const val CALENDAR_STATES = "calendar_states"
-    private const val CALENDAR_VISIBLE = "calendar_visible"
+    private const val MIGRATION_V1_DONE = "migration_v1_done"
     private const val PROFILE_ENABLED = "profile_enabled"
     private const val WIDGET_PREFIX = "widget_"
     private val lock = Any()
@@ -40,7 +34,6 @@ object GermanPublicHolidayPreferences {
         val preferences = preferences(context)
         return GermanPublicHolidayAccountPreferences(
             selectedStates = readStates(preferences.getStringSet(accountKeyKey(accountKey, CALENDAR_STATES), null)),
-            calendarVisible = preferences.getBoolean(accountKeyKey(accountKey, CALENDAR_VISIBLE), true),
             profileEnabled = preferences.getBoolean(accountKeyKey(accountKey, PROFILE_ENABLED), true),
         )
     }
@@ -56,62 +49,37 @@ object GermanPublicHolidayPreferences {
         }
     }
 
-    fun setCalendarVisible(
-        context: Context,
-        visible: Boolean,
-        accountKey: String? = activeAccountKey(context),
-    ) {
-        if (accountKey == null) return
-        preferences(context).edit { putBoolean(accountKeyKey(accountKey, CALENDAR_VISIBLE), visible) }
-    }
-
     fun syncProfile(
         context: Context,
-        legacyGermanState: String?,
+        germanStates: Set<String>,
         enabled: Boolean,
         accountKey: String? = activeAccountKey(context),
     ) {
         if (accountKey == null) return
         val preferences = preferences(context)
         val statesKey = accountKeyKey(accountKey, CALENDAR_STATES)
+        val migrationKey = accountKeyKey(accountKey, MIGRATION_V1_DONE)
+        val validServerStates = validStates(germanStates)
         synchronized(lock) {
             preferences.edit {
-                if (!preferences.contains(statesKey)) {
-                    putStringSet(statesKey, legacyGermanState?.let(::setOf)?.let(::validStates) ?: emptySet())
+                val existingStates = readStates(preferences.getStringSet(statesKey, null))
+                val migrationDone = preferences.getBoolean(migrationKey, false)
+                val shouldKeepLegacyLocalStates =
+                    !migrationDone &&
+                        preferences.contains(statesKey) &&
+                        existingStates.isNotEmpty() &&
+                        validServerStates.size <= 1
+                if (!shouldKeepLegacyLocalStates) {
+                    putStringSet(statesKey, validServerStates)
                 }
                 putBoolean(accountKeyKey(accountKey, PROFILE_ENABLED), enabled)
+                putBoolean(migrationKey, true)
             }
         }
     }
 
-    fun widgetPreferences(
-        context: Context,
-        widgetId: Int,
-        accountKey: String?,
-        defaultStates: Set<String>,
-    ): GermanPublicHolidayWidgetPreferences {
-        if (accountKey == null) return GermanPublicHolidayWidgetPreferences(validStates(defaultStates), true)
-        val preferences = preferences(context)
-        val statesKey = widgetKey(widgetId, accountKey, CALENDAR_STATES)
-        val visibleKey = widgetKey(widgetId, accountKey, "visible")
-        return GermanPublicHolidayWidgetPreferences(
-            selectedStates = readStates(preferences.getStringSet(statesKey, null) ?: validStates(defaultStates)),
-            visible = preferences.getBoolean(visibleKey, true),
-        )
-    }
-
-    fun setWidgetPreferences(
-        context: Context,
-        widgetId: Int,
-        selectedStates: Set<String>,
-        visible: Boolean,
-        accountKey: String? = activeAccountKey(context),
-    ) {
-        if (accountKey == null) return
-        preferences(context).edit {
-            putStringSet(widgetKey(widgetId, accountKey, CALENDAR_STATES), validStates(selectedStates))
-            putBoolean(widgetKey(widgetId, accountKey, "visible"), visible)
-        }
+    internal fun clearAll(context: Context) {
+        preferences(context).edit { clear() }
     }
 
     fun clearWidget(context: Context, widgetId: Int) {
@@ -122,17 +90,10 @@ object GermanPublicHolidayPreferences {
         }
     }
 
-    internal fun clearAll(context: Context) {
-        preferences(context).edit { clear() }
-    }
-
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     private fun accountKeyKey(accountKey: String, field: String) = "account_${accountToken(accountKey)}_$field"
-
-    private fun widgetKey(widgetId: Int, accountKey: String, field: String) =
-        "${WIDGET_PREFIX}${widgetId}_${accountToken(accountKey)}_$field"
 
     private fun accountToken(accountKey: String): String =
         MessageDigest.getInstance("SHA-256")

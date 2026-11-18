@@ -7,6 +7,7 @@ import com.timeleaf.data.auth.AvatarSession
 import com.timeleaf.data.auth.AvatarSessionSnapshot
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.UpdateUserRequest
+import com.timeleaf.data.network.germanStatesForProfile
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.ui.auth.BiometricLockController
@@ -160,7 +161,7 @@ class ProfileViewModel @Inject constructor(
                     avatarUrl = user.avatarUrl,
                     avatarScope = session.scope,
                     displayName = user.displayName,
-                    germanState = user.germanState,
+                    germanStates = user.germanStatesForProfile(),
                     publicHolidaysEnabled = user.publicHolidaysEnabled,
                 )
             } catch (_: Throwable) {

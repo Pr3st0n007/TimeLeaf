@@ -30,7 +30,7 @@ class UserPreferencesTest {
             assertEquals(MonthDensity.COMPACT, updated.await().monthDensity)
             val reopened = UserPreferencesRepository(context)
             assertEquals(MonthDensity.COMPACT, reopened.prefsFlow.first().monthDensity)
-            reopened.applyFromServer("iso", "h24", 0, "/api/v1/users/u1/avatar?v=test", "server|u1", "Alex", null, true)
+            reopened.applyFromServer("iso", "h24", 0, "/api/v1/users/u1/avatar?v=test", "server|u1", "Alex", emptySet(), true)
             val preferences = reopened.prefsFlow.first()
             assertEquals(MonthDensity.COMPACT, preferences.monthDensity)
             assertEquals("iso", preferences.dateFormat)
@@ -50,39 +50,39 @@ class UserPreferencesTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repository = UserPreferencesRepository(context)
         try {
-            repository.setPublicHolidayPreferences(null, true)
-            assertEquals(null, repository.prefsFlow.first().germanState)
+            repository.setPublicHolidayPreferences(emptySet(), true)
+            assertEquals(emptySet<String>(), repository.prefsFlow.first().germanStates)
             assertEquals(true, repository.prefsFlow.first().publicHolidaysEnabled)
 
-            repository.setPublicHolidayPreferences("BE", false)
+            repository.setPublicHolidayPreferences(setOf("BE"), false)
             val reopened = UserPreferencesRepository(context).prefsFlow.first()
-            assertEquals("BE", reopened.germanState)
+            assertEquals(setOf("BE"), reopened.germanStates)
             assertEquals(false, reopened.publicHolidaysEnabled)
 
-            repository.setPublicHolidayPreferences(null, true)
+            repository.setPublicHolidayPreferences(emptySet(), true)
             val reset = repository.prefsFlow.first()
-            assertEquals(null, reset.germanState)
+            assertEquals(emptySet<String>(), reset.germanStates)
             assertEquals(true, reset.publicHolidaysEnabled)
         } finally {
-            repository.setPublicHolidayPreferences(null, true)
+            repository.setPublicHolidayPreferences(emptySet(), true)
         }
     }
 
     @Test
-    fun `holiday selections migrate once and widget preferences are isolated by account and instance`() {
+    fun `holiday profile sync keeps existing local multi-state migration once`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val accountA = "https://one.example|user-a"
         val accountB = "https://two.example|user-b"
         GermanPublicHolidayPreferences.clearAll(context)
         try {
-            GermanPublicHolidayPreferences.syncProfile(context, "BE", true, accountA)
+            GermanPublicHolidayPreferences.syncProfile(context, setOf("BE"), true, accountA)
             assertEquals(
                 setOf("BE"),
                 GermanPublicHolidayPreferences.accountPreferences(context, accountA).selectedStates,
             )
 
             GermanPublicHolidayPreferences.setCalendarStates(context, emptySet(), accountA)
-            GermanPublicHolidayPreferences.syncProfile(context, "BY", false, accountA)
+            GermanPublicHolidayPreferences.syncProfile(context, setOf("BY"), false, accountA)
             assertEquals(
                 emptySet<String>(),
                 GermanPublicHolidayPreferences.accountPreferences(context, accountA).selectedStates,
@@ -91,26 +91,11 @@ class UserPreferencesTest {
                 false,
                 GermanPublicHolidayPreferences.accountPreferences(context, accountA).profileEnabled,
             )
-            assertEquals(
-                emptySet<String>(),
-                GermanPublicHolidayPreferences.accountPreferences(context, accountB).selectedStates,
-            )
 
-            GermanPublicHolidayPreferences.setWidgetPreferences(
-                context, 17, setOf("SN"), false, accountA,
-            )
-            assertEquals(
-                GermanPublicHolidayWidgetPreferences(setOf("SN"), false),
-                GermanPublicHolidayPreferences.widgetPreferences(context, 17, accountA, emptySet()),
-            )
-            assertEquals(
-                GermanPublicHolidayWidgetPreferences(emptySet(), true),
-                GermanPublicHolidayPreferences.widgetPreferences(context, 17, accountB, emptySet()),
-            )
-            assertEquals(
-                GermanPublicHolidayWidgetPreferences(setOf("BY"), true),
-                GermanPublicHolidayPreferences.widgetPreferences(context, 18, accountA, setOf("BY")),
-            )
+            // Legacy local multi-state survives one-time migration when the server still mirrors one state.
+            GermanPublicHolidayPreferences.setCalendarStates(context, setOf("BE", "BY"), accountB)
+            GermanPublicHolidayPreferences.syncProfile(context, setOf("BE"), true, accountB)
+            assertEquals(setOf("BE", "BY"), GermanPublicHolidayPreferences.accountPreferences(context, accountB).selectedStates)
         } finally {
             GermanPublicHolidayPreferences.clearAll(context)
         }
