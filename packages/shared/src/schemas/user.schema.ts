@@ -31,6 +31,16 @@ export function legacyGermanStateFromStates(states: readonly GermanState[]): Ger
   return normalizeGermanStates(states)[0] ?? null;
 }
 
+export function germanStatesForProfile(input: {
+  german_states?: readonly GermanState[];
+  german_state?: GermanState | null;
+}): GermanState[] {
+  if (input.german_states !== undefined) {
+    return normalizeGermanStates(input.german_states);
+  }
+  return input.german_state ? [input.german_state] : [];
+}
+
 export const GermanStatesSchema = z
   .array(GermanStateSchema)
   .max(64)
@@ -43,7 +53,7 @@ export const UsernameSchema = z
   .max(40)
   .regex(/^[a-zA-Z0-9._-]+$/);
 
-const UserObjectSchema = z.object({
+export const UserSchema = z.object({
   id: z.string().uuid(),
   username: UsernameSchema,
   email: z.string().email().max(255).nullable(),
@@ -56,7 +66,7 @@ const UserObjectSchema = z.object({
   date_format: DateFormatSchema.default('auto'),
   time_format: TimeFormatSchema.default('auto'),
   week_start: WeekStartSchema.default(1),
-  german_states: GermanStatesSchema.optional(),
+  german_states: GermanStatesSchema.default([]),
   german_state: GermanStateSchema.nullable().default(null),
   public_holidays_enabled: z.boolean().default(true),
   default_event_calendar_id: z.string().uuid(),
@@ -64,15 +74,6 @@ const UserObjectSchema = z.object({
   default_memo_calendar_id: z.string().uuid(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
-});
-
-export const UserSchema = UserObjectSchema.transform((profile) => {
-  const german_states = profile.german_states ?? (profile.german_state ? [profile.german_state] : []);
-  return {
-    ...profile,
-    german_states,
-    german_state: legacyGermanStateFromStates(german_states),
-  };
 });
 
 export const CreateUserSchema = z.object({
