@@ -509,6 +509,12 @@ class MutationQueue @Inject constructor(
                 pendingOccurrenceStart = null,
                 pendingEventBaseValues = null,
                 syncedAt = java.time.Instant.now(),
+                participantIds = original.participantIds,
+                optionalParticipantIds = original.optionalParticipantIds,
+                filterPersonIds = original.filterPersonIds,
+                attendeesLoaded = original.attendeesLoaded,
+                attendeeSyncPending = original.attendeeSyncPending,
+                attendeeGroupId = original.attendeeGroupId,
             )
             return eventDao.applySyncedOccurrenceUpdate(event, master, dtoEntity)
         }
