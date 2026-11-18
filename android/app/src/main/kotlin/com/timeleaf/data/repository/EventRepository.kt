@@ -463,6 +463,10 @@ class EventRepository @Inject constructor(
         } catch (_: Exception) {
             null
         }
+        if (remote == null && current.pendingOccurrenceStart == null) {
+            eventDao.deleteIfUnchanged(current)
+            return
+        }
         val restored = (remote ?: current.restoredFromBase()).let { clean ->
             val occurrence = current.pendingOccurrenceStart
             if (occurrence != null) clean.copy(
