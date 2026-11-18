@@ -8,6 +8,11 @@ Domain terms for calendars, dates, people, and participation in calendar events.
 A color associated with a calendar that visually identifies that calendar and
 its events. An event's individual label color does not change this association.
 
+**Task Calendar Filter (Aufgaben-Kalenderfilter)**:
+A task-list filter that includes tasks belonging to one or more selected calendars.
+“All calendars” includes calendars added later; selecting every currently available
+calendar remains an explicit selection.
+
 **Monats-Termindichte**:
 The number of event rows that fit per day in the month view and month widgets.
 _Avoid_: Termindichte im Monat.
@@ -53,6 +58,10 @@ A person assigned to an event, independently of whether their response is pendin
 
 **Private Event Note (Private Terminnotiz)**:
 A note associated with one event and visible only to the individual user for whom it is stored. It is distinct from a calendar memo.
+
+**Event Comment (Termin-Kommentar)**:
+An entry in an event's discussion, distinct from a calendar memo or a private event note.
+_Avoid_: message (ambiguous)
 
 **Offline Attachment Copy (Offline-Kopie eines Anhangs)**:
 A separately saved copy of an event attachment on a device for access without a server connection. Removing the offline copy does not remove the event attachment from the server.

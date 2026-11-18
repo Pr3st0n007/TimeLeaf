@@ -1,387 +1,193 @@
-# Android: Konto-Profilbild kann nicht hochgeladen werden
+# Issue-Draft: Android-Galerie-Upload des Konto-Profilbilds schlägt fehl
 
-## Veröffentlichungsfreigabe und Datenschutz
+**Status:** Veröffentlicht als Issue #204. Keine Implementierungs- oder Abschlussfreigabe. Dieser neue Entwurf ersetzt den vorherigen lokalen Draft; dessen Interview, Log und Schlussfolgerungen wurden nicht übernommen.
 
-**Zur Veröffentlichung freigegeben. Keine Implementierungs- oder
-Abschlussfreigabe.**
+**Issue:** https://github.com/Pr3st0n007/TimeLeaf/issues/204
+**Zielrepository:** `Pr3st0n007/TimeLeaf` (`PRIVATE`, bei Veröffentlichung verifiziert).
 
-Vorgesehenes Zielrepository: `Pr3st0n007/TimeLeaf` (`PRIVATE`).
+## Vorgeschlagener Issue-Titel
 
-Das bereitgestellte Log enthält unter anderem die interne Serveradresse
-`10.0.0.23`, Geräte-/Systeminformationen und sichtbare Paketnamen. Im privaten
-Repository ist das weniger öffentlich als in einem öffentlichen Issue, sollte
-aber trotzdem nur nach ausdrücklicher Freigabe vollständig oder redigiert
-veröffentlicht werden. Die nachstehende Fassung veröffentlicht das rohe Log
-noch nicht. Dadurch fehlen im vorgeschlagenen Issue-Body zurzeit bewusst die
-vollständigen 227 Logzeilen; eine Veröffentlichung dieses Drafts darf erst nach
-der Entscheidung erfolgen, ob diese als redigierter Auszug, vollständiger
-kommentierter Anhang oder gar nicht veröffentlicht werden.
+Android: Galerie-Upload des Konto-Profilbilds schlägt in Development und Production fehl
 
 ## Originalnotiz
 
-> profile picture upload is not working
->
-> backend log
-
-Zur Notiz wurden ein 227 Zeilen langes Log und ein Screenshot der
-Android-Profilauswahl bereitgestellt. Das Log zeigt jedoch überwiegend
-Android-/Systemmeldungen; im vorliegenden Abschnitt ist kein Backend-Upload
-des Profilbilds sichtbar. Der Screenshot zeigt die Profilseite mit einem
-Initialenplatzhalter und dem Kamera-Button, nicht die spätere Fehlermeldung.
+> Weiterhin kein upload eines profilbilds möglich. Bilder aus der galerie… Prüfe sowohl online als auch für development umgebung (siehe projekt config)
 
 ## Problem und Ziel
 
-Beim Versuch, über den Kamera-Button ein Konto-Profilbild auszuwählen, funktioniert
-keines der vom Nutzer gewählten Bilder. Nach der Auswahl sieht die Android-
-Profilseite unverändert aus.
+In der Android-App schlägt der Upload eines aus der Galerie ausgewählten Konto-Profilbilds fehl. Der Nutzer berichtet den Fehler sowohl für die Production- als auch für die Development-Umgebung. Ziel ist, den tatsächlichen Fehler im Galerie-Auswahl-, Bildverarbeitungs- und Uploadpfad zu finden und zu beheben, sodass ein gültiges Bild über die bestehende Avatar-API gespeichert wird. Ein bloßes Ändern der Fehlermeldung genügt nicht. [Q1/A1, Q2/A2, Q12/A12, Q13/A13, Q16/A16]
 
-Ziel ist, dass übliche Bilder aus dem Android-Fotoauswähler serverseitig als
-Konto-Profilbild gespeichert werden, ohne dass der Nutzer sie zuvor selbst in
-JPEG-, Größen- oder Auflösungsanforderungen konvertieren muss. Nach erfolgreichem
-Upload soll das neue Bild sofort sichtbar und persistent sein. Bei Fehlern soll
-das bisherige Bild unverändert bleiben und die App eine verständliche Meldung mit
-einem erneuten Versuch anbieten.
+## Reproduktion und Verhalten
 
-### Reproduktion und Verhalten
+- **Schritte:** Android-App öffnen, Profil aufrufen, ein Bild aus der Galerie auswählen.
+- **Häufigkeit:** Der Nutzer beschreibt den Fehler als über Production und Development hinweg auftretend; die Zahl der Versuche und Geräte ist nicht angegeben. [Q2/A2, Q3/A3, Q12/A12]
+- **Ist:** Der Fehler erscheint laut Nutzer sofort nach der Bildauswahl. Der genaue UI-Wortlaut ist nicht bestätigt. [Q6/A6]
+- **Development-Log-Beleg:** Das bereitgestellte Logcat zeigt einen erfolgreichen `GET /api/v1/users/me`, danach einen `PUT /api/v1/users/me/avatar`, der mit HTTP 500 beantwortet wird. Die Bildauswahl und der Beginn des HTTP-Uploads funktionieren demnach in diesem Development-Fall. Das Client-Log enthält keinen Backend-Stacktrace und belegt nicht die Ursache.
+- **Production:** Ein Fehler wird vom Nutzer auch für Production berichtet. Es wurde entsprechend der Nutzerentscheidung keine Live-Verbindung hergestellt; dieses Verhalten ist kein unabhängig verifizierter Laufzeitbefund. [Q7/A7, Q12/A12, Q13/A13]
+- **Soll:** Übliche, vom Gerät lesbare Galerie-Bilder werden kompatibel verarbeitet, erfolgreich über den bestehenden Endpunkt hochgeladen und unmittelbar als Konto-Profilbild angezeigt. Das Bild bleibt nach erneutem Öffnen der Profilseite und App-Neustart erhalten. Bei einem Fehler bleiben das bisherige Bild und eine verständliche Meldung mit erneutem Versuch verfügbar. [Q14/A14, Q15/A15]
 
-- **Schritte:** Android-App öffnen → Einstellungen → Profil → Kamera-Symbol →
-  beliebiges Bild auswählen. [Q1/A1]
-- **Häufigkeit:** Bei jeder Bildauswahl reproduzierbar; nach den vorliegenden
-  Antworten funktioniert keines der getesteten Bilder. [Q1/A1, Q3/A3]
-- **Ist:** Der System-Fotoauswähler öffnet sich und die App erhält wieder den
-  Fokus, danach bleibt die Profilansicht unverändert. Im bereitgestellten
-  Zeitraum ist weder eine `PUT /api/v1/users/me/avatar`- noch eine
-  begleitende `GET /api/v1/users/me`-Anfrage sichtbar. [Q4/A4]
-- **Soll:** Das gewählte Bild wird verarbeitet und hochgeladen; währenddessen
-  ist ein Upload-Zustand sichtbar. Anschließend erscheint das neue Bild sofort
-  in der Profilansicht und bleibt dauerhaft gespeichert. [Q5/A5, Q10/A10]
-- **Fehlerfall:** Das bisherige Bild bleibt erhalten, es erscheint eine
-  verständliche Fehlermeldung, und ein erneuter Versuch funktioniert ohne
-  App-Neustart. [Q10/A10, Q12/A12]
+## Bestätigtes Konzept und Umfang
 
-## Bestätigtes Konzept
+**Im Umfang**
 
-- **Plattformumfang:** Nur die Android-App. Web und Backend werden ausschließlich
-  dort berücksichtigt, wo die Android-Funktion davon abhängt. [Q2/A2, Q6/A6,
-  Q12/A12]
-- Die App akzeptiert übliche Bildformate des Android-Fotoauswählers, sofern sie
-  das Android-System decodieren kann, und erstellt daraus intern eine
-  kompatible JPEG-Version mit passender Größe. [Q7/A7]
-- Das Bild wird proportional skaliert. Die runde Profilansicht beschneidet es
-  zentriert. Ein zusätzlicher Crop-Dialog wird nicht eingeführt. [Q8/A8]
-- Bei einem fehlgeschlagenen oder unterbrochenen Upload bleibt das bisherige
-  Konto-Profilbild erhalten; kein nur lokal simuliertes Bild wird als dauerhaft
-  hochgeladen dargestellt. [Q5/A5, Q10/A10, Q12/A12]
-- Die ursprüngliche Antwort zu Q9 wurde in Q11 ausdrücklich als Antwort aus
-  einem anderen Chat zurückgenommen. Konkurrierende Profilbildversionen oder
-  eine Merge-/Konfliktauswahl sind daher nicht bestätigt und nicht Teil dieses
-  Umfangs. [Q11/A11]
+- Den Fehler im Android-Galerie-Auswahl- und Profilbild-Uploadpfad beheben.
+- Übliche Galerie-Bildformate (JPEG/PNG und HEIC, soweit das Gerät sie decodieren kann) automatisch in ein zum bestehenden Backendvertrag passendes JPEG umwandeln. [Q14/A14]
+- Den bestehenden Avatar-Endpunkt und die Development-/Release-Konfiguration untersuchen; Backendänderungen nur vornehmen, falls die ermittelte Ursache sie erfordert. [Q16/A16]
+- Erfolg, Erhalt des bisherigen Bildes bei Fehlern sowie verständliche Meldung und Retry sicherstellen. [Q15/A15]
+- Die Production- und Development-Konfiguration anhand des Repository-Codes vergleichen. Es werden keine Live-Verbindungen hergestellt. [Q13/A13, Q16/A16]
 
-## Umfang und Ausschlüsse
+**Außerhalb des Umfangs**
 
-Im Umfang:
-
-- Auswahl und Verarbeitung von Konto-Profilbildern in Android.
-- Bildkonvertierung und Größenbegrenzung vor dem Upload.
-- Multipart-Upload und Sitzungsbehandlung für den bestehenden Avatar-Endpunkt.
-- Sofortige und persistente Anzeige des hochgeladenen Bildes auf der
-  Android-Profilseite.
-- Verständliche Lade-/Fehler-/Retry-Zustände unter Beibehaltung des bisherigen
-  Bildes.
-
-Außerhalb des Umfangs:
-
-- Web-Profilbildverwaltung als eigenständige Funktion. [Q2/A2]
-- Andere Darstellungen wie Teilnehmerlisten, Kommentare oder Aufgaben. [Q6/A6]
-- Ein neuer Crop-, Bildbearbeitungs- oder Galerie-Workflow. [Q8/A8]
-- Eine Concurrent-Conflict-/Merge-Auswahl zwischen Geräten.
-- Änderungen an der Definition oder Sichtbarkeit anderer Personenbilder.
-
-Diese Bestätigung und eine spätere Issue-Veröffentlichung sind weder
-Implementierungs- noch Abschlussfreigabe.
+- Kameraaufnahme; der Nutzer bestätigt, dass sie nicht implementiert ist und hier nicht ergänzt werden soll. [Q3/A3, Q9/A9]
+- Eine eigenständige Web-Profilbildverwaltung.
+- Neuer Crop-, Bildbearbeitungs- oder Galerie-Workflow.
+- Unabhängige Prüfung der laufenden Production-Instanz.
 
 ## Lokale Codebefunde
 
-Stand: lokaler Arbeitsstand untersucht; nicht als gegen den veröffentlichten
-Hauptbranch verifiziert auszugeben. Die fremden Änderungen in
-`CalendarSpanBars.kt` und `WeekView.kt` bleiben unangetastet.
+Diese Befunde stammen aus dem aktuellen Workspace und sind keine Aussage über den Inhalt eines veröffentlichten Branches:
 
-- `ProfileScreen.kt` verwendet `PickVisualMedia()` und ruft nach einer
-  Auswahl `ProfileViewModel.onAvatarPicked(uri)` auf. Der Bildschirm zeigt
-  einen Upload-Zustand sowie eine allgemeine Fehlermeldung.
-- `ProfileViewModel.kt` bereitet das Bild vor, prüft anschließend die
-  aktive Sitzung, ruft `getUsersMe()`, erstellt einen JPEG-Multipart-Teil und
-  ruft `uploadUserAvatar(...)` auf. Nicht lesbare Bilder, Uploadfehler und
-  Sitzungserneuerungen sind grundsätzlich mit einem Fehler-/Abbruchstatus
-  modelliert.
-- `LocalAvatarStore.kt` liest den `content://`-URI über den `ContentResolver`
-  und ruft `AvatarImage.compressToJpeg(...)` auf.
-- `AvatarImage.kt` dekodiert mit Subsampling, skaliert proportional auf maximal
-  512 Pixel pro Kante und komprimiert als JPEG.
-- `ApiClient.kt` definiert den Avatar-Upload als `@Multipart @PUT` mit expliziter
-  URL und `Authorization`-Header.
-- `NetworkModule.kt` behandelt markierte Avatar-Uploads mit ihrem ursprünglichen
-  URL-/Sitzungskontext gesondert und verhindert für sie den normalen
-  401-Authenticator-Retry.
-- Der Backend-Endpunkt `PUT /api/v1/users/me/avatar` akzeptiert Multipart-JPEG,
-  maximal 1 MiB und maximal 512 Pixel pro Kante. Das Backend speichert das Bild
-  und liefert eine versionierte private URL zurück.
-- `ProfileViewModelTest.kt` enthält erfolgreiche Uploads, Uploadfehler und
-  nicht dekodierbare Bilder auf Fake-Ebene. Es gibt keine Abdeckung des realen
-  Android-`content://`-URI-/Picker-Pfads oder des OkHttp-/Retrofit-Flows gegen
-  den bestehenden Endpoint.
-- Im bereitgestellten Log ist die Rückkehr vom Fotoauswähler nach
-  `23:39:13` sichtbar. Danach erscheinen normale Sync-, Kalender- und
-  Benachrichtigungsanfragen, aber kein Avatar-Upload und keine Avatar-Fehlermeldung.
-  Das beweist die Ursache nicht; es begrenzt jedoch den zu untersuchenden Pfad
-  auf Auswahl, Bildlesung, Vorabprüfung und Beginn des Uploads.
+- `android/app/src/main/kotlin/com/timeleaf/ui/settings/ProfileScreen.kt` verwendet `ActivityResultContracts.PickVisualMedia()` für die Bildauswahl und ruft danach `ProfileViewModel.onAvatarPicked(uri)` auf. Die angezeigte Fehlermeldung ist allgemein.
+- `android/app/src/main/kotlin/com/timeleaf/ui/settings/ProfileViewModel.kt` bereitet das Bild als JPEG auf, lädt `/api/v1/users/me` zur Sitzungsprüfung und sendet anschließend einen Multipart-`PUT` an `/api/v1/users/me/avatar`. Fehler enden in einem Fehlerstatus; das bisher gespeicherte Bild wird nicht vorzeitig ersetzt.
+- `android/app/src/main/kotlin/com/timeleaf/util/AvatarImage.kt` liest den ausgewählten URI, dekodiert das Bild, skaliert proportional auf höchstens 512 Pixel an der längsten Kante und komprimiert als JPEG bis maximal 1 MiB.
+- `packages/backend/src/users/users.routes.ts` implementiert `PUT /api/v1/users/me/avatar`. `packages/backend/src/users/users.service.ts` verlangt JPEG, höchstens 1 MiB und maximal 512 Pixel je Kante; unbekannte Fehler werden nicht als erfolgreiche Antwort behandelt.
+- Bereits vorhandene fokussierte Tests sind in `android/app/src/test/kotlin/com/timeleaf/util/AvatarImageTest.kt`, `android/app/src/test/kotlin/com/timeleaf/ui/settings/ProfileViewModelTest.kt` und `packages/backend/tests/integration/users.test.ts`. Die ViewModel-Tests verwenden einen Fake-API-Client; der Backend-Integrationstest prüft den Endpunkt separat. Aus den vorhandenen Tests allein lässt sich der im Development-Log beobachtete HTTP 500 nicht erklären.
+- `android/app/build.gradle.kts` setzt für Android-Debug standardmäßig die Emulator-Adresse `http://10.0.2.2:3000/`; die Release-Variante enthält keinen fest eingebauten API-Host. `SessionStore` verwendet die zur Laufzeit gespeicherte Serverbasis-URL, sofern vorhanden.
+- `.devcontainer/devcontainer.json` leitet Backend-Port 3000 und Web-Port 3001 weiter. `infrastructure/docker-compose.yml` konfiguriert das lokale Backend auf Port 3000. Die vorhandenen Production-Hostwerte sind Beispielwerte; ein tatsächlicher Production-Hostname ist nicht als verifizierte Zieladresse dokumentiert.
+- Die Web-Profilseite `apps/web/src/components/settings/ProfileSettings.tsx` bietet derzeit keinen Profilbild-Upload; Web-UI ist nicht Teil dieses Android-Bugs.
+
+## Datenschutz und Grenzen der Diagnose
+
+Der Nutzer bereitgestellte vollständige Logcat-Auszug wurde nicht in diesen Entwurf kopiert. Er enthält eine lokale Netzwerkadresse sowie Geräte-, System- und Paketinformationen. Stattdessen enthält der Issue-Body nur die notwendige, redigierte Zusammenfassung (GET 200; Avatar-PUT 500). Der vollständige Logcat-Inhalt ist in diesem Issue-Entwurf ausdrücklich ausgelassen und wird nicht als vollständiges Transkript ausgegeben. Ohne Backend-Stacktrace bleibt die technische Ursache offen.
+
+Es wurde keine Production-Live-Verbindung und kein authentifizierter Avatar-Upload durch den Assistenten durchgeführt. Ein früher Readiness-Check im lokalen Devcontainer erfolgte, bevor der Nutzer die code-only-Grenze klärte; er war nicht authentifiziert und löste keinen Avatar-Upload aus. Danach wurden keine weiteren Live-Anfragen gestellt.
 
 ## Annahmen und offene Punkte
 
-- Die Auswahl-/Upload-Funktion soll typischen Galerieinhalt unabhängig von
-  dessen Ausgangsformat verarbeiten, soweit Android ihn decodieren kann.
-  [Q7/A7, Q12/A12]
-- Es gibt keinen gewünschten zusätzlichen Crop-Schritt. [Q8/A8]
-- Die konkrete technische Ursache ist noch unbekannt; insbesondere liefert der
-  bereitgestellte Ausschnitt keinen sichtbaren Backend-Fehler.
-- Die Geräte-/Build-Angabe und genaue Bildquelle/-größe wurden nicht genannt.
-  Die Akzeptanz bleibt trotzdem geräte- und bildübergreifend, weil „nichts geht“
-  als Antwort auf Q3 bestätigt wurde.
-- Ein ADR ist nicht erforderlich: Die gewünschte Änderung betrifft eine
-  bestehende Upload-Funktion und erfordert keine neue langfristige
-  Architekturentscheidung.
+- Die konkrete Ursache des Development-HTTP-500 ist unbekannt. Die Client-Logs zeigen nicht, ob der Fehler beim Multipart-Parsing, der Bildvalidierung, der Datenbankoperation oder einer anderen Backendabhängigkeit entsteht; der Issue soll keine dieser Ursachen vorwegnehmen.
+- Der Nutzer berichtet den Fehler in Production und Development; nur für den Development-Fall liegt der beschriebene HTTP-500-Logbeleg vor. Wegen der ausdrücklich gewünschten code-only-Prüfung wird Production nicht live verifiziert.
+- Gerät, Android-Version, App-Version und die konkret ausgewählten Bilddateien wurden nicht benannt.
+- Die Inhalte und Antworten des vorherigen lokalen Drafts gelten nicht als bestätigt und werden nicht übernommen.
+- Es ist kein ADR vorgeschlagen: Der geplante Fix soll zunächst den Fehler in einem bestehenden Funktions- und API-Vertrag beheben, nicht eine neue, schwer umkehrbare Architekturentscheidung treffen.
 
 ## Alternativen und Abwägungen
 
-1. **Bestehenden Flow reparieren:** Fotoauswähler beibehalten, Android-Bild
-   verarbeiten, bestehenden serverseitigen Avatar-Endpunkt verwenden. Geringste
-   Änderung und empfohlen.
-2. **Server soll beliebige Formate und große Bilder verarbeiten:** Höhere
-   Backend-Last, späterer Datenschutz-/Speicheraufwand und größere Angriffsfläche;
-   unnötig, wenn die App bereits verkleinert und konvertiert.
-3. **Crop-Dialog einführen:** Bessere direkte Komposition, aber zusätzlicher
-   Design-/Interaktionsumfang. Durch Q8/A8 ausgeschlossen.
-4. **Offline nur lokal zwischenspeichern:** Würde einen Erfolg vortäuschen und
-   später eine zusätzliche Queue-/Sync-Semantik benötigen. Nicht Teil der
-   bestätigten Anforderung.
+1. **Ursache im bestehenden End-to-End-Pfad beheben (empfohlen):** Android-Bildverarbeitung, Multipart-Anfrage, Backendvalidierung und Speicherung gezielt gegen den belegten Fehler untersuchen. Der bestehende API-Vertrag bleibt bestehen, sofern die Diagnose keine zwingende Änderung erfordert.
+2. **Nur die UI-Fehlermeldung ändern:** Würde den HTTP-500 und den fehlgeschlagenen Upload nicht beheben; ausgeschlossen.
+3. **Neue Kamera- oder Web-Upload-Funktion ergänzen:** Würde den bestätigten Umfang erweitern; nicht Teil dieses Issues.
+4. **Alle Uploads serverseitig neu entwerfen:** Nicht gerechtfertigt, solange der Fehler im bestehenden Fluss nicht eingegrenzt ist.
 
 ## Verifizierbare Abnahmekriterien
 
-- [ ] Ein normales Galerie-JPEG kann über den Android-Fotoauswähler ausgewählt
-  und erfolgreich hochgeladen werden.
-- [ ] Ein typisches aktuelles Smartphonefoto sowie mindestens ein weiteres von
-  Android unterstütztes Format (z. B. PNG oder HEIC, falls vom Testgerät
-  verfügbar) werden vor dem Upload kompatibel verarbeitet. [Q7/A7]
-- [ ] Während des Uploads ist ein Ladezustand sichtbar; der
-  Kamera-Auswahlbutton ist nicht parallel bedienbar. [Q10/A10]
-- [ ] Nach erfolgreicher Antwort erscheint das Konto-Profilbild sofort auf der
-  Android-Profilseite, ohne Neustart oder erneute Auswahl. [Q5/A5, Q10/A10]
-- [ ] Das Bild bleibt nach Verlassen/erneutem Öffnen der Profilseite, nach einem
-  App-Neustart und bei erneutem Laden der Profildaten erhalten. [Q10/A10]
-- [ ] Bei nicht lesbarer/ungültiger Datei bleibt das bisherige Bild erhalten,
-  die App zeigt eine verständliche Fehlermeldung, und ein neuer Versuch ist
-  möglich. [Q10/A10]
-- [ ] Bei Offline-/Netzwerkfehler bleibt das bisherige Bild erhalten, die App
-  zeigt eine verständliche Fehlermeldung, und ein neuer Versuch benötigt keinen
-  App-Neustart. [Q10/A10, Q12/A12]
-- [ ] Der Upload erzeugt höchstens ein kompatibles JPEG mit 512 Pixeln längster
-  Kante und maximal 1 MiB Nutzlast entsprechend dem bestehenden Backendvertrag.
-- [ ] Nach einem erfolgreichen Upload hat die App keinen veralteten
-  Initialenplatzhalter oder alten Cache-Fehlerstatus.
-- [ ] Andere Profilbilddarstellungen außerhalb der Profilseite werden nicht als
-  Bestandteil dieses Bugs abgenommen. [Q6/A6]
-- [ ] Web, Backendvertrag und Datenmodell werden nur bei einer zwingenden
-  Abhängigkeit angepasst; keine neue öffentliche API wird ohne erneute
-  Freigabe eingeführt. [Q2/A2]
+- [ ] Ein aus der Android-Galerie gewähltes JPEG kann verarbeitet und über den bestehenden Avatar-Endpunkt erfolgreich hochgeladen werden.
+- [ ] Ein PNG und – sofern das Testgerät es unterstützt – ein HEIC-Bild werden ohne manuelle Konvertierung als kompatibles JPEG verarbeitet. Die Ausgabe hat höchstens 512 Pixel an der längsten Kante und höchstens 1 MiB.
+- [ ] Ein erfolgreicher Upload ersetzt das Profilbild unmittelbar auf der Android-Profilseite; es bleibt nach erneutem Öffnen der Seite und App-Neustart erhalten.
+- [ ] Bei einem ungültigen oder nicht decodierbaren Bild, einem Netzwerkfehler oder einem Serverfehler bleibt das bisherige Profilbild erhalten. Die UI zeigt einen verständlichen Fehler und ermöglicht einen erneuten Versuch ohne App-Neustart.
+- [ ] Ein fokussierter Regressionstest deckt die diagnostizierte Ursache und den erfolgreichen Upload des kompatibel aufbereiteten Bildes ab; einschlägige Android- und Backendtests bestehen.
+- [ ] Der Fix fügt weder Kameraaufnahme noch Web-Profilbildverwaltung oder einen neuen Crop-Workflow hinzu.
+- [ ] Die Development-/Release-Serverkonfiguration ist anhand des Codes geprüft. Ein Production-Laufzeit-Upload bleibt mangels Live-Prüfung unbestätigt und wird nicht als bestanden behauptet.
 
 ## Prüfplan
 
-1. Den realen Android-`PickVisualMedia`-Rückgabepfad mit mindestens JPEG und
-   einem typischen Kamerabild reproduzieren.
-2. Die tatsächlichen Schritte vom `content://`-URI über Dekodierung,
-   Dimensionsberechnung, JPEG-Komprimierung, Multipart-Erzeugung und HTTP-
-   Anfrage instrumentiert beziehungsweise in Tests sichtbar machen.
-3. Backend-Integrationstest des bestehenden Avatar-Endpunkts mit der von Android
-   erzeugten Byteform verwenden und Fehlercodes bzw. Antwortform vergleichen.
-4. Einen Lade-, Erfolgs-, ungültig-/nicht-lesbar-, Offline-/Netzwerk- und
-   Retry-Fall als fokussierte Android-Tests abdecken.
-5. App auf einem Gerät oder Emulator prüfen: sofortige Anzeige, erneutes
-   Öffnen der Profilseite, App-Neustart und Erhalt des alten Bildes bei Fehler.
-6. Die kleinste betroffene Android-Testgruppe sowie Lint/Kompilierung ausführen.
-   Keine Voll-Backend- oder Web-Regressionstests ausführen, sofern keine
-   Änderungen an diesen Flächen erforderlich sind.
+1. Den Android-Pfad vom Fotoauswähler über URI-Lesen und JPEG-Aufbereitung bis zum Multipart-Request anhand des aktuellen Codes und fokussierter Tests prüfen.
+2. Die bestehende Android-Aufbereitung mit JPEG, PNG und einem verfügbaren HEIC-Testbild prüfen; Dimensionen, JPEG-Format und Größenlimit verifizieren.
+3. Den Backend-Avatar-Integrationstest ausführen und, sobald die Ursache identifiziert ist, einen fokussierten Regressionstest für genau diesen Fehler ergänzen.
+4. Den erfolgreichen ViewModel/API-Vertrag sowie den Fehler-/Retry-Fall testen, insbesondere dass ein bestehendes Profilbild bei Fehlern unverändert bleibt.
+5. Android- und Backend-Produktions-/Development-Konfiguration im Repository statisch vergleichen. Keine Production- oder Development-Live-Verbindung und kein echter Upload.
 
-## Begriffe: Glossar-Snapshot
+## Glossar-Snapshot
 
-Quelle: `GLOSSARY.md`, bestehender lokaler Repository-Inhalt. Die entsprechende
-Datei ist im Zielrepository vorhanden; die konkrete Release-/Branch-Zuordnung
-wird erst bei Veröffentlichung geprüft.
+Lokaler Snapshot aus `GLOSSARY.md`; eine veröffentlichte Remote-Datei-URL wurde im code-only-Auftrag nicht geprüft:
 
-> **Account Profile Picture (Konto-Profilbild)**:
-> An image associated with an authenticated user account and used to visually
-> represent that account to people who have permission to see it.
-> _Avoid_: A managed person's profile picture, which represents a person profile
-> without an account.
-
-## Geplanter zusätzlicher Issue-Kommentar
-
-### Kommentar 1: Rohlog (redigierter Auszug freigegeben)
-
-Das vollständige, 227-zeilige Rohlog liegt nur als lokale Eingabe vor. Es enthält
-interne Netzwerk- und Systeminformationen. Vorgeschlagene Varianten:
-
-1. **Redigierter Auszug:** Nur Zeit, `PhotoPicker` → `MainActivity`, relevante
-   OkHttp-Anfragen/Antworten und Avatar-Fehler behalten; `10.0.0.23`,
-   Geräte-/Task-Details und nicht relevante Paket-/Fensterlogs entfernen.
-2. **Vollständiger Kommentar:** Rohlog unverändert im privaten Issue posten.
-3. **Kein Log:** Nur den analytischen Befund im Issue-Body belassen.
-
-Freigegeben wurde Option 1 für das private, aber teamseitig sichtbare Repository.
-Der Kommentar wird als redigierter Auszug ausdrücklich bezeichnet und ist kein
-vollständiges Originalprotokoll.
+> **Account Profile Picture (Konto-Profilbild)**: An image associated with an authenticated user account and used to visually represent that account to people who have permission to see it.
+> _Avoid_: A managed person's profile picture, which represents a person profile without an account.
 
 ## Vollständiges verfügbares Interviewprotokoll
 
-Die sichtbaren Interviewfragen und Nutzerantworten stehen nachfolgend in
-Reihenfolge. Antworten sind wörtlich als strukturierte Feldwerte wiedergegeben;
-die korrigierte Q9-Antwort bleibt als spätere Korrektur sichtbar. Das bereitgestellte
-Rohlog ist oben aus Datenschutzgründen nur beschrieben, nicht vollständig
-reproduziert.
+Die folgenden Runden stammen ausschließlich aus dieser neuen Interview-Session. Q6 enthält eine ausdrücklich ausgelassene Loganlage; deshalb wird dieser Abschnitt nicht als vollständig hinsichtlich des Logcat-Inhalts bezeichnet. Die alten Interviewfragen und Antworten aus dem ersetzten Draft wurden nicht übernommen.
 
 <details>
-<summary>Interview: Q1–Q12, einschließlich Korrektur und Bestätigung</summary>
+<summary>Interview Q1–Q17 (Q6-Loganlage ausgelassen)</summary>
 
 ### Assistent: Runde 1
 
-Interview Runde 1 — ich dokumentiere das Problem vorerst nur; es wird noch
-nichts geändert.
+❓ **Q1 – Plattform und Build**: Welche App ist betroffen: Android (physisches Gerät oder Emulator; Android-Version; installierter Build/Version), Webbrowser oder beides? Empfehlung: Android-App auf Gerät/Emulator; Web nur, falls dort ebenfalls ein Profilbild-Upload erwartet wird.
 
-❓ **Q1 – Reproduktion**: Tritt der Fehler reproduzierbar immer auf, oder nur bei
-bestimmten Bildern/Geräten? Bitte kurz die Schritte nennen, beim besten Wissen
-auch App-Version bzw. Build. Ja akzeptiert die Annahme „bei jeder Bildauswahl
-reproduzierbar“.
-➡️ Empfehlung: Als aktuell bekannten Reproduktionsfall „Konto → Einstellungen →
-Profil → Kamera-Symbol → Bild wählen“ festhalten.
+❓ **Q2 – Aktuelle Reproduktion**: Bitte Schritte ab Profilseite und genau beschreiben, was nach Bildauswahl passiert: kehrt der Picker zurück, erscheint „Bild wird hochgeladen…“, eine Fehlermeldung oder gar nichts? Tritt es jedes Mal auf? Empfehlung: vorhandenes Verhalten wörtlich festhalten, ohne die Ursache vorwegzunehmen.
 
-❓ **Q2 – Plattform und Umfang**: Ist ausschließlich die Android-App betroffen,
-oder soll das Konto-Profilbild auch in Web/API-Verwendung geprüft und als Ziel
-abgedeckt werden? Ja akzeptiert „ausschließlich Android“.
-➡️ Empfehlung: Den Issue zunächst auf Android begrenzen; Backend und Web nur
-insoweit berücksichtigen, wie Android darauf angewiesen ist.
+❓ **Q3 – Galerie-Bilder**: Welche Quelle/Formate wurden getestet (Galerie/Kamera/Google Fotos, JPG/PNG/HEIC), ungefähr welche Dateigröße/Auflösung, und scheitern alle oder nur bestimmte Bilder? Empfehlung: ein normales JPG und ein aktuelles Kamerabild unterscheiden.
 
-❓ **Q3 – Bildquelle und -format**: Was wurde ausgewählt (z. B. Kameraaufnahme,
-Samsung Galerie/Downloads, Google Fotos, HEIC, JPG, PNG, ungefähre
-Auflösung/Dateigröße), und funktionieren andere Bilddateien? Ja akzeptiert die
-Annahme „mehrere normale Galerie-JPEGs scheitern ebenfalls“.
-➡️ Empfehlung: Mindestens ein normales JPEG und ein aktuelles Handyfoto als
-reproduzierende Testfälle dokumentieren.
+❓ **Q4 – Online- und Entwicklungsumgebung**: Welcher konkrete Online-Server/App-Build und welcher Entwicklungsaufbau sollen geprüft werden? Bitte nur erreichbare Basis-URL/Hostnamen und ggf. ob Emulator oder physisches Gerät nennen, keine Zugangsdaten. Die Projektdateien enthalten nur Beispiel-Online-Hostnamen; Android Debug zielt standardmäßig auf den Emulator-Host 10.0.2.2:3000. Empfehlung: Online- und Debug-App mit demselben reproduzierbaren Bild-/Schrittpfad vergleichen.
 
-❓ **Q4 – Beobachtetes Verhalten nach Auswahl**: Was ist nach dem Auswählen
-sichtbar? Bleibt das bisherige L, erscheint „Bild wird hochgeladen …“, die
-Fehlermeldung, oder kehrt die Ansicht nur unverändert zurück? Ja akzeptiert
-„Ansicht kehrt unverändert zurück und es ist kein Upload sichtbar“.
-➡️ Empfehlung: Screenshot/aktuelles Verhalten so wörtlich festhalten; zusätzlich
-notieren, ob Neustart/erneutes Öffnen etwas ändert.
+❓ **Q5 – Vorhandener lokaler Entwurf**: Soll ich den vorhandenen lokalen Draft `docs/issues/android-profile-picture-upload-draft.md` als historischen Kontext übernehmen und nur Abweichungen bzw. den Online-/Dev-Vergleich neu bestätigen? Oder ist das ein anderer/neuer Vorfall? Empfehlung: als Fortsetzung behandeln, aber alle alten Annahmen anhand deiner aktuellen Angaben und des neuen Tests verifizieren.
 
-❓ **Q5 – Erwartete Erfolgs- und Fehlersemantik**: Soll bei Erfolg das Bild sofort
-im Profil erscheinen und bestehen bleiben, während bei Fehler das bisherige Bild
-unverändert bleibt und eine konkrete verständliche Meldung erscheint? Ja
-akzeptiert genau dieses Verhalten.
-➡️ Empfehlung: Ja; außerdem ist ein erneuter Versuch ohne App-Neustart Teil des
-erwarteten Verhaltens.
+### Nutzer: A1–A5
 
-❓ **Q6 – Betroffene Darstellung**: Muss das Profilbild nur auf der Profilseite
-oder zusätzlich an anderen Stellen (z. B. Teilnehmerlisten, Kommentare oder
-Aufgaben) aktualisiert werden? Ja akzeptiert „in diesem Bug nur die Profilseite;
-andere Stellen bleiben ausdrücklich außerhalb des Umfangs“.
-➡️ Empfehlung: Erstprofilansicht als Abnahmekriterium, andere Darstellungen nur
-als spätere, separate Anforderung.
-
-### Nutzer: A1–A6 zu Q1–Q6
-
-- Q1: „ja“
-- Q2: „Ja“
-- Q3: „nichts geht“
-- Q4: „es sieht alles aus wie vorher“
-- Q5: „das bild soll halt hochgeladen werden“
-- Q6: „Ja“
+- A1: „android“
+- A2: „Ich wöhle ein bIld aus meiner galrie zum uoplaod aus und bekomme infach die fehlermeldung, dass ein uoplkaoid nicht möglich war“
+- A3: „galerie, kamera nicht implemntiert“
+- A4: „rein der devcontainer und config“
+- A5: „lösche die alten infos und schreibe eine komplett neue version“
 
 ### Assistent: Runde 2
 
-Interview Runde 2 — auf Basis deiner Antworten.
+❓ **Q6 – Fehlermeldung**: Wie lautet die Meldung exakt, und erscheint vorher kurz „Bild wird hochgeladen…“ oder kommt der Fehler sofort nach der Auswahl? Wenn möglich: Screenshot oder genauer Ablauf, bitte ohne Kontodaten. Empfehlung: sichtbaren Wortlaut und Zeitpunkt genau dokumentieren.
 
-**Festgehalten:** Konto-Profilbild ist der bereits definierte Glossarbegriff;
-reproduzierbarer Pfad ist „Profil → Kamera-Symbol → beliebiges Bild wählen“;
-alle bisher getesteten Bilder scheitern; nach Auswahl sieht alles unverändert
-aus; Plattformumfang ist Android; Abnahme zunächst auf der Profilseite.
+❓ **Q7 – Was bedeutet „online“?**: Meinst du mit Online die tatsächlich bereitgestellte Live-Instanz (Produktivserver), oder nur einen Internet-/Netzwerkzugriff der App? Das Workspace-Config enthält aktuell nur Beispiel-Hostnamen. Wenn Live-Instanz gemeint ist: nenne bitte nur den erreichbaren Hostnamen/URL und ob der Debug-Build dort angemeldet ist; keine Zugangsdaten senden. Empfehlung: Live- und Dev-Server getrennt prüfen; falls kein echter Host konfiguriert ist, die Online-Prüfung als blockiert dokumentieren statt Beispielwerte aufzurufen.
 
-❓ **Q7 – Akzeptierte Eingaben**: Soll die App alle üblichen Bildformate des
-Android-Fotoauswählers akzeptieren und intern zu einer kompatiblen JPEG-Version
-skalieren (z. B. auch PNG oder HEIC-Fotos), sofern Android das Bild decodieren
-kann? Ja akzeptiert genau das.
-➡️ Empfehlung: Ja. Der Nutzer soll nicht selbst in JPEG/512 px/unter 1 MB
-konvertieren müssen.
+❓ **Q8 – Gerät und Entwicklungsbuild**: Auf welchem Android-Gerät oder Emulator und welcher Android-Version tritt es auf? Welche App-Variante/Version ist installiert (Development/debug oder Release)? Empfehlung: zunächst den Development/debug-Build im konfigurierten Devcontainer mit einem Emulator verwenden; bei physischem Gerät bitte sagen, welche Backend-Adresse der Build tatsächlich nutzt.
 
-❓ **Q8 – Zuschneiden und Seitenverhältnis**: Reicht es, das Bild proportional zu
-skalieren und in der runden Darstellung zentriert zu beschneiden, ohne einen
-separaten Crop-Dialog? Ja akzeptiert diesen einfachen Ablauf.
-➡️ Empfehlung: Ja, damit der Bug-Fix nicht automatisch einen neuen
-Bildbearbeitungs-Workflow einführt.
+❓ **Q9 – Umfang der Reparatur**: Soll dieser neue Vorfall ausschließlich die Galerie-/Fotoauswahl für das Konto-Profilbild betreffen, ohne eine nicht vorhandene Kameraaufnahme-Funktion hinzuzufügen? Empfehlung: Ja; Kamera-Integration bleibt außerhalb, solange du sie nicht ausdrücklich möchtest.
 
-❓ **Q9 – Offline- und Netzwerkfehler**: Wenn kein Netzwerk oder der Server nicht
-erreichbar ist, soll das Hochladen fehlschlagen, das bisherige Bild erhalten
-bleiben und eine verständliche Fehlermeldung mit erneutem Versuch erscheinen,
-statt das Bild lokal nur für die aktuelle Sitzung vorzutäuschen? Ja akzeptiert
-dieses Verhalten.
-➡️ Empfehlung: Ja; Upload ist serverseitig, daher keine stille lokale Ersatzanzeige
-und kein stiller Verlust.
+### Nutzer: A6–A9
 
-❓ **Q10 – Abnahmekriterien**: Reicht folgende Abnahme: (1) ausgewähltes Bild wird
-direkt in der Profilansicht angezeigt, (2) „Hochladen“ ist währenddessen
-sichtbar, (3) es bleibt nach Verlassen/erneutem Öffnen und App-Neustart erhalten,
-(4) bei ungültiger oder nicht lesbarer Datei bzw. Netzwerkfehler bleibt das alte
-Bild und die App zeigt eine Fehlermeldung, (5) ein neuer Versuch funktioniert
-ohne Neustart? Ja akzeptiert alle fünf Kriterien.
-➡️ Empfehlung: Ja, einschließlich eines normalen JPEGs und mindestens eines
-typischen Smartphone-Fotos.
-
-### Nutzer: A7–A10 zu Q7–Q10
-
-- Q7: „Ja“
-- Q8: „Ja“
-- Q9: „wenn es konflikte gibt sollen diese schön dargestellt werden“
-- Q10: „Ja“
+- A6: „Der Fehler kommt sofort. Hier sind die Logs:“ **[Der vollständige Logcat-Auszug wurde aus Datenschutzgründen ausgelassen; stattdessen wird im Issue-Body nur die redigierte HTTP-Zusammenfassung wiedergegeben.]**
+- A7: „ich meine mit online die prod umgebung“
+- A8: „überall“
+- A9: „ja“
 
 ### Assistent: Runde 3
 
-Interview Runde 3 — nur dieser Begriff ist noch zu klären.
+❓ **Q10 – Log-Umgebung und Produktionsziel**: Aus welcher Umgebung stammt genau dieses Log (Devcontainer/Development oder Produktion)? Für eine Online-Prüfung: Wie lautet der echte erreichbare Produktions-Web-/API-Hostname? Bitte keine Zugangsdaten senden. Wenn der Host nicht genannt werden kann, soll die Online-Prüfung auf sichere öffentliche Erreichbarkeit/Health begrenzt und der authentifizierte Upload als nicht verifiziert markiert werden? Empfehlung: Ja; den Upload nur im Devcontainer selbst testen, falls kein sicherer Zugriff auf ein Testkonto besteht.
 
-❓ **Q11 – Bedeutung von „Konflikte“**: Meinst du damit (A) normale
-Upload-/Validierungs-/Netzwerkfehler, die schön und verständlich mit „Erneut
-versuchen“ dargestellt werden, oder (B) einen echten gleichzeitigen
-Änderungsfall, bei dem zwei Geräte dasselbe Konto-Profilbild ändern und die App
-zwischen den Versionen entscheiden lässt? Ja akzeptiert Option A.
-➡️ Empfehlung: Option A. Einen echten Merge-/Auswahlprozess für konkurrierende
-Profilbilder würde Umfang und Datenmodell deutlich erweitern und sollte nur bei
-ausdrücklichem Bedarf Teil dieses Issues sein.
+❓ **Q11 – Bedeutung von „überall“**: Meinst du mit „überall“, dass der Upload sowohl in Produktion als auch in Development fehlschlägt, oder hast du ihn auf mehreren Android-Geräten/Builds geprüft? Bitte möglichst konkret trennen (Umgebung, Geräte/Builds). Empfehlung: aktuell nur das aus den Logs belegte Development-Problem als reproduziert festhalten, bis die Produktions-/Gerätefälle bestätigt sind.
 
-❓ **Q12 – Gemeinsames Verständnis bestätigt**: Ist damit unsere gemeinsame
-Anforderung vollständig: Android akzeptiert übliche Bilder aus dem
-Fotoauswähler, verarbeitet sie proportional, lädt sie serverseitig hoch, zeigt
-das neue Konto-Profilbild sofort und dauerhaft auf der Profilseite, erhält bei
-Fehlern das alte Bild, zeigt Fehler/Retries verständlich an und benötigt keine
-zusätzliche Crop-Funktion? Ja bestätigt das gemeinsame Verständnis; nach deiner
-Bestätigung wird der nächste Schritt erst die vollständige Issue-Ausarbeitung
-zur erneuten Freigabe sein.
-➡️ Empfehlung: Ja.
+### Nutzer: A10–A11
 
-### Nutzer: A11–A12 zu Q11–Q12
+- A10: „android logcat. connected to local dev backend envrionemnt“
+- A11: „ja“
 
-- Q11: „Question:
+### Assistent: Runde 4
 
-  Q9 – Offline-/Netzwerkfehler
+❓ **Q12 – Wo ist der Fehler bestätigt?**: Was bedeutet „überall“ konkret? Wähle/erkläre: (a) Upload in Produktion UND lokalem Devcontainer selbst getestet und in beiden fehlgeschlagen; (b) nur lokal getestet, Produktion soll erst geprüft werden; (c) auf mehreren Android-Geräten/Builds getestet; oder etwas anderes. Empfehlung: (b), denn die vorliegenden Logs belegen bislang nur den lokalen Dev-Backend-Fehler.
 
-  vergiss meine antwort dazu. sie war für einen anderen chat“
-- Q12: „Ja“
+❓ **Q13 – Produktionshost**: Wie lautet der echte öffentliche Produktions-Web-/API-Hostname, den ich für eine nicht authentifizierte Erreichbarkeitsprüfung verwenden darf? Bitte keine Zugangsdaten senden. Falls du ihn nicht angeben möchtest oder die App nicht öffentlich erreichbar ist, antworte „nicht verfügbar“; dann bleibt die unabhängige Produktionsprüfung offen und der Issue-Entwurf kennzeichnet das ausdrücklich. Empfehlung: Hostname nennen oder als nicht verfügbar markieren, statt den Beispielhost aufzurufen.
+
+### Nutzer: A12–A13
+
+- A12: „a“
+- A13: „prüfe nur code aus dem repo, lkeine live connection“
+
+### Assistent: Runde 5
+
+❓ **Q14 – Unterstützte Galerieformate**: Soll die Android-App übliche Galerie-Bildformate (mindestens JPG/JPEG und PNG, HEIC soweit das Gerät sie decodieren kann) automatisch in ein backend-kompatibles JPEG umwandeln, ohne manuelle Konvertierung? Empfehlung: Ja; die bestehende Implementierung ist bereits auf JPEG-Konvertierung ausgelegt.
+
+❓ **Q15 – Erfolgs- und Fehlerverhalten**: Soll nach erfolgreichem Upload das neue Konto-Profilbild sofort auf der Android-Profilseite sichtbar und nach erneutem Öffnen/App-Neustart erhalten sein; bei Fehler soll das bisherige Bild bleiben und die App eine verständliche Meldung mit erneutem Versuch zeigen? Empfehlung: Ja; dadurch wird ein Serverfehler nicht als Erfolg dargestellt oder das bisherige Bild verloren.
+
+❓ **Q16 – Reparatur- und Prüfungsumfang**: Passt folgender Umfang: Ursache des echten Android-Galerie-Uploads finden und reparieren, bestehende Avatar-API nur ändern, falls zwingend nötig, kein Kamera-/Web-Feature; fokussierte Android-/Backend-Tests und Prüfung der dev/prod-Konfiguration per Repository-Code, aber keine Live-Verbindung? Empfehlung: Ja; ein kosmetischer Wechsel des generischen Fehlers ohne erfolgreiche Upload-Reparatur reicht nicht.
+
+### Nutzer: A14–A16
+
+- A14: „ja“
+- A15: „deine Empfehlung“
+- A16: „ja“
+
+### Assistent: Runde 6
+
+❓ **Q17 – Gemeinsames Verständnis**: Ist dieses Verständnis vollständig und korrekt? Bei „Ja“ erstelle ich daraus eine **neue** lokale Issue-Fassung anstelle der alten Draft-Inhalte und zeige dir den vollständigen Entwurf samt Interviewtranskript und Datenschutz-Hinweisen zur Freigabe. Das ist noch keine Freigabe zur Veröffentlichung oder Implementierung.
+
+### Nutzer: A17
+
+- A17: „Ja“
 
 </details>
