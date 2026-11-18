@@ -182,6 +182,56 @@ describe('Events', () => {
     expect(column).toMatchObject({ is_nullable: 'YES', column_default: null });
   });
 
+  it('migration assigns the original slot to a uniquely identifiable moved legacy override', async () => {
+    const sql = getTestDb();
+    const user = await createTestUser();
+    const [calendar] = await sql<{ id: string }[]>`
+      SELECT default_event_calendar_id AS id FROM users WHERE id = ${user.id}
+    `;
+    const originalStart = '2026-08-10T10:00:00Z';
+    const [master] = await sql<{ id: string }[]>`
+      INSERT INTO events (
+        calendar_id, created_by, title, start_at, end_at,
+        recurrence_rule, recurrence_exceptions, recurrence_series_id
+      )
+      VALUES (
+        ${calendar.id}, ${user.id}, 'Legacy moved series',
+        '2026-08-03T10:00:00Z', '2026-08-03T11:00:00Z',
+        'FREQ=WEEKLY', ARRAY[${originalStart}::timestamptz], NULL
+      )
+      RETURNING id
+    `;
+    const [override] = await sql<{ id: string }[]>`
+      INSERT INTO events (
+        calendar_id, created_by, parent_event_id, title, start_at, end_at
+      )
+      VALUES (
+        ${calendar.id}, ${user.id}, ${master.id}, 'Moved occurrence',
+        '2026-08-11T10:00:00Z', '2026-08-11T11:00:00Z'
+      )
+      RETURNING id
+    `;
+
+    const migration = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/db/migrations/023_event_occurrence_identity.sql'),
+      'utf8',
+    );
+    await sql.unsafe(migration.split('-- down:')[0].replace('-- up:', ''));
+
+    const [migratedMaster] = await sql<{ recurrence_series_id: string }[]>`
+      SELECT recurrence_series_id FROM events WHERE id = ${master.id}
+    `;
+    const [migratedOverride] = await sql<{
+      recurrence_series_id: string;
+      occurrence_start: Date;
+    }[]>`
+      SELECT recurrence_series_id, occurrence_start FROM events WHERE id = ${override.id}
+    `;
+    expect(migratedMaster.recurrence_series_id).toBe(master.id);
+    expect(migratedOverride.recurrence_series_id).toBe(master.id);
+    expect(migratedOverride.occurrence_start.toISOString()).toBe('2026-08-10T10:00:00.000Z');
+  });
+
   it.each(['example.com/meeting', '  example.com/family gathering  ', 'htps://example.com', 'https://'])
   ('stores event URL text without format validation: %s', async (url) => {
     const user = await createTestUser();
@@ -809,6 +859,19 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
         AND deleted_at IS NULL
     `;
     expect(count.count).toBe("1");
+
+    const nextOccurrence = await app.inject({
+      method: "GET",
+      url: `/api/v1/events?calendar_id=${calId}&start=2026-08-05T00%3A00%3A00Z&end=2026-08-06T00%3A00%3A00Z`,
+      headers,
+    });
+    expect(nextOccurrence.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: master.id,
+        start_at: "2026-08-05T10:00:00.000Z",
+        occurrence_start: "2026-08-05T10:00:00.000Z",
+      }),
+    ]));
   });
 
   it("merges independent stale event fields and preserves same-field conflicts", async () => {
@@ -928,6 +991,41 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
     expect(family.filter((event: { id: string }) => event.id === moved.json().data.id)).toHaveLength(1);
     expect(family.some((event: { start_at: string }) =>
       new Date(event.start_at).getTime() === new Date(occurrence).getTime())).toBe(false);
+
+    const oldSlot = await app.inject({
+      method: "GET",
+      url: `/api/v1/events?calendar_id=${calId}&start=2026-08-11T00%3A00%3A00Z&end=2026-08-12T00%3A00%3A00Z`,
+      headers,
+    });
+    expect(oldSlot.statusCode).toBe(200);
+    expect(oldSlot.json().data.filter((event: { recurrence_series_id: string }) =>
+      event.recurrence_series_id === master.id)).toEqual([]);
+
+    const movedSlot = await app.inject({
+      method: "GET",
+      url: `/api/v1/events?calendar_id=${calId}&start=2026-08-12T00%3A00%3A00Z&end=2026-08-13T00%3A00%3A00Z`,
+      headers,
+    });
+    expect(movedSlot.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: moved.json().data.id,
+        occurrence_start: "2026-08-11T10:00:00.000Z",
+      }),
+    ]));
+
+    const deleteMoved = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/events/${master.id}?scope=this&occurrence_start=${encodeURIComponent(occurrence)}&version=${moved.json().data.series_version}`,
+      headers,
+    });
+    expect(deleteMoved.statusCode).toBe(200);
+    const afterDelete = await app.inject({
+      method: "GET",
+      url: `/api/v1/events?calendar_id=${calId}&start=2026-08-12T00%3A00%3A00Z&end=2026-08-13T00%3A00%3A00Z`,
+      headers,
+    });
+    expect(afterDelete.json().data.filter((event: { id: string }) =>
+      event.id === moved.json().data.id)).toEqual([]);
   });
 
   it("reports a deleted occurrence instead of recreating it from a stale edit", async () => {

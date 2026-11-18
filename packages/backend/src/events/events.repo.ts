@@ -52,6 +52,7 @@ export async function listEvents(params: {
         (start_at >= ${params.start} AND start_at < ${params.end})
         OR (end_at > ${params.start} AND end_at <= ${params.end})
         OR (start_at <= ${params.start} AND end_at >= ${params.end})
+        OR (parent_event_id IS NOT NULL AND occurrence_start >= ${params.start} AND occurrence_start < ${params.end})
         OR (recurrence_rule IS NOT NULL AND (recurrence_until IS NULL OR recurrence_until >= ${params.start}))
       )
     ORDER BY start_at ASC

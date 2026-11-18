@@ -245,13 +245,15 @@ async function expandAndProject(events: repo.DbEvent[], userId: string, start: s
             ...event,
             start_at: occ,
             end_at: new Date(occMs + duration),
+            occurrence_start: occ,
           });
         }
       } catch {
         expanded.push(event);
       }
     } else {
-      expanded.push(event);
+      const overlapsRange = new Date(event.start_at) < endDate && new Date(event.end_at) > startDate;
+      if (overlapsRange) expanded.push(event);
     }
   }
   return projectEvents(expanded, userId);
@@ -812,6 +814,26 @@ export async function deleteEvent(
       );
     }
     const occDate = new Date(occurrenceStart);
+    const mappedOverride = scope === 'this'
+      ? await repo.findOverrideByOccurrence(event.recurrence_series_id ?? event.id, occDate, true)
+      : null;
+    if (mappedOverride) {
+      if (mappedOverride.deleted_at) {
+        throwEventConflict(conflictParams, mappedOverride, {
+          reason: 'target_deleted',
+          occurrence_start: occDate.toISOString(),
+          conflicting_fields: [],
+        });
+      }
+      if (version !== undefined && event.version !== version) {
+        throwEventConflict(conflictParams, event);
+      }
+      const deleted = version === undefined
+        ? (await repo.softDeleteEvent(mappedOverride.id), mappedOverride)
+        : await repo.softDeleteEventWithVersionCheck(mappedOverride.id, mappedOverride.version);
+      if (!deleted) throwEventConflict(conflictParams, await repo.findEventById(mappedOverride.id));
+      return mappedOverride;
+    }
     if (scope === 'this_and_future') {
       // Truncate the parent's recurrence one millisecond before this occurrence,
       // and remove any later child overrides.
