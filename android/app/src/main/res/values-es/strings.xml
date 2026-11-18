@@ -459,6 +459,11 @@
     <string name="tasks_filter_advanced_priority">Filtros avanzados · prioridad: %1$d</string>
     <string name="tasks_filter_range_with_undated">%1$s + sin fecha límite</string>
     <string name="tasks_filter_calendar_all">Todos los calendarios</string>
+    <plurals name="tasks_filter_calendar_count">
+        <item quantity="one">%1$d calendario</item>
+        <item quantity="other">%1$d calendarios</item>
+        <item quantity="many">%1$d calendarios</item>
+    </plurals>
     <string name="tasks_empty_with_filters">Ninguna tarea coincide con tus filtros</string>
     <string name="tasks_empty_default">Aún no hay tareas. Pulsa + para crear una.</string>
     <string name="tasks_new">Nueva tarea</string>

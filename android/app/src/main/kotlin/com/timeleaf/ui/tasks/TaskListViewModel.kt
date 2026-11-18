@@ -77,7 +77,7 @@ data class TaskFilters(
     val dueDate: TaskDueDateFilter = TaskDueDateFilter.ALL,
     val customRange: CustomDueDateRange = CustomDueDateRange(),
     val priorities: Set<TaskPriority> = emptySet(),
-    val calendarId: String? = null,
+    val calendarIds: Set<String> = emptySet(),
     val query: String = "",
 )
 
@@ -88,8 +88,8 @@ data class TaskListUiState(
     val customDueDateRange: CustomDueDateRange = CustomDueDateRange(),
     /** Empty = every priority (web "All priorities"). */
     val priorityFilter: Set<TaskPriority> = emptySet(),
-    /** null = every calendar (web "All calendars"). */
-    val calendarFilter: String? = null,
+    /** Empty = every calendar (web "All calendars"). */
+    val calendarFilter: Set<String> = emptySet(),
     val calendars: List<TaskCalendarOption> = emptyList(),
     val query: String = "",
     val isLoading: Boolean = true,
@@ -97,7 +97,7 @@ data class TaskListUiState(
 ) {
     val hasActiveFilters: Boolean
         get() = filter != setOf(TaskStatus.OPEN) || dueDateFilter != TaskDueDateFilter.ALL ||
-            priorityFilter.isNotEmpty() || calendarFilter != null || query.isNotEmpty()
+            priorityFilter.isNotEmpty() || calendarFilter.isNotEmpty() || query.isNotEmpty()
 
     fun filters() = TaskFilters(filter, dueDateFilter, customDueDateRange, priorityFilter, calendarFilter, query)
 }
@@ -115,7 +115,7 @@ class TaskListViewModel @Inject constructor(
     private val dueDateFilter = MutableStateFlow(TaskDueDateFilter.ALL)
     private val customRange = MutableStateFlow(CustomDueDateRange())
     private val priorityFilter = MutableStateFlow<Set<TaskPriority>>(emptySet())
-    private val calendarFilter = MutableStateFlow<String?>(null)
+    private val calendarFilter = MutableStateFlow<Set<String>>(emptySet())
     private val calendars: StateFlow<List<TaskCalendarOption>> = calendarDao.getAllCalendars()
         .map { entities ->
             entities.filterNot { it.isDeleted }
@@ -179,19 +179,19 @@ class TaskListViewModel @Inject constructor(
     ) { tasksAndQuery, dateFilterAndLoading, scope, err ->
         val (tasks, currentFilter, currentQuery) = tasksAndQuery
         val (currentDueDateFilter, currentCustomRange, loading) = dateFilterAndLoading
-        val (currentPriorities, currentCalendar, currentCalendars) = scope
+        val (currentPriorities, currentCalendarIds, currentCalendars) = scope
         val today = LocalDate.now()
         TaskListUiState(
             tasks = tasks.filter { task ->
                 currentDueDateFilter.matches(task.dueDate, today, currentCustomRange) &&
                     (currentPriorities.isEmpty() || task.priority in currentPriorities) &&
-                    (currentCalendar == null || task.calendarId == currentCalendar)
+                    (currentCalendarIds.isEmpty() || task.calendarId in currentCalendarIds)
             },
             filter = currentFilter,
             dueDateFilter = currentDueDateFilter,
             customDueDateRange = currentCustomRange,
             priorityFilter = currentPriorities,
-            calendarFilter = currentCalendar,
+            calendarFilter = currentCalendarIds,
             calendars = currentCalendars,
             query = currentQuery,
             isLoading = loading,
@@ -269,8 +269,8 @@ class TaskListViewModel @Inject constructor(
         priorityFilter.value = if (priority in current) current - priority else current + priority
     }
 
-    fun setCalendarFilter(calendarId: String?) {
-        calendarFilter.value = calendarId
+    fun setCalendarFilter(calendarIds: Set<String>) {
+        calendarFilter.value = calendarIds
     }
 
     /** Resets every filter to its default (status = open, everything else = all). */
@@ -283,7 +283,7 @@ class TaskListViewModel @Inject constructor(
         dueDateFilter.value = value.dueDate
         customRange.value = value.customRange
         priorityFilter.value = value.priorities
-        calendarFilter.value = value.calendarId
+        calendarFilter.value = value.calendarIds
         rawQuery.value = value.query
     }
 

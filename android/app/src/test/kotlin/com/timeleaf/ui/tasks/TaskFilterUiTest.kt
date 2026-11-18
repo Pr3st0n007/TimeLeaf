@@ -57,9 +57,12 @@ class TaskFilterUiTest {
                             applied = filters
                         },
                         priorityFilter = filters.priorities,
-                        calendars = listOf(TaskCalendarOption("a", "Family", "#112233")),
-                        calendarFilter = filters.calendarId,
-                        onCalendarFilterChange = { filters = filters.copy(calendarId = it); applied = filters },
+                        calendars = listOf(
+                            TaskCalendarOption("a", "Family", "#112233"),
+                            TaskCalendarOption("b", "Work", "#445566"),
+                        ),
+                        calendarFilter = filters.calendarIds,
+                        onCalendarFilterChange = { filters = filters.copy(calendarIds = it); applied = filters },
                         hasActiveFilters = filters != TaskFilters(),
                         onClearFilters = { filters = TaskFilters(); applied = filters },
                         query = filters.query,
@@ -91,7 +94,22 @@ class TaskFilterUiTest {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Calendar: All calendars").performScrollTo().performClick()
         compose.onNodeWithText("Family").performClick()
-        assertEquals("a", applied.calendarId)
+        assertEquals(setOf("a"), applied.calendarIds)
+        compose.onNodeWithText("Calendar: Family").assertIsDisplayed()
+        compose.onNodeWithText("Work").performClick()
+        assertEquals(setOf("a", "b"), applied.calendarIds)
+        compose.onNodeWithText("Calendar: 2 calendars").assertIsDisplayed()
+        compose.onNodeWithText("All calendars").performClick()
+        assertEquals(emptySet<String>(), applied.calendarIds)
+        compose.onNodeWithText("Family").assertIsDisplayed()
+        compose.onNodeWithText("Family").performClick()
+        compose.onNodeWithText("Work").performClick()
+        compose.onNodeWithText("Family").performClick()
+        assertEquals(setOf("b"), applied.calendarIds)
+        compose.onNodeWithText("Work").performClick()
+        assertEquals(emptySet<String>(), applied.calendarIds)
+        compose.onNodeWithText("Calendar: All calendars").assertIsDisplayed()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Due: All due dates").performScrollTo().performClick()
         compose.onNodeWithText("Next 7 days").performClick()
         assertEquals(TaskDueDateFilter.NEXT_7_DAYS, applied.dueDate)
@@ -127,5 +145,28 @@ class TaskFilterUiTest {
         assertEquals(setOf(TaskStatus.OPEN, TaskStatus.DONE), applied.statuses)
         assertEquals(setOf(TaskPriority.HIGH, TaskPriority.URGENT), applied.priorities)
         compose.onNodeWithText("Advanced filters · priority: 2").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `advanced calendar selections remain a draft and show a count after apply`() {
+        applied = TaskFilters()
+        content()
+
+        compose.onNodeWithText("Advanced filters").performScrollTo().performClick()
+        compose.onNodeWithText("Family").performScrollTo().performClick()
+        compose.onNodeWithText("Work").performScrollTo().performClick()
+        compose.onNodeWithText("Family").assertIsSelected()
+        compose.onNodeWithText("Work").assertIsSelected()
+        assertEquals(emptySet<String>(), applied.calendarIds)
+
+        compose.onNodeWithText("Apply").performClick()
+        assertEquals(setOf("a", "b"), applied.calendarIds)
+        compose.onNodeWithText("Calendar: 2 calendars").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("Advanced filters").performScrollTo().performClick()
+        compose.onNodeWithText("Family").performScrollTo().performClick()
+        compose.onNode(hasText("All calendars") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithText("Apply").performClick()
+        assertEquals(emptySet<String>(), applied.calendarIds)
     }
 }
