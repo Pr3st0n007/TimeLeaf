@@ -32,6 +32,13 @@ import { useCalendarVisibilityStore } from "@/store/calendar-visibility.store";
 import { useI18n } from '@/lib/useI18n';
 import { colorForDisplay } from '@/lib/colors';
 import { isNotificationUuid, NOTIFICATION_OPENED_EVENT } from '@/lib/notification-navigation';
+import {
+  changedEventValues,
+  conflictRetryBaseValues,
+  eventMutationPath,
+  eventMutationTarget,
+  type EventMutationTarget,
+} from '@/lib/event-mutation';
 
 interface CalendarFC {
   id: string;
@@ -72,8 +79,9 @@ interface PendingCreate {
 }
 
 interface PendingEventMutation {
-  id: string;
+  target: EventMutationTarget;
   changes: Record<string, unknown>;
+  baseValues: Record<string, unknown>;
 }
 
 function getReadableTextColor(color: string): string {
@@ -227,7 +235,11 @@ export function CalendarClient() {
   }, []);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(null);
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
-  const [conflictData, setConflictData] = useState<{ yourChanges: Record<string, unknown>; serverState: Record<string, unknown> } | null>(null);
+  const [conflictData, setConflictData] = useState<{
+    yourChanges: Record<string, unknown>;
+    serverState: Record<string, unknown>;
+    baseValues: Record<string, unknown>;
+  } | null>(null);
   const pendingEventMutation = useRef<PendingEventMutation | null>(null);
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -391,8 +403,8 @@ export function CalendarClient() {
       // pinnedSort feeds FullCalendar's eventOrder so pinned events sort
       // first within their day (0 = pinned, 1 = not pinned).
       extendedProps: { raw: e, calendarColor: color, calendarName, pinnedSort: e.pinned ? 0 : 1, spanSort: span.multiDay ? 0 : 1, promotedSpan },
-      startEditable: !promotedSpan && e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
-      durationEditable: !promotedSpan && e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
+      startEditable: !promotedSpan && e.can_edit === true,
+      durationEditable: !promotedSpan && e.can_edit === true,
     };
   });
 
@@ -450,7 +462,7 @@ export function CalendarClient() {
 
   const buildPlacementChanges = useCallback((arg: EventDropArg | EventResizeDoneArg) => {
     const raw = arg.event.extendedProps.raw as Event | undefined;
-    if (!raw || arg.event.extendedProps.promotedSpan || arg.event.extendedProps.isTask || raw.recurrence_rule || raw.parent_event_id) {
+    if (!raw || arg.event.extendedProps.promotedSpan || arg.event.extendedProps.isTask) {
       return null;
     }
     const start = arg.event.start;
@@ -463,7 +475,6 @@ export function CalendarClient() {
         start_at: wallDateToUtc(startDate, 0, 0, 'UTC'),
         end_at: wallDateToUtc(endDate, 0, 0, 'UTC'),
         all_day: true,
-        version: raw.version,
       };
     }
 
@@ -473,7 +484,6 @@ export function CalendarClient() {
       start_at: start.toISOString(),
       end_at: end.toISOString(),
       all_day: false,
-      version: raw.version,
     };
   }, []);
 
@@ -483,6 +493,7 @@ export function CalendarClient() {
       setConflictData({
         yourChanges: conflict.your_changes,
         serverState: conflict.current_server_state,
+        baseValues: (conflict.base_values as Record<string, unknown> | undefined) ?? {},
       });
       return true;
     }
@@ -500,11 +511,35 @@ export function CalendarClient() {
 
     setCalendarError(null);
     try {
-      const response = await getApiClient().patch<Event>(`/api/v1/events/${raw.id}`, changes);
+      const target = eventMutationTarget(
+        raw,
+        raw.recurrence_rule || raw.parent_event_id ? 'this' : undefined,
+      );
+      const { changes: scopedChanges, baseValues } = changedEventValues(changes, {
+        start_at: raw.start_at,
+        end_at: raw.end_at,
+        all_day: raw.all_day,
+      });
+      const response = await getApiClient().patch<Event>(eventMutationPath(target), {
+        ...scopedChanges,
+        ...(Object.keys(baseValues).length > 0 && { base_values: baseValues }),
+        version: target.version,
+      });
       if (response.error) {
         arg.revert();
         if (response.error.code === "CONFLICT") {
-          pendingEventMutation.current = { id: raw.id, changes };
+          const details = response.error.details as Partial<ConflictDetails> | undefined;
+          if (details?.reason === "target_deleted") {
+            pendingEventMutation.current = null;
+            setCalendarError(tr('eventEditor.targetDeleted'));
+            invalidateEventRanges();
+            return;
+          }
+          pendingEventMutation.current = {
+            target,
+            changes: scopedChanges,
+            baseValues,
+          };
           showEventConflict(response.error.details);
           return;
         }
@@ -521,15 +556,25 @@ export function CalendarClient() {
   const handleKeepEventPlacement = useCallback(async () => {
     const pending = pendingEventMutation.current;
     const serverVersion = conflictData?.serverState.version;
-    if (!pending || typeof serverVersion !== "number") {
+    const serverId = conflictData?.serverState.id;
+    if (!pending || !conflictData || typeof serverVersion !== "number" || typeof serverId !== "string") {
       setConflictData(null);
       return;
     }
 
     setCalendarError(null);
     try {
-      const response = await getApiClient().patch<Event>(`/api/v1/events/${pending.id}`, {
+      const response = await getApiClient().patch<Event>(eventMutationPath({
+        ...pending.target,
+        id: serverId,
+        version: serverVersion,
+      }), {
         ...pending.changes,
+        base_values: conflictRetryBaseValues(
+          pending.changes,
+          pending.baseValues,
+          conflictData.serverState,
+        ),
         version: serverVersion,
       });
       if (response.error) {
