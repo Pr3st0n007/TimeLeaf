@@ -141,6 +141,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'calendarClient.conflictRefresh': 'The event changed on another device. Refresh and try again.',
     'calendarClient.unableSaveMovement': 'Unable to save the event movement. Please try again.',
     'calendarClient.unableKeepChanges': 'Unable to keep your event changes. Please try again.',
+    'eventEditor.targetDeleted': 'This occurrence was deleted by another device. Your unsaved changes were discarded.',
 
     'notifications.label': 'Notifications',
     'notifications.markAllRead': 'Mark all read',
@@ -466,6 +467,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'calendarClient.conflictRefresh': 'Das Ereignis wurde auf einem anderen Gerät geändert. Aktualisiere und versuche es erneut.',
     'calendarClient.unableSaveMovement': 'Die Verschiebung des Ereignisses konnte nicht gespeichert werden. Bitte versuche es erneut.',
     'calendarClient.unableKeepChanges': 'Deine Ereignisänderungen konnten nicht beibehalten werden. Bitte versuche es erneut.',
+    'eventEditor.targetDeleted': 'Dieser Termin wurde auf einem anderen Gerät gelöscht. Deine nicht gespeicherten Änderungen wurden verworfen.',
 
     'notifications.label': 'Benachrichtigungen',
     'notifications.markAllRead': 'Alle als gelesen markieren',
@@ -791,6 +793,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'calendarClient.conflictRefresh': 'El evento cambió en otro dispositivo. Actualiza e inténtalo de nuevo.',
     'calendarClient.unableSaveMovement': 'No se pudo guardar el movimiento del evento. Inténtalo de nuevo.',
     'calendarClient.unableKeepChanges': 'No se pudieron conservar tus cambios del evento. Inténtalo de nuevo.',
+    'eventEditor.targetDeleted': 'Este evento fue eliminado en otro dispositivo. Se descartaron los cambios no guardados.',
 
     'notifications.label': 'Notificaciones',
     'notifications.markAllRead': 'Marcar todo como leído',
