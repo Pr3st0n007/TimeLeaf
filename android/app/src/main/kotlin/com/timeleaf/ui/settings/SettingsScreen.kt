@@ -195,7 +195,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                 )
             }
 
-            SettingsSection(title = stringResource(R.string.notification_preferences_title)) {
+            SettingsSection(title = stringResource(R.string.push_channel_name)) {
                 SettingsNavRow(
                     icon = Icons.Default.Notifications,
                     title = stringResource(R.string.notification_preferences_title),
