@@ -302,12 +302,13 @@ class TaskListViewModelTest {
     }
 
     @Test
-    fun `priority and calendar filters narrow the visible tasks and clearFilters resets them`() = runTest(testDispatcher) {
+    fun `priority and multiple calendar filters narrow the visible tasks and clearFilters resets them`() = runTest(testDispatcher) {
         coEvery { taskRepository.observeTasks(any(), any()) } returns flowOf(
             listOf(
                 sampleTask(id = "urgent-a", priority = TaskPriority.URGENT, calendarId = "cal-a"),
                 sampleTask(id = "high-b", priority = TaskPriority.HIGH, calendarId = "cal-b"),
                 sampleTask(id = "low-a", priority = TaskPriority.LOW, calendarId = "cal-a"),
+                sampleTask(id = "high-c", priority = TaskPriority.HIGH, calendarId = "cal-c"),
             ),
         )
 
@@ -321,25 +322,26 @@ class TaskListViewModelTest {
         assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("urgent-a", "high-b")
         assertThat(vm.uiState.value.hasActiveFilters).isTrue()
 
-        vm.setCalendarFilter("cal-a")
+        vm.setCalendarFilter(setOf("cal-a", "cal-b"))
         advanceUntilIdle()
-        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("urgent-a")
+        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("urgent-a", "high-b")
 
         vm.clearFilters()
         advanceUntilIdle()
-        assertThat(vm.uiState.value.tasks).hasSize(3)
+        assertThat(vm.uiState.value.tasks).hasSize(4)
         assertThat(vm.uiState.value.priorityFilter).isEmpty()
-        assertThat(vm.uiState.value.calendarFilter).isNull()
+        assertThat(vm.uiState.value.calendarFilter).isEmpty()
         assertThat(vm.uiState.value.hasActiveFilters).isFalse()
     }
 
     @Test
-    fun `applied combinations retain multiple statuses priorities calendar and custom date range`() = runTest(testDispatcher) {
+    fun `applied combinations retain multiple statuses priorities calendars and custom date range`() = runTest(testDispatcher) {
         val today = LocalDate.now()
         val all = listOf(
             sampleTask(id = "match", dueDate = today, priority = TaskPriority.HIGH, calendarId = "a"),
+            sampleTask(id = "match-b", dueDate = today.plusDays(1), priority = TaskPriority.URGENT, calendarId = "b"),
             sampleTask(id = "undated", priority = TaskPriority.URGENT, calendarId = "a"),
-            sampleTask(id = "wrong-calendar", dueDate = today, priority = TaskPriority.HIGH, calendarId = "b"),
+            sampleTask(id = "wrong-calendar", dueDate = today, priority = TaskPriority.HIGH, calendarId = "c"),
             sampleTask(id = "wrong-priority", dueDate = today, priority = TaskPriority.LOW, calendarId = "a"),
             sampleTask(id = "outside", dueDate = today.plusDays(2), priority = TaskPriority.HIGH, calendarId = "a"),
         )
@@ -351,18 +353,43 @@ class TaskListViewModelTest {
             dueDate = TaskDueDateFilter.CUSTOM,
             customRange = CustomDueDateRange(today, today.plusDays(1), includeNoDueDate = true),
             priorities = setOf(TaskPriority.HIGH, TaskPriority.URGENT),
-            calendarId = "a",
+            calendarIds = setOf("a", "b"),
         )
         vm.applyFilters(filters)
         advanceUntilIdle()
         assertThat(vm.uiState.value.filters()).isEqualTo(filters)
-        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("match", "undated")
+        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("match", "match-b", "undated")
         verify { taskRepository.observeTasks(setOf(TaskStatus.OPEN, TaskStatus.DONE), "") }
 
         vm.applyFilters(TaskFilters(statuses = emptySet()))
         advanceUntilIdle()
-        assertThat(vm.uiState.value.tasks).hasSize(5)
+        assertThat(vm.uiState.value.tasks).hasSize(6)
         verify { taskRepository.observeTasks(emptySet(), "") }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `all calendars follows future tasks while an explicit selection stays fixed`() = runTest(testDispatcher) {
+        val tasks = MutableStateFlow(
+            listOf(
+                sampleTask(id = "a-task", calendarId = "a"),
+                sampleTask(id = "b-task", calendarId = "b"),
+            ),
+        )
+        every { taskRepository.observeTasks(any(), any()) } returns tasks
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
+        advanceUntilIdle()
+
+        vm.setCalendarFilter(setOf("a", "b"))
+        advanceUntilIdle()
+        tasks.value += sampleTask(id = "future-task", calendarId = "future")
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("a-task", "b-task")
+
+        vm.setCalendarFilter(emptySet())
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.tasks.map { it.id })
+            .containsExactly("a-task", "b-task", "future-task")
         vm.viewModelScope.cancel()
     }
 

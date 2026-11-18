@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +38,9 @@ import com.timeleaf.ui.conflict.ConflictDialog
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+
+internal fun toggleCalendarSelection(selected: Set<String>, calendarId: String): Set<String> =
+    if (calendarId in selected) selected - calendarId else selected + calendarId
 
 @Composable
 fun TaskBoardScreen(
@@ -365,8 +369,8 @@ internal fun TaskFilterRows(
     onCustomRangeApply: (CustomDueDateRange) -> Unit = {},
     priorityFilter: Set<TaskPriority> = emptySet(),
     calendars: List<TaskCalendarOption> = emptyList(),
-    calendarFilter: String? = null,
-    onCalendarFilterChange: (String?) -> Unit = {},
+    calendarFilter: Set<String> = emptySet(),
+    onCalendarFilterChange: (Set<String>) -> Unit = {},
     hasActiveFilters: Boolean = false,
     onClearFilters: () -> Unit = {},
     query: String = "",
@@ -382,8 +386,15 @@ internal fun TaskFilterRows(
         1 -> taskStatusLabel(filter.first())
         else -> stringResource(R.string.tasks_filter_selected_count, filter.size)
     }
-    val calendarSummary = calendars.firstOrNull { it.id == calendarFilter }?.name
-        ?: if (calendarFilter == null) stringResource(R.string.tasks_filter_calendar_all) else calendarFilter
+    val calendarSummary = when (calendarFilter.size) {
+        0 -> stringResource(R.string.tasks_filter_calendar_all)
+        1 -> calendars.firstOrNull { it.id == calendarFilter.first() }?.name ?: calendarFilter.first()
+        else -> pluralStringResource(
+            R.plurals.tasks_filter_calendar_count,
+            calendarFilter.size,
+            calendarFilter.size,
+        )
+    }
     val dueSummary = if (dueDateFilter == TaskDueDateFilter.CUSTOM) {
         customRangeSummary(customRange)
     } else taskDueDateFilterLabel(dueDateFilter)
@@ -430,14 +441,22 @@ internal fun TaskFilterRows(
             DropdownMenu(expanded = calendarMenuOpen, onDismissRequest = { calendarMenuOpen = false }) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.tasks_filter_calendar_all)) },
-                    onClick = { onCalendarFilterChange(null); calendarMenuOpen = false },
-                    modifier = Modifier.semantics { selected = calendarFilter == null },
+                    onClick = { onCalendarFilterChange(emptySet()) },
+                    modifier = Modifier.semantics { selected = calendarFilter.isEmpty() },
+                    trailingIcon = if (calendarFilter.isEmpty()) {
+                        { Icon(Icons.Default.Check, contentDescription = null) }
+                    } else null,
                 )
                 calendars.forEach { calendar ->
                     DropdownMenuItem(
                         text = { Text(calendar.name) },
-                        onClick = { onCalendarFilterChange(calendar.id); calendarMenuOpen = false },
-                        modifier = Modifier.semantics { selected = calendarFilter == calendar.id },
+                        onClick = {
+                            onCalendarFilterChange(toggleCalendarSelection(calendarFilter, calendar.id))
+                        },
+                        modifier = Modifier.semantics { selected = calendar.id in calendarFilter },
+                        trailingIcon = if (calendar.id in calendarFilter) {
+                            { Icon(Icons.Default.Check, contentDescription = null) }
+                        } else null,
                     )
                 }
             }
@@ -526,14 +545,20 @@ private fun AdvancedTaskFiltersDialog(
                 }
                 Text(stringResource(R.string.tasks_filter_calendar), style = MaterialTheme.typography.titleSmall)
                 FilterChip(
-                    selected = draft.calendarId == null,
-                    onClick = { onChange(draft.copy(calendarId = null)) },
+                    selected = draft.calendarIds.isEmpty(),
+                    onClick = { onChange(draft.copy(calendarIds = emptySet())) },
                     label = { Text(stringResource(R.string.tasks_filter_calendar_all)) },
                 )
                 calendars.forEach { calendar ->
                     FilterChip(
-                        selected = draft.calendarId == calendar.id,
-                        onClick = { onChange(draft.copy(calendarId = calendar.id)) },
+                        selected = calendar.id in draft.calendarIds,
+                        onClick = {
+                            onChange(
+                                draft.copy(
+                                    calendarIds = toggleCalendarSelection(draft.calendarIds, calendar.id),
+                                ),
+                            )
+                        },
                         label = { Text(calendar.name) },
                     )
                 }

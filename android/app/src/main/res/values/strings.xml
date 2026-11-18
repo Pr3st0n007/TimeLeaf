@@ -454,6 +454,10 @@
     <string name="tasks_filter_advanced_priority">Advanced filters · priority: %1$d</string>
     <string name="tasks_filter_range_with_undated">%1$s + no due date</string>
     <string name="tasks_filter_calendar_all">All calendars</string>
+    <plurals name="tasks_filter_calendar_count">
+        <item quantity="one">%1$d calendar</item>
+        <item quantity="other">%1$d calendars</item>
+    </plurals>
     <string name="tasks_empty_with_filters">No tasks match your filters</string>
     <string name="tasks_empty_default">No tasks yet. Tap + to create one.</string>
     <string name="tasks_new">New task</string>

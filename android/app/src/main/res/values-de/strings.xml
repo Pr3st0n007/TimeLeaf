@@ -454,6 +454,10 @@
     <string name="tasks_filter_advanced_priority">Erweiterte Filter · Priorität: %1$d</string>
     <string name="tasks_filter_range_with_undated">%1$s + ohne Fälligkeit</string>
     <string name="tasks_filter_calendar_all">Alle Kalender</string>
+    <plurals name="tasks_filter_calendar_count">
+        <item quantity="one">%1$d Kalender</item>
+        <item quantity="other">%1$d Kalender</item>
+    </plurals>
     <string name="tasks_empty_with_filters">Keine Aufgaben passen zu deinen Filtern</string>
     <string name="tasks_empty_default">Noch keine Aufgaben. Tippe auf +, um eine anzulegen.</string>
     <string name="tasks_new">Neue Aufgabe</string>
