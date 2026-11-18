@@ -5,7 +5,7 @@ import { getEvent } from '../events/events.service.js';
 import { dispatchCalendarReminders } from './calendar-reminders.service.js';
 import { notificationPushTags } from './notification-target.js';
 import { getTask } from '../tasks/tasks.service.js';
-import { shouldDispatchPush } from './notifications.service.js';
+import { broadcastNotificationChange, shouldDispatchPush } from './notifications.service.js';
 
 const DISPATCH_INTERVAL_MS = 30_000;
 const EVENT_REMINDER_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -57,6 +57,7 @@ export async function dispatchDueNotifications(): Promise<void> {
     for (const candidate of dueNotifications) {
       const notification = await repo.claimNotificationDelivery(candidate.id);
       if (!notification) continue;
+      broadcastNotificationChange(notification.user_id, notification);
       try {
         const visibleEvent = notification.reference_type === 'event'
           ? await getEvent(notification.reference_id, notification.user_id).catch(() => null)
@@ -102,6 +103,7 @@ export async function dispatchDueNotifications(): Promise<void> {
           trigger_at: triggerAt,
         });
         if (!delivery) continue;
+        broadcastNotificationChange(reminder.user_id);
         try {
           if (!await shouldDispatchPush(reminder.user_id, 'reminder')) {
             await repo.markEventReminderDeliverySent(delivery.id);

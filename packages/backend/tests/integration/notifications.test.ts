@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, jest } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
 import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
@@ -10,6 +10,8 @@ import {
   notifyEventParticipants,
   notifyTaskAssignmentChanges,
 } from '../../src/notifications/notification-activity.service.js';
+import { createAndDispatch, markAllRead } from '../../src/notifications/notifications.service.js';
+import * as sse from '../../src/sync/sse.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
@@ -469,6 +471,219 @@ describe('GET /api/v1/notifications/unread-count', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).data.count).toBe(2);
+  });
+});
+
+describe('calendar invitation outcome projection', () => {
+  async function createInvite() {
+    const owner = await createTestUser();
+    const invitee = await createTestUser();
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const inviteeToken = await loginAndGetToken(app, invitee.username, invitee.password);
+    const calendar = await app.inject({
+      method: 'POST',
+      url: '/api/v1/calendars',
+      headers: { authorization: ['Bearer', ownerToken].join(' ') },
+      payload: { name: 'Invitation outcomes' },
+    });
+    const calendarId = calendar.json().data.id as string;
+    const invitation = await app.inject({
+      method: 'POST',
+      url: `/api/v1/calendars/${calendarId}/invites`,
+      headers: { authorization: ['Bearer', ownerToken].join(' ') },
+      payload: { username: invitee.username, role: 'reader' },
+    });
+    return {
+      owner,
+      ownerToken,
+      invitee,
+      inviteeToken,
+      calendarId,
+      invitationId: invitation.json().data.id as string,
+    };
+  }
+
+  async function inbox(token: string) {
+    return app.inject({
+      method: 'GET',
+      url: '/api/v1/notifications?limit=100',
+      headers: { authorization: ['Bearer', token].join(' ') },
+    });
+  }
+
+  it('projects a currently pending invitation as actionable', async () => {
+    const fixture = await createInvite();
+    expect((await inbox(fixture.inviteeToken)).json().data.items[0]).toMatchObject({
+      invitation_outcome: 'pending',
+      target_unavailable: false,
+    });
+  });
+
+  it.each([
+    ['accept', 'accepted'],
+    ['decline', 'declined'],
+  ] as const)('projects a durable %s decision on the original notification', async (action, outcome) => {
+    const fixture = await createInvite();
+    const responded = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/calendars/${fixture.calendarId}/invites/${fixture.invitationId}`,
+      headers: { authorization: ['Bearer', fixture.inviteeToken].join(' ') },
+      payload: { action },
+    });
+    expect(responded.statusCode).toBe(200);
+
+    const response = await inbox(fixture.inviteeToken);
+    expect(response.json().data.items).toEqual([
+      expect.objectContaining({
+        reference_id: fixture.calendarId,
+        payload: { member_id: fixture.invitationId },
+        invitation_outcome: outcome,
+        target_unavailable: true,
+      }),
+    ]);
+  });
+
+  it('distinguishes withdrawal without allowing the invitee to act as an owner', async () => {
+    const fixture = await createInvite();
+    const forbidden = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/calendars/${fixture.calendarId}/members/${fixture.invitationId}`,
+      headers: { authorization: ['Bearer', fixture.inviteeToken].join(' ') },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const withdrawn = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/calendars/${fixture.calendarId}/members/${fixture.invitationId}`,
+      headers: { authorization: ['Bearer', fixture.ownerToken].join(' ') },
+    });
+    expect(withdrawn.statusCode).toBe(204);
+    const invitationNotice = (await inbox(fixture.inviteeToken)).json().data.items.find(
+      (item: { type: string }) => item.type === 'calendar_invite',
+    );
+    expect(invitationNotice).toMatchObject({
+      invitation_outcome: 'withdrawn',
+      target_unavailable: true,
+    });
+  });
+
+  it('projects a pending invitation deleted with its calendar as deleted_calendar', async () => {
+    const fixture = await createInvite();
+    const deleted = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/calendars/${fixture.calendarId}`,
+      headers: { authorization: ['Bearer', fixture.ownerToken].join(' ') },
+    });
+    expect(deleted.statusCode).toBe(200);
+    expect((await inbox(fixture.inviteeToken)).json().data.items[0]).toMatchObject({
+      invitation_outcome: 'deleted_calendar',
+      target_unavailable: true,
+    });
+  });
+
+  it('uses an unknown fallback for ambiguous legacy invitation rows', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const sql = getTestDb();
+    const [calendar] = await sql<{ id: string }[]>`
+      INSERT INTO calendars (owner_id, name) VALUES (${user.id}, 'Legacy invite') RETURNING id
+    `;
+    const [member] = await sql<{ id: string }[]>`
+      INSERT INTO calendar_members (calendar_id, user_id, role)
+      VALUES (${calendar.id}, ${user.id}, 'reader') RETURNING id
+    `;
+    await sql`
+      INSERT INTO notifications (
+        user_id, reference_type, reference_id, type, channel, payload, trigger_at
+      )
+      VALUES (
+        ${user.id}, 'calendar', ${calendar.id}, 'calendar_invite', 'browser',
+        ${sql.json({ member_id: member.id })}, now()
+      )
+    `;
+
+    const response = await inbox(token);
+    expect(response.json().data.items[0]).toMatchObject({
+      invitation_outcome: 'unknown',
+      target_unavailable: true,
+    });
+  });
+
+  it('includes invitation outcome changes in reconnect recovery', async () => {
+    const fixture = await createInvite();
+    const initial = (await inbox(fixture.inviteeToken)).json().data.items[0];
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/calendars/${fixture.calendarId}/invites/${fixture.invitationId}`,
+      headers: { authorization: ['Bearer', fixture.inviteeToken].join(' ') },
+      payload: { action: 'accept' },
+    });
+
+    const since = new Date(new Date(initial.updated_at).getTime() - 1).toISOString();
+    const changes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/sync/changes?updated_after=${encodeURIComponent(since)}`,
+      headers: { authorization: ['Bearer', fixture.inviteeToken].join(' ') },
+    });
+    expect(changes.statusCode).toBe(200);
+    expect(changes.json().data.notifications).toEqual([
+      expect.objectContaining({
+        invitation_outcome: 'accepted',
+        target_unavailable: true,
+      }),
+    ]);
+  });
+});
+
+describe('notification live updates and read semantics', () => {
+  it('does not mark inbox notifications read merely by listing them', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const id = await seedNotification(user.id);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/notifications',
+      headers: { authorization: ['Bearer', token].join(' ') },
+    });
+    expect(response.statusCode).toBe(200);
+    const [stored] = await getTestDb()<{ read_at: Date | null }[]>`
+      SELECT read_at FROM notifications WHERE id = ${id}
+    `;
+    expect(stored.read_at).toBeNull();
+  });
+
+  it('broadcasts creation and read-all invalidation only to the notification owner', async () => {
+    const owner = await createTestUser();
+    const unrelated = await createTestUser();
+    const broadcast = jest.spyOn(sse, 'broadcastToUser');
+
+    try {
+      await createAndDispatch({
+        user_id: owner.id,
+        reference_type: 'calendar',
+        reference_id: owner.id,
+        type: 'calendar_membership',
+        channel: 'browser',
+        payload: {},
+        trigger_at: new Date(),
+      });
+      await markAllRead(owner.id);
+
+      const recipients = broadcast.mock.calls.map(([userId]) => userId);
+      expect(recipients).toEqual([owner.id, owner.id]);
+      expect(recipients).not.toContain(unrelated.id);
+      expect(broadcast.mock.calls[0][1]).toMatchObject({
+        type: 'notification_created',
+        payload: { action: 'created', type: 'calendar_membership' },
+      });
+      expect(broadcast.mock.calls[1][1]).toMatchObject({
+        type: 'notification_created',
+        payload: { action: 'invalidate' },
+      });
+    } finally {
+      broadcast.mockRestore();
+    }
   });
 });
 

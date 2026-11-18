@@ -119,8 +119,6 @@ export const calendarsRoutes: FastifyPluginAsync = async (fastify) => {
     }
     try {
       const member = await service.inviteUserWithNotification(request.params.id, parsed.data.username, request.user.sub, parsed.data.role ?? 'member');
-      // Notify invited user via SSE
-      broadcastToUser(member.user_id, { type: 'notification_created', payload: { type: 'invite', calendar_id: request.params.id } });
       return reply.status(201).send({ data: member, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });

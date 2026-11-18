@@ -95,6 +95,48 @@ export interface DbEventReminderDelivery {
   updated_at: Date;
 }
 
+export interface DbCalendarInvitationState {
+  invitation_id: string;
+  outcome: 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'deleted_calendar' | null;
+  accepted_at: Date | null;
+  member_exists: boolean;
+}
+
+export async function listCalendarInvitationStates(
+  userId: string,
+  invitationIds: string[],
+): Promise<DbCalendarInvitationState[]> {
+  if (invitationIds.length === 0) return [];
+  const sql = getDb();
+  return sql<DbCalendarInvitationState[]>`
+    SELECT
+      invitations.invitation_id,
+      cio.outcome,
+      cm.accepted_at,
+      cm.id IS NOT NULL AS member_exists
+    FROM (SELECT unnest(${invitationIds}::uuid[]) AS invitation_id) invitations
+    LEFT JOIN calendar_invitation_outcomes cio
+      ON cio.invitation_id = invitations.invitation_id
+      AND cio.user_id = ${userId}
+    LEFT JOIN calendar_members cm
+      ON cm.id = invitations.invitation_id
+      AND cm.user_id = ${userId}
+  `;
+}
+
+export async function listDeletedCalendarIds(calendarIds: string[]): Promise<Set<string>> {
+  if (calendarIds.length === 0) return new Set();
+  const rows = await getDb()<{
+    id: string;
+  }[]>`
+    SELECT id
+    FROM calendars
+    WHERE id = ANY(${calendarIds}::uuid[])
+      AND deleted_at IS NOT NULL
+  `;
+  return new Set(rows.map((row) => row.id));
+}
+
 export async function listNotifications(
   userId: string,
   options: { cursor?: string; limit?: number } = {},

@@ -29,6 +29,15 @@ export const NotificationPageQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 }).strict();
 
+export const CalendarInvitationOutcomeSchema = z.enum([
+  'pending',
+  'accepted',
+  'declined',
+  'withdrawn',
+  'deleted_calendar',
+  'unknown',
+]);
+
 export const NotificationSchema = z.object({
   id: z.string().uuid(),
   user_id: z.string().uuid(),
@@ -41,6 +50,7 @@ export const NotificationSchema = z.object({
   sent_at: z.string().datetime().nullable(),
   read_at: z.string().datetime().nullable(),
   target_unavailable: z.boolean().optional(),
+  invitation_outcome: CalendarInvitationOutcomeSchema.optional(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });

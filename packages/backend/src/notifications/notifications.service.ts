@@ -5,6 +5,29 @@ import { getEvent } from '../events/events.service.js';
 import { getTask } from '../tasks/tasks.service.js';
 import { notificationPushTags } from './notification-target.js';
 import { listCalendarsForUser } from '../calendars/calendars.repo.js';
+import { broadcastToUser } from '../sync/sse.js';
+
+type InvitationOutcome =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'withdrawn'
+  | 'deleted_calendar'
+  | 'unknown';
+
+export function broadcastNotificationChange(userId: string, notification?: repo.DbNotification): void {
+  broadcastToUser(userId, {
+    type: 'notification_created',
+    payload: {
+      action: notification ? 'created' : 'invalidate',
+      ...(notification ? {
+        notification_id: notification.id,
+        notification_type: notification.type,
+        type: notification.type,
+      } : {}),
+    },
+  });
+}
 
 export function notificationCategory(type: string): keyof repo.NotificationPushPreferences {
   switch (type) {
@@ -32,15 +55,53 @@ export function notificationCategory(type: string): keyof repo.NotificationPushP
 }
 
 export async function projectNotifications(notifications: repo.DbNotification[], userId: string) {
+  const isUuid = (value: unknown): value is string =>
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  const invitationIds = [...new Set(notifications.flatMap((notification) =>
+    notification.reference_type === 'calendar' &&
+    (notification.type === 'invite' || notification.type === 'calendar_invite') &&
+    isUuid(notification.payload.member_id)
+      ? [notification.payload.member_id]
+      : [],
+  ))];
+  const calendarIds = [...new Set(notifications.flatMap((notification) =>
+    notification.reference_type === 'calendar' &&
+    (notification.type === 'invite' || notification.type === 'calendar_invite')
+      ? [notification.reference_id]
+      : [],
+  ))];
+  const [invitationRows, deletedCalendarIds] = await Promise.all([
+    repo.listCalendarInvitationStates(userId, invitationIds),
+    repo.listDeletedCalendarIds(calendarIds),
+  ]);
+  const invitationStates = new Map(invitationRows.map((state) => [state.invitation_id, state]));
   const projected = [];
   for (const notification of notifications) {
     if (notification.reference_type === 'calendar') {
       if (notification.type === 'invite' || notification.type === 'calendar_invite') {
+        const invitationId = isUuid(notification.payload.member_id)
+          ? notification.payload.member_id
+          : null;
+        const state = invitationId ? invitationStates.get(invitationId) : undefined;
+        const outcome: InvitationOutcome = state?.outcome === 'accepted'
+          || state?.outcome === 'declined'
+          || state?.outcome === 'withdrawn'
+          ? state.outcome
+          : state?.outcome === 'deleted_calendar' || deletedCalendarIds.has(notification.reference_id)
+            ? 'deleted_calendar'
+            : state?.accepted_at
+              ? 'accepted'
+              : state?.outcome === 'pending' && state.member_exists
+                ? 'pending'
+                : 'unknown';
         projected.push({
           ...notification,
-          payload: typeof notification.payload.member_id === 'string'
+          payload: invitationId
             ? { member_id: notification.payload.member_id }
             : {},
+          invitation_outcome: outcome,
+          target_unavailable: outcome !== 'pending',
         });
         continue;
       }
@@ -181,7 +242,13 @@ export async function markRead(id: string, userId: string) {
   if (!notification) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Notification not found', 404);
   const [projected] = await projectNotifications([notification], userId);
   if (!projected) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Notification not found', 404);
+  broadcastNotificationChange(userId);
   return projected;
+}
+
+export async function markAllRead(userId: string): Promise<void> {
+  await repo.markAllNotificationsRead(userId);
+  broadcastNotificationChange(userId);
 }
 
 async function dispatchCreatedNotification(notification: repo.DbNotification): Promise<void> {
@@ -209,6 +276,7 @@ async function dispatchCreatedNotification(notification: repo.DbNotification): P
 
 export async function createAndDispatch(params: Parameters<typeof repo.createNotification>[0]): Promise<Awaited<ReturnType<typeof repo.createNotification>>> {
   const notification = await repo.createNotification(params);
+  broadcastNotificationChange(notification.user_id, notification);
   await dispatchCreatedNotification(notification);
   return notification;
 }
@@ -229,5 +297,8 @@ export async function createEventUnavailableAndDispatch(params: {
     payload: params.payload,
     trigger_at: params.trigger_at,
   });
-  if (notification) await dispatchCreatedNotification(notification);
+  if (notification) {
+    broadcastNotificationChange(notification.user_id, notification);
+    await dispatchCreatedNotification(notification);
+  }
 }

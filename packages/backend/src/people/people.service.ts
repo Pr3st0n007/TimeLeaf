@@ -3,6 +3,12 @@ import { AppError, ErrorCodes, type Visibility } from '@timeleaf/shared';
 import * as repo from './people.repo.js';
 import { findUserByUsername } from '../auth/auth.repo.js';
 import { broadcastToUser } from '../sync/sse.js';
+import { broadcastNotificationChange } from '../notifications/notifications.service.js';
+
+function broadcastMembershipStateChanged(userId: string) {
+  broadcastToUser(userId, { type: 'membership_changed', payload: {} });
+  broadcastNotificationChange(userId);
+}
 
 export const listPeople = repo.listPeople;
 export const listGroups = repo.listGroups;
@@ -14,7 +20,7 @@ export async function renamePerson(actorId: string, personId: string, displayNam
   if (result === 'forbidden') throw new AppError(ErrorCodes.FORBIDDEN, 'Person management required', 403);
   if (result === 'login_backed') throw new AppError(ErrorCodes.CONFLICT, 'Login-backed profiles cannot be renamed or deleted here', 409);
   if (result === 'last_admin') throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last group admin', 409);
-  broadcastToUser(actorId, { type: 'membership_changed', payload: {} });
+  broadcastMembershipStateChanged(actorId);
   return result;
 }
 
@@ -23,21 +29,21 @@ export async function deletePerson(actorId: string, personId: string) {
   if (result === 'forbidden') throw new AppError(ErrorCodes.FORBIDDEN, 'Person management required', 403);
   if (result === 'login_backed') throw new AppError(ErrorCodes.CONFLICT, 'Login-backed profiles cannot be renamed or deleted here', 409);
   if (result === 'last_admin') throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last group admin', 409);
-  for (const userId of result.recipients) broadcastToUser(userId, { type: 'membership_changed', payload: {} });
+  for (const userId of result.recipients) broadcastMembershipStateChanged(userId);
   return { deleted: true };
 }
 
 export async function renameGroup(actorId: string, groupId: string, name: string) {
   const result = await repo.mutateGroup(actorId, groupId, name);
   if (!result) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Group not found', 404);
-  for (const userId of result.recipients) broadcastToUser(userId, { type: 'membership_changed', payload: {} });
+  for (const userId of result.recipients) broadcastMembershipStateChanged(userId);
   return result.group;
 }
 
 export async function deleteGroup(actorId: string, groupId: string) {
   const result = await repo.mutateGroup(actorId, groupId, null);
   if (!result) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Group not found', 404);
-  for (const userId of result.recipients) broadcastToUser(userId, { type: 'membership_changed', payload: {} });
+  for (const userId of result.recipients) broadcastMembershipStateChanged(userId);
   return { deleted: true };
 }
 
@@ -105,7 +111,7 @@ export async function addManager(actorId: string, personId: string, managerId: s
   if (result === 'released') {
     throw new AppError(ErrorCodes.CONFLICT, 'The original creator was permanently released', 409);
   }
-  for (const userId of result.recipients) broadcastToUser(userId, { type: 'membership_changed', payload: {} });
+  for (const userId of result.recipients) broadcastMembershipStateChanged(userId);
   return { person_id: personId, manager_id: managerId };
 }
 
@@ -121,7 +127,7 @@ export async function removeManager(actorId: string, personId: string, managerId
   if (result === 'not_found') throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Manager grant not found', 404);
   if (result === 'creator') throw new AppError(ErrorCodes.CONFLICT, 'Use profile release to remove the original creator', 409);
   if (result === 'last_manager') throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last manager of a profile without a login', 409);
-  for (const userId of result.recipients) broadcastToUser(userId, { type: 'membership_changed', payload: {} });
+  for (const userId of result.recipients) broadcastMembershipStateChanged(userId);
   return { deleted: true };
 }
 
@@ -154,6 +160,6 @@ export async function changeGroupMember(actorId: string, groupId: string, member
   const result = await repo.changeGroupMember(groupId, memberId, role, actorId, calendarRole);
   if (result === 'last_admin') throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last group admin', 409);
   if (result === 'not_found') throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Member not found', 404);
-  for (const member of members) broadcastToUser(member.person_id, { type: 'membership_changed', payload: {} });
+  for (const member of members) broadcastMembershipStateChanged(member.person_id);
   return { message: 'Membership updated' };
 }

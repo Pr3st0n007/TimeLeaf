@@ -2,7 +2,7 @@ import { AppError, ErrorCodes } from '@timeleaf/shared';
 import * as repo from './calendars.repo.js';
 import { findUserByUsername } from '../auth/auth.repo.js';
 import { normalizeUsername } from '../auth/auth.service.js';
-import { createAndDispatch } from '../notifications/notifications.service.js';
+import { broadcastNotificationChange, createAndDispatch } from '../notifications/notifications.service.js';
 import { assertGroup, assertManage } from '../people/people.service.js';
 import { getDb } from '../db/index.js';
 
@@ -88,7 +88,9 @@ export async function deleteCalendar(id: string, requestingUserId: string) {
   if (!requester || !requester.accepted_at || requester.role !== 'owner') {
     throw new AppError(ErrorCodes.FORBIDDEN, 'Only calendar owners can delete a calendar', 403);
   }
+  const members = await repo.listCalendarMembers(id);
   await repo.softDeleteCalendar(id);
+  for (const member of members) broadcastNotificationChange(member.user_id);
 }
 
 export async function inviteUser(calendarId: string, username: string, role: 'owner' | 'member' | 'reader' = 'reader') {
@@ -110,11 +112,12 @@ export async function inviteUser(calendarId: string, username: string, role: 'ow
 }
 
 export async function respondToInvite(calendarId: string, inviteId: string, userId: string, action: 'accept' | 'decline') {
-  const member = await repo.findMemberByCalendarAndUser(calendarId, userId);
-  if (!member || member.id !== inviteId) {
+  if (!await repo.isPendingInvitation(inviteId, calendarId, userId)) {
     throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Invite not found', 404);
   }
-  return repo.updateMemberAcceptedAt(inviteId, action === 'accept');
+  const member = await repo.updateMemberAcceptedAt(inviteId, action === 'accept');
+  broadcastNotificationChange(userId);
+  return member;
 }
 
 export async function listMembers(calendarId: string, requestingUserId: string) {
@@ -166,6 +169,7 @@ export async function removeMember(calendarId: string, memberId: string, request
     if (ownerCount <= 1) throw new AppError(ErrorCodes.CONFLICT, 'Cannot remove the last owner', 409);
   }
   await repo.removeMember(memberId);
+  broadcastNotificationChange(target.user_id);
   return target;
 }
 
@@ -192,6 +196,7 @@ export async function leaveCalendar(calendarId: string, userId: string) {
   }
 
   await repo.removeMember(member.id);
+  broadcastNotificationChange(userId);
   return member;
 }
 
