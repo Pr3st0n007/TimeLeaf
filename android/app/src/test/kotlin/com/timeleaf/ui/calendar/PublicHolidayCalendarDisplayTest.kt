@@ -179,8 +179,8 @@ class PublicHolidayCalendarDisplayTest {
             .getUnclippedBoundsInRoot()
         val taskBounds = compose.onNodeWithTag("month-event-fill-task-${task.id}", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
-        assertTrue(kotlin.math.abs(holidayBounds.height - eventBounds.height) <= 0.5f)
-        assertTrue(kotlin.math.abs(holidayBounds.height - taskBounds.height) <= 0.5f)
+        assertTrue(kotlin.math.abs(holidayBounds.height.value - eventBounds.height.value) <= 0.5f)
+        assertTrue(kotlin.math.abs(holidayBounds.height.value - taskBounds.height.value) <= 0.5f)
     }
 
     @Test
@@ -218,6 +218,6 @@ class PublicHolidayCalendarDisplayTest {
             .getUnclippedBoundsInRoot()
         val taskBounds = compose.onNodeWithTag("week-task-chip-${task.id}", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
-        assertTrue(kotlin.math.abs(holidayBounds.height - taskBounds.height) <= 0.5f)
+        assertTrue(kotlin.math.abs(holidayBounds.height.value - taskBounds.height.value) <= 0.5f)
     }
 }

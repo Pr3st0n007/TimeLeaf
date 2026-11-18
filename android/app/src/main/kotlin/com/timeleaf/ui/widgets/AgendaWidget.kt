@@ -234,14 +234,24 @@ class AgendaWidget : GlanceAppWidget() {
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Colored stripe
             Box(
                 modifier = GlanceModifier
                     .width(4.dp)
                     .height(40.dp)
                     .cornerRadius(2.dp)
-                    .background(agendaEventColorProvider(event.calendarColor))
-            ) {}
+                    .background(agendaEventColorProvider(event.calendarColor)),
+                contentAlignment = Alignment.Center,
+            ) {
+                event.labelColor?.let {
+                    Box(
+                        modifier = GlanceModifier
+                            .width(2.dp)
+                            .height(36.dp)
+                            .cornerRadius(1.dp)
+                            .background(agendaEventColorProvider(it)),
+                    ) {}
+                }
+            }
             
             Spacer(modifier = GlanceModifier.width(8.dp))
             
@@ -275,13 +285,6 @@ class AgendaWidget : GlanceAppWidget() {
                         maxLines = 1,
                         modifier = GlanceModifier.defaultWeight(),
                     )
-                    event.labelColor?.let {
-                        Spacer(modifier = GlanceModifier.width(4.dp))
-                        Box(
-                            modifier = GlanceModifier.size(6.dp).cornerRadius(3.dp)
-                                .background(agendaEventColorProvider(it)),
-                        ) {}
-                    }
                 }
                 Spacer(modifier = GlanceModifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

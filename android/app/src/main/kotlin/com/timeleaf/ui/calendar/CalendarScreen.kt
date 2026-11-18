@@ -1646,6 +1646,7 @@ private fun MonthDayCell(
                             title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
                             backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
                             eventId = "task-${task.id}",
+                            eventId = "task-${task.id}",
                         )
                     }
                     if (hiddenCount > 0) {
@@ -1921,13 +1922,11 @@ fun EventCard(
     onEdit: (() -> Unit)? = null,
 ) {
     val surface = MaterialTheme.colorScheme.surface
-    val labelTint = labelColor?.copy(alpha = labelColor.alpha * 0.08f)
-        ?.compositeOver(surface) ?: surface
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .testTag("event-label-tint-${event.id}")
+            .testTag("event-card-${event.id}")
             .semantics {
                 contentDescription = listOfNotNull(
                     event.title,
@@ -1935,7 +1934,7 @@ fun EventCard(
                 ).joinToString(", ")
             },
         colors = CardDefaults.cardColors(
-            containerColor = labelTint
+            containerColor = surface
         ),
         shape = MaterialTheme.shapes.small,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
@@ -1962,11 +1961,18 @@ fun EventCard(
                     .width(4.dp)
                     .height(48.dp)
                     .testTag("event-accent-${event.id}")
-                    .background(
-                        calendarColor,
-                        shape = RoundedCornerShape(2.dp)
+                    .background(calendarColor, shape = RoundedCornerShape(2.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                labelColor?.let {
+                    Box(
+                        Modifier
+                            .width(2.dp)
+                            .fillMaxHeight()
+                            .background(it, RoundedCornerShape(1.dp)),
                     )
-            )
+                }
+            }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

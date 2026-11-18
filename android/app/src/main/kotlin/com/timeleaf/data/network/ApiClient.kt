@@ -1,6 +1,7 @@
 package com.timeleaf.data.network
 
 import com.google.gson.annotations.SerializedName
+import com.timeleaf.domain.model.GermanFederalStates
 import com.timeleaf.data.auth.AvatarUploadSessionTag
 import okhttp3.OkHttpClient
 import okhttp3.MultipartBody
@@ -122,11 +123,11 @@ data class UpdateUserRequest(
 fun UserDto.germanStatesForProfile(): Set<String> {
     val normalized = germanStates
         ?.map { it.trim().uppercase() }
-        ?.filter { it.length == 2 }
+        ?.filter { it in GermanFederalStates.codes }
         ?.toSortedSet()
     if (normalized != null) return normalized
     val legacy = germanState?.trim()?.uppercase()
-    return if (legacy != null && legacy.length == 2) setOf(legacy) else emptySet()
+    return if (legacy != null && legacy in GermanFederalStates.codes) setOf(legacy) else emptySet()
 }
 
 data class UserAvatarUploadDto(

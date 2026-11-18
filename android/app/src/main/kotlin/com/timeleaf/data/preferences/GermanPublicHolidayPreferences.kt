@@ -30,7 +30,7 @@ object GermanPublicHolidayPreferences {
         context: Context,
         accountKey: String? = activeAccountKey(context),
     ): GermanPublicHolidayAccountPreferences {
-        if (accountKey == null) return GermanPublicHolidayAccountPreferences(emptySet(), true, true)
+        if (accountKey == null) return GermanPublicHolidayAccountPreferences(emptySet(), true)
         val preferences = preferences(context)
         return GermanPublicHolidayAccountPreferences(
             selectedStates = readStates(preferences.getStringSet(accountKeyKey(accountKey, CALENDAR_STATES), null)),
@@ -62,12 +62,10 @@ object GermanPublicHolidayPreferences {
         val validServerStates = validStates(germanStates)
         synchronized(lock) {
             preferences.edit {
-                val existingStates = readStates(preferences.getStringSet(statesKey, null))
                 val migrationDone = preferences.getBoolean(migrationKey, false)
                 val shouldKeepLegacyLocalStates =
                     !migrationDone &&
                         preferences.contains(statesKey) &&
-                        existingStates.isNotEmpty() &&
                         validServerStates.size <= 1
                 if (!shouldKeepLegacyLocalStates) {
                     putStringSet(statesKey, validServerStates)
