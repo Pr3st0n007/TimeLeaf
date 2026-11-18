@@ -55,6 +55,11 @@ export async function assertEventDetails(eventId: string, userId: string) {
 export async function projectEvents(events: repo.DbEvent[], userId: string) {
   const permissions = await accessRepo.eventAccess(userId, events);
   const attendees = await repo.listAttendeeIdsForEvents(events.map((event) => event.id));
+  const parents = new Map(
+    (await repo.findEventsByIds([...new Set(
+      events.map((event) => event.parent_event_id).filter((id): id is string => Boolean(id)),
+    )])).map((event) => [event.id, event]),
+  );
   const attendeesByEvent = new Map<string, string[]>();
   for (const attendee of attendees) {
     const ids = attendeesByEvent.get(attendee.event_id) ?? [];
@@ -76,11 +81,17 @@ export async function projectEvents(events: repo.DbEvent[], userId: string) {
     };
     const filterPersonIds = (attendeesByEvent.get(event.id) ?? []).filter((personId) =>
       access.visibility === 'full' || personId === userId || access.managedParticipantIds.includes(personId));
+    const seriesVersion = event.parent_event_id
+      ? parents.get(event.parent_event_id)?.version ?? event.version
+      : event.version;
     result.push({ ...projected, filter_person_ids: filterPersonIds, can_edit: access.canEdit, visibility: access.visibility,
       can_manage_permissions: access.canManagePermissions,
       participant: access.participant,
       private_note: access.private_note, response_status: access.response_status,
       reminder_offsets: access.visibility === 'full' ? access.reminder_offsets : [],
+      recurrence_series_id: event.recurrence_series_id ?? event.id,
+      occurrence_start: event.occurrence_start,
+      series_version: seriesVersion,
     });
   }
   return result;
@@ -92,11 +103,99 @@ function assertEndAfterStart(startAt: Date, endAt: Date): void {
   }
 }
 
-function throwEventConflict(params: Record<string, unknown>, current: repo.DbEvent | null): never {
+function throwEventConflict(
+  params: Record<string, unknown>,
+  current: repo.DbEvent | null,
+  details: Record<string, unknown> = {},
+): never {
   throw new ConflictError("Version conflict", {
     your_changes: params,
     current_server_state: current as unknown as Record<string, unknown>,
+    ...details,
   });
+}
+
+const MERGEABLE_EVENT_FIELDS = [
+  'calendar_id',
+  'attendee_group_id',
+  'title',
+  'description',
+  'start_at',
+  'end_at',
+  'all_day',
+  'location',
+  'label_color',
+  'url',
+  'recurrence_rule',
+  'recurrence_until',
+  'status',
+  'pinned',
+  'reminder_offsets',
+  'optional_attendee_ids',
+] as const;
+
+function comparableEventValue(value: unknown): unknown {
+  if (value instanceof Date) return value.getTime();
+  if (Array.isArray(value)) return JSON.stringify([...value].map(comparableEventValue));
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) {
+    const time = Date.parse(value);
+    if (!Number.isNaN(time)) return time;
+  }
+  return value;
+}
+
+function eventValuesEqual(left: unknown, right: unknown): boolean {
+  return JSON.stringify(comparableEventValue(left)) === JSON.stringify(comparableEventValue(right));
+}
+
+async function mergeEventChanges(
+  existing: repo.DbEvent,
+  expectedVersion: number,
+  params: Record<string, unknown>,
+  baseValues?: Record<string, unknown>,
+  userId?: string,
+): Promise<Record<string, unknown>> {
+  if (existing.version === expectedVersion) return { ...params };
+
+  const conflictingFields: string[] = [];
+  const merged: Record<string, unknown> = {};
+  const currentValues: Record<string, unknown> = { ...existing };
+  if (params.reminder_offsets !== undefined && userId) {
+    currentValues.reminder_offsets = await repo.listEventReminderOffsets(existing.id, userId);
+  }
+  if (params.optional_attendee_ids !== undefined) {
+    currentValues.optional_attendee_ids = (await repo.listAttendeesByEvent(existing.parent_event_id ?? existing.id))
+      .filter((attendee) => attendee.is_optional)
+      .map((attendee) => attendee.user_id);
+  }
+
+  for (const field of MERGEABLE_EVENT_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(params, field)) continue;
+    const desired = params[field];
+    const current = currentValues[field];
+    if (eventValuesEqual(desired, current)) continue;
+    if (baseValues && Object.prototype.hasOwnProperty.call(baseValues, field) &&
+      eventValuesEqual(desired, baseValues[field])) {
+      continue;
+    }
+    if (!baseValues || !Object.prototype.hasOwnProperty.call(baseValues, field) ||
+      !eventValuesEqual(baseValues[field], current)) {
+      conflictingFields.push(field);
+      continue;
+    }
+    merged[field] = desired;
+  }
+  for (const [field, value] of Object.entries(params)) {
+    if (!(MERGEABLE_EVENT_FIELDS as readonly string[]).includes(field)) merged[field] = value;
+  }
+  if (conflictingFields.length > 0) {
+    throwEventConflict(params, existing, {
+      reason: 'field_conflict',
+      conflicting_fields: conflictingFields,
+      base_values: baseValues ?? null,
+    });
+  }
+  return merged;
 }
 
 export async function listEvents(userId: string, calendarId: string, start: string, end: string) {
@@ -121,7 +220,8 @@ async function expandAndProject(events: repo.DbEvent[], userId: string, start: s
         set = new Set<number>();
         overridesByParent.set(event.parent_event_id, set);
       }
-      set.add(new Date(event.start_at).getTime());
+      const occurrenceStart = event.occurrence_start ?? event.start_at;
+      set.add(new Date(occurrenceStart).getTime());
     }
   }
 
@@ -405,9 +505,20 @@ export async function updateEvent(
   params: Record<string, unknown>,
   scope: string = "this",
   occurrenceStartIso?: string,
+  baseValues?: Record<string, unknown>,
 ) {
   const existing = await repo.findEventById(id);
-  if (!existing) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Event not found", 404);
+  if (!existing) {
+    const deleted = await repo.findEventByIdIncludingDeleted(id);
+    if (deleted) {
+      await assertEventEdit(deleted, userId);
+      throwEventConflict(params, deleted, {
+        reason: 'target_deleted',
+        conflicting_fields: [],
+      });
+    }
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Event not found", 404);
+  }
   await assertEventEdit(existing, userId);
   const optionalAttendeeIds = params.optional_attendee_ids;
   if (Array.isArray(optionalAttendeeIds) && (existing.recurrence_rule || existing.parent_event_id) && scope !== 'all') {
@@ -478,28 +589,106 @@ export async function updateEvent(
     assertEndAfterStart(newStart, newEnd);
 
     if (scope === "this") {
-      const master = await repo.appendRecurrenceExceptionWithVersionCheck(id, originalOccurrence, version);
-      if (!master) throwEventConflict(params, await repo.findEventById(id));
-      const created = await repo.createEvent({
-        calendar_id: existing.calendar_id,
-        attendee_group_id: existing.attendee_group_id,
-        created_by: existing.created_by,
-        parent_event_id: id,
-        title: (params.title as string | undefined) ?? existing.title,
-        description: (params.description as string | null | undefined) ?? existing.description,
-        start_at: newStart,
-        end_at: newEnd,
-        all_day: (params.all_day as boolean | undefined) ?? existing.all_day,
-        location: (params.location as string | null | undefined) ?? existing.location,
-        label_color: (params.label_color as string | null | undefined) ?? existing.label_color,
-        url: (params.url as string | null | undefined) ?? existing.url,
-        recurrence_rule: null,
-        recurrence_until: null,
-        status: (params.status as string | undefined) ?? existing.status,
-        pinned: (params.pinned as boolean | undefined) ?? existing.pinned,
-      });
-      const offsets = Array.isArray(params.reminder_offsets)
-        ? params.reminder_offsets as number[]
+      const seriesId = existing.recurrence_series_id ?? existing.id;
+      const mappedOverride = await repo.findOverrideByOccurrence(seriesId, originalOccurrence, true);
+      if (mappedOverride?.deleted_at) {
+        await assertEventEdit(mappedOverride, userId);
+        throwEventConflict(params, mappedOverride, {
+          reason: 'target_deleted',
+          occurrence_start: originalOccurrence.toISOString(),
+          conflicting_fields: [],
+        });
+      }
+      if (mappedOverride) {
+        await assertEventEdit(mappedOverride, userId);
+        delete params.recurrence_rule;
+        delete params.recurrence_until;
+        const mergedOverrideChanges = await mergeEventChanges(
+          mappedOverride,
+          mappedOverride.id === id ? version : Number.NaN,
+          params,
+          baseValues,
+          userId,
+        );
+        if (Object.keys(mergedOverrideChanges).length === 0) {
+          return withReminderOffsets(mappedOverride, userId);
+        }
+        return updateEvent(
+          mappedOverride.id,
+          userId,
+          mappedOverride.version,
+          mergedOverrideChanges,
+          "this",
+          originalOccurrence.toISOString(),
+        );
+      }
+
+      const targetDeleted = (existing.recurrence_exceptions ?? []).some(
+        (excluded) => new Date(excluded).getTime() === originalOccurrence.getTime(),
+      );
+      const rule = parseRuleWithDtstart(existing.recurrence_rule, new Date(existing.start_at));
+      const targetExists = rule.between(originalOccurrence, originalOccurrence, true).length > 0
+        && (!existing.recurrence_until || originalOccurrence <= existing.recurrence_until);
+      if (targetDeleted || !targetExists) {
+        throwEventConflict(params, existing, {
+          reason: 'target_deleted',
+          occurrence_start: originalOccurrence.toISOString(),
+          conflicting_fields: [],
+        });
+      }
+
+      const effectiveOccurrence = {
+        ...existing,
+        start_at: originalOccurrence,
+        end_at: new Date(originalOccurrence.getTime() + duration),
+      };
+      const mergedParams = await mergeEventChanges(
+        effectiveOccurrence,
+        version,
+        params,
+        baseValues,
+        userId,
+      );
+      const mergedStart = mergedParams.start_at
+        ? new Date(mergedParams.start_at as string)
+        : originalOccurrence;
+      const mergedEnd = mergedParams.end_at
+        ? new Date(mergedParams.end_at as string)
+        : new Date(mergedStart.getTime() + duration);
+      assertEndAfterStart(mergedStart, mergedEnd);
+      const createdResult = await repo.createOccurrenceOverrideWithVersionCheck(
+        id,
+        existing.version,
+        originalOccurrence,
+        {
+          recurrence_series_id: seriesId,
+          calendar_id: existing.calendar_id,
+          attendee_group_id: existing.attendee_group_id,
+          created_by: existing.created_by,
+          title: (mergedParams.title as string | undefined) ?? existing.title,
+          description: mergedParams.description !== undefined
+            ? mergedParams.description as string | null
+            : existing.description,
+          start_at: mergedStart,
+          end_at: mergedEnd,
+          all_day: (mergedParams.all_day as boolean | undefined) ?? existing.all_day,
+          location: mergedParams.location !== undefined
+            ? mergedParams.location as string | null
+            : existing.location,
+          label_color: mergedParams.label_color !== undefined
+            ? mergedParams.label_color as string | null
+            : existing.label_color,
+          url: mergedParams.url !== undefined
+            ? mergedParams.url as string | null
+            : existing.url,
+          status: (mergedParams.status as string | undefined) ?? existing.status,
+          pinned: (mergedParams.pinned as boolean | undefined) ?? existing.pinned,
+        },
+      );
+      if (!createdResult) throwEventConflict(params, await repo.findEventById(id));
+      const created = createdResult.event;
+      const offsets = Array.isArray(mergedParams.reminder_offsets)
+        ? mergedParams.reminder_offsets as number[]
         : await repo.listEventReminderOffsets(existing.id, userId);
       await repo.upsertEventReminders(created.id, userId, offsets);
       await updateOptionalAttendees(existing.id);
@@ -508,67 +697,83 @@ export async function updateEvent(
 
     if (scope === "this_and_future") {
       const truncateAt = new Date(originalOccurrence.getTime() - 1);
-      const master = await repo.updateEventWithVersionCheck(id, version, { recurrence_until: truncateAt });
+      const mergedParams = await mergeEventChanges(existing, version, params, baseValues, userId);
+      const mergedStart = mergedParams.start_at ? new Date(mergedParams.start_at as string) : newStart;
+      const mergedEnd = mergedParams.end_at
+        ? new Date(mergedParams.end_at as string)
+        : new Date(mergedStart.getTime() + duration);
+      assertEndAfterStart(mergedStart, mergedEnd);
+      const master = await repo.updateEventWithVersionCheck(id, existing.version, { recurrence_until: truncateAt });
       if (!master) throwEventConflict(params, await repo.findEventById(id));
       const created = await repo.createEvent({
         calendar_id: existing.calendar_id,
         attendee_group_id: existing.attendee_group_id,
         created_by: existing.created_by,
+        recurrence_series_id: existing.recurrence_series_id ?? existing.id,
         parent_event_id: null,
-        title: (params.title as string | undefined) ?? existing.title,
-        description: (params.description as string | null | undefined) ?? existing.description,
-        start_at: newStart,
-        end_at: newEnd,
-        all_day: (params.all_day as boolean | undefined) ?? existing.all_day,
-        location: (params.location as string | null | undefined) ?? existing.location,
-        label_color: (params.label_color as string | null | undefined) ?? existing.label_color,
-        url: (params.url as string | null | undefined) ?? existing.url,
-        recurrence_rule: (params.recurrence_rule as string | null | undefined) ?? existing.recurrence_rule,
-        recurrence_until: params.recurrence_until !== undefined
-          ? params.recurrence_until ? new Date(params.recurrence_until as string) : null
+        title: (mergedParams.title as string | undefined) ?? existing.title,
+        description: mergedParams.description !== undefined
+          ? mergedParams.description as string | null
+          : existing.description,
+        start_at: mergedStart,
+        end_at: mergedEnd,
+        all_day: (mergedParams.all_day as boolean | undefined) ?? existing.all_day,
+        location: mergedParams.location !== undefined
+          ? mergedParams.location as string | null
+          : existing.location,
+        label_color: mergedParams.label_color !== undefined
+          ? mergedParams.label_color as string | null
+          : existing.label_color,
+        url: mergedParams.url !== undefined ? mergedParams.url as string | null : existing.url,
+        recurrence_rule: (mergedParams.recurrence_rule as string | null | undefined) ?? existing.recurrence_rule,
+        recurrence_until: mergedParams.recurrence_until !== undefined
+          ? mergedParams.recurrence_until ? new Date(mergedParams.recurrence_until as string) : null
           : existing.recurrence_until,
-        status: (params.status as string | undefined) ?? existing.status,
-        pinned: (params.pinned as boolean | undefined) ?? existing.pinned,
+        status: (mergedParams.status as string | undefined) ?? existing.status,
+        pinned: (mergedParams.pinned as boolean | undefined) ?? existing.pinned,
       });
       await accessRepo.copyParticipation(existing.id, created.id);
       await updateOptionalAttendees(created.id);
       await repo.reparentOverrides(id, created.id, originalOccurrence);
-      const offsets = Array.isArray(params.reminder_offsets)
-        ? params.reminder_offsets as number[]
+      const offsets = Array.isArray(mergedParams.reminder_offsets)
+        ? mergedParams.reminder_offsets as number[]
         : await repo.listEventReminderOffsets(existing.id, userId);
       await repo.upsertEventReminders(created.id, userId, offsets);
       return withReminderOffsets(created, userId);
     }
   }
 
-  const startAt = params.start_at ? new Date(params.start_at as string) : new Date(existing.start_at);
-  const endAt = params.end_at ? new Date(params.end_at as string) : new Date(existing.end_at);
+  const mergedParams = await mergeEventChanges(existing, version, params, baseValues, userId);
+  const startAt = mergedParams.start_at ? new Date(mergedParams.start_at as string) : new Date(existing.start_at);
+  const endAt = mergedParams.end_at ? new Date(mergedParams.end_at as string) : new Date(existing.end_at);
   assertEndAfterStart(startAt, endAt);
 
   const updateParams: Parameters<typeof repo.updateEventWithVersionCheck>[2] = {};
-  if (params.calendar_id !== undefined) updateParams.calendar_id = params.calendar_id as string;
-  if (params.attendee_group_id !== undefined) updateParams.attendee_group_id = params.attendee_group_id as string | null;
-  if (params.attendee_group_id !== undefined) updateParams.attendee_group_id = params.attendee_group_id as string | null;
-  if (params.title !== undefined) updateParams.title = params.title as string;
-  if (params.description !== undefined) updateParams.description = params.description as string | null;
-  if (params.start_at !== undefined) updateParams.start_at = startAt;
-  if (params.end_at !== undefined) updateParams.end_at = endAt;
-  if (params.all_day !== undefined) updateParams.all_day = params.all_day as boolean;
-  if (params.location !== undefined) updateParams.location = params.location as string | null;
-  if (params.label_color !== undefined) updateParams.label_color = params.label_color as string | null;
-  if (params.url !== undefined) updateParams.url = params.url as string | null;
-  if (params.recurrence_rule !== undefined) updateParams.recurrence_rule = params.recurrence_rule as string | null;
-  if (params.recurrence_until !== undefined) updateParams.recurrence_until = params.recurrence_until ? new Date(params.recurrence_until as string) : null;
-  if (params.status !== undefined) updateParams.status = params.status as string;
-  if (params.pinned !== undefined) updateParams.pinned = params.pinned as boolean;
-  const updated = await repo.updateEventWithVersionCheck(id, version, updateParams);
+  if (mergedParams.calendar_id !== undefined) updateParams.calendar_id = mergedParams.calendar_id as string;
+  if (mergedParams.attendee_group_id !== undefined) updateParams.attendee_group_id = mergedParams.attendee_group_id as string | null;
+  if (mergedParams.title !== undefined) updateParams.title = mergedParams.title as string;
+  if (mergedParams.description !== undefined) updateParams.description = mergedParams.description as string | null;
+  if (mergedParams.start_at !== undefined) updateParams.start_at = startAt;
+  if (mergedParams.end_at !== undefined) updateParams.end_at = endAt;
+  if (mergedParams.all_day !== undefined) updateParams.all_day = mergedParams.all_day as boolean;
+  if (mergedParams.location !== undefined) updateParams.location = mergedParams.location as string | null;
+  if (mergedParams.label_color !== undefined) updateParams.label_color = mergedParams.label_color as string | null;
+  if (mergedParams.url !== undefined) updateParams.url = mergedParams.url as string | null;
+  if (mergedParams.recurrence_rule !== undefined) updateParams.recurrence_rule = mergedParams.recurrence_rule as string | null;
+  if (mergedParams.recurrence_until !== undefined) updateParams.recurrence_until = mergedParams.recurrence_until ? new Date(mergedParams.recurrence_until as string) : null;
+  if (mergedParams.status !== undefined) updateParams.status = mergedParams.status as string;
+  if (mergedParams.pinned !== undefined) updateParams.pinned = mergedParams.pinned as boolean;
+  if (Object.keys(mergedParams).length === 0) {
+    return withReminderOffsets(existing, userId);
+  }
+  const updated = await repo.updateEventWithVersionCheck(id, existing.version, updateParams);
   if (!updated) throwEventConflict(params, await repo.findEventById(id));
-  if (updated.attendee_group_id && params.attendee_group_id !== undefined) {
+  if (updated.attendee_group_id && mergedParams.attendee_group_id !== undefined) {
     await addGroupEventAttendees(getDb(), updated.id, updated.attendee_group_id, updated.created_by);
   }
   await updateOptionalAttendees(existing.parent_event_id ?? updated.id);
-  if (Array.isArray(params.reminder_offsets)) {
-    await repo.upsertEventReminders(updated.id, userId, params.reminder_offsets as number[]);
+  if (Array.isArray(mergedParams.reminder_offsets)) {
+    await repo.upsertEventReminders(updated.id, userId, mergedParams.reminder_offsets as number[]);
   }
   return withReminderOffsets(updated, userId);
 }
@@ -742,6 +947,8 @@ export async function duplicateEvent(id: string, userId: string): Promise<repo.D
         attendee_group_id: ov.attendee_group_id,
         created_by: userId,
         parent_event_id: created.id,
+        recurrence_series_id: created.recurrence_series_id ?? created.id,
+        occurrence_start: ov.occurrence_start,
         title: ov.title,
         description: ov.description,
         start_at: ov.start_at,

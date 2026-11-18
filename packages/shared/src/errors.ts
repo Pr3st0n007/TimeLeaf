@@ -24,6 +24,10 @@ export interface ApiResponse<T> {
 export interface ConflictDetails extends Record<string, unknown> {
   your_changes: Record<string, unknown>;
   current_server_state: Record<string, unknown>;
+  reason?: 'field_conflict' | 'target_deleted' | 'occurrence_identity_ambiguous';
+  conflicting_fields?: string[];
+  occurrence_start?: string;
+  base_values?: Record<string, unknown> | null;
 }
 
 export function successResponse<T>(data: T): ApiResponse<T> {
