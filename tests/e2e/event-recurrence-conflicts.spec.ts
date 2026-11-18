@@ -13,6 +13,7 @@ function monthOccurrence(dayOffset: number) {
 
 interface MockOptions {
   event: Record<string, unknown>;
+  seriesEvent?: Record<string, unknown>;
   patch?: (route: Route, payload: Record<string, unknown>) => Promise<void>;
 }
 
@@ -51,6 +52,15 @@ async function mockCalendar(page: Page, options: MockOptions) {
       data = [options.event];
     } else if (path === `/api/v1/events/${options.event.id}`) {
       data = options.event;
+    } else if (path === `/api/v1/events/${masterId}`) {
+      data = options.seriesEvent ?? {
+        ...options.event,
+        id: masterId,
+        parent_event_id: null,
+        recurrence_rule: 'FREQ=DAILY',
+        occurrence_start: null,
+        version: options.event.series_version,
+      };
     } else if (path === '/api/v1/people') {
       data = [];
     } else if (path.endsWith('/invitees')) {
@@ -186,9 +196,19 @@ test('editor keeps a real same-field conflict explicit before a confirmed overwr
 
 test('whole-series edits use the parent identity and series version', async ({ page }) => {
   const event = recurringEvent();
+  const seriesEvent = {
+    ...event,
+    id: masterId,
+    parent_event_id: null,
+    recurrence_rule: 'FREQ=WEEKLY',
+    title: 'Master title differs from override',
+    occurrence_start: null,
+    version: event.series_version,
+  };
   const patches: Array<{ url: string; payload: Record<string, unknown> }> = [];
   await mockCalendar(page, {
     event,
+    seriesEvent,
     patch: async (route, payload) => {
       patches.push({ url: route.request().url(), payload });
       await route.fulfill({ json: { data: event, error: null } });
@@ -208,7 +228,7 @@ test('whole-series edits use the parent identity and series version', async ({ p
   expect(url.searchParams.has('occurrence_start')).toBe(false);
   expect(patches[0]!.payload).toEqual({
     title: 'Series title',
-    base_values: { title: event.title },
+    base_values: { title: seriesEvent.title },
     version: event.series_version,
   });
 });

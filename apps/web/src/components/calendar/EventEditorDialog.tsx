@@ -265,6 +265,13 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
     enabled: Boolean(isEdit && event?.id),
     queryFn: async () => requireApiData(await getApiClient().get<EventAttendee[]>(`/api/v1/events/${event!.id}/attendees`)),
   });
+  const seriesEvent = useQuery({
+    queryKey: ['event-series', event?.parent_event_id],
+    enabled: Boolean(isEdit && event?.parent_event_id),
+    queryFn: async () => requireApiData(
+      await getApiClient().get<EventData>(`/api/v1/events/${event!.parent_event_id}`),
+    ),
+  });
   useEffect(() => {
     if (isEdit && eventAttendees.data && !optionalAttendeesTouched) {
       setOptionalParticipantIds(eventAttendees.data.filter((attendee) => attendee.is_optional).map((attendee) => attendee.user_id));
@@ -426,7 +433,41 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           pinned: event.pinned ?? false,
           reminder_offsets: event.reminder_offsets ?? [],
         };
-        const { changes, baseValues } = changedEventValues(desiredValues, originalValues);
+        const { changes, baseValues: displayedBaseValues } = changedEventValues(
+          desiredValues,
+          originalValues,
+        );
+        const usesSeriesBaseline = Boolean(scope && scope !== "this" && event.parent_event_id);
+        if (usesSeriesBaseline && !seriesEvent.data) {
+          throw new ApiEnvelopeError(
+            "Unable to load the event series. Close the editor, refresh the calendar, and try again.",
+          );
+        }
+        const seriesOriginalValues: Record<string, unknown> = seriesEvent.data
+          ? {
+              calendar_id: seriesEvent.data.calendar_id,
+              optional_attendee_ids: originalValues.optional_attendee_ids,
+              title: seriesEvent.data.title,
+              description: seriesEvent.data.description ?? null,
+              start_at: seriesEvent.data.start_at,
+              end_at: seriesEvent.data.end_at,
+              all_day: seriesEvent.data.all_day,
+              location: seriesEvent.data.location ?? null,
+              url: seriesEvent.data.url ?? null,
+              label_color: seriesEvent.data.label_color ?? null,
+              recurrence_rule: seriesEvent.data.recurrence_rule ?? null,
+              pinned: seriesEvent.data.pinned ?? false,
+              reminder_offsets: seriesEvent.data.reminder_offsets ?? [],
+            }
+          : originalValues;
+        const baseValues = Object.fromEntries(
+          Object.keys(changes).map((field) => [
+            field,
+            usesSeriesBaseline
+              ? seriesOriginalValues[field]
+              : displayedBaseValues[field],
+          ]),
+        );
         const target = eventMutationTarget(
           event as RecurrenceMutationEvent,
           scope,
@@ -628,6 +669,18 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           });
           return;
         }
+      }
+      if (
+        err instanceof ApiEnvelopeError &&
+        err.code === "RESOURCE_NOT_FOUND" &&
+        Boolean(event?.recurrence_rule || event?.parent_event_id)
+      ) {
+        setConflictData(null);
+        setPendingDelete(null);
+        queryClient.invalidateQueries({ queryKey: ["events"] });
+        window.alert(tr("eventEditor.targetUnavailable"));
+        onClose();
+        return;
       }
       setError(err instanceof Error ? err.message : "Failed to delete event");
     },

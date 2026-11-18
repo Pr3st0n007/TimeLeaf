@@ -578,8 +578,18 @@ export function CalendarClient() {
         version: serverVersion,
       });
       if (response.error) {
-        if (response.error.code === "CONFLICT" && showEventConflict(response.error.details)) {
-          return;
+        if (response.error.code === "CONFLICT") {
+          const details = response.error.details as Partial<ConflictDetails> | undefined;
+          if (details?.reason === "target_deleted") {
+            pendingEventMutation.current = null;
+            setConflictData(null);
+            setCalendarError(tr('eventEditor.targetDeleted'));
+            invalidateEventRanges();
+            return;
+          }
+          if (showEventConflict(response.error.details)) {
+            return;
+          }
         }
         pendingEventMutation.current = null;
         setConflictData(null);
