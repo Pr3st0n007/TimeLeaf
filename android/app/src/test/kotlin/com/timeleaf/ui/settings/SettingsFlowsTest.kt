@@ -35,6 +35,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -49,6 +50,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavController
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.network.ApiResponse
@@ -61,10 +63,17 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.preferences.MonthDensity
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.preferences.UserFormatPrefs
+import com.timeleaf.data.repository.SubtaskRepository
+import com.timeleaf.data.repository.SyncRepository
+import com.timeleaf.data.sync.ForegroundSyncObserver
+import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.ui.BottomNavigationBar
+import com.timeleaf.ui.Screen
 import com.timeleaf.ui.UiEntryPoint
 import com.timeleaf.ui.appContentModifier
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.ui.shared.LocalLogoutNavigationGuard
+import com.timeleaf.ui.shared.LogoutNavigationGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuardDialog
 import com.timeleaf.ui.theme.TimeLeafTheme
@@ -76,6 +85,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.verify
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
@@ -102,6 +112,7 @@ class SettingsFlowsTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var api: TimeLeafApi
+    private lateinit var deps: UiEntryPoint
 
     @Before
     fun setUp() {
@@ -112,7 +123,7 @@ class SettingsFlowsTest {
         every { SessionStore.email(any()) } returns "alex@example.invalid"
         every { SessionStore.isAdmin(any()) } returns true
         api = mockk()
-        val deps = mockk<UiEntryPoint>()
+        deps = mockk()
         mockkStatic("com.timeleaf.ui.UiEntryPointKt")
         every { any<Context>().uiDeps() } returns deps
         every { deps.api() } returns api
@@ -696,6 +707,122 @@ class SettingsFlowsTest {
         compose.onNodeWithText("New events").assertDoesNotExist()
         coVerify(exactly = 0) { api.getNotificationPreferences() }
         screenshot("settings-home", 360, 800, 1.3f)
+    }
+
+    @Test
+    fun silentLogoutBlocksDuplicateNavigationAndBackWhilePreparationIsDeferred() {
+        val flushStarted = CompletableDeferred<Unit>()
+        val finishFlush = CompletableDeferred<Unit>()
+        val mutationQueue = mockk<MutationQueue>()
+        val subtaskRepository = mockk<SubtaskRepository>()
+        val syncRepository = mockk<SyncRepository>()
+        val foregroundSync = mockk<ForegroundSyncObserver>()
+        val navController = mockk<NavController>(relaxed = true)
+        val logoutGuard = LogoutNavigationGuard()
+        every { deps.mutationQueue() } returns mutationQueue
+        every { deps.subtaskRepository() } returns subtaskRepository
+        every { deps.syncRepository() } returns syncRepository
+        every { deps.foregroundSync() } returns foregroundSync
+        coEvery { mutationQueue.flush() } coAnswers {
+            flushStarted.complete(Unit)
+            finishFlush.await()
+        }
+        coEvery { subtaskRepository.flushPendingChanges() } returns Unit
+        coEvery { mutationQueue.hasPendingChanges() } returns false
+        coEvery { subtaskRepository.hasPendingChanges() } returns false
+        every { syncRepository.cancelSync() } returns Unit
+        coEvery { syncRepository.resetLocalStateForEnvironmentSwitch() } returns Unit
+        every { foregroundSync.stop() } returns Unit
+        every { SessionStore.refreshToken(any()) } returns null
+        every { SessionStore.clear(any()) } returns Unit
+
+        content {
+            CompositionLocalProvider(
+                LocalUserPreferences provides UserFormatPrefs.DEFAULT,
+                LocalLogoutNavigationGuard provides logoutGuard,
+            ) {
+                Column {
+                    Box(Modifier.weight(1f)) {
+                        SettingsScreen(navController, ThemeMode.SYSTEM)
+                    }
+                    BottomNavigationBar(navController, Screen.Settings.route)
+                }
+            }
+        }
+
+        compose.onNodeWithText("Sign Out").performScrollTo().performClick()
+        compose.onAllNodesWithText("Sign Out").onLast().performClick()
+        compose.waitUntil(5_000) { flushStarted.isCompleted }
+
+        compose.onNodeWithText("Syncing offline changes…").assertDoesNotExist()
+        compose.onNodeWithText("Sign Out").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Profile").performScrollTo().assertIsNotEnabled()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Calendar").performClick()
+        verify(exactly = 0) { navController.navigate(any<String>()) }
+        io.mockk.coVerify(exactly = 1) { mutationQueue.flush() }
+
+        finishFlush.complete(Unit)
+        compose.waitUntil(5_000) {
+            runCatching { verify(atLeast = 1) { SessionStore.clear(any()) } }.isSuccess
+        }
+    }
+
+    @Test
+    fun pendingLogoutWarningRetainsCancelAndDiscardChoices() {
+        val mutationQueue = mockk<MutationQueue>()
+        val subtaskRepository = mockk<SubtaskRepository>()
+        val syncRepository = mockk<SyncRepository>()
+        val foregroundSync = mockk<ForegroundSyncObserver>()
+        val navController = mockk<NavController>(relaxed = true)
+        val logoutGuard = LogoutNavigationGuard()
+        every { deps.mutationQueue() } returns mutationQueue
+        every { deps.subtaskRepository() } returns subtaskRepository
+        every { deps.syncRepository() } returns syncRepository
+        every { deps.foregroundSync() } returns foregroundSync
+        coEvery { mutationQueue.flush() } returns Unit
+        coEvery { subtaskRepository.flushPendingChanges() } returns Unit
+        coEvery { mutationQueue.hasPendingChanges() } returns true
+        every { syncRepository.cancelSync() } returns Unit
+        coEvery { syncRepository.resetLocalStateForEnvironmentSwitch() } returns Unit
+        every { foregroundSync.stop() } returns Unit
+        every { SessionStore.refreshToken(any()) } returns null
+        every { SessionStore.clear(any()) } returns Unit
+
+        content {
+            CompositionLocalProvider(
+                LocalUserPreferences provides UserFormatPrefs.DEFAULT,
+                LocalLogoutNavigationGuard provides logoutGuard,
+            ) {
+                SettingsScreen(navController, ThemeMode.SYSTEM)
+            }
+        }
+
+        compose.onNodeWithText("Sign Out").performScrollTo().performClick()
+        compose.onAllNodesWithText("Sign Out").onLast().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Unsynced changes").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Cancel").assertIsDisplayed()
+        compose.onNodeWithText("Discard and sign out").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(logoutGuard.isBlocked) }
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertFalse(logoutGuard.isBlocked) }
+        verify(exactly = 0) { SessionStore.clear(any()) }
+
+        compose.onNodeWithText("Sign Out").performScrollTo().performClick()
+        compose.onAllNodesWithText("Sign Out").onLast().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Unsynced changes").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Discard and sign out").performClick()
+        compose.waitUntil(5_000) {
+            runCatching { verify(atLeast = 1) { SessionStore.clear(any()) } }.isSuccess
+        }
+        io.mockk.coVerify(exactly = 2) {
+            mutationQueue.flush()
+            subtaskRepository.flushPendingChanges()
+        }
     }
 
     @Test

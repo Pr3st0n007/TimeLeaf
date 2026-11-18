@@ -70,6 +70,8 @@ import com.timeleaf.ui.settings.PushNotificationsScreen
 import com.timeleaf.ui.settings.SettingsScreen
 import com.timeleaf.ui.tasks.TaskBoardScreen
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.ui.shared.LocalLogoutNavigationGuard
+import com.timeleaf.ui.shared.LogoutNavigationGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuardDialog
 import com.timeleaf.ui.theme.TimeLeafTheme
@@ -176,7 +178,10 @@ class MainActivity : FragmentActivity() {
                     AppPermissionRequest()
                     CompositionLocalProvider(LocalUserPreferences provides prefs) {
                         BiometricGate(biometricLockController) {
-                            CompositionLocalProvider(LocalUnsavedChangesGuard provides remember { UnsavedChangesGuard() }) {
+                            CompositionLocalProvider(
+                                LocalUnsavedChangesGuard provides remember { UnsavedChangesGuard() },
+                                LocalLogoutNavigationGuard provides remember { LogoutNavigationGuard() },
+                            ) {
                                 AppContent(
                                     themeMode = themeMode,
                                     onThemeModeChange = { themeMode = it },
@@ -201,16 +206,19 @@ class MainActivity : FragmentActivity() {
         }
         val navController = rememberNavController()
         val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+        val logoutNavigationGuard = LocalLogoutNavigationGuard.current
         val unreadNotifications by notificationRepository.observeUnreadCount()
             .collectAsState(initial = 0)
         DeepLinkRequestEffect(navController, deepLinkRequestFlow) { request, controller ->
-            handleDeepLink(request, controller, unsavedChangesGuard)
+            handleDeepLink(request, controller, unsavedChangesGuard, logoutNavigationGuard)
         }
 
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
-        BackHandler(enabled = unsavedChangesGuard.hasUnsavedChanges || unsavedChangesGuard.isSaving) {
-            unsavedChangesGuard.requestLeave { navController.popBackStack() }
+        BackHandler(enabled = logoutNavigationGuard.isBlocked || unsavedChangesGuard.hasUnsavedChanges || unsavedChangesGuard.isSaving) {
+            logoutNavigationGuard.requestNavigation {
+                unsavedChangesGuard.requestLeave { navController.popBackStack() }
+            }
         }
         val showBottomBar = currentRoute !in listOf(
             Screen.Splash.route, Screen.Login.route, Screen.Register.route, Screen.Setup.route,
@@ -386,12 +394,19 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun handleDeepLink(intent: Intent?, navController: NavController?, guard: UnsavedChangesGuard) {
+    private fun handleDeepLink(
+        intent: Intent?,
+        navController: NavController?,
+        guard: UnsavedChangesGuard,
+        logoutGuard: LogoutNavigationGuard,
+    ) {
         navController ?: return
         intent ?: return
         if (!SessionStore.hasSession(this)) return
 
-        fun navigate(route: String) = guard.requestLeave { navController.navigate(route) }
+        fun navigate(route: String) = logoutGuard.requestNavigation {
+            guard.requestLeave { navController.navigate(route) }
+        }
         if (intent.hasExtra(EXTRA_NOTIFICATION_ID)) {
             val notificationType = intent.getStringExtra(EXTRA_NOTIFICATION_TYPE)
             if (notificationType == "invite" || notificationType == "calendar_invite") {
@@ -548,6 +563,7 @@ fun BottomNavigationBar(
     hasUnreadNotifications: Boolean = false,
 ) {
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    val logoutNavigationGuard = LocalLogoutNavigationGuard.current
     val selectedRoute = when {
         currentRoute?.startsWith("settings") == true || currentRoute?.startsWith("calendar_detail/") == true -> Screen.Settings.route
         currentRoute?.startsWith("calendar") == true || currentRoute?.startsWith("event") == true -> Screen.Calendar.route
@@ -581,11 +597,13 @@ fun BottomNavigationBar(
             onClick = {
                 val isSettingsSubpage = screen == Screen.Settings && selectedRoute == Screen.Settings.route
                 if (currentRoute != screen.route && !isSettingsSubpage) {
-                    unsavedChangesGuard.requestLeave {
-                        navController.navigate(screen.route) {
-                            popUpTo(Screen.Calendar.route) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = screen != Screen.Settings
+                    logoutNavigationGuard.requestNavigation {
+                        unsavedChangesGuard.requestLeave {
+                            navController.navigate(screen.route) {
+                                popUpTo(Screen.Calendar.route) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = screen != Screen.Settings
+                            }
                         }
                     }
                 }

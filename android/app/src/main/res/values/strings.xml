@@ -120,7 +120,6 @@
     <string name="settings_version_value">%1$s (build %2$d)</string>
     <string name="settings_sign_out">Sign Out</string>
     <string name="settings_sign_out_confirm">Are you sure you want to sign out?</string>
-    <string name="settings_sign_out_syncing">Syncing offline changes…</string>
     <string name="settings_sign_out_pending_title">Unsynced changes</string>
     <string name="settings_sign_out_pending_message">Some offline changes could not be synced. Cancel to stay signed in and keep them, or discard them and sign out.</string>
     <string name="settings_sign_out_discard">Discard and sign out</string>

@@ -157,6 +157,22 @@ class UnsavedChangesGuard {
     }
 }
 
+@Stable
+class LogoutNavigationGuard {
+    var isBlocked by mutableStateOf(false)
+        private set
+
+    fun setBlocked(blocked: Boolean) {
+        isBlocked = blocked
+    }
+
+    fun requestNavigation(action: () -> Unit) {
+        if (!isBlocked) action()
+    }
+}
+
+val LocalLogoutNavigationGuard = staticCompositionLocalOf { LogoutNavigationGuard() }
+
 val LocalUnsavedChangesGuard = staticCompositionLocalOf { UnsavedChangesGuard() }
 
 @Composable

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +61,7 @@ import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.ui.Screen
 import com.timeleaf.ui.shared.CompactTopAppBar
+import com.timeleaf.ui.shared.LocalLogoutNavigationGuard
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.widgets.AgendaWidget
@@ -95,6 +98,7 @@ internal suspend fun prepareLogout(
 fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
     val context = LocalContext.current
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    val logoutNavigationGuard = LocalLogoutNavigationGuard.current
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -107,7 +111,6 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
     val userEmail = remember { SessionStore.email(context).ifBlank { "–" } }
     val isAdmin = remember { SessionStore.isAdmin(context) }
     val syncStartedMessage = stringResource(R.string.settings_sync_started)
-    val logoutSyncingMessage = stringResource(R.string.settings_sign_out_syncing)
     val logoutPendingErrorMessage = stringResource(R.string.settings_sign_out_pending_message)
     val logoutFailedMessage = stringResource(R.string.common_error_generic)
     val initials = remember(displayName) {
@@ -115,7 +118,19 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
             .take(2).map { it.first().uppercaseChar() }
             .joinToString("").ifBlank { "?" }
     }
-    val navigate = { route: String -> unsavedChangesGuard.requestLeave { navController.navigate(route) } }
+    fun setLogoutInProgress(inProgress: Boolean) {
+        logoutInProgress = inProgress
+        logoutNavigationGuard.setBlocked(inProgress)
+    }
+    BackHandler(enabled = logoutInProgress) {}
+    DisposableEffect(logoutNavigationGuard) {
+        onDispose { logoutNavigationGuard.setBlocked(false) }
+    }
+    val navigate = { route: String ->
+        logoutNavigationGuard.requestNavigation {
+            unsavedChangesGuard.requestLeave { navController.navigate(route) }
+        }
+    }
     val completeLogout: suspend () -> Unit = {
         val refreshToken = SessionStore.refreshToken(context)
         ConflictSessionBoundary.invalidate()
@@ -171,12 +186,14 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                     title = stringResource(R.string.settings_profile),
                     subtitle = stringResource(R.string.settings_profile_subtitle),
                     onClick = { navigate(Screen.Profile.route) },
+                    enabled = !logoutInProgress,
                 )
                 SettingsNavRow(
                     icon = Icons.Default.Palette,
                     title = stringResource(R.string.settings_appearance),
                     subtitle = stringResource(R.string.settings_appearance_subtitle, stringResource(themeMode.labelRes()), stringResource(monthDensity.labelRes())),
                     onClick = { navigate(Screen.Appearance.route) },
+                    enabled = !logoutInProgress,
                 )
             }
 
@@ -186,12 +203,14 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                     title = stringResource(R.string.settings_manage_calendars),
                     subtitle = stringResource(R.string.settings_calendars_subtitle),
                     onClick = { navigate(Screen.Calendars.route) },
+                    enabled = !logoutInProgress,
                 )
                 SettingsNavRow(
                     icon = Icons.Default.Groups,
                     title = stringResource(R.string.settings_people_groups),
                     subtitle = stringResource(R.string.settings_people_groups_subtitle),
                     onClick = { navigate(Screen.People.route) },
+                    enabled = !logoutInProgress,
                 )
             }
 
@@ -211,6 +230,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                         title = stringResource(R.string.admin_title),
                         subtitle = stringResource(R.string.settings_admin_subtitle),
                         onClick = { navigate(Screen.Admin.route) },
+                        enabled = !logoutInProgress,
                     )
                 }
 
@@ -221,6 +241,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                     icon = Icons.Default.Sync,
                     title = stringResource(R.string.settings_sync_now),
                     subtitle = stringResource(R.string.settings_sync_now_subtitle),
+                    enabled = !logoutInProgress,
                     onClick = {
                         WorkManager.getInstance(context).enqueue(SyncWorker.forceRequest())
                         scope.launch { snackbarHost.showSnackbar(syncStartedMessage) }
@@ -249,6 +270,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
 
             OutlinedButton(
                 onClick = { showLogoutDialog = true },
+                enabled = !logoutInProgress,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 48.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
@@ -270,7 +292,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                 TextButton(
                     onClick = {
                         showLogoutDialog = false
-                        logoutInProgress = true
+                        setLogoutInProgress(true)
                         scope.launch {
                             try {
                                 val preparation = withContext(Dispatchers.IO) {
@@ -288,19 +310,20 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                                 }
                                 if (preparation == LogoutPreparation.CONFIRM_DISCARD) {
                                     showPendingLogoutDialog = true
-                                    logoutInProgress = false
+                                    setLogoutInProgress(false)
+                                    logoutNavigationGuard.setBlocked(true)
                                 } else {
                                     completeLogout()
                                 }
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (_: Exception) {
-                                logoutInProgress = false
+                                setLogoutInProgress(false)
                                 snackbarHost.showSnackbar(logoutFailedMessage)
                             }
                         }
                     }
-                ) { Text(if (logoutInProgress) logoutSyncingMessage else stringResource(R.string.settings_sign_out)) }
+                ) { Text(stringResource(R.string.settings_sign_out)) }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) { Text(stringResource(R.string.event_cancel)) }
@@ -308,32 +331,26 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
         )
     }
 
-    if (logoutInProgress) {
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text(stringResource(R.string.settings_sign_out)) },
-            text = { Text(logoutSyncingMessage) },
-            confirmButton = {},
-        )
-    }
-
     if (showPendingLogoutDialog) {
         AlertDialog(
-            onDismissRequest = { showPendingLogoutDialog = false },
+            onDismissRequest = {
+                showPendingLogoutDialog = false
+                logoutNavigationGuard.setBlocked(false)
+            },
             title = { Text(stringResource(R.string.settings_sign_out_pending_title)) },
             text = { Text(logoutPendingErrorMessage) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showPendingLogoutDialog = false
-                        logoutInProgress = true
+                        setLogoutInProgress(true)
                         scope.launch {
                             try {
                                 completeLogout()
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (_: Exception) {
-                                logoutInProgress = false
+                                setLogoutInProgress(false)
                                 snackbarHost.showSnackbar(logoutFailedMessage)
                             }
                         }
@@ -341,7 +358,10 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                 ) { Text(stringResource(R.string.settings_sign_out_discard)) }
             },
             dismissButton = {
-                TextButton(onClick = { showPendingLogoutDialog = false }) {
+                TextButton(onClick = {
+                    showPendingLogoutDialog = false
+                    logoutNavigationGuard.setBlocked(false)
+                }) {
                     Text(stringResource(R.string.event_cancel))
                 }
             },
