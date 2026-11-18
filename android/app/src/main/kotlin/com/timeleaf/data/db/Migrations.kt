@@ -316,3 +316,12 @@ val MIGRATION_18_19: Migration = object : Migration(18, 19) {
         db.execSQL("CREATE INDEX index_notifications_ownerUserId ON notifications(ownerUserId)")
     }
 }
+
+val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE events ADD COLUMN recurrenceSeriesId TEXT")
+        db.execSQL("ALTER TABLE events ADD COLUMN occurrenceStart INTEGER")
+        db.execSQL("ALTER TABLE events ADD COLUMN seriesVersion INTEGER")
+        db.execSQL("ALTER TABLE events ADD COLUMN pendingEventBaseValues TEXT")
+    }
+}

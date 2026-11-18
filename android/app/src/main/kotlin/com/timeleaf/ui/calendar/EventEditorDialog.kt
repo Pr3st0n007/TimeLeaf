@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -50,6 +51,8 @@ import com.timeleaf.ui.shared.parsePickerHex
 import com.timeleaf.ui.shared.withPickerAlpha
 import com.timeleaf.data.repository.EventDraft
 import com.timeleaf.data.repository.EventDeleteResult
+import com.timeleaf.data.repository.EventTargetDeletedException
+import com.timeleaf.data.repository.toApiValues
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventEditScope
 import com.timeleaf.domain.usecase.CreateEventParams
@@ -699,6 +702,7 @@ fun EventEditorDialog(
                 optionalParticipantIds = optionalParticipantIds.toList(),
                 attendeeSelectionLoaded = participantsLoaded,
                 attendeeGroupId = existingEvent.attendeeGroupId,
+                baseValues = existingEvent.toApiValues(),
             )
             val updatedEventId = withContext(Dispatchers.IO) {
                 context.uiDeps().eventRepository().updateEvent(
@@ -1358,7 +1362,10 @@ fun EventEditorDialog(
                                     actionNotice = resources.getString(R.string.event_editor_duplicated)
                                     onSaved()
                                 } catch (e: Exception) {
-                                    if (!handlePermissionDenied(e)) {
+                                    if (e is EventTargetDeletedException) {
+                                        Toast.makeText(context, R.string.event_editor_target_deleted, Toast.LENGTH_LONG).show()
+                                        onSaved()
+                                    } else if (!handlePermissionDenied(e)) {
                                         saveError = resources.getString(R.string.event_editor_duplicate_failed, resources.getString(userFacingErrorResource(e)))
                                     }
                                 } finally {
@@ -1491,7 +1498,10 @@ fun EventEditorDialog(
                                 runSave(selectedScope)
                                 onSaved()
                             } catch (e: Exception) {
-                                if (!handlePermissionDenied(e)) {
+                                if (e is EventTargetDeletedException) {
+                                    Toast.makeText(context, R.string.event_editor_target_deleted, Toast.LENGTH_LONG).show()
+                                    onSaved()
+                                } else if (!handlePermissionDenied(e)) {
                                     saveError = resources.getString(R.string.event_editor_update_failed, resources.getString(userFacingErrorResource(e)))
                                 }
                             } finally {

@@ -46,4 +46,23 @@ class EventJsonContractTest {
         assertEquals("Private details", entity.description)
         assertFalse(entity.canEdit)
     }
+
+    @Test
+    fun `recurrence response keeps override and series versions distinct`() {
+        val json = eventJson.dropLast(1) + """,
+          "parent_event_id":"series",
+          "recurrence_series_id":"series",
+          "occurrence_start":"2026-10-18T10:00:00Z",
+          "series_version":4,
+          "visibility":"full",
+          "can_edit":true
+        }""".replaceIndent()
+
+        val entity = gson.fromJson(json, EventDto::class.java).toEntity()
+
+        assertEquals(1, entity.version)
+        assertEquals(4, entity.seriesVersion)
+        assertEquals("series", entity.recurrenceSeriesId)
+        assertEquals("2026-10-18T10:00:00Z", entity.occurrenceStart.toString())
+    }
 }

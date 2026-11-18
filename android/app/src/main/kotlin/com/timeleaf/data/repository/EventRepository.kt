@@ -26,6 +26,8 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private val eventJson = com.google.gson.Gson()
+
 /**
  * Captures all editable fields of an event. Used by both create and
  * update flows so the editor screen has a single payload type.
@@ -49,9 +51,11 @@ data class EventDraft(
     val optionalParticipantIds: List<String> = emptyList(),
     val attendeeSelectionLoaded: Boolean = false,
     val attendeeGroupId: String? = null,
+    val baseValues: Map<String, Any?>? = null,
 )
 
 enum class EventDeleteResult { SERVER_CONFIRMED, PENDING_SYNC }
+class EventTargetDeletedException : RuntimeException()
 data class EventParticipantSelection(val participantIds: Set<String>, val optionalParticipantIds: Set<String>)
 data class EventRangeRefreshResult(val refreshedCalendarIds: Set<String>, val failedCalendarIds: Set<String>)
 data class PeopleEventsResult(val events: List<Event>, val isCached: Boolean)
@@ -307,6 +311,8 @@ class EventRepository @Inject constructor(
                 id = dto.id,
                 createdBy = dto.createdBy,
                 version = dto.version,
+                recurrenceSeriesId = dto.recurrenceSeriesId ?: dto.id,
+                seriesVersion = dto.seriesVersion,
                 isDirty = false,
                 syncedAt = now,
             )
@@ -337,6 +343,7 @@ class EventRepository @Inject constructor(
         val existing = eventDao.getEventById(eventId) ?: return@withEventMutation null
         check(existing.canEdit || existing.syncedAt == null) { "Event is read-only" }
         val now = Instant.now()
+        val baseValues = draft.baseValues ?: existing.toApiValues()
         val staged = existing.copy(
             calendarId = draft.calendarId,
             title = draft.title,
@@ -370,6 +377,7 @@ class EventRepository @Inject constructor(
             isDirty = true,
             pendingScope = scope.apiValue,
             pendingOccurrenceStart = occurrenceStart,
+            pendingEventBaseValues = eventJson.toJson(baseValues),
             updatedAt = now,
         )
         if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation null
@@ -382,30 +390,36 @@ class EventRepository @Inject constructor(
             reminderScheduler.schedule(readOnly, now)
         }
 
-        try {
+        return@withEventMutation try {
             val response = api.updateEvent(
                 id = eventId,
                 scope = scope.apiValue,
                 occurrenceStart = occurrenceStart?.toString(),
-                changes = draft.toApiPayload(version = existing.version),
+                changes = draft.toApiPayload(version = existing.version, baseValues = baseValues),
             )
             if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation null
             if (response.error?.code == "FORBIDDEN") {
                 restoreAfterPermissionDenial()
                 throw ApiFailureException("FORBIDDEN")
             }
-            response.data?.let { dto ->
-                val synced = staged.copy(
-                    version = dto.version,
-                    isDirty = staged.attendeeSyncPending,
-                    pendingScope = "this",
-                    pendingOccurrenceStart = null,
-                    syncedAt = now,
-                )
-                eventDao.replaceIfUnchanged(staged, synced)
+            if (response.error?.details?.get("reason") == "target_deleted") {
+                discardDeletedTarget(staged, response.error.details, generation)
+                throw EventTargetDeletedException()
+            }
+            val updatedId = response.data?.let { dto ->
+                val persisted = eventDao.getEventByIdIncludingDeleted(staged.id) ?: return@withEventMutation null
+                if (!acknowledgeUpdate(persisted, existing, dto, scope, occurrenceStart, now)) {
+                    return@withEventMutation null
+                }
                 dto.id
             }
+            if (response.error != null) {
+                mutationQueue.reportEventConflict(eventId, response.error.details, generation)
+            }
+            updatedId
         } catch (failure: ApiFailureException) {
+            throw failure
+        } catch (failure: EventTargetDeletedException) {
             throw failure
         } catch (failure: HttpException) {
             if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation null
@@ -413,11 +427,123 @@ class EventRepository @Inject constructor(
                 restoreAfterPermissionDenial()
                 throw ApiFailureException("FORBIDDEN")
             }
+            val details = parseApiErrorDetails(failure)
+            if (details?.get("reason") == "target_deleted") {
+                discardDeletedTarget(
+                    eventDao.getEventByIdIncludingDeleted(staged.id) ?: staged,
+                    details,
+                    generation,
+                )
+                throw EventTargetDeletedException()
+            }
+            if (failure.code() == 409) {
+                mutationQueue.reportEventConflict(eventId, details, generation)
+            }
+            null
         } catch (_: Exception) {
             // Stay dirty for retry by MutationQueue.
-        }
             null
         }
+        }
+    }
+
+    private suspend fun discardDeletedTarget(
+        staged: EventEntity,
+        @Suppress("UNUSED_PARAMETER") details: Map<String, Any?>?,
+        generation: Long,
+    ) {
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        val current = eventDao.getEventByIdIncludingDeleted(staged.id) ?: return
+        val remote = try {
+            api.getEvent(current.id).data
+                ?.takeIf { remote -> remote.deletedAt == null }
+                ?.toEntity(isDirty = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        val restored = (remote ?: current.restoredFromBase()).let { clean ->
+            val occurrence = current.pendingOccurrenceStart
+            if (occurrence != null) clean.copy(
+                recurrenceExceptions = (clean.recurrenceExceptions + occurrence.toString()).distinct(),
+            ) else clean
+        }
+        eventDao.replaceIfUnchanged(current, restored.copy(
+            pendingScope = "this",
+            pendingOccurrenceStart = null,
+            pendingEventBaseValues = null,
+            isDirty = false,
+            isDeleted = false,
+        ))
+    }
+
+    private suspend fun acknowledgeUpdate(
+        persisted: EventEntity,
+        original: EventEntity,
+        dto: EventDto,
+        scope: EventEditScope,
+        occurrenceStart: Instant?,
+        syncedAt: Instant,
+    ): Boolean {
+        val dtoEntity = dto.toEntity(syncedAt, isDirty = false).copy(
+            participantIds = persisted.participantIds,
+            optionalParticipantIds = persisted.optionalParticipantIds,
+            filterPersonIds = persisted.filterPersonIds,
+            attendeesLoaded = persisted.attendeesLoaded,
+            attendeeSyncPending = persisted.attendeeSyncPending,
+            isDirty = persisted.attendeeSyncPending,
+            pendingEventBaseValues = null,
+        )
+        if (dto.id == persisted.id) {
+            return eventDao.replaceIfUnchanged(
+                persisted,
+                dtoEntity.copy(
+                    recurrenceSeriesId = dtoEntity.recurrenceSeriesId ?: persisted.recurrenceSeriesId,
+                    seriesVersion = dtoEntity.seriesVersion ?: persisted.seriesVersion,
+                    pendingScope = "this",
+                    pendingOccurrenceStart = null,
+                ),
+            )
+        }
+        if (scope == EventEditScope.THIS && original.recurrenceRule != null && occurrenceStart != null) {
+            val authoritativeMaster = try {
+                api.getEvent(original.id).data?.toEntity(isDirty = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            val master = (authoritativeMaster ?: original).copy(
+                recurrenceSeriesId = dto.recurrenceSeriesId ?: original.recurrenceSeriesId ?: original.id,
+                version = dto.seriesVersion ?: original.version,
+                recurrenceExceptions = (
+                    (authoritativeMaster?.recurrenceExceptions ?: original.recurrenceExceptions) +
+                        occurrenceStart.toString()
+                ).distinct(),
+                isDirty = false,
+                isDeleted = false,
+                pendingScope = "this",
+                pendingOccurrenceStart = null,
+                pendingEventBaseValues = null,
+                syncedAt = syncedAt,
+            )
+            return eventDao.applySyncedOccurrenceUpdate(persisted, master, dtoEntity)
+        }
+        if (scope == EventEditScope.THIS_AND_FUTURE && occurrenceStart != null) {
+            val previous = original.copy(
+                recurrenceUntil = occurrenceStart.minusMillis(1),
+                isDirty = false,
+                isDeleted = false,
+                pendingScope = "this",
+                pendingOccurrenceStart = null,
+                pendingEventBaseValues = null,
+                version = original.version + 1,
+                syncedAt = syncedAt,
+            )
+            return eventDao.applySyncedSeriesSplit(persisted, previous, dtoEntity)
+        }
+        return eventDao.replaceIfUnchanged(persisted, dtoEntity)
     }
 
     /**
@@ -481,7 +607,27 @@ class EventRepository @Inject constructor(
             restoreAfterRejection(permissionDenied = error.code == "FORBIDDEN")
             throw ApiFailureException(error.code)
         }
-        if (existing.recurrenceRule != null && scope != EventEditScope.ALL) {
+        if (existing.parentEventId != null && scope != EventEditScope.ALL) {
+            val occurrence = existing.occurrenceStart ?: occurrenceStart ?: existing.startAt
+            val master = eventDao.getEventByIdIncludingDeleted(existing.parentEventId)
+            if (master != null) {
+                eventDao.applySyncedOverrideDelete(
+                    staged,
+                    master.copy(
+                        recurrenceExceptions = (master.recurrenceExceptions + occurrence.toString()).distinct(),
+                        version = existing.seriesVersion?.plus(1) ?: master.version + 1,
+                        isDirty = false,
+                        isDeleted = false,
+                        pendingScope = "this",
+                        pendingOccurrenceStart = null,
+                        pendingEventBaseValues = null,
+                        syncedAt = Instant.now(),
+                    ),
+                )
+            } else {
+                eventDao.deleteIfUnchanged(staged)
+            }
+        } else if (existing.recurrenceRule != null && scope != EventEditScope.ALL) {
             val synced = staged.copy(
                 isDeleted = false,
                 isDirty = false,
@@ -525,6 +671,8 @@ class EventRepository @Inject constructor(
         recurrenceRule = recurrenceRule,
         recurrenceUntil = recurrenceUntil,
         parentEventId = parentEventId,
+        recurrenceSeriesId = recurrenceSeriesId,
+        seriesVersion = seriesVersion,
         reminderOffsets = reminderOffsets,
         pinned = pinned,
         status = when (status) {
@@ -535,7 +683,7 @@ class EventRepository @Inject constructor(
         version = version,
         syncedAt = syncedAt,
         isDirty = isDirty,
-        occurrenceStartAt = null,
+        occurrenceStartAt = occurrenceStart,
         canEdit = canEdit,
         visibility = visibility,
         participantIds = participantIds,
@@ -555,6 +703,7 @@ class EventRepository @Inject constructor(
  */
 internal fun EventDraft.toApiPayload(
     version: Int? = null,
+    baseValues: Map<String, Any?>? = null,
 ): Map<String, Any?> {
     val payload = linkedMapOf(
         "calendar_id" to calendarId,
@@ -578,5 +727,88 @@ internal fun EventDraft.toApiPayload(
         "attendee_group_id" to attendeeGroupId,
     )
     if (version != null) payload["version"] = version
+    if (baseValues != null) payload["base_values"] = baseValues
     return payload
 }
+
+internal fun EventEntity.toApiValues(): Map<String, Any?> = linkedMapOf(
+    "calendar_id" to calendarId,
+    "title" to title,
+    "description" to description,
+    "start_at" to startAt.toString(),
+    "end_at" to endAt.toString(),
+    "all_day" to allDay,
+    "location" to location,
+    "url" to url,
+    "label_color" to labelColor,
+    "recurrence_rule" to recurrenceRule,
+    "recurrence_until" to recurrenceUntil?.toString(),
+    "reminder_offsets" to reminderOffsets,
+    "pinned" to pinned,
+    "status" to status,
+    "attendee_group_id" to attendeeGroupId,
+)
+
+internal fun EventEntity.restoredFromBase(): EventEntity {
+    val base = pendingEventBaseValues?.let {
+        runCatching {
+            val type = object : com.google.gson.reflect.TypeToken<Map<String, Any?>>() {}.type
+            eventJson.fromJson<Map<String, Any?>>(it, type)
+        }.getOrNull()
+    } ?: return this
+    fun string(name: String, fallback: String?) =
+        if (name in base) base[name] as? String else fallback
+    fun bool(name: String, fallback: Boolean) = (base[name] as? Boolean) ?: fallback
+    fun instant(name: String, fallback: Instant) =
+        string(name, null)?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: fallback
+    return copy(
+        calendarId = string("calendar_id", calendarId) ?: calendarId,
+        title = string("title", title) ?: title,
+        description = if ("description" in base) string("description", description) else description,
+        startAt = instant("start_at", startAt),
+        endAt = instant("end_at", endAt),
+        allDay = bool("all_day", allDay),
+        location = if ("location" in base) string("location", location) else location,
+        url = if ("url" in base) string("url", url) else url,
+        labelColor = if ("label_color" in base) string("label_color", labelColor) else labelColor,
+        recurrenceRule = if ("recurrence_rule" in base) string("recurrence_rule", recurrenceRule) else recurrenceRule,
+        recurrenceUntil = if ("recurrence_until" in base) {
+            string("recurrence_until", null)?.let(Instant::parse)
+        } else recurrenceUntil,
+        reminderOffsets = (base["reminder_offsets"] as? List<*>)?.mapNotNull {
+            (it as? Number)?.toInt()
+        } ?: reminderOffsets,
+        pinned = bool("pinned", pinned),
+        status = string("status", status) ?: status,
+        attendeeGroupId = if ("attendee_group_id" in base) string("attendee_group_id", attendeeGroupId) else attendeeGroupId,
+    )
+}
+
+internal fun Event.toApiValues(): Map<String, Any?> = linkedMapOf(
+    "calendar_id" to calendarId,
+    "title" to title,
+    "description" to description,
+    "start_at" to startAt.toString(),
+    "end_at" to endAt.toString(),
+    "all_day" to allDay,
+    "location" to location,
+    "url" to url,
+    "label_color" to labelColor,
+    "recurrence_rule" to recurrenceRule,
+    "recurrence_until" to recurrenceUntil?.toString(),
+    "reminder_offsets" to reminderOffsets,
+    "pinned" to pinned,
+    "status" to when (status) {
+        EventStatus.CONFIRMED -> "confirmed"
+        EventStatus.TENTATIVE -> "tentative"
+        EventStatus.CANCELLED -> "cancelled"
+    },
+    "attendee_group_id" to attendeeGroupId,
+)
+
+private fun parseApiErrorDetails(failure: HttpException): Map<String, Any?>? = runCatching {
+    val type = object : com.google.gson.reflect.TypeToken<Map<String, Any?>>() {}.type
+    val envelope: Map<String, Any?> = eventJson.fromJson(failure.response()?.errorBody()?.string(), type)
+    @Suppress("UNCHECKED_CAST")
+    (envelope["error"] as? Map<String, Any?>)?.get("details") as? Map<String, Any?>
+}.getOrNull()
