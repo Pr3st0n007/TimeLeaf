@@ -1,9 +1,11 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, jest } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
-import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
 import { loginAndGetToken } from '../helpers/auth.js';
 import type { FastifyInstance } from 'fastify';
+import * as notificationsRepo from '../../src/notifications/notifications.repo.js';
+import * as sse from '../../src/sync/sse.js';
 
 let app: FastifyInstance;
 
@@ -330,5 +332,96 @@ describe('Event reactions', () => {
       payload: { emoji: 'x'.repeat(17) },
     });
     expect(tooLong.statusCode).toBe(400);
+  });
+
+  it('replays concurrent event and comment reactions with stable aggregates', async () => {
+    const owner = await createTestUser();
+    const member = await createTestUser();
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    const calId = await createCalendar(ownerToken);
+    const eventId = await createEvent(ownerToken, calId);
+    await inviteAndAccept(ownerToken, calId, member.username, memberToken);
+    const comment = await app.inject({
+      method: 'POST',
+      url: `/api/v1/events/${eventId}/comments`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { body: 'Retry-safe reactions', client_request_id: crypto.randomUUID() },
+    });
+    const commentId = comment.json().data.id;
+
+    const [eventResponses, commentResponses] = await Promise.all([
+      Promise.all(Array.from({ length: 6 }, () => app.inject({
+        method: 'POST',
+        url: `/api/v1/events/${eventId}/reactions`,
+        headers: { authorization: ["Bearer", ownerToken].join(" ") },
+        payload: { emoji: '👍' },
+      }))),
+      Promise.all(Array.from({ length: 6 }, () => app.inject({
+        method: 'POST',
+        url: `/api/v1/events/${eventId}/comments/${commentId}/reactions`,
+        headers: { authorization: ["Bearer", ownerToken].join(" ") },
+        payload: { emoji: '👍' },
+      }))),
+    ]);
+    expect([...eventResponses, ...commentResponses].every((response) => response.statusCode === 201)).toBe(true);
+    for (const response of [...eventResponses, ...commentResponses]) {
+      expect(response.json().data).toEqual([
+        expect.objectContaining({ emoji: '👍', count: 1, reactedByMe: true }),
+      ]);
+    }
+    const rows = await getTestDb()`
+      SELECT
+        (SELECT COUNT(*) FROM event_reactions WHERE event_id = ${eventId})::int AS event_count,
+        (SELECT COUNT(*) FROM event_comment_reactions WHERE comment_id = ${commentId})::int AS comment_count
+    `;
+    expect(rows[0]).toEqual({ event_count: 1, comment_count: 1 });
+  });
+
+  it('preserves event and comment reactions when notification creation fails', async () => {
+    const owner = await createTestUser();
+    const member = await createTestUser();
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    const calId = await createCalendar(ownerToken);
+    const eventId = await createEvent(ownerToken, calId);
+    await inviteAndAccept(ownerToken, calId, member.username, memberToken);
+    const comment = await app.inject({
+      method: 'POST',
+      url: `/api/v1/events/${eventId}/comments`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { body: 'Reaction boundary', client_request_id: crypto.randomUUID() },
+    });
+    const commentId = comment.json().data.id;
+    const createNotification = jest.spyOn(notificationsRepo, 'createNotification')
+      .mockRejectedValue(new Error('notification insert failed'));
+    const broadcast = jest.spyOn(sse, 'broadcastToUser').mockImplementation(() => undefined);
+
+    try {
+      const eventReaction = await app.inject({
+        method: 'POST',
+        url: `/api/v1/events/${eventId}/reactions`,
+        headers: { authorization: ["Bearer", ownerToken].join(" ") },
+        payload: { emoji: '👍' },
+      });
+      const commentReaction = await app.inject({
+        method: 'POST',
+        url: `/api/v1/events/${eventId}/comments/${commentId}/reactions`,
+        headers: { authorization: ["Bearer", ownerToken].join(" ") },
+        payload: { emoji: '🎉' },
+      });
+      expect(eventReaction.statusCode).toBe(201);
+      expect(commentReaction.statusCode).toBe(201);
+      expect(eventReaction.json().data[0]).toEqual(expect.objectContaining({ count: 1 }));
+      expect(commentReaction.json().data[0]).toEqual(expect.objectContaining({ count: 1 }));
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(broadcast).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ type: 'reaction.changed' }),
+      );
+    } finally {
+      createNotification.mockRestore();
+      broadcast.mockRestore();
+    }
   });
 });

@@ -24,12 +24,26 @@ export const eventReactionsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.post('/api/v1/events/:id/comments/:commentId/reactions', async (request, reply) => {
     const params = paramsSchema.required({ commentId: true }).parse(request.params);
     const body = ReactionAddSchema.parse(request.body);
-    const data = await service.changeCommentReaction(params.id, params.commentId, request.user.sub, body.emoji, true);
+    const data = await service.changeCommentReaction(
+      params.id,
+      params.commentId,
+      request.user.sub,
+      body.emoji,
+      true,
+      request.log,
+    );
     return reply.status(201).send({ data, error: null });
   });
   fastify.delete('/api/v1/events/:id/comments/:commentId/reactions/:emoji', async (request, reply) => {
     const params = paramsSchema.required({ commentId: true, emoji: true }).parse(request.params);
-    const data = await service.changeCommentReaction(params.id, params.commentId, request.user.sub, params.emoji, false);
+    const data = await service.changeCommentReaction(
+      params.id,
+      params.commentId,
+      request.user.sub,
+      params.emoji,
+      false,
+      request.log,
+    );
     return reply.send({ data, error: null });
   });
 
@@ -54,7 +68,12 @@ export const eventReactionsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
     try {
-      const aggregate = await service.addReaction(request.params.id, request.user.sub, parsed.data.emoji);
+      const aggregate = await service.addReaction(
+        request.params.id,
+        request.user.sub,
+        parsed.data.emoji,
+        request.log,
+      );
       return reply.status(201).send({ data: aggregate, error: null });
     } catch (err) {
       if (err instanceof AppError) {
