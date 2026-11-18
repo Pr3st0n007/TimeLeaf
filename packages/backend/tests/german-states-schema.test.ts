@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import {
+  germanStatesForProfile,
   getGermanPublicHolidays,
   toCanonicalGermanStatesPatch,
   UpdateUserSchema,
@@ -31,22 +32,9 @@ describe('canonical german_states schema', () => {
   });
 
   it('derives the canonical set from a legacy profile response', () => {
-    const profile = UserSchema.parse({
-      id: '00000000-0000-4000-8000-000000000001',
-      username: 'legacy',
-      email: null,
-      display_name: 'Legacy',
-      avatar_url: null,
-      german_state: 'BY',
-      default_event_calendar_id: '00000000-0000-4000-8000-000000000002',
-      default_task_calendar_id: '00000000-0000-4000-8000-000000000003',
-      default_memo_calendar_id: '00000000-0000-4000-8000-000000000004',
-      created_at: '2026-01-01T00:00:00.000Z',
-      updated_at: '2026-01-01T00:00:00.000Z',
-    });
-
-    expect(profile.german_states).toEqual(['BY']);
-    expect(profile.german_state).toBe('BY');
+    expect(germanStatesForProfile({ german_state: 'BY' })).toEqual(['BY']);
+    expect(germanStatesForProfile({ german_state: null })).toEqual([]);
+    expect(germanStatesForProfile({ german_states: [], german_state: 'BY' })).toEqual([]);
   });
 
   it('accepts an empty german_states array (nationwide only)', () => {

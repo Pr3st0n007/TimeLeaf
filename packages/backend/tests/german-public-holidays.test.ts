@@ -53,21 +53,9 @@ describe('German statutory public holidays', () => {
   });
 
   it('defaults new user holiday settings and validates account preference updates', () => {
-    const profile = UserSchema.parse({
-      id: '00000000-0000-4000-8000-000000000001',
-      username: 'holiday-defaults',
-      email: null,
-      display_name: 'Holiday Defaults',
-      avatar_url: null,
-      default_event_calendar_id: '00000000-0000-4000-8000-000000000002',
-      default_task_calendar_id: '00000000-0000-4000-8000-000000000003',
-      default_memo_calendar_id: '00000000-0000-4000-8000-000000000004',
-      created_at: '2026-01-01T00:00:00.000Z',
-      updated_at: '2026-01-01T00:00:00.000Z',
-    });
-    expect(profile.public_holidays_enabled).toBe(true);
-    expect(profile.german_state).toBeNull();
-    expect(profile.german_states).toEqual([]);
+    expect(UserSchema.shape.public_holidays_enabled.parse(undefined)).toBe(true);
+    expect(UserSchema.shape.german_state.parse(undefined)).toBeNull();
+    expect(UserSchema.shape.german_states.parse(undefined)).toEqual([]);
     expect(UpdateUserSchema.parse({ german_state: 'BE', public_holidays_enabled: false })).toEqual({
       german_state: 'BE',
       public_holidays_enabled: false,

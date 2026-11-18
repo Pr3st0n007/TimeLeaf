@@ -138,5 +138,6 @@ column and its check.
   check enforces the 16-code allow-list and the 16-entry length cap. The API
   accepts up to 64 input entries, which are deduplicated before storage.
 - **Client handoff.** Clients should read `german_states` when present and fall
-  back to `german_state` only for older responses. They should send
-  `german_states` for any multi-state edit.
+  back to `german_state` only for older responses. Raw mixed-version payloads can
+  use the shared `germanStatesForProfile` helper before deciding whether the
+  set is empty. Clients should send `german_states` for any multi-state edit.
