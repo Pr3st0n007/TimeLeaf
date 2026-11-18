@@ -446,6 +446,12 @@ class MutationQueue @Inject constructor(
         } catch (_: Exception) {
             null
         }
+        if (remote == null && event.pendingOccurrenceStart == null) {
+            if (eventDao.deleteIfUnchanged(event)) {
+                conflictEventBus.reportEventTargetDeleted(event.id, event.title, generation)
+            }
+            return
+        }
         val restored = remote ?: event.restoredFromBase().copy(
             recurrenceExceptions = event.pendingOccurrenceStart?.toString()?.let {
                 (event.recurrenceExceptions + it).distinct()
