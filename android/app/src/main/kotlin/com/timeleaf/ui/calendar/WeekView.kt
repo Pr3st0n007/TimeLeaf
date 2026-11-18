@@ -408,7 +408,8 @@ private fun AllDayStrip(
             CalendarSpanBars(
                 spans.filter { it.lane < visibleRows }, visibleRows, calendarsById, fallbackColor,
                 onClick = { event, _ -> onEventClick(event) },
-                rowHeight = 24.dp,
+                rowHeight = ALL_DAY_ROW_HEIGHT_DP,
+                metrics = MonthChipMetrics(11f, 16f, 0f, 0f),
                 compact = true,
             )
         }

@@ -1954,7 +1954,14 @@ fun EventCard(
                     .width(4.dp)
                     .height(48.dp)
                     .testTag("event-accent-${event.id}")
-                    .background(calendarColor, shape = RoundedCornerShape(2.dp)),
+                    .background(
+                        if (labelColor == null) calendarColor else Color.Transparent,
+                        shape = RoundedCornerShape(2.dp),
+                    )
+                    .then(
+                        if (labelColor != null) Modifier.border(1.dp, calendarColor, RoundedCornerShape(2.dp))
+                        else Modifier,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 labelColor?.let {

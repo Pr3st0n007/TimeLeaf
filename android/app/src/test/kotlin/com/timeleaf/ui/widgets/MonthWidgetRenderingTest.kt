@@ -315,6 +315,41 @@ class MonthWidgetRenderingTest {
         assertEquals(View.GONE, unlabeledRow.findViewById<ImageView>(R.id.widget_event_label_color).visibility)
     }
 
+    @Test
+    fun `transparent custom event color leaves the calendar ring visible`() {
+        val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+        val entry = MonthWidgetEntry(
+            "transparent-color",
+            "Transparent color",
+            day.atTime(6, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            day.atTime(7, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            false,
+            "#368F6A",
+            false,
+            "",
+            false,
+            labelColor = "#E74C3C00",
+        )
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+            .edit(commit = true) {
+                putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry)))
+            }
+
+        val model = model()
+        val dayCell = model.dayCells.single { it.date == day }
+        assertEquals(0x00E74C3C, dayCell.labelDotColors.first())
+        val root = render(480, "month-transparent-event-color")
+        val dayIndex = model.dayCells.indexOfFirst { it.date == day }
+        val cell = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+            .getChildAt(dayIndex / 7)
+            .findViewById<LinearLayout>(R.id.widget_week_row)
+            .getChildAt(dayIndex % 7)
+        val ring = cell.findViewById<ImageView>(R.id.widget_day_dot_1)
+        val center = cell.findViewById<ImageView>(R.id.widget_day_label_dot_1)
+        assertEquals(0xFF368F6A.toInt(), renderedPixel(ring, 1, ring.height / 2))
+        assertEquals(0, renderedPixelAtCenter(center))
+    }
+
     private fun renderedPixelAtCenter(view: View): Int {
         val bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))

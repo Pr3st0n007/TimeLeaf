@@ -186,6 +186,22 @@ class PublicHolidayCalendarDisplayTest {
     @Test
     fun `week all-day strip keeps equal heights for holiday and tasks`() {
         val day = holiday.date
+        val event = Event(
+            id = "all-day-week",
+            calendarId = "family",
+            createdBy = "alex",
+            title = "All-day event",
+            description = null,
+            startAt = day.atStartOfDay(ZoneId.systemDefault()).toInstant(),
+            endAt = day.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant(),
+            allDay = true,
+            location = null,
+            recurrenceRule = null,
+            status = EventStatus.CONFIRMED,
+            version = 1,
+            syncedAt = null,
+            isDirty = false,
+        )
         val task = Task(
             id = "task-week",
             calendarId = "family",
@@ -202,7 +218,7 @@ class PublicHolidayCalendarDisplayTest {
             MaterialTheme {
                 WeekView(
                     currentDate = day,
-                    eventsLoader = { emptyList() },
+                    eventsLoader = { listOf(event) },
                     tasks = listOf(task),
                     calendarsById = emptyMap(),
                     fallbackColor = MaterialTheme.colorScheme.primary,
@@ -218,6 +234,9 @@ class PublicHolidayCalendarDisplayTest {
             .getUnclippedBoundsInRoot()
         val taskBounds = compose.onNodeWithTag("week-task-chip-${task.id}", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
+        val eventBounds = compose.onNodeWithTag("span-event-${event.id}", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
         assertTrue(kotlin.math.abs(holidayBounds.height.value - taskBounds.height.value) <= 0.5f)
+        assertTrue(kotlin.math.abs(holidayBounds.height.value - eventBounds.height.value) <= 0.5f)
     }
 }

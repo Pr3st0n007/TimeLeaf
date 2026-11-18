@@ -473,12 +473,15 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     cell.setTextColor(R.id.widget_day_number, textColor)
                     // Adjacent-month days keep their dots for orientation, but recede visually.
                     val dotAlpha = if (day.isCurrentMonth) 255 else 102
-                    setDot(cell, R.id.widget_day_dot_1, day.dotColors.getOrNull(0), day.pendingDots.getOrNull(0) == true, dotAlpha)
-                    setDot(cell, R.id.widget_day_label_dot_1, day.labelDotColors.getOrNull(0), false, dotAlpha)
-                    setDot(cell, R.id.widget_day_dot_2, day.dotColors.getOrNull(1), day.pendingDots.getOrNull(1) == true, dotAlpha)
-                    setDot(cell, R.id.widget_day_label_dot_2, day.labelDotColors.getOrNull(1), false, dotAlpha)
-                    setDot(cell, R.id.widget_day_dot_3, day.dotColors.getOrNull(2), day.pendingDots.getOrNull(2) == true, dotAlpha)
-                    setDot(cell, R.id.widget_day_label_dot_3, day.labelDotColors.getOrNull(2), false, dotAlpha)
+                    setEventDot(cell, R.id.widget_day_dot_1, R.id.widget_day_label_dot_1,
+                        day.dotColors.getOrNull(0), day.labelDotColors.getOrNull(0),
+                        day.pendingDots.getOrNull(0) == true, dotAlpha)
+                    setEventDot(cell, R.id.widget_day_dot_2, R.id.widget_day_label_dot_2,
+                        day.dotColors.getOrNull(1), day.labelDotColors.getOrNull(1),
+                        day.pendingDots.getOrNull(1) == true, dotAlpha)
+                    setEventDot(cell, R.id.widget_day_dot_3, R.id.widget_day_label_dot_3,
+                        day.dotColors.getOrNull(2), day.labelDotColors.getOrNull(2),
+                        day.pendingDots.getOrNull(2) == true, dotAlpha)
                     val totalCount = model.occurrences.count { it.overlaps(day.date, model.zone) }
                     val hiddenCount = (totalCount - day.dotColors.size).coerceAtLeast(0)
                     cell.setTextViewText(R.id.widget_day_more, "+$hiddenCount")
@@ -611,6 +614,32 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 // ImageView.setImageAlpha is remotable on every supported API; View.setAlpha is not before 31.
                 views.setInt(viewId, "setImageAlpha", alpha)
             }
+        }
+
+        private fun setEventDot(
+            views: RemoteViews,
+            ringId: Int,
+            centerId: Int,
+            calendarColor: Int?,
+            labelColor: Int?,
+            pending: Boolean,
+            alpha: Int,
+        ) {
+            if (calendarColor == null) {
+                views.setViewVisibility(ringId, android.view.View.GONE)
+                views.setViewVisibility(centerId, android.view.View.GONE)
+                return
+            }
+            views.setViewVisibility(ringId, android.view.View.VISIBLE)
+            views.setImageViewResource(
+                ringId,
+                if (labelColor != null) R.drawable.widget_dot_ring
+                else if (pending) R.drawable.widget_dot_pending
+                else R.drawable.widget_dot,
+            )
+            views.setInt(ringId, "setColorFilter", calendarColor)
+            views.setInt(ringId, "setImageAlpha", alpha)
+            setDot(views, centerId, labelColor, false, alpha)
         }
 
         private fun widgetBroadcastPendingIntent(
