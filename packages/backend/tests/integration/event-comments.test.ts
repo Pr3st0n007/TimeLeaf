@@ -1,9 +1,14 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, jest } from '@jest/globals';
 import { buildApp } from '../../src/app.js';
-import { cleanupTestDb, closeTestDb } from '../helpers/db.js';
+import { cleanupTestDb, closeTestDb, getTestDb } from '../helpers/db.js';
 import { createTestUser } from '../helpers/fixtures.js';
 import { loginAndGetToken } from '../helpers/auth.js';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import * as notificationsRepo from '../../src/notifications/notifications.repo.js';
+import * as sse from '../../src/sync/sse.js';
+import * as eventsRepo from '../../src/events/events.repo.js';
+import { notifyEventActivitySafely } from '../../src/events/event-activity-notification.js';
+import type { FastifyBaseLogger } from 'fastify';
 
 let app: FastifyInstance;
 
@@ -252,6 +257,144 @@ describe('Event comments', () => {
       payload: { body: 'x'.repeat(4001) },
     });
     expect(tooLong.statusCode).toBe(400);
+  });
+
+  it('notifies only authorized event participants and excludes the actor', async () => {
+    const owner = await createTestUser();
+    const member = await createTestUser();
+    const outsider = await createTestUser();
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    const calId = await createCalendar(ownerToken);
+    const eventId = await createEvent(ownerToken, calId);
+    await inviteAndAccept(ownerToken, calId, member.username, memberToken);
+
+    const create = await app.inject({
+      method: 'POST',
+      url: `/api/v1/events/${eventId}/comments`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { body: 'Authorized activity' },
+    });
+    expect(create.statusCode).toBe(201);
+
+    const rows = await getTestDb()<{
+      user_id: string;
+      type: string;
+    }[]>`
+      SELECT user_id, type
+      FROM notifications
+      WHERE reference_id = ${eventId} AND type = 'event_activity'
+    `;
+    expect(rows).toEqual([{ user_id: member.id, type: 'event_activity' }]);
+    expect(rows.some((row) => row.user_id === owner.id || row.user_id === outsider.id)).toBe(false);
+  });
+
+  it('replays concurrent comment creation with one request key without duplicates', async () => {
+    const owner = await createTestUser();
+    const member = await createTestUser();
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    const calId = await createCalendar(ownerToken);
+    const eventId = await createEvent(ownerToken, calId);
+    await inviteAndAccept(ownerToken, calId, member.username, memberToken);
+    const clientRequestId = crypto.randomUUID();
+
+    const responses = await Promise.all(Array.from({ length: 6 }, () => app.inject({
+      method: 'POST',
+      url: `/api/v1/events/${eventId}/comments`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { body: 'Submit once', client_request_id: clientRequestId },
+    })));
+    expect(responses.every((response) => response.statusCode === 201)).toBe(true);
+    const commentIds = responses.map((response) => response.json().data.id);
+    expect(new Set(commentIds).size).toBe(1);
+
+    const separate = await app.inject({
+      method: 'POST',
+      url: `/api/v1/events/${eventId}/comments`,
+      headers: { authorization: ["Bearer", ownerToken].join(" ") },
+      payload: { body: 'Intentional repeat', client_request_id: crypto.randomUUID() },
+    });
+    expect(separate.statusCode).toBe(201);
+    expect(separate.json().data.id).not.toBe(commentIds[0]);
+
+    const sameKeyOtherUser = await app.inject({
+      method: 'POST',
+      url: `/api/v1/events/${eventId}/comments`,
+      headers: { authorization: ["Bearer", memberToken].join(" ") },
+      payload: { body: 'Member submission', client_request_id: clientRequestId },
+    });
+    expect(sameKeyOtherUser.statusCode).toBe(201);
+    const count = await getTestDb()<{ count: string }[]>`
+      SELECT COUNT(*)::text AS count
+      FROM event_comments
+      WHERE event_id = ${eventId} AND deleted_at IS NULL
+    `;
+    expect(count[0].count).toBe('3');
+  });
+
+  it('keeps the comment and broadcast successful when notification creation fails', async () => {
+    const owner = await createTestUser();
+    const member = await createTestUser();
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    const calId = await createCalendar(ownerToken);
+    const eventId = await createEvent(ownerToken, calId);
+    await inviteAndAccept(ownerToken, calId, member.username, memberToken);
+    const createNotification = jest.spyOn(notificationsRepo, 'createNotification')
+      .mockRejectedValue(new Error('notification insert failed'));
+    const write = jest.fn();
+    const connection = { raw: { write } } as unknown as FastifyReply;
+    sse.addConnection(owner.id, connection);
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/v1/events/${eventId}/comments`,
+        headers: { authorization: ["Bearer", ownerToken].join(" ") },
+        payload: { body: 'Primary write wins', client_request_id: crypto.randomUUID() },
+      });
+      expect(response.statusCode).toBe(201);
+      const commentId = response.json().data.id;
+      for (let attempt = 0; attempt < 100 && write.mock.calls.length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const persisted = await getTestDb()<{ id: string }[]>`
+        SELECT id FROM event_comments WHERE id = ${commentId} AND deleted_at IS NULL
+      `;
+      expect(persisted).toHaveLength(1);
+      expect(write).toHaveBeenCalledWith(expect.stringContaining('"type":"comment.upserted"'));
+    } finally {
+      sse.removeConnection(owner.id, connection);
+      createNotification.mockRestore();
+    }
+  });
+
+  it('logs notification failures with operation context and no payload', async () => {
+    const owner = await createTestUser();
+    const member = await createTestUser();
+    const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
+    const memberToken = await loginAndGetToken(app, member.username, member.password);
+    const calId = await createCalendar(ownerToken);
+    const eventId = await createEvent(ownerToken, calId);
+    await inviteAndAccept(ownerToken, calId, member.username, memberToken);
+    const event = await eventsRepo.findEventById(eventId);
+    expect(event).not.toBeNull();
+    const error = jest.fn();
+    const logger = { error } as unknown as FastifyBaseLogger;
+    const createNotification = jest.spyOn(notificationsRepo, 'createNotification')
+      .mockRejectedValue(new Error('notification insert failed'));
+
+    try {
+      await notifyEventActivitySafely(logger, event!, owner.id, 'comment.create');
+      expect(error).toHaveBeenCalledWith(
+        expect.objectContaining({ event_id: eventId, operation: 'comment.create' }),
+        'Event activity notification failed after primary mutation',
+      );
+      expect(error.mock.calls[0][0]).not.toHaveProperty('payload');
+    } finally {
+      createNotification.mockRestore();
+    }
   });
 });
 

@@ -1,10 +1,11 @@
 import { AppError, ErrorCodes } from '@timeleaf/shared';
+import type { FastifyBaseLogger } from 'fastify';
 import * as repo from './event-comments.repo.js';
 import * as eventRepo from './events.repo.js';
 import { findMemberByCalendarAndUser, listCalendarMembers } from '../calendars/calendars.repo.js';
 import { broadcastToUser } from '../sync/sse.js';
 import { assertEventDetails } from './events.service.js';
-import { notifyEventParticipants } from '../notifications/notification-activity.service.js';
+import { notifyEventActivitySafely } from './event-activity-notification.js';
 
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 100;
@@ -55,13 +56,24 @@ export async function listEventComments(
   return { items, next_cursor: nextCursor };
 }
 
-export async function createEventComment(eventId: string, userId: string, body: string) {
+export async function createEventComment(
+  eventId: string,
+  userId: string,
+  body: string,
+  clientRequestId: string | undefined,
+  logger: FastifyBaseLogger,
+) {
   const event = await loadEventOrThrow(eventId);
   await assertEventDetails(eventId, userId);
-  const comment = await repo.insertComment({ event_id: eventId, author_id: userId, body });
-  await notifyEventParticipants(event, userId, 'event_activity');
+  const { comment, created } = await repo.insertComment({
+    event_id: eventId,
+    author_id: userId,
+    client_request_id: clientRequestId,
+    body,
+  });
+  if (created) await notifyEventActivitySafely(logger, event, userId, 'comment.create');
   void broadcastCommentEvent(event.calendar_id, 'comment.upserted', {
-    action: 'created',
+    action: created ? 'created' : 'replayed',
     event_id: eventId,
     comment,
   });

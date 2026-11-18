@@ -375,11 +375,17 @@ CREATE TABLE IF NOT EXISTS event_comments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
   author_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_request_id UUID,
   body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 4000),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   deleted_at TIMESTAMPTZ
 );
+
+ALTER TABLE event_comments ADD COLUMN IF NOT EXISTS client_request_id UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_event_comments_create_request
+  ON event_comments(event_id, author_id, client_request_id)
+  WHERE client_request_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_event_comments_event_created
   ON event_comments(event_id, created_at DESC);
@@ -585,6 +591,16 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE notifications ALTER COLUMN type TYPE VARCHAR(32);
+ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
+ALTER TABLE notifications
+  ADD CONSTRAINT notifications_type_check
+  CHECK (type IN (
+    'reminder', 'invite', 'update', 'new_event', 'event_update',
+    'calendar_invite', 'task_assignment', 'event_activity',
+    'calendar_membership', 'event_unavailable'
+  )) NOT VALID;
 
 CREATE TABLE IF NOT EXISTS user_notification_preferences (
   user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
