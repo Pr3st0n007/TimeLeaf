@@ -53,6 +53,7 @@ class ProfileViewModel @Inject constructor(
 
     private val _avatarStatus = MutableStateFlow<AvatarStatus>(AvatarStatus.Idle)
     val avatarStatus: StateFlow<AvatarStatus> = _avatarStatus.asStateFlow()
+    private var lastPickedAvatar: Uri? = null
 
     fun setDateFormat(value: String) {
         viewModelScope.launch {
@@ -85,6 +86,7 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun onAvatarPicked(uri: Uri) {
+        lastPickedAvatar = uri
         viewModelScope.launch {
             _avatarStatus.value = AvatarStatus.Uploading
             val session = avatarSession.current()
@@ -130,6 +132,7 @@ class ProfileViewModel @Inject constructor(
                     ?: throw IllegalStateException("Avatar upload did not return a server URL")
                 prefs.setAvatarUrl(avatarUrl, session.scope)
                 runCatching { avatarStore.clearLegacyCache() }
+                lastPickedAvatar = null
                 _avatarStatus.value = AvatarStatus.Idle
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -140,6 +143,12 @@ class ProfileViewModel @Inject constructor(
                     AvatarStatus.Idle
                 }
             }
+        }
+    }
+
+    fun retryAvatarUpload() {
+        if (_avatarStatus.value is AvatarStatus.Failed) {
+            lastPickedAvatar?.let(::onAvatarPicked)
         }
     }
 

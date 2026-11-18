@@ -167,6 +167,7 @@
     <string name="profile_change_avatar">Cambiar foto de perfil</string>
     <string name="profile_avatar_uploading">Subiendo foto…</string>
     <string name="profile_avatar_upload_failed">No se pudo subir la foto de perfil. Se conserva la foto actual.</string>
+    <string name="profile_avatar_retry">Reintentar</string>
     <string name="profile_updated">Perfil guardado.</string>
     <string name="unsaved_changes_title">¿Descartar los cambios sin guardar?</string>
     <string name="unsaved_changes_body">Tus cambios no se han guardado. ¿Quieres salir y descartarlos?</string>

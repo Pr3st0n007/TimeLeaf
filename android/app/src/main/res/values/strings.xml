@@ -165,6 +165,7 @@
     <string name="profile_change_avatar">Change profile picture</string>
     <string name="profile_avatar_uploading">Uploading picture…</string>
     <string name="profile_avatar_upload_failed">Could not upload profile picture. Your current picture is unchanged.</string>
+    <string name="profile_avatar_retry">Try again</string>
     <string name="profile_updated">Profile saved.</string>
     <string name="unsaved_changes_title">Discard unsaved changes?</string>
     <string name="unsaved_changes_body">Your edits haven’t been saved. Leave this screen and discard them?</string>
