@@ -162,7 +162,7 @@ class LogoutNavigationGuard {
     var isBlocked by mutableStateOf(false)
         private set
 
-    fun setBlocked(blocked: Boolean) {
+    fun updateBlockedState(blocked: Boolean) {
         isBlocked = blocked
     }
 

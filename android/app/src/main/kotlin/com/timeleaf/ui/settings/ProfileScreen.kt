@@ -37,6 +37,7 @@ import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.germanStatesForProfile
+import com.timeleaf.data.preferences.GermanPublicHolidayPreferences
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.ui.auth.BiometricAvailability
 import com.timeleaf.ui.shared.DateTimeFormats

@@ -57,7 +57,7 @@ object AvatarImage {
         maxBytes: Int = MAX_BYTES,
     ): ByteArray? {
         val source = try {
-            opener()?.use(InputStream::readBytes) ?: return null
+            opener()?.use { input -> input.readBytes() } ?: return null
         } catch (_: Exception) {
             return null
         }
@@ -103,6 +103,7 @@ object AvatarImage {
             } finally {
                 scaled.recycle()
             }
+            return null
         } catch (_: Exception) {
             null
         }

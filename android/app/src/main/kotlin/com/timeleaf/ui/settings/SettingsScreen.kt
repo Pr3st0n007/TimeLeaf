@@ -120,11 +120,11 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
     }
     fun setLogoutInProgress(inProgress: Boolean) {
         logoutInProgress = inProgress
-        logoutNavigationGuard.setBlocked(inProgress)
+        logoutNavigationGuard.updateBlockedState(inProgress)
     }
     BackHandler(enabled = logoutInProgress) {}
     DisposableEffect(logoutNavigationGuard) {
-        onDispose { logoutNavigationGuard.setBlocked(false) }
+        onDispose { logoutNavigationGuard.updateBlockedState(false) }
     }
     val navigate = { route: String ->
         logoutNavigationGuard.requestNavigation {
@@ -311,7 +311,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                                 if (preparation == LogoutPreparation.CONFIRM_DISCARD) {
                                     showPendingLogoutDialog = true
                                     setLogoutInProgress(false)
-                                    logoutNavigationGuard.setBlocked(true)
+                                    logoutNavigationGuard.updateBlockedState(true)
                                 } else {
                                     completeLogout()
                                 }
@@ -335,7 +335,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
         AlertDialog(
             onDismissRequest = {
                 showPendingLogoutDialog = false
-                logoutNavigationGuard.setBlocked(false)
+                logoutNavigationGuard.updateBlockedState(false)
             },
             title = { Text(stringResource(R.string.settings_sign_out_pending_title)) },
             text = { Text(logoutPendingErrorMessage) },
@@ -360,7 +360,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
             dismissButton = {
                 TextButton(onClick = {
                     showPendingLogoutDialog = false
-                    logoutNavigationGuard.setBlocked(false)
+                    logoutNavigationGuard.updateBlockedState(false)
                 }) {
                     Text(stringResource(R.string.event_cancel))
                 }
