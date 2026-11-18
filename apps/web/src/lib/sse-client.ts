@@ -6,6 +6,7 @@ export interface SseMessage {
 }
 
 type SseHandler = (message: SseMessage) => void;
+type SseOpenHandler = () => void;
 
 interface SseClientOptions {
   refreshAccessToken?: () => Promise<string | null>;
@@ -14,6 +15,7 @@ interface SseClientOptions {
 export class SseClient {
   private eventSource: EventSource | null = null;
   private handlers = new Set<SseHandler>();
+  private openHandlers = new Set<SseOpenHandler>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private accessToken: string;
   private baseUrl: string;
@@ -50,6 +52,7 @@ export class SseClient {
 
     this.eventSource.onopen = () => {
       this.reconnectDelayMs = 5000;
+      this.openHandlers.forEach((handler) => handler());
     };
   }
 
@@ -87,6 +90,11 @@ export class SseClient {
   onMessage(handler: SseHandler): () => void {
     this.handlers.add(handler);
     return () => this.handlers.delete(handler);
+  }
+
+  onOpen(handler: SseOpenHandler): () => void {
+    this.openHandlers.add(handler);
+    return () => this.openHandlers.delete(handler);
   }
 
   updateToken(token: string): void {

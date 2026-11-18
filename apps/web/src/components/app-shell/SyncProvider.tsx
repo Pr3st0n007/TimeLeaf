@@ -45,6 +45,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     const invalidateReactions = (eventId?: string) => {
       queryClient.invalidateQueries({ queryKey: eventId ? ["event-reactions", eventId] : ["event-reactions"] });
     };
+    const refreshNotifications = () => {
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    };
 
     const refreshFn = async (): Promise<string | null> => {
       return getApiClient().refreshAccessToken();
@@ -99,16 +102,19 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           }
           break;
         case "notification_created":
-          queryClient.invalidateQueries({ queryKey: ["notifications"] });
+        case "connected":
+          refreshNotifications();
           queryClient.invalidateQueries({ queryKey: ["calendars", "invites", "pending"] });
           break;
         default:
           break;
       }
     });
+    const unsubscribeOpen = client.onOpen(refreshNotifications);
 
     return () => {
       unsubscribe();
+      unsubscribeOpen();
       client.disconnect();
       sseRef.current = null;
     };

@@ -35,6 +35,7 @@ data class Notification(
     val occurrenceStart: Long? = null,
     val recurrenceScope: String? = null,
     val targetUnavailable: Boolean = false,
+    val invitationOutcome: String? = null,
     val participant: Boolean? = null,
     val responseStatus: String? = null,
 ) {
@@ -53,6 +54,13 @@ class NotificationRepository @Inject constructor(
 
     fun observeUnreadCount(): Flow<Int> = dao.observeUnreadCount(SessionStore.userId(context).orEmpty())
     fun observePendingReadCount(): Flow<Int> = dao.observePendingReadCount(SessionStore.userId(context).orEmpty())
+
+    suspend fun resolveForIntent(id: String, ownerUserId: String): Notification? {
+        if (SessionStore.userId(context) != ownerUserId) return null
+        runCatching { sync() }
+        if (SessionStore.userId(context) != ownerUserId) return null
+        return dao.getById(id, ownerUserId)?.toDomain()
+    }
 
     /**
      * Pulls the latest notifications from the server and upserts them into the
@@ -167,6 +175,7 @@ class NotificationRepository @Inject constructor(
             nextReminderAt = timestamp("next_reminder_at"),
             recurrenceScope = payload?.get("recurrence_scope")?.takeUnless { it.isJsonNull }?.asString,
             targetUnavailable = payload?.get("_target_unavailable")?.takeUnless { it.isJsonNull }?.asBoolean == true,
+            invitationOutcome = payload?.get("invitation_outcome")?.takeUnless { it.isJsonNull }?.asString,
             participant = payload?.get("participant")?.takeUnless { it.isJsonNull }?.asBoolean,
             responseStatus = payload?.get("response_status")?.takeUnless { it.isJsonNull }?.asString,
         )
@@ -175,6 +184,7 @@ class NotificationRepository @Inject constructor(
     private fun NotificationDto.toEntity(ownerUserId: String): NotificationEntity {
         val payloadMap = (payload ?: emptyMap()).toMutableMap().apply {
             if (targetUnavailable) put("_target_unavailable", true)
+            invitationOutcome?.let { put("invitation_outcome", it) }
         }
         val refType = referenceType
         val refId = referenceId

@@ -5,8 +5,28 @@ import com.timeleaf.data.repository.Notification
 import java.time.Instant
 import java.util.UUID
 
+internal const val INVITATION_PENDING = "pending"
+
+internal fun isCalendarInvitation(notification: Notification): Boolean =
+    notification.type == "invite" || notification.type == "calendar_invite"
+
+internal fun resolvedInvitationOutcome(notification: Notification): String? {
+    if (!isCalendarInvitation(notification)) return null
+    return when (notification.invitationOutcome) {
+        INVITATION_PENDING -> null
+        "accepted", "declined", "withdrawn", "deleted_calendar", "unknown" ->
+            notification.invitationOutcome
+        else -> "unavailable"
+    }
+}
+
 internal fun notificationTargetRoute(notification: Notification, currentUserId: String?): String? {
-    if (notification.type == "event_unavailable" || notification.targetUnavailable) return null
+    if (notification.type == "event_unavailable") return null
+    if (isCalendarInvitation(notification)) {
+        if (notification.invitationOutcome != INVITATION_PENDING) return null
+    } else if (notification.targetUnavailable) {
+        return null
+    }
     val ownerUserId = notification.ownerUserId ?: return null
     if (ownerUserId != currentUserId || !isUuid(ownerUserId) || !isUuid(notification.id)) return null
     val targetId = notification.targetId ?: return null
@@ -50,6 +70,8 @@ internal fun notificationIntentRoute(
     inviteId: String?,
     occurrenceStart: String?,
     currentUserId: String?,
+    targetUnavailable: Boolean = false,
+    invitationOutcome: String? = null,
 ): String? {
     val occurrenceMillis = occurrenceStart?.let {
         runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() ?: return null
@@ -71,6 +93,8 @@ internal fun notificationIntentRoute(
             targetId = targetId,
             inviteId = inviteId,
             occurrenceStart = occurrenceMillis,
+            targetUnavailable = targetUnavailable,
+            invitationOutcome = invitationOutcome,
         ),
         currentUserId,
     )

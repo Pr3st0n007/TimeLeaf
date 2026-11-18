@@ -25,6 +25,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -54,6 +56,7 @@ import com.timeleaf.ui.event.EventDetailScreen
 import com.timeleaf.ui.keep.KeepScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
 import com.timeleaf.ui.notifications.notificationIntentRoute
+import com.timeleaf.ui.notifications.notificationTargetRoute
 import com.timeleaf.ui.settings.AdminScreen
 import com.timeleaf.ui.settings.AppearanceScreen
 import com.timeleaf.ui.settings.CalendarDetailScreen
@@ -196,6 +199,8 @@ class MainActivity : FragmentActivity() {
         }
         val navController = rememberNavController()
         val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+        val unreadNotifications by notificationRepository.observeUnreadCount()
+            .collectAsState(initial = 0)
         DeepLinkRequestEffect(navController, deepLinkRequestFlow) { request, controller ->
             handleDeepLink(request, controller, unsavedChangesGuard)
         }
@@ -228,7 +233,7 @@ class MainActivity : FragmentActivity() {
         Scaffold(
             bottomBar = {
                 if (showBottomBar) {
-                    BottomNavigationBar(navController, currentRoute)
+                    BottomNavigationBar(navController, currentRoute, unreadNotifications > 0)
                 }
             },
         ) { innerPadding ->
@@ -385,10 +390,27 @@ class MainActivity : FragmentActivity() {
 
         fun navigate(route: String) = guard.requestLeave { navController.navigate(route) }
         if (intent.hasExtra(EXTRA_NOTIFICATION_ID)) {
+            val notificationType = intent.getStringExtra(EXTRA_NOTIFICATION_TYPE)
+            if (notificationType == "invite" || notificationType == "calendar_invite") {
+                val notificationId = intent.getStringExtra(EXTRA_NOTIFICATION_ID)
+                val ownerUserId = intent.getStringExtra(EXTRA_NOTIFICATION_OWNER)
+                val currentUserId = SessionStore.userId(this)
+                if (notificationId == null || ownerUserId == null || ownerUserId != currentUserId) {
+                    Toast.makeText(this, R.string.notification_target_unavailable, Toast.LENGTH_LONG).show()
+                    return
+                }
+                lifecycleScope.launch {
+                    val notification = notificationRepository.resolveForIntent(notificationId, ownerUserId)
+                    val route = notification?.let { notificationTargetRoute(it, currentUserId) }
+                    if (route != null) navigate("$route&fromInbox=true")
+                    else navigate(Screen.Notifications.route)
+                }
+                return
+            }
             val route = notificationIntentRoute(
                 notificationId = intent.getStringExtra(EXTRA_NOTIFICATION_ID),
                 ownerUserId = intent.getStringExtra(EXTRA_NOTIFICATION_OWNER),
-                notificationType = intent.getStringExtra(EXTRA_NOTIFICATION_TYPE),
+                notificationType = notificationType,
                 targetType = intent.getStringExtra(EXTRA_TARGET_TYPE),
                 targetId = intent.getStringExtra(EXTRA_TARGET_ID),
                 inviteId = intent.getStringExtra(EXTRA_INVITE_ID),
@@ -520,6 +542,7 @@ private fun AppPermissionRequest() {
 fun BottomNavigationBar(
     navController: NavController,
     currentRoute: String?,
+    hasUnreadNotifications: Boolean = false,
 ) {
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val selectedRoute = when {
@@ -541,7 +564,14 @@ fun BottomNavigationBar(
         tonalElevation = 0.dp,
     ) {
         destinations.forEach { (screen, label, icon) ->
+        val unreadInbox = screen == Screen.Notifications && hasUnreadNotifications
+        val unreadDescription = stringResource(R.string.nav_inbox_unread)
         NavigationBarItem(
+            modifier = if (unreadInbox) {
+                Modifier.semantics { stateDescription = unreadDescription }
+            } else {
+                Modifier
+            },
             selected = selectedRoute == screen.route,
             onClick = {
                 val isSettingsSubpage = screen == Screen.Settings && selectedRoute == Screen.Settings.route
@@ -555,7 +585,17 @@ fun BottomNavigationBar(
                     }
                 }
             },
-            icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
+            icon = {
+                BadgedBox(
+                    badge = {
+                        if (unreadInbox) {
+                            Badge(modifier = Modifier.size(8.dp))
+                        }
+                    },
+                ) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
+            },
             label = {
                 Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             },

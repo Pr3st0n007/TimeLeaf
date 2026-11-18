@@ -150,13 +150,14 @@ fun NotificationsScreen(navController: NavController) {
                 }
                 items(notifications.sortedBy { if (it.calendarReminder && it.confirmedAt == null) 0 else 1 }, key = { it.id }) { notification ->
                     val targetRoute = notificationTargetRoute(notification, currentUserId)
+                    val invitationOutcome = resolvedInvitationOutcome(notification)
                     val openTarget = {
-                        if (targetRoute == null) {
+                        if (targetRoute == null && invitationOutcome == null) {
                             navigationError = true
-                        } else {
+                        } else if (targetRoute != null) {
                             unsavedChangesGuard.requestLeave {
                                 val route = if (notification.targetType == "calendar" &&
-                                    notification.type in setOf("invite", "calendar_invite")) {
+                                    isCalendarInvitation(notification)) {
                                     "$targetRoute&fromInbox=true"
                                 } else {
                                     targetRoute
@@ -166,6 +167,7 @@ fun NotificationsScreen(navController: NavController) {
                         }
                     }
                     NotificationCard(notification, state.actionPending,
+                        canOpen = targetRoute != null,
                         onConfirm = { viewModel.reminderAction(notification.id) },
                         onSnooze = { viewModel.reminderAction(notification.id, it) },
                         onOpen = openTarget,
@@ -180,6 +182,7 @@ fun NotificationsScreen(navController: NavController) {
 private fun NotificationCard(
     notification: Notification,
     pending: Boolean,
+    canOpen: Boolean,
     onConfirm: () -> Unit,
     onSnooze: (Long) -> Unit,
     onOpen: () -> Unit,
@@ -191,7 +194,7 @@ private fun NotificationCard(
     )
     Surface(
         onClick = onOpen,
-        enabled = notification.type != "event_unavailable" && !notification.targetUnavailable,
+        enabled = canOpen,
         modifier = Modifier.fillMaxWidth().semantics {
             stateDescription = readStateDescription
         },
@@ -278,6 +281,14 @@ private fun NotificationCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    invitationOutcomeMessage(notification)?.let { outcome ->
+                        Text(
+                            text = stringResource(outcome),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text(
                         (if (notification.isUnread) stringResource(R.string.notification_unread) + " · " else "") +
                             Instant.ofEpochMilli(notification.occurrenceStart ?: notification.createdAt)
@@ -324,12 +335,12 @@ private fun NotificationCard(
                         }
                     }
                 }
-                if (notification.eventId != null && notification.type != "event_unavailable" && !notification.targetUnavailable) TextButton(onClick = onOpen) {
+                if (canOpen && notification.eventId != null) TextButton(onClick = onOpen) {
                     Icon(Icons.Default.Event, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.reminder_open_event))
                 }
-                if ((notification.type == "event_unavailable" || notification.targetUnavailable) && notification.isUnread) {
+                if (!canOpen && notification.isUnread) {
                     TextButton(onClick = onMarkRead, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.notification_mark_read))
                     }
@@ -340,6 +351,17 @@ private fun NotificationCard(
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 }
+
+internal fun invitationOutcomeMessage(notification: Notification): Int? =
+    when (resolvedInvitationOutcome(notification)) {
+        "accepted" -> R.string.notification_invitation_accepted
+        "declined" -> R.string.notification_invitation_declined
+        "withdrawn" -> R.string.notification_invitation_withdrawn
+        "deleted_calendar" -> R.string.notification_invitation_deleted_calendar
+        "unknown" -> R.string.notification_invitation_unknown
+        "unavailable" -> R.string.notification_invitation_unavailable
+        else -> null
+    }
 
 @Composable
 private fun notificationTypeTitle(type: String): String = stringResource(

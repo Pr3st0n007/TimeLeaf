@@ -265,14 +265,22 @@ export function NotificationBell() {
         onClick={() => setOpen((o) => !o)}
         className="relative p-2 text-gray-500 hover:text-gray-700 focus:outline-none"
         aria-label={tr('notifications.label')}
+        aria-describedby={unread > 0 ? 'notification-unread-description' : undefined}
       >
         <Bell size={20} />
         {unread > 0 && (
-          <span className="absolute top-0.5 right-0.5 w-4 h-4 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
-            {unread > 9 ? '9+' : unread}
-          </span>
+          <span
+            data-testid="notification-unread-dot"
+            aria-hidden="true"
+            className="absolute top-0.5 right-0.5 h-2.5 w-2.5 rounded-full bg-red-600 ring-2 ring-white"
+          />
         )}
       </button>
+      {unread > 0 && (
+        <span id="notification-unread-description" className="sr-only">
+          {tr('notifications.unreadLabel')}
+        </span>
+      )}
 
       {open && (
         <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1rem)] bg-white border border-gray-200 rounded-lg shadow-xl z-50 overflow-hidden">

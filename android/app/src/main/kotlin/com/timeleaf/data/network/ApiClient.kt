@@ -354,6 +354,7 @@ data class NotificationDto(
     @field:SerializedName("updated_at") val updatedAt: String?,
     @field:SerializedName("occurrence_start") val occurrenceStart: String? = null,
     @field:SerializedName("target_unavailable") val targetUnavailable: Boolean = false,
+    @field:SerializedName("invitation_outcome") val invitationOutcome: String? = null,
 )
 
 data class NotificationPageDto(

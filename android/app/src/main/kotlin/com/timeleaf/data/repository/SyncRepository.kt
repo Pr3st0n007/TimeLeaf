@@ -28,6 +28,7 @@ import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.util.normalizeApiLocalDate
 import com.timeleaf.util.RecurrenceRule
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.google.gson.Gson
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -56,6 +57,7 @@ class SyncRepository @Inject constructor(
     private val reactionsRepository: ReactionsRepository,
     private val notificationRepository: NotificationRepository,
 ) : SseRemoteSink {
+    private val gson = Gson()
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val localStateMutex = Mutex()
@@ -289,7 +291,12 @@ class SyncRepository @Inject constructor(
         if (dto.userId == ownerUserId) {
             localStateMutex.withLock {
                 if (ConflictSessionBoundary.isCurrent(generation) && SessionStore.userId(context) == ownerUserId) {
-                    notificationDao.upsert(dto.toEntity(ownerUserId))
+                    val incoming = dto.toEntity(ownerUserId, gson)
+                    val local = notificationDao.getById(dto.id, ownerUserId)
+                    notificationDao.upsert(
+                        if (local?.isDirty == true) incoming.copy(readAt = local.readAt, isDirty = true)
+                        else incoming,
+                    )
                 }
             }
         }
@@ -447,10 +454,17 @@ internal fun CalendarDto.toEntity(): CalendarEntity = CalendarEntity(
     role = role,
 )
 
-internal fun NotificationDto.toEntity(ownerUserId: String = userId): NotificationEntity {
+internal fun NotificationDto.toEntity(
+    ownerUserId: String = userId,
+    gson: Gson = Gson(),
+): NotificationEntity {
     val createdMs = Instant.parse(createdAt).toEpochMilli()
     val readMs = readAt?.let { Instant.parse(it).toEpochMilli() }
-    val payloadStr = payload?.toString() ?: "{}"
+    val payloadMap = (payload ?: emptyMap()).toMutableMap().apply {
+        if (targetUnavailable) put("_target_unavailable", true)
+        invitationOutcome?.let { put("invitation_outcome", it) }
+    }
+    val payloadStr = gson.toJson(payloadMap)
     val eventId = if (referenceType == "event") referenceId else null
     val calendarId = if (referenceType == "calendar") referenceId else null
     return NotificationEntity(

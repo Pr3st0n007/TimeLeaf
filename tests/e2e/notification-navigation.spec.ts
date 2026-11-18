@@ -41,6 +41,9 @@ type MockOptions = {
 async function mockApi(page: Page, options: MockOptions = {}) {
   await page.clock.setFixedTime(new Date('2026-10-19T10:00:00.000Z'));
   let readCalls = 0;
+  let readAllCalls = 0;
+  let unreadRequests = 0;
+  let notificationRead = false;
   let confirmCalls = 0;
   let snoozeCalls = 0;
   const notification = {
@@ -52,7 +55,7 @@ async function mockApi(page: Page, options: MockOptions = {}) {
     payload: { title: 'Reminder notification title', calendar_reminder: true },
     occurrence_start: null,
     created_at: '2026-10-19T08:00:00.000Z',
-    read_at: null,
+    read_at: null as string | null,
     calendar_reminder: true,
     confirmed_at: null,
     next_reminder_at: null,
@@ -79,13 +82,20 @@ async function mockApi(page: Page, options: MockOptions = {}) {
     } else if (pathname.endsWith('/users/me')) {
       data = user;
     } else if (pathname.endsWith('/notifications/unread-count')) {
-      data = { count: 1 };
+      unreadRequests += 1;
+      data = { count: notificationRead ? 0 : 1 };
     } else if (pathname === '/api/v1/notifications' && method === 'GET') {
-      data = [notification];
+      notification.read_at = notificationRead ? '2026-10-19T10:00:00.000Z' : null;
+      data = { items: [notification], next_cursor: null };
     } else if (pathname === `/api/v1/notifications/${notificationId}/read`) {
       readCalls += 1;
       if (readCalls <= (options.failedReadAttempts ?? 0)) status = 503;
+      if (status === 200) notificationRead = true;
       data = status === 200 ? { success: true } : null;
+    } else if (pathname === '/api/v1/notifications/read-all' && method === 'POST') {
+      readAllCalls += 1;
+      notificationRead = true;
+      data = { success: true };
     } else if (pathname.endsWith('/confirm')) {
       confirmCalls += 1;
       data = { success: true };
@@ -121,6 +131,8 @@ async function mockApi(page: Page, options: MockOptions = {}) {
 
   return {
     get readCalls() { return readCalls; },
+    get readAllCalls() { return readAllCalls; },
+    get unreadRequests() { return unreadRequests; },
     get confirmCalls() { return confirmCalls; },
     get snoozeCalls() { return snoozeCalls; },
   };
@@ -184,6 +196,66 @@ test.describe('notification navigation', () => {
     await expect(page.getByText('The target opened, but its read status could not be synchronized.', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect.poll(() => api.readCalls).toBe(4);
+  });
+
+  test('shows an unread dot, keeps it while open, and removes it after mark-all-read', async ({ page, context }) => {
+    const api = await mockApi(page);
+    await context.addCookies([{ name: 'refresh_token', value: 'notification-test', url: 'http://localhost:3001', httpOnly: true }]);
+    await page.goto('/calendar');
+
+    const dot = page.getByTestId('notification-unread-dot');
+    await expect(dot).toBeVisible();
+    await expect(dot).toBeEmpty();
+    await expect(page.getByText('Unread notifications available')).toBeAttached();
+
+    await openNotifications(page);
+    await expect(dot).toBeVisible();
+    await page.getByRole('button', { name: 'Mark all read', exact: true }).click();
+    await expect.poll(() => api.readAllCalls).toBe(1);
+    await expect(dot).toBeHidden();
+  });
+
+  test('refreshes unread state when an SSE connection opens or reconnects', async ({ page, context }) => {
+    await page.addInitScript(() => {
+      type TestSource = {
+        onopen: ((event: Event) => void) | null;
+        onmessage: ((event: MessageEvent) => void) | null;
+        onerror: ((event: Event) => void) | null;
+      };
+      class TestEventSource implements TestSource {
+        onopen: ((event: Event) => void) | null = null;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        onerror: ((event: Event) => void) | null = null;
+        constructor(_url: string) {
+          (window as typeof window & { __timeleafTestEventSource?: TestSource }).__timeleafTestEventSource = this;
+        }
+        close() {}
+      }
+      Object.defineProperty(window, 'EventSource', { configurable: true, value: TestEventSource });
+    });
+    const api = await mockApi(page);
+    await context.addCookies([{ name: 'refresh_token', value: 'notification-test', url: 'http://localhost:3001', httpOnly: true }]);
+    await page.goto('/calendar');
+    await expect.poll(() => api.unreadRequests).toBeGreaterThan(0);
+
+    const beforeOpen = api.unreadRequests;
+    await page.evaluate(() => {
+      const source = (window as typeof window & {
+        __timeleafTestEventSource?: { onopen: ((event: Event) => void) | null };
+      }).__timeleafTestEventSource;
+      source?.onopen?.(new Event('open'));
+    });
+    await expect.poll(() => api.unreadRequests).toBeGreaterThan(beforeOpen);
+
+    const beforeReconnect = api.unreadRequests;
+    await page.evaluate(() => {
+      const source = (window as typeof window & {
+        __timeleafTestEventSource?: { onopen: ((event: Event) => void) | null };
+      }).__timeleafTestEventSource;
+      source?.onopen?.(new Event('open'));
+    });
+    await expect.poll(() => api.unreadRequests).toBeGreaterThan(beforeReconnect);
+    await expect(page.getByTestId('notification-unread-dot')).toBeVisible();
   });
 
 });

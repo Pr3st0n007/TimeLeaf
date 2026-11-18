@@ -621,6 +621,13 @@
     <string name="notification_all_read">Alles gelesen</string>
     <string name="notification_unread_count">%1$d ungelesen</string>
     <string name="notification_mark_read">Als gelesen markieren</string>
+    <string name="notification_invitation_accepted">Du hast diese Kalendereinladung angenommen.</string>
+    <string name="notification_invitation_declined">Du hast diese Kalendereinladung abgelehnt.</string>
+    <string name="notification_invitation_withdrawn">Diese Kalendereinladung wurde zurückgezogen.</string>
+    <string name="notification_invitation_deleted_calendar">Der eingeladene Kalender wurde gelöscht.</string>
+    <string name="notification_invitation_unknown">Der Status dieser Einladung kann nicht mehr bestimmt werden.</string>
+    <string name="notification_invitation_unavailable">Diese Einladung ist nicht mehr ausstehend.</string>
+    <string name="nav_inbox_unread">Der Benachrichtigungsposteingang enthält ungelesene Benachrichtigungen</string>
     <string name="reminder_refresh">Aktualisieren</string>
     <string name="reminder_read_all">Alle gelesen</string>
     <string name="reminder_empty">Keine Benachrichtigungen</string>
