@@ -39,13 +39,15 @@ internal fun <Value> layoutCalendarSpans(
     endOf: (Value) -> Instant,
     pinned: (Value) -> Boolean = { false },
     allDay: (Value) -> Boolean = { false },
+    tieBreaker: Comparator<Value> = Comparator { _, _ -> 0 },
 ): List<CalendarEventSpan<Value>> {
     val laneRanges = mutableListOf<MutableList<Pair<Int, Int>>>()
     return items.sortedWith(
         compareByDescending<Value> { eventSpansDays(startOf(it), endOf(it), if (allDay(it)) ZoneOffset.UTC else zone) }
             .thenByDescending { pinned(it) }
             .thenBy { startOf(it) }
-            .thenByDescending { endOf(it) },
+            .thenByDescending { endOf(it) }
+            .then(tieBreaker),
     ).mapNotNull { item ->
         val eventZone = if (allDay(item)) ZoneOffset.UTC else zone
         val start = ChronoUnit.DAYS.between(firstDate, startOf(item).atZone(eventZone).toLocalDate()).toInt()

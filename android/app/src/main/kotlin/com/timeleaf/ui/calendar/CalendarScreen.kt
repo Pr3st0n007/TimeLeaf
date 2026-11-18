@@ -860,8 +860,7 @@ fun CalendarScreen(
         DayEventsSheet(
             date = sheetDate,
             events = events
-                .filter { it.occursOn(sheetDate, zone) }
-                .sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt }),
+                .filter { it.occursOn(sheetDate, zone) },
             tasks = tasks.filter { it.dueDate == sheetDate },
             calendarsById = calendarsById,
             fallbackColor = fallbackColor,
@@ -1362,6 +1361,7 @@ fun MonthView(
                         events.filter { eventSpansDays(it.startAt, it.endAt, it.calendarZone(zone)) },
                         weekStart, 7, zone, Event::startAt, Event::endAt, Event::pinned,
                         allDay = Event::allDay,
+                        tieBreaker = calendarEventTieComparator(locale),
                     )
                     val overflowHeight = monthOverflowHeight()
                     val eventsByDay = (0..6).map { dayIndex ->
@@ -1369,7 +1369,7 @@ fun MonthView(
                         events.filter {
                             it.occursOn(date, zone) &&
                                 !eventSpansDays(it.startAt, it.endAt, it.calendarZone(zone))
-                        }.sortedWith(compareByDescending<Event> { it.pinned }.thenBy { it.startAt })
+                        }.let { orderCalendarEvents(it, locale) }
                     }
                     val tasksByDay = (0..6).map { dayIndex ->
                         tasks.filter { it.dueDate == weekStart.plusDays(dayIndex.toLong()) }
@@ -1688,6 +1688,8 @@ internal fun DayEventsSheet(
     onTaskClick: (Task) -> Unit,
     onAddEvent: () -> Unit,
 ) {
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val orderedEvents = remember(events, locale) { orderCalendarEvents(events, locale) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Row(
@@ -1737,7 +1739,7 @@ internal fun DayEventsSheet(
                             showJurisdiction = true,
                         )
                     }
-                    items(events) { event ->
+                    items(orderedEvents) { event ->
                         val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
                         EventCard(
                             event = event,
@@ -1831,7 +1833,10 @@ fun DayView(
     holidays: List<GermanPublicHoliday> = emptyList(),
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
-    val dayEvents = events.filter { it.occursOn(currentDate, zone) }
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val dayEvents = remember(events, currentDate, zone, locale) {
+        orderCalendarEvents(events.filter { it.occursOn(currentDate, zone) }, locale)
+    }
     val dayTasks = tasks.filter { it.dueDate == currentDate }
     
     LazyColumn(
