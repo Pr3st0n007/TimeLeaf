@@ -108,6 +108,5 @@ test('saves multi-state holiday settings and applies the canonical selection', a
   await expect(page.getByText('Profile updated', { exact: true })).toBeVisible();
   expect(savedProfiles.at(-1)).toMatchObject({ german_states: [] });
   await page.getByRole('link', { name: 'Calendar', exact: true }).click();
-  await page.getByRole('link', { name: 'Calendar', exact: true }).click();
   await expect(page.getByLabel('Allerheiligen', { exact: true })).toHaveCount(0);
 });
