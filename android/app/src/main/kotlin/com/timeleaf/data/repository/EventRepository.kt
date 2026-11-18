@@ -614,8 +614,13 @@ class EventRepository @Inject constructor(
                 eventDao.applySyncedOverrideDelete(
                     staged,
                     master.copy(
-                        recurrenceExceptions = (master.recurrenceExceptions + occurrence.toString()).distinct(),
-                        version = existing.seriesVersion?.plus(1) ?: master.version + 1,
+                        recurrenceExceptions = if (scope == EventEditScope.THIS) {
+                            (master.recurrenceExceptions + occurrence.toString()).distinct()
+                        } else master.recurrenceExceptions,
+                        recurrenceUntil = if (scope == EventEditScope.THIS_AND_FUTURE) {
+                            occurrence.minusMillis(1)
+                        } else master.recurrenceUntil,
+                        version = if (scope == EventEditScope.THIS_AND_FUTURE) master.version + 1 else master.version,
                         isDirty = false,
                         isDeleted = false,
                         pendingScope = "this",

@@ -214,8 +214,13 @@ class MutationQueue @Inject constructor(
                             eventDao.applySyncedOverrideDelete(
                                 event,
                                 master.copy(
-                                    recurrenceExceptions = (master.recurrenceExceptions + occurrence.toString()).distinct(),
-                                    version = event.seriesVersion?.plus(1) ?: master.version + 1,
+                                    recurrenceExceptions = if (event.pendingScope == "this") {
+                                        (master.recurrenceExceptions + occurrence.toString()).distinct()
+                                    } else master.recurrenceExceptions,
+                                    recurrenceUntil = if (event.pendingScope == "this_and_future") {
+                                        occurrence.minusMillis(1)
+                                    } else master.recurrenceUntil,
+                                    version = if (event.pendingScope == "this_and_future") master.version + 1 else master.version,
                                     isDirty = false,
                                     isDeleted = false,
                                     pendingScope = "this",
