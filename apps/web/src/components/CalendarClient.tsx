@@ -8,7 +8,7 @@ import luxon3Plugin from '@fullcalendar/luxon3';
 import type { DateSelectArg, EventClickArg, EventDropArg } from "@fullcalendar/core";
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import { getGermanPublicHolidays, taskOccurrenceKey, type ConflictDetails, type Event, type Task, type Person } from "@timeleaf/shared";
+import { getGermanPublicHolidays, germanStatesForProfile, taskOccurrenceKey, type ConflictDetails, type Event, type Task, type Person } from "@timeleaf/shared";
 import { useAuthStore } from '@/store/auth.store';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
 import { EventDetailDialog } from './calendar/EventDetailDialog';
@@ -337,7 +337,7 @@ export function CalendarClient() {
     : Array.from(
       { length: Number(rangeEnd.slice(0, 4)) - Number(rangeStart.slice(0, 4)) + 1 },
       (_, index) => Number(rangeStart.slice(0, 4)) + index,
-    ).flatMap((year) => getGermanPublicHolidays(year, user?.german_state ?? null))
+    ).flatMap((year) => getGermanPublicHolidays(year, germanStatesForProfile(user ?? {})))
       .filter(({ date }) => date >= rangeStart && date < rangeEnd)
       .map(({ date, name }) => ({
         id: `public-holiday-${date}`,
