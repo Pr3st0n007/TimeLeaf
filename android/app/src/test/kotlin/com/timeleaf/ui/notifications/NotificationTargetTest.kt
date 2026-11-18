@@ -109,6 +109,20 @@ class NotificationTargetTest {
         assertEquals("unavailable", resolvedInvitationOutcome(legacy))
     }
 
+    @Test
+    fun `unavailable invitation never navigates even if outcome contradicts it`() {
+        val contradictory = notification(
+            type = "calendar_invite",
+            targetType = "calendar",
+            targetId = targetId,
+            inviteId = targetId,
+            invitationOutcome = "pending",
+        ).copy(targetUnavailable = true)
+
+        assertNull(notificationTargetRoute(contradictory, owner))
+        assertEquals("unavailable", resolvedInvitationOutcome(contradictory))
+    }
+
     private fun notification(
         type: String = "reminder",
         targetType: String?,

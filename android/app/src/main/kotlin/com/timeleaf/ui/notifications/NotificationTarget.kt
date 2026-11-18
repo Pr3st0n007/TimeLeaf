@@ -12,6 +12,9 @@ internal fun isCalendarInvitation(notification: Notification): Boolean =
 
 internal fun resolvedInvitationOutcome(notification: Notification): String? {
     if (!isCalendarInvitation(notification)) return null
+    if (notification.targetUnavailable && notification.invitationOutcome == INVITATION_PENDING) {
+        return "unavailable"
+    }
     return when (notification.invitationOutcome) {
         INVITATION_PENDING -> null
         "accepted", "declined", "withdrawn", "deleted_calendar", "unknown" ->
@@ -23,7 +26,7 @@ internal fun resolvedInvitationOutcome(notification: Notification): String? {
 internal fun notificationTargetRoute(notification: Notification, currentUserId: String?): String? {
     if (notification.type == "event_unavailable") return null
     if (isCalendarInvitation(notification)) {
-        if (notification.invitationOutcome != INVITATION_PENDING) return null
+        if (notification.targetUnavailable || notification.invitationOutcome != INVITATION_PENDING) return null
     } else if (notification.targetUnavailable) {
         return null
     }
