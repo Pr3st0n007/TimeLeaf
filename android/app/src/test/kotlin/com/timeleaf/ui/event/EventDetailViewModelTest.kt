@@ -128,6 +128,7 @@ class EventDetailViewModelTest {
 
         val optimistic = viewModel.commentReactions.value.getValue("comment")
         assertFalse(optimistic.loading)
+        assertTrue(optimistic.pending)
         assertNull(optimistic.error)
         assertEquals(1, optimistic.aggregates.single().count)
         assertTrue(optimistic.aggregates.single().reactedByMe)
@@ -171,7 +172,7 @@ class EventDetailViewModelTest {
         runCurrent()
         coEvery { api.getEvent("event") } throws java.io.IOException()
         viewModel.reload()
-        assertNull(viewModel.privateNote.value)
+        assertEquals("Personal reminder", viewModel.privateNote.value?.note)
         runCurrent()
         assertNull(viewModel.privateNote.value)
         assertTrue(viewModel.offline.value)
@@ -219,13 +220,27 @@ class EventDetailViewModelTest {
     }
 
     @Test
-    fun `save errors keep the draft retryable but offline and forbidden clear it`() = runTest {
+    fun `save errors keep the draft retryable while forbidden access clears it`() = runTest {
         val (viewModel, _) = noteFixture()
         runCurrent()
+        coEvery { api.setEventNote(any(), any()) } throws java.io.IOException()
+        viewModel.savePrivateNote("Retry offline")
+        runCurrent()
+        assertEquals("Personal reminder", viewModel.privateNote.value!!.note)
+        assertTrue(viewModel.privateNote.value!!.error)
+        assertFalse(viewModel.privateNote.value!!.saving)
+
         coEvery { api.setEventNote(any(), any()) } throws IllegalStateException()
         viewModel.savePrivateNote("Retry")
         runCurrent()
         assertTrue(viewModel.privateNote.value!!.error)
+        assertFalse(viewModel.privateNote.value!!.saving)
+
+        coEvery { api.setEventNote(any(), any()) } returns ApiResponse(emptyMap(), null)
+        viewModel.savePrivateNote("Retry")
+        runCurrent()
+        assertEquals("Retry", viewModel.privateNote.value!!.note)
+        assertFalse(viewModel.privateNote.value!!.error)
         assertFalse(viewModel.privateNote.value!!.saving)
 
         val forbidden = mockk<HttpException>()

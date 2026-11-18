@@ -2489,10 +2489,13 @@ class DesignRenderingTest {
         val collaborationResponse = collaborationResponseNode.fetchSemanticsNode().boundsInRoot
         assertTrue("Collaboration response keeps its 48dp target", collaborationResponse.height >= 48f)
         val collaborationName = compose.onNodeWithText(attendees.first().displayName!!).fetchSemanticsNode().boundsInRoot
-        val collaborationLabel = compose.onNodeWithTag("attendee_response_label_alex", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
-        assertTrue("Collaboration status stays below and aligned with the full name",
-            collaborationLabel.top >= collaborationName.bottom && collaborationLabel.left >= collaborationName.left)
+        if (width < 400) {
+            assertTrue("Narrow collaboration rows place response below the full name",
+                collaborationResponse.top >= collaborationName.bottom)
+        } else {
+            assertTrue("Wide collaboration rows keep name and response side by side",
+                collaborationName.right <= collaborationResponse.left)
+        }
         compose.onNodeWithTag("attendee_response_label_alex", useUnmergedTree = true)
             .assert(hasText(compose.activity.getString(R.string.event_rsvp_pending)))
         screenshot("event-collaboration-participants", dark, width, height, fontScale)

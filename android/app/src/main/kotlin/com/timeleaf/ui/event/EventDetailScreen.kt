@@ -71,7 +71,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -195,9 +194,11 @@ fun EventDetailScreen(
     val offline by viewModel.offline.collectAsStateWithLifecycle()
     val permissionBlocked by viewModel.permissionBlocked.collectAsStateWithLifecycle()
     val privateNote by viewModel.privateNote.collectAsStateWithLifecycle()
-    var privateNoteDraft by remember(eventId, privateNote?.ownerId, privateNote?.note) {
+    var privateNoteDraft by rememberSaveable(eventId) {
         mutableStateOf(privateNote?.note.orEmpty())
     }
+    var privateNoteBaseline by rememberSaveable(eventId) { mutableStateOf<String?>(null) }
+    var privateNoteOwner by rememberSaveable(eventId) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val resources = LocalResources.current
     val parsedOccurrence = remember(occurrenceStart) {
@@ -245,19 +246,53 @@ fun EventDetailScreen(
             )
         } else loadedEvent
     }
-    val privateNoteVisible = event?.visibility == "full" && !offline && !eventLoading &&
-        privateNote?.ownerId == currentUserId
-    val privateNoteDirty = privateNoteVisible && privateNote != null && privateNoteDraft != privateNote?.note
+    LaunchedEffect(privateNote?.ownerId, privateNote?.note, eventLoading, offline, event?.visibility) {
+        val note = privateNote
+        if (note == null) {
+            if (!eventLoading && !offline && event?.visibility == "full") {
+                privateNoteOwner = null
+                privateNoteBaseline = null
+                privateNoteDraft = ""
+            }
+            return@LaunchedEffect
+        }
+        if (privateNoteOwner != note.ownerId ||
+            privateNoteBaseline == null ||
+            privateNoteDraft == privateNoteBaseline) {
+            privateNoteDraft = note.note
+        }
+        privateNoteOwner = note.ownerId
+        privateNoteBaseline = note.note
+    }
+    val currentNoteOwner = privateNote?.ownerId ?: privateNoteOwner
+    val currentNoteBaseline = privateNote?.note ?: privateNoteBaseline
+    val privateNoteGuardOwner = currentUserId ?: SessionStore.userId(context)
+    val privateNoteDirty = event?.visibility == "full" && currentNoteOwner == privateNoteGuardOwner &&
+        currentNoteBaseline != null && privateNoteDraft != currentNoteBaseline
+    var showCollaboration by rememberSaveable { mutableStateOf(false) }
+    var showReminderSettings by rememberSaveable { mutableStateOf(false) }
+    var showEditor by rememberSaveable { mutableStateOf(false) }
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
-    SideEffect {
-        unsavedChangesGuard.register(
-            isDirty = privateNoteDirty,
-            saving = privateNote?.saving == true,
-            discard = { privateNoteDraft = privateNote?.note.orEmpty() },
-            save = { viewModel.savePrivateNote(privateNoteDraft) },
-            failed = privateNote?.error == true,
-            leaveWhenDone = true,
-        )
+    LaunchedEffect(
+        privateNoteDirty,
+        privateNote?.saving,
+        privateNote?.error,
+        privateNote?.saveRevision,
+        currentNoteBaseline,
+        showEditor,
+        showReminderSettings,
+        showCollaboration,
+    ) {
+        if (!showEditor && !showReminderSettings && !showCollaboration) {
+            unsavedChangesGuard.register(
+                isDirty = privateNoteDirty,
+                saving = privateNote?.saving == true,
+                discard = { privateNoteDraft = currentNoteBaseline.orEmpty() },
+                save = { viewModel.savePrivateNote(privateNoteDraft) },
+                failed = privateNote?.error == true,
+                leaveWhenDone = true,
+            )
+        }
     }
     DisposableEffect(unsavedChangesGuard) {
         onDispose { unsavedChangesGuard.unregister() }
@@ -278,9 +313,6 @@ fun EventDetailScreen(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var showCollaboration by rememberSaveable { mutableStateOf(false) }
-    var showReminderSettings by rememberSaveable { mutableStateOf(false) }
-    var showEditor by rememberSaveable { mutableStateOf(false) }
     var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingEventSnapshot by remember { mutableStateOf<Event?>(null) }
     val editingEvent = editingEventSnapshot ?: event?.takeIf { it.id == editingEventId }
@@ -414,9 +446,11 @@ fun EventDetailScreen(
                 actions = {
                     event?.takeIf { it.canEdit }?.let { editableEvent ->
                         IconButton(onClick = {
-                            editingEventSnapshot = editableEvent
-                            editingEventId = editableEvent.id
-                            showEditor = true
+                            unsavedChangesGuard.requestLeave {
+                                editingEventSnapshot = editableEvent
+                                editingEventId = editableEvent.id
+                                showEditor = true
+                            }
                         }) {
                             Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.event_edit))
                         }
@@ -493,8 +527,8 @@ fun EventDetailScreen(
             attendeesError = attendeesError,
             onRetryAttendees = viewModel::refreshAttendees,
             onRespond = viewModel::respond,
-            onOpenCollaboration = { showCollaboration = true },
-            onOpenReminders = { showReminderSettings = true },
+            onOpenCollaboration = { unsavedChangesGuard.requestLeave { showCollaboration = true } },
+            onOpenReminders = { unsavedChangesGuard.requestLeave { showReminderSettings = true } },
             modifier = Modifier.padding(padding),
             eventActions = {
                 if (event?.visibility == "full") {
@@ -647,7 +681,8 @@ internal fun EventDetailContent(
                     onDelete = { onDeleteComment(comment.id) },
                 ) {
                     val reactions = commentReactions[comment.id] ?: ReactionsRepository.State(loading = true)
-                    ReactionsBar(reactions.aggregates, currentUserId != null && !reactions.loading && reactions.error == null,
+                    ReactionsBar(reactions.aggregates, currentUserId != null &&
+                        !reactions.loading && !reactions.pending && reactions.error == null,
                         onToggle = { onToggleCommentReaction(comment.id, it) },
                         onShowPeople = { onShowReactionPeople(comment.id, it) }, tagPrefix = "comment_${comment.id}_",
                         alignEnd = comment.authorId == currentUserId)
@@ -1337,7 +1372,7 @@ private fun CommentRow(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.weight(1f)) { reactionContent() }
+                Column(Modifier.weight(1f)) { reactionContent() }
                 if (isOwn && !editing) {
                     Box {
                         IconButton(
