@@ -145,6 +145,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'eventEditor.targetUnavailable': 'This occurrence is no longer available. Your unsaved changes were discarded.',
 
     'notifications.label': 'Notifications',
+    'notifications.unreadLabel': 'Unread notifications available',
     'notifications.markAllRead': 'Mark all read',
     'notifications.none': 'No notifications',
     'notifications.close': 'Close',
@@ -472,6 +473,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'eventEditor.targetUnavailable': 'Dieser Termin ist nicht mehr verfügbar. Deine nicht gespeicherten Änderungen wurden verworfen.',
 
     'notifications.label': 'Benachrichtigungen',
+    'notifications.unreadLabel': 'Ungelesene Benachrichtigungen vorhanden',
     'notifications.markAllRead': 'Alle als gelesen markieren',
     'notifications.none': 'Keine Benachrichtigungen',
     'notifications.close': 'Schließen',
@@ -799,6 +801,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'eventEditor.targetUnavailable': 'Este evento ya no está disponible. Se descartaron los cambios no guardados.',
 
     'notifications.label': 'Notificaciones',
+    'notifications.unreadLabel': 'Hay notificaciones sin leer',
     'notifications.markAllRead': 'Marcar todo como leído',
     'notifications.none': 'Sin notificaciones',
     'notifications.close': 'Cerrar',

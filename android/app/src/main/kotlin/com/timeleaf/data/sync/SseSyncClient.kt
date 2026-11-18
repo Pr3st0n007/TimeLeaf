@@ -268,7 +268,7 @@ class SseSyncClient internal constructor(
             return
         }
         when (type) {
-            TYPE_CONNECTED -> return
+            TYPE_CONNECTED -> sink.pullAll(force = false)
             TYPE_CALENDAR_EVENT_UPDATED ->
                 handleEventPayload(payload.getAsJsonObject("payload"))
             TYPE_TASK_UPDATED ->
@@ -340,7 +340,10 @@ class SseSyncClient internal constructor(
     }
 
     private suspend fun handleNotificationPayload(payload: JsonObject?) {
-        if (payload == null) return
+        if (payload == null || payload.get("action")?.asString == "invalidate") {
+            sink.pullAll(force = false)
+            return
+        }
         val dto = runCatching { gson.fromJson(payload, NotificationDto::class.java) }.getOrNull()
         if (dto != null && dto.id.isNotBlank()) {
             sink.applyRemoteNotification(dto)

@@ -630,6 +630,13 @@
     <string name="notification_all_read">Todo leído</string>
     <string name="notification_unread_count">%1$d sin leer</string>
     <string name="notification_mark_read">Marcar como leído</string>
+    <string name="notification_invitation_accepted">Aceptaste esta invitación de calendario.</string>
+    <string name="notification_invitation_declined">Rechazaste esta invitación de calendario.</string>
+    <string name="notification_invitation_withdrawn">Esta invitación de calendario fue retirada.</string>
+    <string name="notification_invitation_deleted_calendar">El calendario invitado fue eliminado.</string>
+    <string name="notification_invitation_unknown">Ya no se puede determinar el estado de esta invitación.</string>
+    <string name="notification_invitation_unavailable">Esta invitación ya no está pendiente.</string>
+    <string name="nav_inbox_unread">La bandeja de notificaciones contiene notificaciones sin leer</string>
     <string name="reminder_refresh">Actualizar</string>
     <string name="reminder_read_all">Marcar todo como leído</string>
     <string name="reminder_empty">Sin notificaciones</string>

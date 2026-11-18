@@ -621,6 +621,13 @@
     <string name="notification_all_read">All read</string>
     <string name="notification_unread_count">%1$d unread</string>
     <string name="notification_mark_read">Mark as read</string>
+    <string name="notification_invitation_accepted">You accepted this calendar invitation.</string>
+    <string name="notification_invitation_declined">You declined this calendar invitation.</string>
+    <string name="notification_invitation_withdrawn">This calendar invitation was withdrawn.</string>
+    <string name="notification_invitation_deleted_calendar">The invited calendar was deleted.</string>
+    <string name="notification_invitation_unknown">This invitation’s status can no longer be determined.</string>
+    <string name="notification_invitation_unavailable">This invitation is no longer pending.</string>
+    <string name="nav_inbox_unread">Notifications inbox has unread notifications</string>
     <string name="reminder_refresh">Refresh</string>
     <string name="reminder_read_all">Mark all read</string>
     <string name="reminder_empty">No notifications</string>

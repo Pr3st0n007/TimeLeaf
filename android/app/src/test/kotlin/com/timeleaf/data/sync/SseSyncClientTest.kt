@@ -165,6 +165,34 @@ class SseSyncClientTest {
         assertTrue(sink.taskDeletes.tryReceive().isFailure)
     }
 
+    @Test
+    fun `notification frames accept full DTOs and recover invalidations`() {
+        server.enqueue(sseResponse(
+            "data: {\"type\":\"notification_created\",\"payload\":{\"action\":\"invalidate\"}}\n\n" +
+            "data: {\"type\":\"notification_created\",\"payload\":${notificationDtoJson()}}\n\n"
+        ))
+
+        client = newClient { 0L }
+        client.configure(server.url("/").toString().trimEnd('/'), accessToken = "tok")
+        client.start()
+
+        val force = runBlocking { withTimeout(5.seconds) { sink.pulls.receive() } }
+        val received = runBlocking { withTimeout(5.seconds) { sink.notifications.receive() } }
+        assertEquals(false, force)
+        assertEquals("notification-1", received.id)
+        assertEquals("declined", received.invitationOutcome)
+    }
+
+    @Test
+    fun `connected frame recovers notification state after reconnect`() {
+        server.enqueue(sseResponse("data: {\"type\":\"connected\"}\n\n"))
+        client = newClient { 0L }
+        client.configure(server.url("/").toString().trimEnd('/'), accessToken = "tok")
+        client.start()
+
+        assertEquals(false, runBlocking { withTimeout(5.seconds) { sink.pulls.receive() } })
+    }
+
     private fun newClient(backoff: (Int) -> Long): SseSyncClient =
         SseSyncClient.forTest(sink, http, scope, backoff)
 
@@ -185,6 +213,9 @@ class SseSyncClientTest {
     private fun calendarFrame(): String =
         "{\"type\":\"calendar_updated\",\"payload\":{\"calendar\":${calendarDtoJson()}}}"
 
+    private fun notificationDtoJson(): String =
+        """{"id":"notification-1","user_id":"u1","reference_type":"calendar","reference_id":"cal-1","type":"calendar_invite","channel":"push","payload":{"member_id":"member-1"},"trigger_at":"2026-05-01T09:00:00Z","sent_at":null,"read_at":null,"target_unavailable":true,"invitation_outcome":"declined","created_at":"2026-05-01T09:00:00Z","updated_at":"2026-05-01T09:00:00Z"}"""
+
     // Named fixture paired with eventDtoJson keeps frame construction readable.
     @Suppress("SameReturnValue")
     private fun calendarDtoJson(): String =
@@ -197,6 +228,7 @@ class SseSyncClientTest {
         val pulls = Channel<Boolean>(capacity = Channel.UNLIMITED)
         val taskDeletes = Channel<String>(capacity = Channel.UNLIMITED)
         val discussions = Channel<String>(capacity = Channel.UNLIMITED)
+        val notifications = Channel<NotificationDto>(capacity = Channel.UNLIMITED)
 
         override suspend fun applyRemoteEvent(dto: EventDto) {
             events.send(dto)
@@ -209,7 +241,7 @@ class SseSyncClientTest {
             calendars.send(dto)
         }
         override suspend fun applyRemoteCalendarDelete(calendarId: String) {}
-        override suspend fun applyRemoteNotification(dto: NotificationDto) {}
+        override suspend fun applyRemoteNotification(dto: NotificationDto) { notifications.send(dto) }
         override suspend fun applyRemoteMembershipChange() {}
         override suspend fun applyRemoteCommentUpsert(eventId: String, dto: com.timeleaf.data.network.EventCommentDto) {}
         override suspend fun applyRemoteCommentDelete(eventId: String, commentId: String) {}

@@ -180,6 +180,32 @@ class NotificationRepositoryTest {
     }
 
     @Test
+    fun `invitation outcome survives cache and drives a consistent domain state`() = runTest {
+        api.notificationsResponse = ApiResponse(listOf(
+            dto("n1", "calendar_invite", "Invite").copy(
+                referenceType = "calendar",
+                referenceId = "calendar-1",
+                payload = mapOf("member_id" to "member-1"),
+                targetUnavailable = true,
+                invitationOutcome = "declined",
+            ),
+            dto("n2", "calendar_invite", "Invite").copy(
+                referenceType = "calendar",
+                referenceId = "calendar-1",
+                payload = mapOf("member_id" to "member-1"),
+                targetUnavailable = true,
+                invitationOutcome = "declined",
+            ),
+        ), null)
+
+        repo.sync()
+
+        val notifications = repo.observeAll().first()
+        assertTrue(notifications.all { it.invitationOutcome == "declined" })
+        assertTrue(notifications.all { it.targetUnavailable })
+    }
+
+    @Test
     fun `confirm and snooze only update cache after server success`() = runTest {
         api.notificationsResponse = ApiResponse(listOf(dto("n1", "reminder", "Birthday").copy(payload = mapOf(
             "calendar_reminder" to true, "confirmed_at" to "2026-10-17T09:00:00Z",

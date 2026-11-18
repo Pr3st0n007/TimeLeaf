@@ -43,6 +43,7 @@ class NotificationTargetTest {
                 targetType = "calendar",
                 targetId = targetId,
                 inviteId = targetId,
+                invitationOutcome = "pending",
             ), owner),
         )
     }
@@ -65,6 +66,49 @@ class NotificationTargetTest {
         ).copy(targetUnavailable = true), owner))
     }
 
+    @Test
+    fun `only pending invitation outcomes can navigate`() {
+        listOf("accepted", "declined", "withdrawn", "deleted_calendar", "unknown").forEach { outcome ->
+            assertNull(notificationTargetRoute(notification(
+                type = "calendar_invite",
+                targetType = "calendar",
+                targetId = targetId,
+                inviteId = targetId,
+                invitationOutcome = outcome,
+            ), owner))
+            assertEquals(outcome, resolvedInvitationOutcome(notification(
+                type = "calendar_invite",
+                targetType = "calendar",
+                targetId = targetId,
+                inviteId = targetId,
+                invitationOutcome = outcome,
+            )))
+        }
+        assertEquals(
+            "settings/calendars?notificationId=$notificationId&notificationOwner=$owner&notificationInvite=$targetId&notificationCalendar=$targetId",
+            notificationTargetRoute(notification(
+                type = "calendar_invite",
+                targetType = "calendar",
+                targetId = targetId,
+                inviteId = targetId,
+                invitationOutcome = "pending",
+            ), owner),
+        )
+    }
+
+    @Test
+    fun `legacy invitation without outcome stays in inbox with neutral fallback`() {
+        val legacy = notification(
+            type = "calendar_invite",
+            targetType = "calendar",
+            targetId = targetId,
+            inviteId = targetId,
+        )
+
+        assertNull(notificationTargetRoute(legacy, owner))
+        assertEquals("unavailable", resolvedInvitationOutcome(legacy))
+    }
+
     private fun notification(
         type: String = "reminder",
         targetType: String?,
@@ -72,6 +116,7 @@ class NotificationTargetTest {
         eventId: String? = null,
         inviteId: String? = null,
         occurrenceStart: String? = null,
+        invitationOutcome: String? = null,
     ) = Notification(
         id = notificationId,
         type = type,
@@ -85,6 +130,7 @@ class NotificationTargetTest {
         targetType = targetType,
         targetId = targetId,
         inviteId = inviteId,
+        invitationOutcome = invitationOutcome,
         occurrenceStart = occurrenceStart?.let { java.time.Instant.parse(it).toEpochMilli() },
     )
 }
