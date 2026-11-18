@@ -45,11 +45,7 @@ function repentanceAndPrayerDay(year: number): string {
   return dateWithOffset(year, 11, 23, -daysSinceWednesday);
 }
 
-export function getGermanPublicHolidays(year: number, state: GermanState | null = null): GermanPublicHoliday[] {
-  if (!Number.isInteger(year) || year < 1 || year > 9999) {
-    throw new RangeError('year must be an integer between 1 and 9999');
-  }
-
+function getHolidaysForState(year: number, state: GermanState | null): GermanPublicHoliday[] {
   const [easterMonth, easterDay] = gregorianEasterSunday(year);
   const easterSunday = dateWithOffset(year, easterMonth, easterDay);
   const holidays: GermanPublicHoliday[] = [
@@ -85,6 +81,9 @@ export function getGermanPublicHolidays(year: number, state: GermanState | null 
   if (state === 'BE' && (year === 2020 || year === 2025)) {
     holidays.push({ date: dateWithOffset(year, 5, 8), name: 'Tag der Befreiung' });
   }
+  if (state === 'BE' && year === 2028) {
+    holidays.push({ date: dateWithOffset(year, 6, 17), name: '75. Jahrestag des Aufstandes vom 17. Juni 1953' });
+  }
   if (state === 'TH' && year >= 2019) holidays.push({ date: dateWithOffset(year, 9, 20), name: 'Weltkindertag' });
   if (CORPUS_CHRISTI_STATES.includes(state)) {
     holidays.push({ date: dateWithOffset(year, easterMonth, easterDay, 60), name: 'Fronleichnam' });
@@ -96,4 +95,32 @@ export function getGermanPublicHolidays(year: number, state: GermanState | null 
   if (ALL_SAINTS_STATES.includes(state)) holidays.push({ date: dateWithOffset(year, 11, 1), name: 'Allerheiligen' });
 
   return holidays.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * Public holidays for a year.
+ *
+ * - `null`, `[]` → nationwide statutory holidays only (an empty selection never means "all states").
+ * - one state → nationwide + that state's holidays.
+ * - several states → union of nationwide + each selected state's holidays. A holiday that applies in
+ *   several selected states (same date and name) is returned once.
+ */
+export function getGermanPublicHolidays(
+  year: number,
+  states: GermanState | readonly GermanState[] | null = null,
+): GermanPublicHoliday[] {
+  if (!Number.isInteger(year) || year < 1 || year > 9999) {
+    throw new RangeError('year must be an integer between 1 and 9999');
+  }
+
+  const selected = [...new Set(states === null ? [] : Array.isArray(states) ? states : [states])] as GermanState[];
+  if (selected.length <= 1) return getHolidaysForState(year, selected[0] ?? null);
+
+  const unique = new Map<string, GermanPublicHoliday>();
+  for (const state of selected) {
+    for (const holiday of getHolidaysForState(year, state)) {
+      unique.set(`${holiday.date}\u0000${holiday.name}`, holiday);
+    }
+  }
+  return [...unique.values()].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }

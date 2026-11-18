@@ -29,6 +29,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS time_format VARCHAR(8) NOT NULL DEFAU
 ALTER TABLE users ADD COLUMN IF NOT EXISTS week_start SMALLINT NOT NULL DEFAULT 1;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS german_state VARCHAR(2);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS public_holidays_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS german_states VARCHAR(2)[] NOT NULL DEFAULT '{}';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(40);
 ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
 
@@ -60,6 +61,18 @@ ALTER TABLE users ADD CONSTRAINT users_german_state_check CHECK (
     'BW', 'BY', 'BE', 'BB', 'HB', 'HH', 'HE', 'MV',
     'NI', 'NW', 'RP', 'SL', 'SN', 'ST', 'SH', 'TH'
   )
+);
+UPDATE users
+SET german_states = ARRAY[german_state]::VARCHAR(2)[]
+WHERE german_state IS NOT NULL
+  AND cardinality(german_states) = 0;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_german_states_check;
+ALTER TABLE users ADD CONSTRAINT users_german_states_check CHECK (
+  german_states <@ ARRAY[
+    'BW', 'BY', 'BE', 'BB', 'HB', 'HH', 'HE', 'MV',
+    'NI', 'NW', 'RP', 'SL', 'SN', 'ST', 'SH', 'TH'
+  ]::VARCHAR(2)[]
+  AND cardinality(german_states) <= 16
 );
 
 CREATE TABLE IF NOT EXISTS app_settings (

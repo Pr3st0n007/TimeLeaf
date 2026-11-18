@@ -1,4 +1,4 @@
-import { AppError, ErrorCodes } from '@timeleaf/shared';
+import { AppError, ErrorCodes, toCanonicalGermanStatesPatch } from '@timeleaf/shared';
 import type { DateFormat, GermanState, Language, TimeFormat, WeekStart } from '@timeleaf/shared';
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
@@ -117,6 +117,7 @@ export async function updateMe(
     date_format?: DateFormat;
     time_format?: TimeFormat;
     week_start?: WeekStart;
+    german_states?: GermanState[];
     german_state?: GermanState | null;
     public_holidays_enabled?: boolean;
     default_event_calendar_id?: string;
@@ -124,6 +125,8 @@ export async function updateMe(
     default_memo_calendar_id?: string;
   },
 ) {
+  // Canonical german_states wins over legacy german_state (see toCanonicalGermanStatesPatch).
+  const statesPatch = toCanonicalGermanStatesPatch(params);
   const defaults = [
     params.default_event_calendar_id,
     params.default_task_calendar_id,
@@ -135,7 +138,8 @@ export async function updateMe(
       throw new AppError(ErrorCodes.FORBIDDEN, 'Default calendars must be calendars you can access', 403);
     }
   }
-  const updated = await repo.updateUser(userId, params);
+  const { german_state: _legacy, german_states: _states, ...repoParams } = params;
+  const updated = await repo.updateUser(userId, { ...repoParams, ...statesPatch });
   if (!updated) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'User not found', 404);
   return updated;
 }
