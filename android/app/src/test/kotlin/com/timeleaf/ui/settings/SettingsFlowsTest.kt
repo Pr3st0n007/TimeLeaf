@@ -704,10 +704,14 @@ class SettingsFlowsTest {
         val finishFlush = CompletableDeferred<Unit>()
         val mutationQueue = mockk<MutationQueue>()
         val subtaskRepository = mockk<SubtaskRepository>()
+        val syncRepository = mockk<SyncRepository>()
+        val foregroundSync = mockk<ForegroundSyncObserver>()
         val navController = mockk<NavController>(relaxed = true)
         val logoutGuard = LogoutNavigationGuard()
         every { deps.mutationQueue() } returns mutationQueue
         every { deps.subtaskRepository() } returns subtaskRepository
+        every { deps.syncRepository() } returns syncRepository
+        every { deps.foregroundSync() } returns foregroundSync
         coEvery { mutationQueue.flush() } coAnswers {
             flushStarted.complete(Unit)
             finishFlush.await()
@@ -715,6 +719,11 @@ class SettingsFlowsTest {
         coEvery { subtaskRepository.flushPendingChanges() } returns Unit
         coEvery { mutationQueue.hasPendingChanges() } returns false
         coEvery { subtaskRepository.hasPendingChanges() } returns false
+        every { syncRepository.cancelSync() } returns Unit
+        coEvery { syncRepository.resetLocalStateForEnvironmentSwitch() } returns Unit
+        every { foregroundSync.stop() } returns Unit
+        every { SessionStore.refreshToken(any()) } returns null
+        every { SessionStore.clear(any()) } returns Unit
 
         content {
             CompositionLocalProvider(
@@ -743,6 +752,9 @@ class SettingsFlowsTest {
         io.mockk.coVerify(exactly = 1) { mutationQueue.flush() }
 
         finishFlush.complete(Unit)
+        compose.waitUntil(5_000) {
+            runCatching { verify(atLeast = 1) { SessionStore.clear(any()) } }.isSuccess
+        }
     }
 
     @Test
