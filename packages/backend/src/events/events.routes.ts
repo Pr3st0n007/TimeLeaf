@@ -225,7 +225,7 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
     if (!parsed.success) {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
     }
-    const { version, ...rest } = parsed.data;
+    const { version, base_values: baseValues, ...rest } = parsed.data;
     const scope = request.query.scope ?? 'this';
     const occurrenceStart = request.query.occurrence_start;
     try {
@@ -238,7 +238,15 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
         ? (await eventRecipients(before)).keys()
         : [];
       const previousAssignments = before ? await eventAssignmentSignature(before) : null;
-      const updated = await service.updateEvent(request.params.id, request.user.sub, version, rest, scope, occurrenceStart);
+      const updated = await service.updateEvent(
+        request.params.id,
+        request.user.sub,
+        version,
+        rest,
+        scope,
+        occurrenceStart,
+        baseValues,
+      );
       const assignmentsChanged = before && previousAssignments !== await eventAssignmentSignature(updated);
       if (before && (eventNotificationChanged(before, updated) || assignmentsChanged || scope === 'this_and_future')) {
         const recurrenceScope = recurrenceNotificationScope(before, updated, scope);

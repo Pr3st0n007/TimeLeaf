@@ -315,6 +315,8 @@ CREATE TABLE IF NOT EXISTS events (
   recurrence_rule   TEXT,                                    -- RRULE-String
   recurrence_until  TIMESTAMPTZ,
   parent_event_id   UUID REFERENCES events(id),             -- Ausnahme einer Wiederholung
+  recurrence_series_id UUID,                                -- stabile Serienlinie über Splits
+  occurrence_start  TIMESTAMPTZ,                            -- unveränderbarer ursprünglicher Slot
   is_pinned         BOOLEAN NOT NULL DEFAULT FALSE,          -- NEW: Event anheften
   status            VARCHAR(16) NOT NULL DEFAULT 'confirmed'
                       CHECK (status IN ('confirmed', 'tentative', 'cancelled')),
@@ -710,13 +712,43 @@ HTTP/1.1 201 Created
     "code": "CONFLICT",
     "message": "Event was modified by another user",
     "details": {
-      "yourVersion": 3,
-      "serverVersion": 4,
-      "serverState": { ... }
+      "your_changes": { "title": "Lokaler Titel" },
+      "current_server_state": { "...": "aktueller Event" },
+      "reason": "field_conflict",
+      "conflicting_fields": ["title"]
     }
   }
 }
 ```
+
+Event-Updates dürfen zusätzlich `base_values` mit den Originalwerten der absichtlich
+geänderten Felder senden. Bei einer veralteten `version` vergleicht der Server pro Feld:
+unabhängige Änderungen werden zusammengeführt, widersprüchliche Werte desselben Felds
+bleiben 409. Ohne verwendbare Ausgangswerte bleibt die bisherige strikte 409-Regel
+erhalten. `base_values` enthält bewusst nur Felder, die der Client tatsächlich geändert
+hat; Auslassen und `null` bleiben verschieden.
+
+Für Serienvorkommen ist `occurrence_start` im Query die unveränderliche ursprüngliche
+RRULE-Position und nicht das gegebenenfalls verschobene angezeigte Datum. Responses tragen
+`recurrence_series_id`, `occurrence_start` und `series_version`. Für einen Override bleibt
+`version` die Version der Override-Zeile; `series_version` ist die getrennte Version des
+zugehörigen Masters. Ein bereits gelöschtes Ziel liefert weiterhin 409, mit
+`reason: "target_deleted"` und dem ursprünglichen `occurrence_start`; es wird nie
+automatisch wiederhergestellt. Task-Konflikte verwenden diese Event-Regel nicht.
+
+#### Wave-1-Client-Handoff (#160, bewusst noch nicht umgesetzt)
+
+- **Android:** DTO/Room/Queue müssen Serien- und Override-Version getrennt speichern,
+  bestätigte Dirty-Zeilen anhand der tatsächlich persistierten Werte bereinigen und
+  `base_values` plus unverändertes `occurrence_start` pro Mutation konservieren. Ein
+  `target_deleted`-Ergebnis muss den Editor schließen, den lokalen Entwurf verwerfen und
+  die Mutation entfernen. Der bestehende Task-Queue-/Konfliktpfad bleibt unverändert.
+- **Web:** Editor und Kalenderbewegung müssen nur absichtlich geänderte Felder mit den
+  zugehörigen Originalwerten senden, originale Vorkommensidentität bei Bewegungen behalten
+  und `series_version`/`target_deleted` getrennt vom Override-Konflikt behandeln.
+
+Android-Room/Queue-Änderungen und Web-UI/Konfliktaktionen sind in dieser Backend-Welle
+ausdrücklich nachgelagert.
 
 #### SSE-Stream
 

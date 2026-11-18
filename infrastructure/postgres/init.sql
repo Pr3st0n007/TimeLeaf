@@ -406,8 +406,36 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS label_color VARCHAR(16);
 ALTER TABLE events ADD COLUMN IF NOT EXISTS url TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS recurrence_exceptions TIMESTAMPTZ[] NOT NULL DEFAULT '{}';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS recurrence_series_id UUID;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS occurrence_start TIMESTAMPTZ;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS attendee_group_id UUID REFERENCES groups(id) ON DELETE SET NULL;
 ALTER TABLE events DROP COLUMN IF EXISTS participants_visible;
+
+UPDATE events SET recurrence_series_id = id
+WHERE recurrence_rule IS NOT NULL AND recurrence_series_id IS NULL;
+UPDATE events child SET
+  recurrence_series_id = COALESCE(parent.recurrence_series_id, parent.id),
+  occurrence_start = CASE
+    WHEN child.start_at = ANY(parent.recurrence_exceptions)
+      AND (
+        SELECT count(*)
+        FROM events sibling
+        WHERE sibling.parent_event_id = parent.id
+          AND sibling.start_at = child.start_at
+          AND sibling.deleted_at IS NULL
+      ) = 1
+    THEN child.start_at
+    ELSE child.occurrence_start
+  END
+FROM events parent
+WHERE child.parent_event_id = parent.id
+  AND child.recurrence_series_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_events_recurrence_series
+  ON events(recurrence_series_id)
+  WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_events_live_occurrence_identity
+  ON events(recurrence_series_id, occurrence_start)
+  WHERE occurrence_start IS NOT NULL AND deleted_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS calendar_reminder_settings (
   calendar_id UUID PRIMARY KEY REFERENCES calendars(id) ON DELETE CASCADE,

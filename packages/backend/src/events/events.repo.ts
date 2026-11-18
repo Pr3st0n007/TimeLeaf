@@ -16,6 +16,8 @@ export interface DbEvent {
   recurrence_rule: string | null;
   recurrence_until: Date | null;
   parent_event_id: string | null;
+  recurrence_series_id: string | null;
+  occurrence_start: Date | null;
   status: string;
   pinned: boolean;
   version: number;
@@ -59,6 +61,35 @@ export async function listEvents(params: {
 export async function findEventById(id: string): Promise<DbEvent | null> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`SELECT * FROM events WHERE id = ${id} AND deleted_at IS NULL LIMIT 1`;
+  return rows[0] ?? null;
+}
+
+export async function findEventByIdIncludingDeleted(id: string): Promise<DbEvent | null> {
+  const sql = getDb();
+  const [event] = await sql<DbEvent[]>`SELECT * FROM events WHERE id = ${id} LIMIT 1`;
+  return event ?? null;
+}
+
+export async function findEventsByIds(ids: string[]): Promise<DbEvent[]> {
+  if (ids.length === 0) return [];
+  return getDb()<DbEvent[]>`SELECT * FROM events WHERE id = ANY(${ids}::uuid[])`;
+}
+
+export async function findOverrideByOccurrence(
+  seriesId: string,
+  occurrenceStart: Date,
+  includeDeleted = false,
+): Promise<DbEvent | null> {
+  const sql = getDb();
+  const rows = await sql<DbEvent[]>`
+    SELECT *
+    FROM events
+    WHERE recurrence_series_id = ${seriesId}
+      AND occurrence_start = ${occurrenceStart}
+      AND (${includeDeleted}::boolean OR deleted_at IS NULL)
+    ORDER BY deleted_at NULLS FIRST, updated_at DESC
+    LIMIT 1
+  `;
   return rows[0] ?? null;
 }
 
@@ -115,6 +146,8 @@ export async function createEvent(params: {
   attendee_group_id?: string | null;
   created_by: string;
   parent_event_id?: string | null;
+  recurrence_series_id?: string | null;
+  occurrence_start?: Date | null;
   title: string;
   description?: string | null;
   start_at: Date;
@@ -137,6 +170,8 @@ export async function createEventWithResult(params: {
   attendee_group_id?: string | null;
   created_by: string;
   parent_event_id?: string | null;
+  recurrence_series_id?: string | null;
+  occurrence_start?: Date | null;
   title: string;
   description?: string | null;
   start_at: Date;
@@ -152,9 +187,10 @@ export async function createEventWithResult(params: {
 }): Promise<{ event: DbEvent; created: boolean }> {
   const sql = getDb();
   const rows = await sql<DbEvent[]>`
-    INSERT INTO events (calendar_id, client_request_id, attendee_group_id, created_by, parent_event_id, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, pinned)
+    INSERT INTO events (calendar_id, client_request_id, attendee_group_id, created_by, parent_event_id, recurrence_series_id, occurrence_start, title, description, start_at, end_at, all_day, location, label_color, url, recurrence_rule, recurrence_until, status, pinned)
     VALUES (
-      ${params.calendar_id}, ${params.client_request_id ?? null}, ${params.attendee_group_id ?? null}, ${params.created_by}, ${params.parent_event_id ?? null}, ${params.title}, ${params.description ?? null},
+      ${params.calendar_id}, ${params.client_request_id ?? null}, ${params.attendee_group_id ?? null}, ${params.created_by}, ${params.parent_event_id ?? null},
+      ${params.recurrence_series_id ?? null}, ${params.occurrence_start ?? null}, ${params.title}, ${params.description ?? null},
       ${params.start_at}, ${params.end_at}, ${params.all_day ?? false},
       ${params.location ?? null}, ${params.label_color ?? null}, ${params.url ?? null}, ${params.recurrence_rule ?? null}, ${params.recurrence_until ?? null},
       ${params.status ?? 'confirmed'}, ${params.pinned ?? false}
@@ -162,13 +198,24 @@ export async function createEventWithResult(params: {
     ON CONFLICT (created_by, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
     RETURNING *
   `;
-  if (rows[0]) return { event: rows[0], created: true };
+  if (rows[0]) {
+    if (rows[0].recurrence_rule && !rows[0].parent_event_id && !rows[0].recurrence_series_id) {
+      const [initialized] = await sql<DbEvent[]>`
+        UPDATE events SET recurrence_series_id = id
+        WHERE id = ${rows[0].id}
+        RETURNING *
+      `;
+      return { event: initialized ?? rows[0], created: true };
+    }
+    return { event: rows[0], created: true };
+  }
   if (!params.client_request_id) throw new Error('Event insert returned no row');
 
   const [event] = await sql<DbEvent[]>`
     SELECT id, calendar_id, attendee_group_id, created_by, title, description, start_at, end_at,
       all_day, location, label_color, url, recurrence_rule, recurrence_until, parent_event_id,
-      status, pinned, version, created_at, updated_at, deleted_at, recurrence_exceptions
+    recurrence_series_id, occurrence_start, status, pinned, version, created_at, updated_at,
+    deleted_at, recurrence_exceptions
     FROM events
     WHERE created_by = ${params.created_by} AND client_request_id = ${params.client_request_id}
   `;
@@ -275,6 +322,67 @@ export async function appendRecurrenceExceptionWithVersionCheck(
     RETURNING *
   `;
   return rows[0] ?? null;
+}
+
+export async function createOccurrenceOverrideWithVersionCheck(
+  masterId: string,
+  masterVersion: number,
+  occurrenceStart: Date,
+  params: {
+    recurrence_series_id: string;
+    title: string;
+    description: string | null;
+    start_at: Date;
+    end_at: Date;
+    all_day: boolean;
+    location: string | null;
+    label_color: string | null;
+    url: string | null;
+    status: string;
+    pinned: boolean;
+    calendar_id: string;
+    attendee_group_id: string | null;
+    created_by: string;
+  },
+): Promise<{ event: DbEvent; seriesVersion: number } | null> {
+  const sql = getDb();
+  const rows = await sql<Array<DbEvent & { series_version: number }>>`
+    WITH updated_master AS (
+      UPDATE events
+      SET recurrence_exceptions =
+            (SELECT ARRAY(
+              SELECT DISTINCT unnest(
+                array_append(COALESCE(recurrence_exceptions, '{}'), ${occurrenceStart}::timestamptz)
+              )
+            )),
+          version = version + 1,
+          updated_at = now()
+      WHERE id = ${masterId}
+        AND version = ${masterVersion}
+        AND deleted_at IS NULL
+      RETURNING version
+    ),
+    created_override AS (
+      INSERT INTO events (
+        calendar_id, attendee_group_id, created_by, parent_event_id,
+        recurrence_series_id, occurrence_start, title, description,
+        start_at, end_at, all_day, location, label_color, url,
+        recurrence_rule, recurrence_until, status, pinned
+      )
+      SELECT
+        ${params.calendar_id}, ${params.attendee_group_id}, ${params.created_by}, ${masterId},
+        ${params.recurrence_series_id}, ${occurrenceStart}, ${params.title}, ${params.description},
+        ${params.start_at}, ${params.end_at}, ${params.all_day}, ${params.location},
+        ${params.label_color}, ${params.url}, NULL, NULL, ${params.status}, ${params.pinned}
+      FROM updated_master
+      RETURNING *
+    )
+    SELECT created_override.*, updated_master.version AS series_version
+    FROM created_override
+    CROSS JOIN updated_master
+  `;
+  const row = rows[0];
+  return row ? { event: row, seriesVersion: row.series_version } : null;
 }
 
 export async function truncateRecurrence(eventId: string, until: Date): Promise<void> {
