@@ -418,6 +418,7 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                                 if (preparation == LogoutPreparation.CONFIRM_DISCARD) {
                                     showPendingLogoutDialog = true
                                     setLogoutInProgress(false)
+                                    logoutNavigationGuard.setBlocked(true)
                                 } else {
                                     completeLogout()
                                 }
@@ -439,7 +440,10 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
 
     if (showPendingLogoutDialog) {
         AlertDialog(
-            onDismissRequest = { showPendingLogoutDialog = false },
+            onDismissRequest = {
+                showPendingLogoutDialog = false
+                logoutNavigationGuard.setBlocked(false)
+            },
             title = { Text(stringResource(R.string.settings_sign_out_pending_title)) },
             text = { Text(logoutPendingErrorMessage) },
             confirmButton = {
@@ -461,7 +465,10 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                 ) { Text(stringResource(R.string.settings_sign_out_discard)) }
             },
             dismissButton = {
-                TextButton(onClick = { showPendingLogoutDialog = false }) {
+                TextButton(onClick = {
+                    showPendingLogoutDialog = false
+                    logoutNavigationGuard.setBlocked(false)
+                }) {
                     Text(stringResource(R.string.event_cancel))
                 }
             },

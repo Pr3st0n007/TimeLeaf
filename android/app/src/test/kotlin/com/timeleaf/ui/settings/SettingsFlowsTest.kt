@@ -764,6 +764,7 @@ class SettingsFlowsTest {
         val syncRepository = mockk<SyncRepository>()
         val foregroundSync = mockk<ForegroundSyncObserver>()
         val navController = mockk<NavController>(relaxed = true)
+        val logoutGuard = LogoutNavigationGuard()
         every { deps.mutationQueue() } returns mutationQueue
         every { deps.subtaskRepository() } returns subtaskRepository
         every { deps.syncRepository() } returns syncRepository
@@ -780,7 +781,7 @@ class SettingsFlowsTest {
         content {
             CompositionLocalProvider(
                 LocalUserPreferences provides UserFormatPrefs.DEFAULT,
-                LocalLogoutNavigationGuard provides LogoutNavigationGuard(),
+                LocalLogoutNavigationGuard provides logoutGuard,
             ) {
                 SettingsScreen(navController, ThemeMode.SYSTEM)
             }
@@ -793,7 +794,9 @@ class SettingsFlowsTest {
         }
         compose.onNodeWithText("Cancel").assertIsDisplayed()
         compose.onNodeWithText("Discard and sign out").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(logoutGuard.isBlocked) }
         compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertFalse(logoutGuard.isBlocked) }
         verify(exactly = 0) { SessionStore.clear(any()) }
 
         compose.onNodeWithText("Sign Out").performScrollTo().performClick()
