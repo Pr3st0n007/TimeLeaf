@@ -38,7 +38,9 @@ fun PushNotificationsScreen(navController: NavController) {
     val resources = LocalResources.current
     val guard = LocalUnsavedChangesGuard.current
     val api = remember(context) { context.uiDeps().api() }
-    val runner = rememberOperationRunner()
+    val runner = rememberOperationRunner {
+        resources.getString(R.string.notification_preferences_error)
+    }
 
     var baseline by remember { mutableStateOf<NotificationPushPreferencesDto?>(null) }
     var draft by remember { mutableStateOf<NotificationPushPreferencesDto?>(null) }
@@ -47,7 +49,8 @@ fun PushNotificationsScreen(navController: NavController) {
         val response = withTimeout(PUSH_PREFERENCES_TIMEOUT_MS) {
             withContext(Dispatchers.IO) { api.getNotificationPreferences() }
         }
-        return response.data?.push ?: throw IllegalStateException(response.error ?: "Notification preferences unavailable")
+        return response.data?.push
+            ?: throw IllegalStateException(response.error?.message ?: "Notification preferences unavailable")
     }
 
     fun load() = runner.run(retry = ::load) {
@@ -70,7 +73,7 @@ fun PushNotificationsScreen(navController: NavController) {
         if (!isDirty || runner.busy) return false
         runner.run(
             successMessage = resources.getString(R.string.notification_preferences_saved),
-            retry = ::save,
+            retry = { save(); Unit },
             tag = OperationRunner.SAVE_TAG,
         ) {
             val response = withTimeout(PUSH_PREFERENCES_TIMEOUT_MS) {
@@ -79,7 +82,9 @@ fun PushNotificationsScreen(navController: NavController) {
                 }
             }
             val saved = response.data?.push
-                ?: throw IllegalStateException(response.error ?: resources.getString(R.string.notification_preferences_failed))
+                ?: throw IllegalStateException(
+                    response.error?.message ?: resources.getString(R.string.notification_preferences_failed),
+                )
             baseline = saved
             draft = saved
         }
@@ -116,7 +121,7 @@ fun PushNotificationsScreen(navController: NavController) {
 
             draft?.let { preferences ->
                 SettingsSection(
-                    title = stringResource(R.string.notification_preferences_title),
+                    title = stringResource(R.string.notification_preferences_categories),
                     description = stringResource(R.string.notification_preferences_description),
                 ) {
                     PushPreferenceSwitch(

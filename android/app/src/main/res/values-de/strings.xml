@@ -587,6 +587,7 @@
     <string name="reminder_open_event">Termin öffnen</string>
     <string name="reminder_notifications">Benachrichtigungen</string>
     <string name="notification_preferences_title">Push-Benachrichtigungen</string>
+    <string name="notification_preferences_categories">Push-Kategorien</string>
     <string name="notification_preferences_description">Wähle, welche Kategorien Push-Mitteilungen senden dürfen. Der Verlauf in der App bleibt immer erhalten.</string>
     <string name="notification_preferences_error">Benachrichtigungseinstellungen konnten nicht geladen oder gespeichert werden.</string>
     <string name="notification_preferences_failed">Benachrichtigungseinstellungen konnten nicht gespeichert werden.</string>

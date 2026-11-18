@@ -587,6 +587,7 @@
     <string name="reminder_open_event">Open event</string>
     <string name="reminder_notifications">Notifications</string>
     <string name="notification_preferences_title">Push notification preferences</string>
+    <string name="notification_preferences_categories">Push categories</string>
     <string name="notification_preferences_description">Choose which notification categories may send push alerts. In-app notification history is always kept.</string>
     <string name="notification_preferences_error">Notification preferences could not be loaded or saved.</string>
     <string name="notification_preferences_failed">Could not save notification preferences.</string>
