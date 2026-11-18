@@ -4,21 +4,25 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import com.timeleaf.R
 import com.timeleaf.domain.model.GermanPublicHoliday
 import com.timeleaf.domain.model.GermanFederalStates
+import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.domain.model.Task
+import com.timeleaf.domain.model.TaskPriority
+import com.timeleaf.domain.model.TaskStatus
 import com.timeleaf.data.db.entity.CalendarEntity
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -124,39 +128,96 @@ class PublicHolidayCalendarDisplayTest {
     }
 
     @Test
-    fun `holiday filters commit multiple states and allow resetting to nationwide`() {
-        val selectedStates = mutableStateOf(emptySet<String>())
+    fun `month chips keep equal heights for holiday event and task`() {
+        val month = YearMonth.of(2026, 4)
+        val day = holiday.date
+        val event = Event(
+            id = "event",
+            calendarId = "family",
+            createdBy = "alex",
+            title = "Event",
+            description = null,
+            startAt = day.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant(),
+            endAt = day.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant(),
+            allDay = false,
+            location = null,
+            recurrenceRule = null,
+            status = EventStatus.CONFIRMED,
+            version = 1,
+            syncedAt = null,
+            isDirty = false,
+        )
+        val task = Task(
+            id = "task",
+            calendarId = "family",
+            createdBy = "alex",
+            assignedTo = null,
+            title = "Task",
+            description = null,
+            priority = TaskPriority.MEDIUM,
+            dueDate = day,
+            status = TaskStatus.OPEN,
+            version = 1,
+        )
         compose.setContent {
             MaterialTheme {
-                GermanPublicHolidayFilterControls(
-                    selectedStates = selectedStates.value,
-                    visible = true,
-                    enabled = true,
-                    onVisibleChange = {},
-                    onSelectedStatesChange = { selectedStates.value = it },
+                MonthView(
+                    month = month,
+                    events = listOf(event),
+                    tasks = listOf(task),
+                    calendarsById = emptyMap(),
+                    fallbackColor = MaterialTheme.colorScheme.primary,
+                    onDateClick = {},
+                    modifier = Modifier.fillMaxSize(),
+                    holidays = listOf(holiday),
                 )
             }
         }
+        val holidayBounds = compose.onNodeWithTag("holiday-clip-${holiday.date}-${holiday.name}", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val eventBounds = compose.onNodeWithTag("month-event-fill-${event.id}", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val taskBounds = compose.onNodeWithTag("month-event-fill-task-${task.id}", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue(kotlin.math.abs(holidayBounds.height - eventBounds.height) <= 0.5f)
+        assertTrue(kotlin.math.abs(holidayBounds.height - taskBounds.height) <= 0.5f)
+    }
 
-        val nationwide = compose.activity.getString(R.string.calendar_holidays_nationwide)
-        val save = compose.activity.getString(R.string.tasks_field_save)
-        val twoStates = compose.activity.resources.getQuantityString(
-            R.plurals.calendar_holidays_states_selected,
-            2,
-            2,
+    @Test
+    fun `week all-day strip keeps equal heights for holiday and tasks`() {
+        val day = holiday.date
+        val task = Task(
+            id = "task-week",
+            calendarId = "family",
+            createdBy = "alex",
+            assignedTo = null,
+            title = "Task week",
+            description = null,
+            priority = TaskPriority.MEDIUM,
+            dueDate = day,
+            status = TaskStatus.OPEN,
+            version = 1,
         )
-        compose.onNodeWithText(nationwide).performClick()
-        compose.onNodeWithText("Bayern").performClick()
-        compose.onNodeWithText("Berlin").performClick()
-        compose.onNodeWithText(save).performClick()
-
-        compose.onNodeWithText(twoStates).assertIsDisplayed()
-        assertEquals(setOf("BY", "BE"), selectedStates.value)
-
-        compose.onNodeWithText(twoStates).performClick()
-        compose.onNodeWithText(nationwide).performClick()
-        compose.onNodeWithText(save).performClick()
-        compose.onNodeWithText(nationwide).assertIsDisplayed()
-        assertEquals(emptySet<String>(), selectedStates.value)
+        compose.setContent {
+            MaterialTheme {
+                WeekView(
+                    currentDate = day,
+                    eventsLoader = { emptyList() },
+                    tasks = listOf(task),
+                    calendarsById = emptyMap(),
+                    fallbackColor = MaterialTheme.colorScheme.primary,
+                    onWeekChanged = {},
+                    onEventClick = {},
+                    onTaskClick = {},
+                    onCreateAt = { _, _ -> },
+                    holidays = listOf(holiday),
+                )
+            }
+        }
+        val holidayBounds = compose.onNodeWithTag("holiday-clip-${holiday.date}-${holiday.name}", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val taskBounds = compose.onNodeWithTag("week-task-chip-${task.id}", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue(kotlin.math.abs(holidayBounds.height - taskBounds.height) <= 0.5f)
     }
 }

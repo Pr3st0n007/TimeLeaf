@@ -918,12 +918,6 @@ internal object MonthWidgetDataSource {
         val accountKey = GermanPublicHolidayPreferences.activeAccountKey(context)
         val accountHolidayPreferences =
             GermanPublicHolidayPreferences.accountPreferences(context, accountKey)
-        val widgetHolidayPreferences = GermanPublicHolidayPreferences.widgetPreferences(
-            context,
-            appWidgetId,
-            accountKey,
-            accountHolidayPreferences.selectedStates,
-        )
         val occurrences = displayedSnapshot?.entries.orEmpty().filter { showTasks || !it.task }.map { entry ->
             WidgetOccurrence(entry.id, entry.title, Instant.parse(entry.start), Instant.parse(entry.end),
                 entry.allDay, entry.labelColor ?: entry.color ?: "#777777", entry.busy, entry.people, entry.pending,
@@ -933,9 +927,9 @@ internal object MonthWidgetDataSource {
 
         val weekCount = (currentMonth.dayOfWeek.value - 1 + currentMonth.lengthOfMonth() + 6) / 7
         val weeks = (0 until weekCount * 7).map { gridStart.plusDays(it.toLong()) }
-        val holidayNamesByDate = if (accountHolidayPreferences.profileEnabled && widgetHolidayPreferences.visible) {
+        val holidayNamesByDate = if (accountHolidayPreferences.profileEnabled) {
             (weeks.first().year.coerceAtLeast(1)..weeks.last().year.coerceAtMost(9999))
-                .flatMap { GermanPublicHolidays.forYear(it, widgetHolidayPreferences.selectedStates) }
+                .flatMap { GermanPublicHolidays.forYear(it, accountHolidayPreferences.selectedStates) }
                 .filter { it.date in weeks.first()..weeks.last() }
                 .groupBy({ it.date }, { it.name })
         } else emptyMap()

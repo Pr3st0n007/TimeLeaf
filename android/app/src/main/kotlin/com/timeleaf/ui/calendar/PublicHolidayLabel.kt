@@ -20,8 +20,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.timeleaf.domain.model.GermanPublicHoliday
 import com.timeleaf.domain.model.GermanFederalStates
 import com.timeleaf.R
@@ -31,6 +34,8 @@ internal fun PublicHolidayLabel(
     holiday: GermanPublicHoliday,
     modifier: Modifier = Modifier,
     showJurisdiction: Boolean = false,
+    clipHeight: Dp? = null,
+    metrics: MonthChipMetrics? = null,
 ) {
     val jurisdiction = when {
         !showJurisdiction || holiday.applicableStates.isEmpty() -> null
@@ -45,18 +50,21 @@ internal fun PublicHolidayLabel(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 18.dp)
+            .then(if (clipHeight != null) Modifier.height(clipHeight) else Modifier.heightIn(min = 18.dp))
             .clip(RoundedCornerShape(4.dp))
             .background(MaterialTheme.colorScheme.tertiaryContainer)
+            .testTag("holiday-clip-${holiday.date}-${holiday.name}")
             .semantics {
                 contentDescription = listOfNotNull(holiday.name, jurisdiction).joinToString(", ")
             }
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 4.dp, vertical = if (clipHeight != null) 0.dp else 2.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = holiday.name,
-                style = MaterialTheme.typography.labelSmall,
+                style = metrics?.let {
+                    MaterialTheme.typography.labelSmall.copy(fontSize = it.fontSize.sp, lineHeight = it.lineHeight.sp)
+                } ?: MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

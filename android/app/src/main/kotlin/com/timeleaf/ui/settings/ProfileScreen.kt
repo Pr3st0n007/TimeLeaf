@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -19,18 +20,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
+import com.timeleaf.domain.model.GermanFederalStates
 import coil.request.ImageRequest
 import coil.compose.AsyncImage
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.network.germanStatesForProfile
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.ui.auth.BiometricAvailability
 import com.timeleaf.ui.shared.DateTimeFormats
@@ -89,7 +94,7 @@ private data class ProfileDraftValues(
     val timeFormat: String,
     val weekStart: Int,
     val language: String,
-    val germanState: String?,
+    val germanStates: Set<String>,
     val publicHolidaysEnabled: Boolean,
     val defaultEventCalendarId: String,
     val defaultTaskCalendarId: String,
@@ -122,7 +127,7 @@ fun ProfileScreen(navController: NavController) {
             ProfileDraftValues(
                 displayName = SessionStore.displayName(context), timezone = "UTC", useDeviceTimezone = false,
                 dateFormat = "auto", timeFormat = "auto", weekStart = 1, language = AppLanguage.current(context),
-                germanState = null, publicHolidaysEnabled = true,
+                germanStates = emptySet(), publicHolidaysEnabled = true,
                 defaultEventCalendarId = "", defaultTaskCalendarId = "", defaultMemoCalendarId = "", biometricEnabled = false,
             ),
         )
@@ -155,7 +160,7 @@ fun ProfileScreen(navController: NavController) {
             calendars = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars().requiredData() }
             val user = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().requiredData() }
             preferencesRepository.setTimezone(user.timezone, user.useBrowserTimezone)
-            preferencesRepository.setPublicHolidayPreferences(user.germanState, user.publicHolidaysEnabled)
+            preferencesRepository.setPublicHolidayPreferences(user.germanStatesForProfile(), user.publicHolidaysEnabled)
             SessionStore.setIsAdmin(context, user.isAdmin)
             SessionStore.setDefaultCalendarIds(context, user.defaultEventCalendarId, user.defaultTaskCalendarId)
             username = user.username
@@ -169,7 +174,7 @@ fun ProfileScreen(navController: NavController) {
                 dateFormat = user.dateFormat,
                 timeFormat = user.timeFormat,
                 weekStart = user.weekStart,
-                germanState = user.germanState,
+                germanStates = user.germanStatesForProfile(),
                 publicHolidaysEnabled = user.publicHolidaysEnabled,
                 // A local override wins until the user explicitly saves a different language.
                 language = AppLanguage.current(context).takeIf { it != AppLanguage.SYSTEM } ?: AppLanguage.fromServer(user.language),
@@ -212,7 +217,7 @@ fun ProfileScreen(navController: NavController) {
                         "date_format" to values.dateFormat,
                         "time_format" to values.timeFormat,
                         "week_start" to values.weekStart,
-                        "german_state" to (values.germanState ?: ""),
+                        "german_states" to values.germanStates.toList().sorted(),
                         "public_holidays_enabled" to values.publicHolidaysEnabled,
                     )
                     if (values.language != AppLanguage.SYSTEM) changes["language"] = values.language
@@ -229,7 +234,7 @@ fun ProfileScreen(navController: NavController) {
                     preferencesRepository.setDateFormat(saved.dateFormat)
                     preferencesRepository.setTimeFormat(saved.timeFormat)
                     preferencesRepository.setWeekStart(saved.weekStart)
-                    preferencesRepository.setPublicHolidayPreferences(saved.germanState, saved.publicHolidaysEnabled)
+                    preferencesRepository.setPublicHolidayPreferences(saved.germanStatesForProfile(), saved.publicHolidaysEnabled)
                     preferencesRepository.setDisplayName(saved.displayName)
                     if (values.biometricEnabled != current.biometricEnabled) viewModel.setBiometricEnabled(values.biometricEnabled)
                     baseline = values
@@ -481,6 +486,11 @@ fun ProfileScreen(navController: NavController) {
                         enabled = fieldsEnabled,
                         onCheckedChange = { draft = draft.copy(publicHolidaysEnabled = it) },
                     )
+                    PublicHolidayStateSelector(
+                        selectedStates = draft.germanStates,
+                        enabled = fieldsEnabled && draft.publicHolidaysEnabled,
+                        onSelectedStatesChange = { draft = draft.copy(germanStates = it) },
+                    )
                 }
             }
 
@@ -506,6 +516,80 @@ fun ProfileScreen(navController: NavController) {
                         selectedId = draft.defaultMemoCalendarId,
                         enabled = fieldsEnabled,
                         onSelected = { draft = draft.copy(defaultMemoCalendarId = it) },
+                    )
+                }
+
+                @Composable
+                private fun PublicHolidayStateSelector(
+                    selectedStates: Set<String>,
+                    enabled: Boolean,
+                    onSelectedStatesChange: (Set<String>) -> Unit,
+                ) {
+                    var open by remember { mutableStateOf(false) }
+                    val selectedLabel = if (selectedStates.isEmpty()) {
+                        stringResource(R.string.calendar_holidays_nationwide)
+                    } else {
+                        pluralStringResource(
+                            R.string.calendar_holidays_states_selected,
+                            selectedStates.size,
+                            selectedStates.size,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { open = true },
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(selectedLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (!open) return
+                    var draft by remember(selectedStates) { mutableStateOf(selectedStates) }
+                    AlertDialog(
+                        onDismissRequest = { open = false },
+                        title = { Text(stringResource(R.string.calendar_holidays_select_states)) },
+                        text = {
+                            Column {
+                                Text(
+                                    stringResource(R.string.calendar_holidays_nationwide_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                                    GermanFederalStates.all.forEach { state ->
+                                        val checked = state.code in draft
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                                                value = checked,
+                                                role = Role.Checkbox,
+                                                onValueChange = { selected ->
+                                                    draft = if (selected) draft + state.code else draft - state.code
+                                                },
+                                            ),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Checkbox(checked = checked, onCheckedChange = null)
+                                            Text(state.name, modifier = Modifier.padding(start = 8.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                onSelectedStatesChange(draft)
+                                open = false
+                            }) { Text(stringResource(R.string.tasks_field_save)) }
+                        },
+                        dismissButton = {
+                            Row {
+                                TextButton(onClick = { draft = emptySet() }) {
+                                    Text(stringResource(R.string.calendar_holidays_nationwide))
+                                }
+                                TextButton(onClick = { open = false }) {
+                                    Text(stringResource(R.string.tasks_field_cancel))
+                                }
+                            }
+                        },
                     )
                 }
             }

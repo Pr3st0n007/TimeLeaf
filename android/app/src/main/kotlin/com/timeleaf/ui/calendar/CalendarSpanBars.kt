@@ -4,11 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,12 +54,7 @@ internal fun CalendarSpanBars(
                 val labelColor = event.labelColor.takeIf { event.visibility == "full" }
                 val hasLabelColor = labelColor != null
                 val color = parseHexColor(labelColor, calendarColor)
-                val shape = RoundedCornerShape(
-                    topStart = if (span.continuesBefore) 0.dp else 4.dp,
-                    bottomStart = if (span.continuesBefore) 0.dp else 4.dp,
-                    topEnd = if (span.continuesAfter) 0.dp else 4.dp,
-                    bottomEnd = if (span.continuesAfter) 0.dp else 4.dp,
-                )
+                val shape = RoundedCornerShape(4.dp)
                 val textColor = if (color.compositeOver(MaterialTheme.colorScheme.surface).luminance() > 0.55f)
                     Color(0xFF111827) else Color.White
                 Box(
@@ -90,22 +83,12 @@ internal fun CalendarSpanBars(
                         .padding(horizontal = 4.dp, vertical = metrics.verticalPadding.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (hasLabelColor) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .width(3.dp)
-                                .fillMaxHeight()
-                                .testTag("span-calendar-marker-${event.id}")
-                                .background(calendarColor),
-                        )
-                    }
                     Text(
                         text = (if (event.isDirty) "\u21BB " else "") +
                             (if (event.pinned) "📌 " else "") + event.title,
                         color = textColor,
                         modifier = Modifier.fillMaxWidth().padding(
-                            start = if (compact) 5.dp else if (hasLabelColor) 10.dp else 8.dp,
+                            start = if (compact) 5.dp else 8.dp,
                             end = if (compact) 2.dp else 8.dp,
                         ),
                         textAlign = if (compact) TextAlign.Start else TextAlign.Center,

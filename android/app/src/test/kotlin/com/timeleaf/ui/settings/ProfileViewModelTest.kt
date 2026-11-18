@@ -225,7 +225,7 @@ class ProfileViewModelTest {
             dateFormat = "iso",
             timeFormat = "h24",
             weekStart = 6,
-            germanState = "BE",
+            germanStates = listOf("BE", "BY"),
             publicHolidaysEnabled = false,
             createdAt = "2026-01-01T00:00:00Z",
             updatedAt = "2026-01-01T00:00:00Z",
@@ -240,7 +240,7 @@ class ProfileViewModelTest {
         assertEquals("X", repo.snapshot.displayName)
         assertEquals("Europe/Berlin", repo.snapshot.timezone)
         assertTrue(repo.snapshot.useDeviceTimezone)
-        assertEquals("BE", repo.snapshot.germanState)
+        assertEquals(setOf("BE", "BY"), repo.snapshot.germanStates)
         assertEquals(false, repo.snapshot.publicHolidaysEnabled)
         assertEquals("/api/v1/users/u1/avatar?v=server-version", repo.snapshot.avatarUrl)
         assertEquals("https://api.example.test|u1", repo.snapshot.avatarScope)
@@ -317,12 +317,12 @@ class ProfileViewModelTest {
             avatarUrl: String?,
             avatarScope: String,
             displayName: String?,
-            germanState: String?,
+            germanStates: Set<String>,
             publicHolidaysEnabled: Boolean,
         ) {
             state.value = state.value.copy(dateFormat = dateFormat, timeFormat = timeFormat,
                 weekStart = weekStart, avatarUrl = avatarUrl, avatarScope = avatarScope, displayName = displayName,
-                germanState = germanState, publicHolidaysEnabled = publicHolidaysEnabled)
+                germanStates = germanStates, publicHolidaysEnabled = publicHolidaysEnabled)
         }
     }
 

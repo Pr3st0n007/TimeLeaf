@@ -57,6 +57,7 @@ import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
+import com.timeleaf.data.network.germanStatesForProfile
 import com.timeleaf.data.repository.EventDeleteResult
 import com.timeleaf.data.preferences.GermanPublicHolidayPreferences
 import com.timeleaf.data.preferences.UserPreferencesRepository
@@ -231,19 +232,13 @@ fun CalendarScreen(
             GermanPublicHolidayPreferences.accountPreferences(context, holidayAccountKey).selectedStates,
         )
     }
-    var calendarHolidaysVisible by remember(holidayAccountKey) {
-        mutableStateOf(
-            GermanPublicHolidayPreferences.accountPreferences(context, holidayAccountKey).calendarVisible,
-        )
-    }
     val publicHolidays = remember(
         selectedDate.year,
         userPreferences.publicHolidaysEnabled,
         selectedHolidayStates,
-        calendarHolidaysVisible,
         holidayAccountKey,
     ) {
-        if (!userPreferences.publicHolidaysEnabled || !calendarHolidaysVisible) emptyList()
+        if (!userPreferences.publicHolidaysEnabled) emptyList()
         else (maxOf(1, selectedDate.year - 1)..minOf(9999, selectedDate.year + 1))
             .flatMap { GermanPublicHolidays.forYear(it, selectedHolidayStates) }
     }
@@ -371,11 +366,10 @@ fun CalendarScreen(
     LaunchedEffect(refreshTick, holidayAccountKey) {
         try {
             val user = withContext(Dispatchers.IO) { deps.api().getUsersMe().requiredData() }
-            preferencesRepository.setPublicHolidayPreferences(user.germanState, user.publicHolidaysEnabled)
+            preferencesRepository.setPublicHolidayPreferences(user.germanStatesForProfile(), user.publicHolidaysEnabled)
             val savedHolidayPreferences =
                 GermanPublicHolidayPreferences.accountPreferences(context, holidayAccountKey)
             selectedHolidayStates = savedHolidayPreferences.selectedStates
-            calendarHolidaysVisible = savedHolidayPreferences.calendarVisible
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: Exception) {
@@ -702,19 +696,6 @@ fun CalendarScreen(
                         }
                         hiddenCalendarIds = updated
                         CalendarFilterPrefs.setHiddenIds(context, updated)
-                    },
-                )
-                GermanPublicHolidayFilterControls(
-                    selectedStates = selectedHolidayStates,
-                    visible = calendarHolidaysVisible,
-                    enabled = userPreferences.publicHolidaysEnabled,
-                    onVisibleChange = {
-                        calendarHolidaysVisible = it
-                        GermanPublicHolidayPreferences.setCalendarVisible(context, it, holidayAccountKey)
-                    },
-                    onSelectedStatesChange = {
-                        selectedHolidayStates = it
-                        GermanPublicHolidayPreferences.setCalendarStates(context, it, holidayAccountKey)
                     },
                 )
             }
@@ -1631,7 +1612,13 @@ private fun MonthDayCell(
                     verticalArrangement = Arrangement.spacedBy(chipGap),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    visibleHolidays.forEach { holiday -> PublicHolidayLabel(holiday) }
+                    visibleHolidays.forEach { holiday ->
+                        PublicHolidayLabel(
+                            holiday = holiday,
+                            clipHeight = chipHeight,
+                            metrics = metrics,
+                        )
+                    }
                     visibleEvents.forEach { event ->
                         val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
                         val calendarColor = parseHexColor(calendar?.color, fallbackColor)
@@ -1651,6 +1638,7 @@ private fun MonthDayCell(
                         MonthEventBar(
                             title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
                             backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
+                            eventId = "task-${task.id}",
                         )
                     }
                     if (hiddenCount > 0) {
@@ -1800,20 +1788,10 @@ private fun MonthEventBar(
             .then(if (calendarColor != null) Modifier.border(1.dp, calendarColor, shape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        if (calendarColor != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .width(3.dp)
-                    .fillMaxHeight()
-                    .then(if (eventId != null) Modifier.testTag("month-calendar-marker-$eventId") else Modifier)
-                    .background(calendarColor),
-            )
-        }
         Text(
             text = title,
             modifier = Modifier.fillMaxWidth().padding(
-                start = if (calendarColor != null) 10.dp else 5.dp,
+                start = 5.dp,
                 end = 5.dp,
                 top = metrics.verticalPadding.dp,
                 bottom = metrics.verticalPadding.dp,
