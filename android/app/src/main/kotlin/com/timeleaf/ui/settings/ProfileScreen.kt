@@ -167,6 +167,10 @@ fun ProfileScreen(navController: NavController) {
             email = user.email.orEmpty()
             val fallbackId = calendars.firstOrNull { calendar -> calendar.personalUserId == user.id }?.id
                 ?: calendars.firstOrNull { calendar -> calendar.isDefault }?.id.orEmpty()
+            val migratedStates = GermanPublicHolidayPreferences.accountPreferences(
+                context,
+                GermanPublicHolidayPreferences.activeAccountKey(context),
+            ).selectedStates
             val loadedValues = ProfileDraftValues(
                 displayName = user.displayName,
                 timezone = user.timezone,
@@ -174,7 +178,7 @@ fun ProfileScreen(navController: NavController) {
                 dateFormat = user.dateFormat,
                 timeFormat = user.timeFormat,
                 weekStart = user.weekStart,
-                germanStates = user.germanStatesForProfile(),
+                germanStates = migratedStates,
                 publicHolidaysEnabled = user.publicHolidaysEnabled,
                 // A local override wins until the user explicitly saves a different language.
                 language = AppLanguage.current(context).takeIf { it != AppLanguage.SYSTEM } ?: AppLanguage.fromServer(user.language),
@@ -519,79 +523,6 @@ fun ProfileScreen(navController: NavController) {
                     )
                 }
 
-                @Composable
-                private fun PublicHolidayStateSelector(
-                    selectedStates: Set<String>,
-                    enabled: Boolean,
-                    onSelectedStatesChange: (Set<String>) -> Unit,
-                ) {
-                    var open by remember { mutableStateOf(false) }
-                    val selectedLabel = if (selectedStates.isEmpty()) {
-                        stringResource(R.string.calendar_holidays_nationwide)
-                    } else {
-                        pluralStringResource(
-                            R.string.calendar_holidays_states_selected,
-                            selectedStates.size,
-                            selectedStates.size,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { open = true },
-                        enabled = enabled,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text(selectedLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (!open) return
-                    var draft by remember(selectedStates) { mutableStateOf(selectedStates) }
-                    AlertDialog(
-                        onDismissRequest = { open = false },
-                        title = { Text(stringResource(R.string.calendar_holidays_select_states)) },
-                        text = {
-                            Column {
-                                Text(
-                                    stringResource(R.string.calendar_holidays_nationwide_hint),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                                    GermanFederalStates.all.forEach { state ->
-                                        val checked = state.code in draft
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                                                value = checked,
-                                                role = Role.Checkbox,
-                                                onValueChange = { selected ->
-                                                    draft = if (selected) draft + state.code else draft - state.code
-                                                },
-                                            ),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Checkbox(checked = checked, onCheckedChange = null)
-                                            Text(state.name, modifier = Modifier.padding(start = 8.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                onSelectedStatesChange(draft)
-                                open = false
-                            }) { Text(stringResource(R.string.tasks_field_save)) }
-                        },
-                        dismissButton = {
-                            Row {
-                                TextButton(onClick = { draft = emptySet() }) {
-                                    Text(stringResource(R.string.calendar_holidays_nationwide))
-                                }
-                                TextButton(onClick = { open = false }) {
-                                    Text(stringResource(R.string.tasks_field_cancel))
-                                }
-                            }
-                        },
-                    )
-                }
             }
 
             DeviceCalendarSection()
@@ -613,6 +544,7 @@ fun ProfileScreen(navController: NavController) {
                             BiometricAvailability.Availability.NoneEnrolled -> biometricNotice = noneEnrolled
                             else -> biometricNotice = unsupported
                         }
+
                     },
                 )
                 biometricNotice?.let {
@@ -626,6 +558,80 @@ fun ProfileScreen(navController: NavController) {
             }
         }
     }
+}
+
+@Composable
+private fun PublicHolidayStateSelector(
+    selectedStates: Set<String>,
+    enabled: Boolean,
+    onSelectedStatesChange: (Set<String>) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val selectedLabel = if (selectedStates.isEmpty()) {
+        stringResource(R.string.calendar_holidays_nationwide)
+    } else {
+        pluralStringResource(
+            R.plurals.calendar_holidays_states_selected,
+            selectedStates.size,
+            selectedStates.size,
+        )
+    }
+    OutlinedButton(
+        onClick = { open = true },
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    ) {
+        Text(selectedLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (!open) return
+    var draft by remember(selectedStates) { mutableStateOf(selectedStates) }
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(stringResource(R.string.calendar_holidays_select_states)) },
+        text = {
+            Column {
+                Text(
+                    stringResource(R.string.calendar_holidays_nationwide_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    GermanFederalStates.all.forEach { state ->
+                        val checked = state.code in draft
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                                value = checked,
+                                role = Role.Checkbox,
+                                onValueChange = { selected ->
+                                    draft = if (selected) draft + state.code else draft - state.code
+                                },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = checked, onCheckedChange = null)
+                            Text(state.name, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSelectedStatesChange(draft)
+                open = false
+            }) { Text(stringResource(R.string.tasks_field_save)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { draft = emptySet() }) {
+                    Text(stringResource(R.string.calendar_holidays_nationwide))
+                }
+                TextButton(onClick = { open = false }) {
+                    Text(stringResource(R.string.tasks_field_cancel))
+                }
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

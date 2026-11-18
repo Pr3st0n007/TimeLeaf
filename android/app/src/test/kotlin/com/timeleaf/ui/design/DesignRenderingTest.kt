@@ -306,7 +306,8 @@ class DesignRenderingTest {
 
         render("#FF0000", "#00FF00")
         assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
-        assertEquals(0xFFFFEBEB.toInt(), renderedLabelTintPixel())
+        assertEquals(0xFFFF0000.toInt(), renderedAccentCenterPixel())
+        assertEquals(0xFFFFFFFF.toInt(), renderedCardSurfacePixel())
         compose.onNodeWithContentDescription("Color event, Family").assertIsDisplayed()
         compose.onNodeWithText("Alex · Emma (optional)").assertIsDisplayed()
         compose.runOnIdle { displayedAttendeeSummary.value = null }
@@ -314,11 +315,13 @@ class DesignRenderingTest {
 
         render("#FF000080", "#00FF00")
         assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
-        assertEquals(0xFFFFF5F5.toInt(), renderedLabelTintPixel())
+        assertEquals(0xFF807F00.toInt(), renderedAccentCenterPixel())
+        assertEquals(0xFFFFFFFF.toInt(), renderedCardSurfacePixel())
 
         render("#00FF0000", "#00FF00")
         assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
-        assertEquals(0xFFFFFFFF.toInt(), renderedLabelTintPixel())
+        assertEquals(0xFF00FF00.toInt(), renderedAccentCenterPixel())
+        assertEquals(0xFFFFFFFF.toInt(), renderedCardSurfacePixel())
 
         render(null, "#00FF00")
         assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
@@ -597,12 +600,22 @@ class DesignRenderingTest {
         val root = compose.activity.window.decorView
         val bitmap = createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
+        return bitmap[bounds.left.toInt(), bounds.center.y.toInt()]
+    }
+
+    private fun renderedAccentCenterPixel(): Int {
+        compose.waitForIdle()
+        val bounds = compose.onNodeWithTag("event-accent-color-event", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val root = compose.activity.window.decorView
+        val bitmap = createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bitmap))
         return bitmap[bounds.center.x.toInt(), bounds.center.y.toInt()]
     }
 
-    private fun renderedLabelTintPixel(): Int {
+    private fun renderedCardSurfacePixel(): Int {
         compose.waitForIdle()
-        val bounds = compose.onNodeWithTag("event-label-tint-color-event", useUnmergedTree = true)
+        val bounds = compose.onNodeWithTag("event-card-color-event", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         val root = compose.activity.window.decorView
         val bitmap = createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
