@@ -1646,7 +1646,6 @@ private fun MonthDayCell(
                             title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
                             backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
                             eventId = "task-${task.id}",
-                            eventId = "task-${task.id}",
                         )
                     }
                     if (hiddenCount > 0) {
