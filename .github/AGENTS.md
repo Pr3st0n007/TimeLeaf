@@ -30,6 +30,17 @@ Backend Health Check ───┘
 
 ---
 
+### backlog-orchestrator
+
+**Backlog → parallel cloud agents** — Scans open issues, groups them into conflict-free waves via a code-based file map, and after one approval dispatches wave 1 to Copilot cloud agents (`gh agent-task create --custom-agent timeleaf-implementation`).
+
+- **Triggers**: `plan waves`, `scan backlog`, `dispatch cloud agents`, `next wave`
+- **Arguments**: `android | backend | web`, `dry-run`, `issues:#201,#209`
+- **State**: Stateless — recomputed from GitHub; dispatched issues get `in progress` + a task-link comment, failed dispatches get `agent-ready`
+- **Environment**: `.github/workflows/copilot-setup-steps.yml` preinstalls Node/pnpm, JDK 17/Gradle and Postgres for cloud agents
+
+---
+
 ### timeleaf-implementation
 
 **Full-stack implementation** — Build features, scaffold code, implement backend/frontend/Android. Knows all 4 phases.
