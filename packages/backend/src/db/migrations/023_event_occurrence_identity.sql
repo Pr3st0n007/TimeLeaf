@@ -18,6 +18,14 @@ UPDATE events child SET
           AND sibling.deleted_at IS NULL
       ) = 1
     THEN child.start_at
+    WHEN (
+      SELECT count(*)
+      FROM events sibling
+      WHERE sibling.parent_event_id = parent.id
+        AND sibling.deleted_at IS NULL
+    ) = 1
+      AND cardinality(parent.recurrence_exceptions) = 1
+    THEN parent.recurrence_exceptions[1]
     ELSE child.occurrence_start
   END
 FROM events parent
