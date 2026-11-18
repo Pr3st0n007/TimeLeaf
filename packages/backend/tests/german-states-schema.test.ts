@@ -111,6 +111,11 @@ describe('multi-state German public holiday union', () => {
     expect(getGermanPublicHolidays(2026, ['BE', 'BE'])).toEqual(getGermanPublicHolidays(2026, 'BE'));
   });
 
+  it('deduplicates a one-off nationwide holiday that is also state-specific', () => {
+    const holidays = getGermanPublicHolidays(2017, 'BB');
+    expect(holidays.filter(({ name }) => name === 'Reformationstag')).toHaveLength(1);
+  });
+
   it('returns a date-sorted result for a union', () => {
     const holidays = getGermanPublicHolidays(2026, ['SL', 'TH']);
     const dates = holidays.map(({ date }) => date);

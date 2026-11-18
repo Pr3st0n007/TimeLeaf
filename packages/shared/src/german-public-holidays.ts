@@ -114,10 +114,8 @@ export function getGermanPublicHolidays(
   }
 
   const selected = [...new Set(states === null ? [] : Array.isArray(states) ? states : [states])] as GermanState[];
-  if (selected.length <= 1) return getHolidaysForState(year, selected[0] ?? null);
-
   const unique = new Map<string, GermanPublicHoliday>();
-  for (const state of selected) {
+  for (const state of selected.length > 0 ? selected : [null]) {
     for (const holiday of getHolidaysForState(year, state)) {
       unique.set(`${holiday.date}\u0000${holiday.name}`, holiday);
     }
