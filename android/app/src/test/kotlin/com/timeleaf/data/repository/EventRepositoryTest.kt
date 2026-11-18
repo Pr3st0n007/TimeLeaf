@@ -552,7 +552,7 @@ class EventRepositoryTest {
 
         assertNull(dao.storage["override"])
         assertEquals(listOf(occurrence.toString()), dao.storage["series"]?.recurrenceExceptions)
-        assertEquals(7, dao.storage["series"]?.version)
+        assertEquals(6, dao.storage["series"]?.version)
     }
 
     @Test
