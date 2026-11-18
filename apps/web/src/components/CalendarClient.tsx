@@ -340,7 +340,7 @@ export function CalendarClient() {
     ).flatMap((year) => getGermanPublicHolidays(year, germanStatesForProfile(user ?? {})))
       .filter(({ date }) => date >= rangeStart && date < rangeEnd)
       .map(({ date, name }) => ({
-        id: `public-holiday-${date}`,
+        id: `public-holiday-${date}-${encodeURIComponent(name)}`,
         title: name,
         start: date,
         end: new Date(new Date(`${date}T00:00:00Z`).getTime() + 24 * 60 * 60_000).toISOString().slice(0, 10),

@@ -53,6 +53,7 @@
 .timetree-calendar .fc .fc-timeGridWeek-view .fc-daygrid-event.has-event-label-color {
 	border-style: solid;
 	border-width: 1px;
+	border-radius: 0.45rem;
 }
 
 .timetree-calendar .fc .fc-dayGridMonth-view .fc-daygrid-block-event .fc-event-main {
