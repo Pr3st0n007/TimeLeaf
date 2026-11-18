@@ -1029,6 +1029,7 @@
     <string name="event_private_note">Private Notiz</string>
     <string name="event_private_note_hint">Nur für dich sichtbar.</string>
     <string name="event_private_note_save">Private Notiz speichern</string>
+    <string name="event_private_note_reset">Zurücksetzen</string>
     <string name="event_collaboration_error">Teilnahme und Freigaben konnten nicht geladen oder gespeichert werden. Verbindung prüfen und erneut versuchen.</string>
     <string name="event_participation">Teilnahme und Freigaben</string>
     <string name="event_detail_back">Zurück</string>

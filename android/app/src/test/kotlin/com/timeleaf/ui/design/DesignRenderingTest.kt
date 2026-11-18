@@ -2125,8 +2125,14 @@ class DesignRenderingTest {
         val aggregates = listOf(ReactionsRepository.Aggregate("👍", 2, true, listOf("sam", "alex")))
         val comment = EventComment("comment", "event", "sam", "See you at the entrance!",
             Instant.parse("2026-10-18T09:00:00Z"), Instant.parse("2026-10-18T09:00:00Z"))
-        val ownComment = EventComment("own-comment", "event", "alex", "I will bring the map.",
-            Instant.parse("2026-10-18T09:01:00Z"), Instant.parse("2026-10-18T09:01:00Z"))
+        val ownComment = EventComment(
+            "own-comment",
+            "event",
+            "alex",
+            "I will bring the detailed map and a backup copy for everyone joining later.",
+            Instant.parse("2026-10-18T09:01:00Z"),
+            Instant.parse("2026-10-18T09:02:00Z"),
+        )
         val unnamedComment = EventComment("unnamed-comment", "event", "unknown-user", "See you there.",
             Instant.parse("2026-10-18T09:02:00Z"), Instant.parse("2026-10-18T09:02:00Z"))
         val authorNames = mutableStateOf(mapOf("sam" to "Sam Rivera", "alex" to "Lee Parker"))
@@ -2140,7 +2146,15 @@ class DesignRenderingTest {
                     currentUserId = "alex", attendees = attendees, manageablePeople = setOf("person-1"),
                     commentAuthorNames = authorNames.value,
                     onRespond = { personId, status -> response = personId to status },
-                    commentReactions = mapOf(comment.id to ReactionsRepository.State(aggregates = aggregates)),
+                    commentReactions = mapOf(
+                        comment.id to ReactionsRepository.State(
+                            aggregates = listOf("👍", "❤️", "😂", "😮", "😢", "🎉", "🙏", "🔥")
+                                .mapIndexed { index, emoji ->
+                                    ReactionsRepository.Aggregate(emoji, if (index == 0) 2 else 1, index == 0, listOf("sam"))
+                                },
+                        ),
+                        ownComment.id to ReactionsRepository.State(),
+                    ),
                     onToggleCommentReaction = { commentId, emoji -> reaction = commentId to emoji },
                     onShowReactionPeople = { commentId, emoji -> people = commentId to emoji },
                     onOpenCollaboration = { participation++ }, onOpenReminders = { reminders++ },
@@ -2197,12 +2211,13 @@ class DesignRenderingTest {
         val name = compose.onNodeWithTag("attendee_name_person-1", useUnmergedTree = true)
         val nameBounds = name.fetchSemanticsNode().boundsInRoot
         val responseBounds = editableResponse.fetchSemanticsNode().boundsInRoot
-        if (width < 400) {
-            assertTrue("Narrow layouts place the response below the name", responseBounds.top >= nameBounds.bottom)
-        } else {
-            assertTrue("Wide layouts keep name and response side by side", nameBounds.right <= responseBounds.left)
-        }
+        val responseLabel = compose.onNodeWithTag("attendee_response_label_person-1", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Response stays aligned directly below the name at every width", responseLabel.top >= nameBounds.bottom)
+        assertTrue("Editable response is the whole participant row", responseBounds.left <= nameBounds.left)
         assertTrue("Response remains within the viewport", responseBounds.right <= width)
+        val avatar = detailNode(hasTestTag("attendee_avatar_person-1")).fetchSemanticsNode().boundsInRoot
+        assertTrue("Participant initials are compact", avatar.width <= 28f)
         name.assert(hasText(attendees.first().displayName!!))
         listOf(
             R.string.event_rsvp_pending,
@@ -2276,10 +2291,20 @@ class DesignRenderingTest {
         val foreignReactions = detailNode(hasTestTag("comment_comment_reactions_bar")).fetchSemanticsNode().boundsInRoot
         assertTrue("Foreign comment reactions align with the message start",
             kotlin.math.abs(foreignBubble.left - foreignReactions.left) <= 1f)
+        val foreignTimestamp = detailNode(hasTestTag("comment_timestamp_comment")).fetchSemanticsNode().boundsInRoot
+        assertTrue("Comment timestamp remains inside the bubble",
+            foreignTimestamp.top >= foreignBubble.top && foreignTimestamp.bottom <= foreignBubble.bottom)
+        assertTrue("Crowded comment reactions remain within the viewport", foreignReactions.right <= width)
+        detailNode(hasTestTag("comment_comment_reaction_chip_🔥")).assertIsDisplayed()
         val ownBubble = detailNode(hasTestTag("comment_bubble_own-comment")).fetchSemanticsNode().boundsInRoot
         val ownReactions = detailNode(hasTestTag("comment_own-comment_reactions_bar")).fetchSemanticsNode().boundsInRoot
-        assertTrue("Own comment reactions align with the message end",
-            kotlin.math.abs(ownBubble.right - ownReactions.right) <= 1f)
+        detailNode(hasText(ownComment.body)).assertIsDisplayed()
+        detailNode(hasText(compose.activity.getString(R.string.comment_edited_marker), substring = true)).assertIsDisplayed()
+        val ownActions = detailNode(hasTestTag("comment_overflow_own-comment")).fetchSemanticsNode().boundsInRoot
+        assertTrue("Combined own-comment action row aligns with the message end",
+            kotlin.math.abs(ownBubble.right - ownActions.right) <= 1f)
+        assertTrue("Owner menu and reactions share one action row",
+            ownActions.top < ownReactions.bottom && ownActions.bottom > ownReactions.top)
         compose.onNodeWithTag("event_detail_list").performTouchInput { swipeUp() }
         detailNode(hasTestTag("comment_comment_reaction_chip_👍")).assertIsSelected().performClick()
         compose.runOnIdle { assertEquals("comment" to "👍", reaction) }
@@ -2464,13 +2489,10 @@ class DesignRenderingTest {
         val collaborationResponse = collaborationResponseNode.fetchSemanticsNode().boundsInRoot
         assertTrue("Collaboration response keeps its 48dp target", collaborationResponse.height >= 48f)
         val collaborationName = compose.onNodeWithText(attendees.first().displayName!!).fetchSemanticsNode().boundsInRoot
-        if (width < 400) {
-            assertTrue("Narrow collaboration rows place response below the full name",
-                collaborationResponse.top >= collaborationName.bottom)
-        } else {
-            assertTrue("Wide collaboration rows keep name and response side by side",
-                collaborationName.right <= collaborationResponse.left)
-        }
+        val collaborationLabel = compose.onNodeWithTag("attendee_response_label_alex", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Collaboration status stays below and aligned with the full name",
+            collaborationLabel.top >= collaborationName.bottom && collaborationLabel.left >= collaborationName.left)
         compose.onNodeWithTag("attendee_response_label_alex", useUnmergedTree = true)
             .assert(hasText(compose.activity.getString(R.string.event_rsvp_pending)))
         screenshot("event-collaboration-participants", dark, width, height, fontScale)
@@ -2484,22 +2506,32 @@ class DesignRenderingTest {
         assertTrue("Private note follows a present description", descriptionBounds.bottom <= noteBounds.top)
         compose.runOnIdle { displayed.value = displayed.value.copy(description = null) }
         detailNode(hasTestTag("event_private_note_input")).assert(hasText("Personal reminder"))
+        compose.onNodeWithTag("event_private_note_save").assertDoesNotExist()
+        compose.onNodeWithTag("event_private_note_reset").assertDoesNotExist()
         compose.runOnIdle { note.value = note.value.copy(note = "") }
         detailNode(hasTestTag("event_private_note_input")).assert(hasText(""))
         compose.runOnIdle { note.value = note.value.copy(note = "Personal reminder") }
         detailNode(hasTestTag("event_private_note_input")).performTextReplacement("x".repeat(4000))
         compose.onNodeWithTag("event_private_note_input").performTextInput("y")
         compose.onNodeWithTag("event_private_note_input").assert(hasText("x".repeat(4000)))
+        compose.onNodeWithTag("event_private_note_save").assertIsDisplayed()
+        compose.onNodeWithTag("event_private_note_reset").assertIsDisplayed().performClick()
+        detailNode(hasTestTag("event_private_note_input")).assert(hasText("Personal reminder"))
+        compose.onNodeWithTag("event_private_note_save").assertDoesNotExist()
+        compose.onNodeWithTag("event_private_note_reset").assertDoesNotExist()
         compose.onNodeWithTag("event_private_note_input").performTextReplacement("Bring a notebook")
         detailNode(hasTestTag("event_private_note_save")).performClick()
         compose.runOnIdle { assertEquals("Bring a notebook", saved) }
-        compose.runOnIdle { note.value = note.value.copy(note = "Bring a notebook") }
-        detailNode(hasTestTag("event_private_note_input")).assert(hasText("Bring a notebook"))
         screenshot("event-private-note", dark, width, height, fontScale)
         compose.runOnIdle { note.value = note.value.copy(saving = true) }
         compose.onNodeWithTag("event_private_note_save").assertIsNotEnabled()
+        compose.onNodeWithTag("event_private_note_reset").assertIsNotEnabled()
+        compose.onNodeWithTag("event_private_note_input").assertIsNotEnabled()
         compose.runOnIdle { note.value = note.value.copy(saving = false, error = true) }
+        detailNode(hasTestTag("event_private_note_input")).assert(hasText("Bring a notebook"))
         detailNode(hasText(compose.activity.getString(R.string.event_collaboration_error))).assertIsDisplayed()
+        compose.runOnIdle { note.value = note.value.copy(note = "Bring a notebook", error = false) }
+        compose.onNodeWithTag("event_private_note_save").assertDoesNotExist()
         detailNode(hasTestTag("reaction_chip_👍"))
         assertReactionTargetsAndLongPress("", width)
         for (visibility in listOf("busy", "title", "none")) {

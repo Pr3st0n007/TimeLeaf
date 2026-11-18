@@ -92,6 +92,7 @@ class EventDetailViewModel @Inject constructor(
 
     private val _commentReactions = MutableStateFlow<Map<String, ReactionsRepository.State>>(emptyMap())
     val commentReactions = _commentReactions.asStateFlow()
+    private val commentReactionMutations = mutableSetOf<String>()
     data class ReactionPeopleState(
         val emoji: String,
         val commentId: String?,
@@ -250,11 +251,11 @@ class EventDetailViewModel @Inject constructor(
             }
     }
 
-    fun savePrivateNote(note: String) {
-        val snapshot = _privateNote.value ?: return
+    fun savePrivateNote(note: String): Boolean {
+        val snapshot = _privateNote.value ?: return false
         if (note.length > 4000 || snapshot.saving || _eventLoading.value ||
             _offline.value || _event.value?.visibility != "full" ||
-            snapshot.ownerId != _currentUserId.value) return
+            snapshot.ownerId != _currentUserId.value) return false
         val generation = noteGeneration
         _privateNote.value = snapshot.copy(saving = true)
         viewModelScope.launch {
@@ -283,6 +284,7 @@ class EventDetailViewModel @Inject constructor(
                 }
             }
         }
+        return true
     }
 
     private suspend fun loadAttendees() {
@@ -502,13 +504,20 @@ class EventDetailViewModel @Inject constructor(
     }
 
     fun toggleCommentReaction(commentId: String, emoji: String) {
-        if (_event.value?.visibility != "full" || _currentUserId.value == null || emoji.isBlank() || emoji.length > 16) return
+        val viewer = _currentUserId.value ?: return
+        if (_event.value?.visibility != "full" || emoji.isBlank() || emoji.length > 16 ||
+            commentId in commentReactionMutations) return
         val snapshot = _commentReactions.value[commentId] ?: return
         if (snapshot.loading) return
-        _commentReactions.value += (commentId to snapshot.copy(loading = true, error = null))
+        val willAdd = snapshot.aggregates.none { it.emoji == emoji && it.reactedByMe }
+        commentReactionMutations += commentId
+        _commentReactions.value += (commentId to snapshot.copy(
+            aggregates = ReactionsRepository.applyOptimistic(snapshot.aggregates, emoji, viewer, willAdd),
+            error = null,
+        ))
         viewModelScope.launch {
             try {
-                val data = if (snapshot.aggregates.any { it.emoji == emoji && it.reactedByMe }) {
+                val data = if (!willAdd) {
                     api.removeCommentReaction(eventId, commentId, emoji).requiredData()
                 } else api.addCommentReaction(eventId, commentId, AddReactionRequest(emoji)).requiredData()
                 _commentReactions.value += (commentId to ReactionsRepository.State(
@@ -517,6 +526,8 @@ class EventDetailViewModel @Inject constructor(
                 throw cancelled
             } catch (_: Exception) {
                 _commentReactions.value += (commentId to snapshot.copy(error = "toggle_failed"))
+            } finally {
+                commentReactionMutations -= commentId
             }
         }
     }
