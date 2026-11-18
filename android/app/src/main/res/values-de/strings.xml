@@ -869,6 +869,8 @@
     <string name="event_editor_no_attendees">Keine Teilnehmenden</string>
     <string name="event_editor_no_attendees_hint">Füge Personen aus diesem Kalender hinzu oder suche nach Namen.</string>
     <string name="event_editor_attendee_summary">Erforderlich (%1$d) · Optional (%2$d)</string>
+    <string name="event_editor_selected_people">Ausgewählt (%1$d)</string>
+    <string name="event_editor_all_matches_selected">Alle passenden Personen sind bereits ausgewählt.</string>
     <string name="event_editor_add_all_group_members">Alle Gruppenmitglieder hinzufügen</string>
     <string name="event_editor_add_all_calendar_members">Alle Kalendermitglieder hinzufügen</string>
     <string name="event_editor_include_person">%1$s einbeziehen</string>

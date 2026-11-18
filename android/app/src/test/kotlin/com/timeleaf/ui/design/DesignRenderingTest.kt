@@ -798,16 +798,18 @@ class DesignRenderingTest {
         compose.onNodeWithText("Add file").performScrollTo().assertIsEnabled()
         compose.onNodeWithText("No files selected").assertExists()
         compose.onNodeWithText("Attendees").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Include Alex").performScrollTo().assertIsOn()
+        compose.onNodeWithText("Selected (2)").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Alex").assertCountEquals(1)
         compose.onNodeWithContentDescription("Alex is optional").assertIsOff()
-        compose.onNodeWithContentDescription("Include Morgan with a very long display name").performScrollTo().assertIsOn()
+        compose.onAllNodesWithText("Morgan with a very long display name").assertCountEquals(1)
         compose.onNodeWithContentDescription("Morgan with a very long display name is optional")
             .performScrollTo().assertIsOn().performClick().assertIsOff()
         compose.onNodeWithText("Required (2) · Optional (0)").assertExists()
         compose.onNodeWithText("No attendees").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Include Alex").assertIsOff()
+        compose.onNodeWithText("Selected (2)").assertDoesNotExist()
         compose.onNodeWithText("Add all calendar members").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Include Alex").assertIsOn()
+        compose.onNodeWithText("Selected (2)").assertIsDisplayed()
         compose.onNodeWithContentDescription("Morgan with a very long display name is optional").assertIsOff()
         compose.onNodeWithText("Save").performClick()
         compose.onNodeWithText("Apply changes to").assertIsDisplayed()
@@ -823,6 +825,63 @@ class DesignRenderingTest {
         compose.onNodeWithText("Delete recurring event").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Existing family event").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-mdpi")
+    fun eventEditorParticipantSelectionKeepsSelectedPeopleSeparateAndEditable() {
+        val people = (1..12).map { index ->
+            PersonDto("person-$index", "person-$index", "Person ${index.toString().padStart(2, '0')}", true)
+        }
+        mockEventEditorDependencies(invitees = people, attendees = emptyList())
+        content(dark = false, fontScale = 1.3f) {
+            EventEditorDialog(
+                initialDate = LocalDate.of(2026, 10, 21),
+                onDismiss = {},
+                onSaved = {},
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Attendees").performScrollTo().performClick()
+
+        compose.onAllNodesWithText("Person 01", useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText("Person 05", useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithText("Person 06").assertDoesNotExist()
+        val actions = compose.onNodeWithText("Add all calendar members").fetchSemanticsNode().boundsInRoot
+        val search = compose.onNodeWithText("Find people").fetchSemanticsNode().boundsInRoot
+        assertTrue("Grouped actions precede search", actions.bottom <= search.top)
+        compose.onNodeWithTag("event_editor_participant_results").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot.let { assertTrue("Results are bounded", it.height <= 181f) }
+
+        compose.onNodeWithContentDescription("Include Person 02").performScrollTo().performClick()
+        compose.onAllNodesWithText("Person 02").assertCountEquals(1)
+        compose.onNodeWithText("Selected (1)").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Person 02 is optional").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithContentDescription("Remove Person 02").assertHasClickAction()
+
+        compose.onNodeWithText("Find people").performTextInput("Person 01")
+        compose.onNodeWithContentDescription("Include Person 01").performScrollTo().assertIsOff()
+        compose.onNodeWithText("Selected (1)").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Person 02 is optional").assertIsOn()
+
+        compose.onNodeWithContentDescription("Include Person 01").performClick()
+        compose.onAllNodesWithText("Person 01").assertCountEquals(1)
+        compose.onNodeWithText("Find people").performTextReplacement("Person 02")
+        compose.onNodeWithContentDescription("Remove Person 02").performClick()
+        compose.onNodeWithContentDescription("Include Person 02").assertIsOff().performClick()
+        compose.onNodeWithContentDescription("Person 02 is optional").assertIsOff()
+        compose.onNodeWithText("All matching people are already selected.").assertIsDisplayed()
+
+        compose.onNodeWithText("No attendees").performScrollTo().performClick()
+        compose.onNodeWithText("Selected (2)").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Include Person 02").assertIsOff()
+        compose.onNodeWithText("Add all calendar members").performScrollTo().performClick()
+        compose.onNodeWithText("Selected (12)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("event_editor_selected_participants").fetchSemanticsNode()
+            .boundsInRoot.let { assertTrue("Selected people are bounded", it.height <= 193f) }
     }
 
     @Test
@@ -1529,7 +1588,16 @@ class DesignRenderingTest {
         }
     }
 
-    private fun mockEventEditorDependencies(): UiEntryPoint {
+    private fun mockEventEditorDependencies(
+        invitees: List<PersonDto> = listOf(
+            PersonDto("alex", "alex", "Alex", true),
+            PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
+        ),
+        attendees: List<EventAttendeeDto> = listOf(
+            EventAttendeeDto("a", "editor-event", "alex", displayName = "Alex", isOptional = false),
+            EventAttendeeDto("m", "editor-event", "morgan", displayName = "Morgan with a very long display name", isOptional = true),
+        ),
+    ): UiEntryPoint {
         val api = mockk<TimeLeafApi>()
         val deps = mockk<UiEntryPoint>()
         val repository = mockk<EventRepository>(relaxed = true)
@@ -1544,20 +1612,11 @@ class DesignRenderingTest {
             description = null, isDefault = true, createdAt = "2026-10-21T00:00:00Z", updatedAt = "2026-10-21T00:00:00Z",
         )
         coEvery { optionsRepository.calendars() } returns CachedOptions(listOf(calendar), false)
-        coEvery { optionsRepository.invitees("family") } returns CachedOptions(listOf(
-            PersonDto("alex", "alex", "Alex", true),
-            PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
-        ), false)
+        coEvery { optionsRepository.invitees("family") } returns CachedOptions(invitees, false)
         coEvery { api.getCalendars() } returns ApiResponse(listOf(calendar), null)
         coEvery { api.getMe() } returns ApiResponse(null, null)
-        coEvery { api.getEventInvitees("family") } returns ApiResponse(listOf(
-            PersonDto("alex", "alex", "Alex", true),
-            PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
-        ), null)
-        coEvery { api.getEventAttendees("editor-event") } returns ApiResponse(listOf(
-            EventAttendeeDto("a", "editor-event", "alex", displayName = "Alex", isOptional = false),
-            EventAttendeeDto("m", "editor-event", "morgan", displayName = "Morgan with a very long display name", isOptional = true),
-        ), null)
+        coEvery { api.getEventInvitees("family") } returns ApiResponse(invitees, null)
+        coEvery { api.getEventAttendees("editor-event") } returns ApiResponse(attendees, null)
         return deps
     }
 
