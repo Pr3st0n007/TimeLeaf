@@ -11,7 +11,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.*
@@ -27,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -504,6 +507,7 @@ fun EventEditorDialog(
         (useCustomColor && labelColor != existingEvent?.labelColor) ||
         selectedCalendarId != null && existingEvent != null && selectedCalendarId != existingEvent.calendarId ||
         participantIds != existingEvent?.participantIds?.toSet().orEmpty() && (existingEvent != null || participantSelectionTouched) ||
+        optionalParticipantIds != originalOptionalParticipantIds && (existingEvent != null || participantSelectionTouched) ||
         recurrenceRule != existingEvent?.recurrenceRule ||
         queuedAttachmentUris.isNotEmpty()
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
@@ -923,42 +927,72 @@ fun EventEditorDialog(
             }
             if (!attendeesExpanded) assignmentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             if (attendeesExpanded) {
-                TextButton(enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onClick = {
-                    participantSelectionTouched = true
-                    val selected = invitees.mapTo(mutableSetOf()) { it.id }
-                    participantIds = selected
-                    optionalParticipantIds = emptySet()
-                }) {
-                    Text(stringResource(if (selectedCalendar?.groupId != null) R.string.event_editor_add_all_group_members else R.string.event_editor_add_all_calendar_members))
-                }
-                TextButton(enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onClick = {
-                    participantSelectionTouched = true
-                    participantIds = emptySet()
-                    optionalParticipantIds = emptySet()
-                }) {
-                    Text(stringResource(R.string.event_editor_no_attendees))
-                }
-                if (participantIds.isEmpty()) {
+                val selectionEnabled = participantsLoaded && inviteesLoaded && !loadingInvitees
+                val selectedPeople = participantIds.map { personId ->
+                    personId to (participantNames[personId]
+                        ?: invitees.firstOrNull { it.id == personId }?.displayName
+                        ?: stringResource(R.string.event_participant))
+                }.sortedWith(compareBy({ it.second.lowercase(locale) }, { it.second }, { it.first }))
+                if (participantIds.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.event_editor_selected_people, participantIds.size),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 192.dp).verticalScroll(rememberScrollState())
+                            .testTag("event_editor_selected_participants"),
+                    ) {
+                        selectedPeople.forEach { (personId, name) ->
+                            val optionalLabel = stringResource(R.string.event_editor_person_optional, name)
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(name, modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.bodySmall)
+                                Checkbox(
+                                    modifier = Modifier.semantics { contentDescription = optionalLabel },
+                                    checked = personId in optionalParticipantIds,
+                                    enabled = selectionEnabled,
+                                    onCheckedChange = { isOptional ->
+                                        participantSelectionTouched = true
+                                        optionalParticipantIds = if (isOptional) optionalParticipantIds + personId else optionalParticipantIds - personId
+                                    },
+                                )
+                                IconButton(
+                                    onClick = {
+                                        participantSelectionTouched = true
+                                        participantIds = participantIds - personId
+                                        optionalParticipantIds = optionalParticipantIds - personId
+                                    },
+                                    enabled = selectionEnabled,
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.event_invitee_remove, name))
+                                }
+                            }
+                        }
+                    }
+                } else {
                     Text(stringResource(R.string.event_editor_no_attendees_hint), style = MaterialTheme.typography.bodySmall)
                 }
                 assignmentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (participantIds.isNotEmpty()) {
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        participantIds.forEach { personId ->
-                            val name = participantNames[personId] ?: invitees.firstOrNull { it.id == personId }?.displayName ?: stringResource(R.string.event_participant)
-                            InputChip(
-                                selected = true,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                enabled = inviteesLoaded && !loadingInvitees,
-                                onClick = {
-                                    participantSelectionTouched = true
-                                    participantIds = participantIds - personId
-                                    optionalParticipantIds = optionalParticipantIds - personId
-                                },
-                                label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                trailingIcon = { Icon(Icons.Default.Close, contentDescription = stringResource(R.string.event_invitee_remove, name)) },
-                            )
-                        }
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextButton(enabled = selectionEnabled, onClick = {
+                        participantSelectionTouched = true
+                        participantIds = invitees.mapTo(mutableSetOf()) { it.id }
+                        optionalParticipantIds = emptySet()
+                    }) {
+                        Text(stringResource(if (selectedCalendar?.groupId != null) R.string.event_editor_add_all_group_members else R.string.event_editor_add_all_calendar_members))
+                    }
+                    TextButton(enabled = selectionEnabled, onClick = {
+                        participantSelectionTouched = true
+                        participantIds = emptySet()
+                        optionalParticipantIds = emptySet()
+                    }) {
+                        Text(stringResource(R.string.event_editor_no_attendees))
                     }
                 }
                 TextField(
@@ -970,32 +1004,54 @@ fun EventEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (loadingInvitees) Text(stringResource(R.string.event_editor_loading_people), style = MaterialTheme.typography.bodySmall)
-                val matchingInvitees = invitees.filter { it.displayName.contains(participantSearch.trim(), ignoreCase = true) }
-                matchingInvitees.forEach { person ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        val includeLabel = stringResource(R.string.event_editor_include_person, person.displayName)
-                        val optionalLabel = stringResource(R.string.event_editor_person_optional, person.displayName)
-                        Checkbox(modifier = Modifier.semantics { contentDescription = includeLabel }, checked = person.id in participantIds, enabled = participantsLoaded && inviteesLoaded && !loadingInvitees, onCheckedChange = { checked ->
-                            participantSelectionTouched = true
-                            participantIds = if (checked) participantIds + person.id else participantIds - person.id
-                            optionalParticipantIds = if (checked) optionalParticipantIds else optionalParticipantIds - person.id
-                        })
-                        Text(person.displayName, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (person.id in participantIds) {
-                            Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.bodySmall)
-                            Checkbox(
-                                modifier = Modifier.semantics { contentDescription = optionalLabel },
-                                checked = person.id in optionalParticipantIds,
-                                enabled = participantsLoaded && inviteesLoaded && !loadingInvitees,
-                                onCheckedChange = { isOptional ->
-                                    optionalParticipantIds = if (isOptional) optionalParticipantIds + person.id else optionalParticipantIds - person.id
-                                },
-                            )
+                val query = participantSearch.trim()
+                val matchingInvitees = invitees
+                    .filter { it.displayName.contains(query, ignoreCase = true) }
+                    .sortedWith(compareBy<PersonDto>(
+                        { it.displayName.lowercase(locale) },
+                        { it.displayName },
+                        { it.id },
+                    ))
+                val availableInvitees = matchingInvitees.filterNot { it.id in participantIds }
+                val proposedInvitees = if (query.isEmpty()) availableInvitees.take(5) else availableInvitees
+                if (proposedInvitees.isNotEmpty()) {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState())
+                            .testTag("event_editor_participant_results"),
+                    ) {
+                        proposedInvitees.forEach { person ->
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val includeLabel = stringResource(R.string.event_editor_include_person, person.displayName)
+                                Checkbox(
+                                    modifier = Modifier.semantics { contentDescription = includeLabel },
+                                    checked = false,
+                                    enabled = selectionEnabled,
+                                    onCheckedChange = {
+                                        participantSelectionTouched = true
+                                        participantIds = participantIds + person.id
+                                        optionalParticipantIds = optionalParticipantIds - person.id
+                                    },
+                                )
+                                Text(
+                                    person.displayName,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
-                }
-                if (!loadingInvitees && participantSearch.isNotBlank() && matchingInvitees.isEmpty()) {
-                    Text(stringResource(R.string.event_invite_empty), style = MaterialTheme.typography.bodySmall)
+                } else if (!loadingInvitees) {
+                    Text(
+                        stringResource(
+                            if (matchingInvitees.isNotEmpty()) R.string.event_editor_all_matches_selected
+                            else R.string.event_invite_empty,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
             HorizontalDivider()

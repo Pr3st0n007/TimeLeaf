@@ -888,6 +888,8 @@
     <string name="event_editor_no_attendees">Sin asistentes</string>
     <string name="event_editor_no_attendees_hint">Añade personas de este calendario o busca por nombre.</string>
     <string name="event_editor_attendee_summary">Obligatorios (%1$d) · Opcionales (%2$d)</string>
+    <string name="event_editor_selected_people">Seleccionados (%1$d)</string>
+    <string name="event_editor_all_matches_selected">Todas las personas coincidentes ya están seleccionadas.</string>
     <string name="event_editor_add_all_group_members">Añadir todos los miembros del grupo</string>
     <string name="event_editor_add_all_calendar_members">Añadir todos los miembros del calendario</string>
     <string name="event_editor_include_person">Incluir a %1$s</string>

@@ -869,6 +869,8 @@
     <string name="event_editor_no_attendees">No attendees</string>
     <string name="event_editor_no_attendees_hint">Add people from this calendar or search by name.</string>
     <string name="event_editor_attendee_summary">Required (%1$d) · Optional (%2$d)</string>
+    <string name="event_editor_selected_people">Selected (%1$d)</string>
+    <string name="event_editor_all_matches_selected">All matching people are already selected.</string>
     <string name="event_editor_add_all_group_members">Add all group members</string>
     <string name="event_editor_add_all_calendar_members">Add all calendar members</string>
     <string name="event_editor_include_person">Include %1$s</string>
