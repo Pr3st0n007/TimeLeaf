@@ -164,6 +164,7 @@
     <string name="profile_change_avatar">Change profile picture</string>
     <string name="profile_avatar_uploading">Uploading picture…</string>
     <string name="profile_avatar_upload_failed">Could not upload profile picture. Your current picture is unchanged.</string>
+    <string name="profile_avatar_retry">Try again</string>
     <string name="profile_updated">Profile saved.</string>
     <string name="unsaved_changes_title">Discard unsaved changes?</string>
     <string name="unsaved_changes_body">Your edits haven’t been saved. Leave this screen and discard them?</string>
@@ -586,6 +587,7 @@
     <string name="reminder_open_event">Open event</string>
     <string name="reminder_notifications">Notifications</string>
     <string name="notification_preferences_title">Push notification preferences</string>
+    <string name="notification_preferences_categories">Push categories</string>
     <string name="notification_preferences_description">Choose which notification categories may send push alerts. In-app notification history is always kept.</string>
     <string name="notification_preferences_error">Notification preferences could not be loaded or saved.</string>
     <string name="notification_preferences_failed">Could not save notification preferences.</string>
@@ -868,6 +870,8 @@
     <string name="event_editor_no_attendees">No attendees</string>
     <string name="event_editor_no_attendees_hint">Add people from this calendar or search by name.</string>
     <string name="event_editor_attendee_summary">Required (%1$d) · Optional (%2$d)</string>
+    <string name="event_editor_selected_people">Selected (%1$d)</string>
+    <string name="event_editor_all_matches_selected">All matching people are already selected.</string>
     <string name="event_editor_add_all_group_members">Add all group members</string>
     <string name="event_editor_add_all_calendar_members">Add all calendar members</string>
     <string name="event_editor_include_person">Include %1$s</string>
@@ -1028,6 +1032,7 @@
     <string name="event_private_note">Private note</string>
     <string name="event_private_note_hint">Only visible to you.</string>
     <string name="event_private_note_save">Save private note</string>
+    <string name="event_private_note_reset">Reset</string>
     <string name="event_collaboration_error">Participation and sharing could not be loaded or saved. Check your connection and try again.</string>
     <string name="event_participation">Participation and sharing</string>
     <string name="event_detail_back">Back</string>

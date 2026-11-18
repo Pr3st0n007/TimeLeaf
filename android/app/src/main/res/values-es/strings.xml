@@ -166,6 +166,7 @@
     <string name="profile_change_avatar">Cambiar foto de perfil</string>
     <string name="profile_avatar_uploading">Subiendo foto…</string>
     <string name="profile_avatar_upload_failed">No se pudo subir la foto de perfil. Se conserva la foto actual.</string>
+    <string name="profile_avatar_retry">Reintentar</string>
     <string name="profile_updated">Perfil guardado.</string>
     <string name="unsaved_changes_title">¿Descartar los cambios sin guardar?</string>
     <string name="unsaved_changes_body">Tus cambios no se han guardado. ¿Quieres salir y descartarlos?</string>
@@ -595,6 +596,7 @@
     <string name="reminder_open_event">Abrir evento</string>
     <string name="reminder_notifications">Notificaciones</string>
     <string name="notification_preferences_title">Preferencias de notificaciones push</string>
+    <string name="notification_preferences_categories">Categorías push</string>
     <string name="notification_preferences_description">Elige qué categorías pueden enviar alertas push. El historial dentro de la aplicación siempre se conserva.</string>
     <string name="notification_preferences_error">No se pudieron cargar o guardar las preferencias de notificaciones.</string>
     <string name="notification_preferences_failed">No se pudieron guardar las preferencias de notificaciones.</string>
@@ -887,6 +889,8 @@
     <string name="event_editor_no_attendees">Sin asistentes</string>
     <string name="event_editor_no_attendees_hint">Añade personas de este calendario o busca por nombre.</string>
     <string name="event_editor_attendee_summary">Obligatorios (%1$d) · Opcionales (%2$d)</string>
+    <string name="event_editor_selected_people">Seleccionados (%1$d)</string>
+    <string name="event_editor_all_matches_selected">Todas las personas coincidentes ya están seleccionadas.</string>
     <string name="event_editor_add_all_group_members">Añadir todos los miembros del grupo</string>
     <string name="event_editor_add_all_calendar_members">Añadir todos los miembros del calendario</string>
     <string name="event_editor_include_person">Incluir a %1$s</string>
@@ -1052,6 +1056,7 @@
     <string name="event_private_note">Nota privada</string>
     <string name="event_private_note_hint">Solo visible para ti.</string>
     <string name="event_private_note_save">Guardar nota privada</string>
+    <string name="event_private_note_reset">Restablecer</string>
     <string name="event_collaboration_error">No se pudo cargar o guardar la participación y el uso compartido. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="event_participation">Participación y uso compartido</string>
     <string name="event_detail_back">Atrás</string>

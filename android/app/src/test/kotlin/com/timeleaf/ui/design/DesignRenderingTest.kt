@@ -798,16 +798,18 @@ class DesignRenderingTest {
         compose.onNodeWithText("Add file").performScrollTo().assertIsEnabled()
         compose.onNodeWithText("No files selected").assertExists()
         compose.onNodeWithText("Attendees").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Include Alex").performScrollTo().assertIsOn()
+        compose.onNodeWithText("Selected (2)").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Alex").assertCountEquals(1)
         compose.onNodeWithContentDescription("Alex is optional").assertIsOff()
-        compose.onNodeWithContentDescription("Include Morgan with a very long display name").performScrollTo().assertIsOn()
+        compose.onAllNodesWithText("Morgan with a very long display name").assertCountEquals(1)
         compose.onNodeWithContentDescription("Morgan with a very long display name is optional")
             .performScrollTo().assertIsOn().performClick().assertIsOff()
         compose.onNodeWithText("Required (2) · Optional (0)").assertExists()
         compose.onNodeWithText("No attendees").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Include Alex").assertIsOff()
+        compose.onNodeWithText("Selected (2)").assertDoesNotExist()
         compose.onNodeWithText("Add all calendar members").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Include Alex").assertIsOn()
+        compose.onNodeWithText("Selected (2)").assertIsDisplayed()
         compose.onNodeWithContentDescription("Morgan with a very long display name is optional").assertIsOff()
         compose.onNodeWithText("Save").performClick()
         compose.onNodeWithText("Apply changes to").assertIsDisplayed()
@@ -823,6 +825,63 @@ class DesignRenderingTest {
         compose.onNodeWithText("Delete recurring event").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Existing family event").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-mdpi")
+    fun eventEditorParticipantSelectionKeepsSelectedPeopleSeparateAndEditable() {
+        val people = (1..12).map { index ->
+            PersonDto("person-$index", "person-$index", "Person ${index.toString().padStart(2, '0')}", true)
+        }
+        mockEventEditorDependencies(invitees = people, attendees = emptyList())
+        content(dark = false, fontScale = 1.3f) {
+            EventEditorDialog(
+                initialDate = LocalDate.of(2026, 10, 21),
+                onDismiss = {},
+                onSaved = {},
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Attendees").performScrollTo().performClick()
+
+        compose.onAllNodesWithText("Person 01", useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText("Person 05", useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithText("Person 06").assertDoesNotExist()
+        val actions = compose.onNodeWithText("Add all calendar members").fetchSemanticsNode().boundsInRoot
+        val search = compose.onNodeWithText("Find people").fetchSemanticsNode().boundsInRoot
+        assertTrue("Grouped actions precede search", actions.bottom <= search.top)
+        compose.onNodeWithTag("event_editor_participant_results").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot.let { assertTrue("Results are bounded", it.height <= 181f) }
+
+        compose.onNodeWithContentDescription("Include Person 02").performScrollTo().performClick()
+        compose.onAllNodesWithText("Person 02").assertCountEquals(1)
+        compose.onNodeWithText("Selected (1)").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Person 02 is optional").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithContentDescription("Remove Person 02").assertHasClickAction()
+
+        compose.onNodeWithText("Find people").performTextInput("Person 01")
+        compose.onNodeWithContentDescription("Include Person 01").performScrollTo().assertIsOff()
+        compose.onNodeWithText("Selected (1)").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Person 02 is optional").assertIsOn()
+
+        compose.onNodeWithContentDescription("Include Person 01").performClick()
+        compose.onAllNodesWithText("Person 01").assertCountEquals(1)
+        compose.onNodeWithText("Find people").performTextReplacement("Person 02")
+        compose.onNodeWithContentDescription("Remove Person 02").performClick()
+        compose.onNodeWithContentDescription("Include Person 02").assertIsOff().performClick()
+        compose.onNodeWithContentDescription("Person 02 is optional").assertIsOff()
+        compose.onNodeWithText("All matching people are already selected.").assertIsDisplayed()
+
+        compose.onNodeWithText("No attendees").performScrollTo().performClick()
+        compose.onNodeWithText("Selected (2)").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Include Person 02").assertIsOff()
+        compose.onNodeWithText("Add all calendar members").performScrollTo().performClick()
+        compose.onNodeWithText("Selected (12)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("event_editor_selected_participants").fetchSemanticsNode()
+            .boundsInRoot.let { assertTrue("Selected people are bounded", it.height <= 193f) }
     }
 
     @Test
@@ -1529,7 +1588,16 @@ class DesignRenderingTest {
         }
     }
 
-    private fun mockEventEditorDependencies(): UiEntryPoint {
+    private fun mockEventEditorDependencies(
+        invitees: List<PersonDto> = listOf(
+            PersonDto("alex", "alex", "Alex", true),
+            PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
+        ),
+        attendees: List<EventAttendeeDto> = listOf(
+            EventAttendeeDto("a", "editor-event", "alex", displayName = "Alex", isOptional = false),
+            EventAttendeeDto("m", "editor-event", "morgan", displayName = "Morgan with a very long display name", isOptional = true),
+        ),
+    ): UiEntryPoint {
         val api = mockk<TimeLeafApi>()
         val deps = mockk<UiEntryPoint>()
         val repository = mockk<EventRepository>(relaxed = true)
@@ -1544,20 +1612,11 @@ class DesignRenderingTest {
             description = null, isDefault = true, createdAt = "2026-10-21T00:00:00Z", updatedAt = "2026-10-21T00:00:00Z",
         )
         coEvery { optionsRepository.calendars() } returns CachedOptions(listOf(calendar), false)
-        coEvery { optionsRepository.invitees("family") } returns CachedOptions(listOf(
-            PersonDto("alex", "alex", "Alex", true),
-            PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
-        ), false)
+        coEvery { optionsRepository.invitees("family") } returns CachedOptions(invitees, false)
         coEvery { api.getCalendars() } returns ApiResponse(listOf(calendar), null)
         coEvery { api.getMe() } returns ApiResponse(null, null)
-        coEvery { api.getEventInvitees("family") } returns ApiResponse(listOf(
-            PersonDto("alex", "alex", "Alex", true),
-            PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
-        ), null)
-        coEvery { api.getEventAttendees("editor-event") } returns ApiResponse(listOf(
-            EventAttendeeDto("a", "editor-event", "alex", displayName = "Alex", isOptional = false),
-            EventAttendeeDto("m", "editor-event", "morgan", displayName = "Morgan with a very long display name", isOptional = true),
-        ), null)
+        coEvery { api.getEventInvitees("family") } returns ApiResponse(invitees, null)
+        coEvery { api.getEventAttendees("editor-event") } returns ApiResponse(attendees, null)
         return deps
     }
 
@@ -2125,8 +2184,14 @@ class DesignRenderingTest {
         val aggregates = listOf(ReactionsRepository.Aggregate("👍", 2, true, listOf("sam", "alex")))
         val comment = EventComment("comment", "event", "sam", "See you at the entrance!",
             Instant.parse("2026-10-18T09:00:00Z"), Instant.parse("2026-10-18T09:00:00Z"))
-        val ownComment = EventComment("own-comment", "event", "alex", "I will bring the map.",
-            Instant.parse("2026-10-18T09:01:00Z"), Instant.parse("2026-10-18T09:01:00Z"))
+        val ownComment = EventComment(
+            "own-comment",
+            "event",
+            "alex",
+            "I will bring the detailed map and a backup copy for everyone joining later.",
+            Instant.parse("2026-10-18T09:01:00Z"),
+            Instant.parse("2026-10-18T09:02:00Z"),
+        )
         val unnamedComment = EventComment("unnamed-comment", "event", "unknown-user", "See you there.",
             Instant.parse("2026-10-18T09:02:00Z"), Instant.parse("2026-10-18T09:02:00Z"))
         val authorNames = mutableStateOf(mapOf("sam" to "Sam Rivera", "alex" to "Lee Parker"))
@@ -2140,7 +2205,15 @@ class DesignRenderingTest {
                     currentUserId = "alex", attendees = attendees, manageablePeople = setOf("person-1"),
                     commentAuthorNames = authorNames.value,
                     onRespond = { personId, status -> response = personId to status },
-                    commentReactions = mapOf(comment.id to ReactionsRepository.State(aggregates = aggregates)),
+                    commentReactions = mapOf(
+                        comment.id to ReactionsRepository.State(
+                            aggregates = listOf("👍", "❤️", "😂", "😮", "😢", "🎉", "🙏", "🔥")
+                                .mapIndexed { index, emoji ->
+                                    ReactionsRepository.Aggregate(emoji, if (index == 0) 2 else 1, index == 0, listOf("sam"))
+                                },
+                        ),
+                        ownComment.id to ReactionsRepository.State(),
+                    ),
                     onToggleCommentReaction = { commentId, emoji -> reaction = commentId to emoji },
                     onShowReactionPeople = { commentId, emoji -> people = commentId to emoji },
                     onOpenCollaboration = { participation++ }, onOpenReminders = { reminders++ },
@@ -2197,12 +2270,13 @@ class DesignRenderingTest {
         val name = compose.onNodeWithTag("attendee_name_person-1", useUnmergedTree = true)
         val nameBounds = name.fetchSemanticsNode().boundsInRoot
         val responseBounds = editableResponse.fetchSemanticsNode().boundsInRoot
-        if (width < 400) {
-            assertTrue("Narrow layouts place the response below the name", responseBounds.top >= nameBounds.bottom)
-        } else {
-            assertTrue("Wide layouts keep name and response side by side", nameBounds.right <= responseBounds.left)
-        }
+        val responseLabel = compose.onNodeWithTag("attendee_response_label_person-1", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Response stays aligned directly below the name at every width", responseLabel.top >= nameBounds.bottom)
+        assertTrue("Editable response is the whole participant row", responseBounds.left <= nameBounds.left)
         assertTrue("Response remains within the viewport", responseBounds.right <= width)
+        val avatar = detailNode(hasTestTag("attendee_avatar_person-1")).fetchSemanticsNode().boundsInRoot
+        assertTrue("Participant initials are compact", avatar.width <= 28f)
         name.assert(hasText(attendees.first().displayName!!))
         listOf(
             R.string.event_rsvp_pending,
@@ -2276,10 +2350,20 @@ class DesignRenderingTest {
         val foreignReactions = detailNode(hasTestTag("comment_comment_reactions_bar")).fetchSemanticsNode().boundsInRoot
         assertTrue("Foreign comment reactions align with the message start",
             kotlin.math.abs(foreignBubble.left - foreignReactions.left) <= 1f)
+        val foreignTimestamp = detailNode(hasTestTag("comment_timestamp_comment")).fetchSemanticsNode().boundsInRoot
+        assertTrue("Comment timestamp remains inside the bubble",
+            foreignTimestamp.top >= foreignBubble.top && foreignTimestamp.bottom <= foreignBubble.bottom)
+        assertTrue("Crowded comment reactions remain within the viewport", foreignReactions.right <= width)
+        detailNode(hasTestTag("comment_comment_reaction_chip_🔥")).assertIsDisplayed()
         val ownBubble = detailNode(hasTestTag("comment_bubble_own-comment")).fetchSemanticsNode().boundsInRoot
         val ownReactions = detailNode(hasTestTag("comment_own-comment_reactions_bar")).fetchSemanticsNode().boundsInRoot
-        assertTrue("Own comment reactions align with the message end",
-            kotlin.math.abs(ownBubble.right - ownReactions.right) <= 1f)
+        detailNode(hasText(ownComment.body)).assertIsDisplayed()
+        detailNode(hasText(compose.activity.getString(R.string.comment_edited_marker), substring = true)).assertIsDisplayed()
+        val ownActions = detailNode(hasTestTag("comment_overflow_own-comment")).fetchSemanticsNode().boundsInRoot
+        assertTrue("Combined own-comment action row aligns with the message end",
+            kotlin.math.abs(ownBubble.right - ownActions.right) <= 1f)
+        assertTrue("Owner menu and reactions share one action row",
+            ownActions.top < ownReactions.bottom && ownActions.bottom > ownReactions.top)
         compose.onNodeWithTag("event_detail_list").performTouchInput { swipeUp() }
         detailNode(hasTestTag("comment_comment_reaction_chip_👍")).assertIsSelected().performClick()
         compose.runOnIdle { assertEquals("comment" to "👍", reaction) }
@@ -2484,22 +2568,32 @@ class DesignRenderingTest {
         assertTrue("Private note follows a present description", descriptionBounds.bottom <= noteBounds.top)
         compose.runOnIdle { displayed.value = displayed.value.copy(description = null) }
         detailNode(hasTestTag("event_private_note_input")).assert(hasText("Personal reminder"))
+        compose.onNodeWithTag("event_private_note_save").assertDoesNotExist()
+        compose.onNodeWithTag("event_private_note_reset").assertDoesNotExist()
         compose.runOnIdle { note.value = note.value.copy(note = "") }
         detailNode(hasTestTag("event_private_note_input")).assert(hasText(""))
         compose.runOnIdle { note.value = note.value.copy(note = "Personal reminder") }
         detailNode(hasTestTag("event_private_note_input")).performTextReplacement("x".repeat(4000))
         compose.onNodeWithTag("event_private_note_input").performTextInput("y")
         compose.onNodeWithTag("event_private_note_input").assert(hasText("x".repeat(4000)))
+        compose.onNodeWithTag("event_private_note_save").assertIsDisplayed()
+        compose.onNodeWithTag("event_private_note_reset").assertIsDisplayed().performClick()
+        detailNode(hasTestTag("event_private_note_input")).assert(hasText("Personal reminder"))
+        compose.onNodeWithTag("event_private_note_save").assertDoesNotExist()
+        compose.onNodeWithTag("event_private_note_reset").assertDoesNotExist()
         compose.onNodeWithTag("event_private_note_input").performTextReplacement("Bring a notebook")
         detailNode(hasTestTag("event_private_note_save")).performClick()
         compose.runOnIdle { assertEquals("Bring a notebook", saved) }
-        compose.runOnIdle { note.value = note.value.copy(note = "Bring a notebook") }
-        detailNode(hasTestTag("event_private_note_input")).assert(hasText("Bring a notebook"))
         screenshot("event-private-note", dark, width, height, fontScale)
         compose.runOnIdle { note.value = note.value.copy(saving = true) }
         compose.onNodeWithTag("event_private_note_save").assertIsNotEnabled()
+        compose.onNodeWithTag("event_private_note_reset").assertIsNotEnabled()
+        compose.onNodeWithTag("event_private_note_input").assertIsNotEnabled()
         compose.runOnIdle { note.value = note.value.copy(saving = false, error = true) }
+        detailNode(hasTestTag("event_private_note_input")).assert(hasText("Bring a notebook"))
         detailNode(hasText(compose.activity.getString(R.string.event_collaboration_error))).assertIsDisplayed()
+        compose.runOnIdle { note.value = note.value.copy(note = "Bring a notebook", error = false) }
+        compose.onNodeWithTag("event_private_note_save").assertDoesNotExist()
         detailNode(hasTestTag("reaction_chip_👍"))
         assertReactionTargetsAndLongPress("", width)
         for (visibility in listOf("busy", "title", "none")) {

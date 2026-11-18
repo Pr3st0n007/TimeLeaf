@@ -176,6 +176,28 @@ class ProfileViewModelTest {
     }
 
     @Test
+    fun `avatar retry reuses the picked image and updates the server URL only after success`() = runTest(dispatcher) {
+        val (vm, repo, api, avatar, session) = setup()
+        repo.setAvatarUrl("/api/v1/users/u1/avatar?v=old", session.snapshot!!.scope)
+        api.shouldThrowOnAvatarUpload = true
+        val picked = org.mockito.Mockito.mock(Uri::class.java)
+
+        vm.onAvatarPicked(picked)
+        advanceUntilIdle()
+        assertEquals("/api/v1/users/u1/avatar?v=old", repo.snapshot.avatarUrl)
+
+        api.shouldThrowOnAvatarUpload = false
+        vm.retryAvatarUpload()
+        advanceUntilIdle()
+
+        assertEquals(api.uploadResultUrl, repo.snapshot.avatarUrl)
+        assertEquals(2, api.avatarUploadAttempts)
+        assertEquals(listOf(picked, picked), avatar.sources)
+        assertEquals(1, avatar.cleanupCount)
+        assertSame(AvatarStatus.Idle, vm.avatarStatus.value)
+    }
+
+    @Test
     fun `avatar pick reports failure when the store cannot decode`() = runTest(dispatcher) {
         val (vm, repo, _, avatar, session) = setup()
         repo.setAvatarUrl("/api/v1/users/u1/avatar?v=old", session.snapshot!!.scope)
@@ -336,6 +358,7 @@ class ProfileViewModelTest {
         var uploadResultUrl = "/api/v1/users/u1/avatar?v=server-version"
         var uploadUrl: String? = null
         var uploadAuthorization: String? = null
+        var avatarUploadAttempts = 0
         var onAvatarUpload: (() -> Unit)? = null
 
         override suspend fun getUsersMe(): ApiResponse<UserDto> {
@@ -351,6 +374,7 @@ class ProfileViewModelTest {
         ): ApiResponse<UserAvatarUploadDto> {
             uploadUrl = url
             uploadAuthorization = authorization
+            avatarUploadAttempts += 1
             if (shouldThrowOnAvatarUpload) throw RuntimeException("network down")
             onAvatarUpload?.invoke()
             return ApiResponse(UserAvatarUploadDto(uploadResultUrl), null)
@@ -447,7 +471,11 @@ class ProfileViewModelTest {
     private class FakeAvatarStore : AvatarStore {
         var next: ByteArray? = byteArrayOf(1, 2, 3)
         var cleanupCount = 0
-        override suspend fun prepareJpeg(source: Uri): ByteArray? = next
+        val sources = mutableListOf<Uri>()
+        override suspend fun prepareJpeg(source: Uri): ByteArray? {
+            sources += source
+            return next
+        }
         override suspend fun clearLegacyCache() {
             cleanupCount += 1
         }

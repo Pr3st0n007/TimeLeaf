@@ -1,10 +1,53 @@
 package com.timeleaf.util
 
+import android.graphics.Bitmap
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], manifest = Config.NONE)
 class AvatarImageTest {
+
+    @Test
+    fun `picker content is read once and converted to a bounded jpeg`() {
+        val source = png(900, 600)
+        var opens = 0
+
+        val jpeg = AvatarImage.compressToJpeg(
+            opener = {
+                opens += 1
+                if (opens == 1) ByteArrayInputStream(source) else null
+            },
+        )
+
+        assertEquals(1, opens)
+        assertNotNull(jpeg)
+        assertTrue(jpeg!!.size <= AvatarImage.MAX_BYTES)
+        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, options)
+        assertEquals("image/jpeg", options.outMimeType)
+        assertEquals(512, options.outWidth)
+        assertEquals(341, options.outHeight)
+    }
+
+    @Test
+    fun `image is rejected when JPEG cannot satisfy the upload byte limit`() {
+        val source = png(512, 512)
+
+        val jpeg = AvatarImage.compressToJpeg(
+            opener = { ByteArrayInputStream(source) },
+            maxBytes = 32,
+        )
+
+        org.junit.Assert.assertNull(jpeg)
+    }
 
     @Test
     fun `landscape image is clamped to max edge 512`() {
@@ -63,5 +106,17 @@ class AvatarImageTest {
     @Test(expected = IllegalArgumentException::class)
     fun `zero source dimension throws`() {
         AvatarImage.targetDimensions(0, 100)
+    }
+
+    private fun png(width: Int, height: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        return try {
+            ByteArrayOutputStream().use { out ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+                out.toByteArray()
+            }
+        } finally {
+            bitmap.recycle()
+        }
     }
 }

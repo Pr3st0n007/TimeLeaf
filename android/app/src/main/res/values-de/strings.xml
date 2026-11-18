@@ -164,6 +164,7 @@
     <string name="profile_change_avatar">Profilbild ändern</string>
     <string name="profile_avatar_uploading">Bild wird hochgeladen…</string>
     <string name="profile_avatar_upload_failed">Profilbild konnte nicht hochgeladen werden. Dein aktuelles Bild bleibt erhalten.</string>
+    <string name="profile_avatar_retry">Erneut versuchen</string>
     <string name="profile_updated">Profil gespeichert.</string>
     <string name="unsaved_changes_title">Ungespeicherte Änderungen verwerfen?</string>
     <string name="unsaved_changes_body">Deine Änderungen sind nicht gespeichert. Möchtest du die Seite verlassen und sie verwerfen?</string>
@@ -586,6 +587,7 @@
     <string name="reminder_open_event">Termin öffnen</string>
     <string name="reminder_notifications">Benachrichtigungen</string>
     <string name="notification_preferences_title">Push-Benachrichtigungen</string>
+    <string name="notification_preferences_categories">Push-Kategorien</string>
     <string name="notification_preferences_description">Wähle, welche Kategorien Push-Mitteilungen senden dürfen. Der Verlauf in der App bleibt immer erhalten.</string>
     <string name="notification_preferences_error">Benachrichtigungseinstellungen konnten nicht geladen oder gespeichert werden.</string>
     <string name="notification_preferences_failed">Benachrichtigungseinstellungen konnten nicht gespeichert werden.</string>
@@ -868,6 +870,8 @@
     <string name="event_editor_no_attendees">Keine Teilnehmenden</string>
     <string name="event_editor_no_attendees_hint">Füge Personen aus diesem Kalender hinzu oder suche nach Namen.</string>
     <string name="event_editor_attendee_summary">Erforderlich (%1$d) · Optional (%2$d)</string>
+    <string name="event_editor_selected_people">Ausgewählt (%1$d)</string>
+    <string name="event_editor_all_matches_selected">Alle passenden Personen sind bereits ausgewählt.</string>
     <string name="event_editor_add_all_group_members">Alle Gruppenmitglieder hinzufügen</string>
     <string name="event_editor_add_all_calendar_members">Alle Kalendermitglieder hinzufügen</string>
     <string name="event_editor_include_person">%1$s einbeziehen</string>
@@ -1028,6 +1032,7 @@
     <string name="event_private_note">Private Notiz</string>
     <string name="event_private_note_hint">Nur für dich sichtbar.</string>
     <string name="event_private_note_save">Private Notiz speichern</string>
+    <string name="event_private_note_reset">Zurücksetzen</string>
     <string name="event_collaboration_error">Teilnahme und Freigaben konnten nicht geladen oder gespeichert werden. Verbindung prüfen und erneut versuchen.</string>
     <string name="event_participation">Teilnahme und Freigaben</string>
     <string name="event_detail_back">Zurück</string>

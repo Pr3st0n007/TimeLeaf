@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +22,7 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sync
@@ -35,12 +35,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,8 +48,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.glance.appwidget.updateAll
@@ -61,8 +57,6 @@ import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.network.LogoutRequest
-import com.timeleaf.data.network.NotificationPreferencesDto
-import com.timeleaf.data.network.NotificationPushPreferencesDto
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.ui.Screen
@@ -110,11 +104,6 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showPendingLogoutDialog by remember { mutableStateOf(false) }
     var logoutInProgress by remember { mutableStateOf(false) }
-    var pushPreferences by remember { mutableStateOf(NotificationPushPreferencesDto()) }
-    var pushPreferencesLoading by remember { mutableStateOf(true) }
-    var pushPreferencesLoaded by remember { mutableStateOf(false) }
-    var pushPreferencesSaving by remember { mutableStateOf(false) }
-    var pushPreferencesError by remember { mutableStateOf(false) }
     val monthDensity = LocalUserPreferences.current.monthDensity
 
     val unknownUser = stringResource(R.string.settings_unknown_user)
@@ -124,8 +113,6 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
     val syncStartedMessage = stringResource(R.string.settings_sync_started)
     val logoutPendingErrorMessage = stringResource(R.string.settings_sign_out_pending_message)
     val logoutFailedMessage = stringResource(R.string.common_error_generic)
-    val notificationSavedMessage = stringResource(R.string.notification_preferences_saved)
-    val notificationFailedMessage = stringResource(R.string.notification_preferences_failed)
     val initials = remember(displayName) {
         displayName.trim().split(" ").filter { it.isNotBlank() }
             .take(2).map { it.first().uppercaseChar() }
@@ -144,55 +131,6 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
             unsavedChangesGuard.requestLeave { navController.navigate(route) }
         }
     }
-    fun loadPushPreferences() {
-        pushPreferencesLoading = true
-        scope.launch {
-            val response = try {
-                withContext(Dispatchers.IO) { context.uiDeps().api().getNotificationPreferences() }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            if (response?.error == null && response?.data != null) {
-                pushPreferences = response.data.push
-                pushPreferencesLoaded = true
-                pushPreferencesError = false
-            } else {
-                pushPreferencesError = true
-            }
-            pushPreferencesLoading = false
-        }
-    }
-    LaunchedEffect(context) { loadPushPreferences() }
-
-    fun savePushPreferences(updated: NotificationPushPreferencesDto) {
-        val previous = pushPreferences
-        pushPreferences = updated
-        pushPreferencesSaving = true
-        pushPreferencesError = false
-        scope.launch {
-            val saved = try {
-                withContext(Dispatchers.IO) {
-                    context.uiDeps().api().saveNotificationPreferences(NotificationPreferencesDto(updated))
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            if (saved?.error == null && saved?.data != null) {
-                pushPreferences = saved.data.push
-                snackbarHost.showSnackbar(notificationSavedMessage)
-            } else {
-                pushPreferences = previous
-                pushPreferencesError = true
-                snackbarHost.showSnackbar(notificationFailedMessage)
-            }
-            pushPreferencesSaving = false
-        }
-    }
-
     val completeLogout: suspend () -> Unit = {
         val refreshToken = SessionStore.refreshToken(context)
         ConflictSessionBoundary.invalidate()
@@ -276,58 +214,13 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                 )
             }
 
-            SettingsSection(title = stringResource(R.string.notification_preferences_title)) {
-                Text(
-                    stringResource(R.string.notification_preferences_description),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            SettingsSection(title = stringResource(R.string.push_channel_name)) {
+                SettingsNavRow(
+                    icon = Icons.Default.Notifications,
+                    title = stringResource(R.string.notification_preferences_title),
+                    subtitle = stringResource(R.string.notification_preferences_description),
+                    onClick = { navigate(Screen.PushNotifications.route) },
                 )
-                if (pushPreferencesLoading) {
-                    Text(
-                        stringResource(R.string.reminder_refresh),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                } else if (pushPreferencesLoaded) {
-                    NotificationPreferenceRow(stringResource(R.string.notification_category_new_events), pushPreferences.newEvent, pushPreferencesSaving) {
-                        savePushPreferences(pushPreferences.copy(newEvent = it))
-                    }
-                    NotificationPreferenceRow(stringResource(R.string.notification_category_event_changes), pushPreferences.eventUpdate, pushPreferencesSaving) {
-                        savePushPreferences(pushPreferences.copy(eventUpdate = it))
-                    }
-                    NotificationPreferenceRow(stringResource(R.string.notification_category_calendar_invites), pushPreferences.calendarInvite, pushPreferencesSaving) {
-                        savePushPreferences(pushPreferences.copy(calendarInvite = it))
-                    }
-                    NotificationPreferenceRow(stringResource(R.string.notification_category_reminders), pushPreferences.reminder, pushPreferencesSaving) {
-                        savePushPreferences(pushPreferences.copy(reminder = it))
-                    }
-                    NotificationPreferenceRow(stringResource(R.string.notification_category_task_assignments), pushPreferences.taskAssignment, pushPreferencesSaving) {
-                        savePushPreferences(pushPreferences.copy(taskAssignment = it))
-                    }
-                    NotificationPreferenceRow(stringResource(R.string.notification_category_event_activity), pushPreferences.eventActivity, pushPreferencesSaving) {
-                        savePushPreferences(pushPreferences.copy(eventActivity = it))
-                    }
-                    NotificationPreferenceRow(stringResource(R.string.notification_category_membership), pushPreferences.calendarMembership, pushPreferencesSaving) {
-                        savePushPreferences(pushPreferences.copy(calendarMembership = it))
-                    }
-                } else {
-                    Text(
-                        stringResource(R.string.notification_preferences_error),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    TextButton(onClick = ::loadPushPreferences, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.reminder_refresh))
-                    }
-                }
-                if (pushPreferencesError && pushPreferencesLoaded) {
-                    Text(
-                        stringResource(R.string.notification_preferences_error),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
             }
 
             if (isAdmin) {
@@ -472,30 +365,6 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                     Text(stringResource(R.string.event_cancel))
                 }
             },
-        )
-    }
-}
-
-@Composable
-private fun NotificationPreferenceRow(
-    label: String,
-    checked: Boolean,
-    saving: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = !saving,
-            modifier = Modifier
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .semantics { contentDescription = label },
         )
     }
 }

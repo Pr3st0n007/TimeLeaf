@@ -7,7 +7,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -47,6 +46,7 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -69,6 +69,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +108,7 @@ import com.timeleaf.domain.model.EventComment
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.ui.settings.LocalUserPreferences
+import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.settings.CalendarRemindersDialog
 import com.timeleaf.ui.calendar.parseHexColor
 import com.timeleaf.ui.calendar.EventEditorDialog
@@ -192,6 +194,11 @@ fun EventDetailScreen(
     val offline by viewModel.offline.collectAsStateWithLifecycle()
     val permissionBlocked by viewModel.permissionBlocked.collectAsStateWithLifecycle()
     val privateNote by viewModel.privateNote.collectAsStateWithLifecycle()
+    var privateNoteDraft by rememberSaveable(eventId) {
+        mutableStateOf(privateNote?.note.orEmpty())
+    }
+    var privateNoteBaseline by rememberSaveable(eventId) { mutableStateOf<String?>(null) }
+    var privateNoteOwner by rememberSaveable(eventId) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val resources = LocalResources.current
     val parsedOccurrence = remember(occurrenceStart) {
@@ -239,6 +246,57 @@ fun EventDetailScreen(
             )
         } else loadedEvent
     }
+    LaunchedEffect(privateNote?.ownerId, privateNote?.note, eventLoading, offline, event?.visibility) {
+        val note = privateNote
+        if (note == null) {
+            if (!eventLoading && !offline && event?.visibility == "full") {
+                privateNoteOwner = null
+                privateNoteBaseline = null
+                privateNoteDraft = ""
+            }
+            return@LaunchedEffect
+        }
+        if (privateNoteOwner != note.ownerId ||
+            privateNoteBaseline == null ||
+            privateNoteDraft == privateNoteBaseline) {
+            privateNoteDraft = note.note
+        }
+        privateNoteOwner = note.ownerId
+        privateNoteBaseline = note.note
+    }
+    val currentNoteOwner = privateNote?.ownerId ?: privateNoteOwner
+    val currentNoteBaseline = privateNote?.note ?: privateNoteBaseline
+    val privateNoteGuardOwner = currentUserId ?: SessionStore.userId(context)
+    val privateNoteDirty = event?.visibility == "full" && currentNoteOwner == privateNoteGuardOwner &&
+        currentNoteBaseline != null && privateNoteDraft != currentNoteBaseline
+    var showCollaboration by rememberSaveable { mutableStateOf(false) }
+    var showReminderSettings by rememberSaveable { mutableStateOf(false) }
+    var showEditor by rememberSaveable { mutableStateOf(false) }
+    val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    LaunchedEffect(
+        privateNoteDirty,
+        privateNote?.saving,
+        privateNote?.error,
+        privateNote?.saveRevision,
+        currentNoteBaseline,
+        showEditor,
+        showReminderSettings,
+        showCollaboration,
+    ) {
+        if (!showEditor && !showReminderSettings && !showCollaboration) {
+            unsavedChangesGuard.register(
+                isDirty = privateNoteDirty,
+                saving = privateNote?.saving == true,
+                discard = { privateNoteDraft = currentNoteBaseline.orEmpty() },
+                save = { viewModel.savePrivateNote(privateNoteDraft) },
+                failed = privateNote?.error == true,
+                leaveWhenDone = true,
+            )
+        }
+    }
+    DisposableEffect(unsavedChangesGuard) {
+        onDispose { unsavedChangesGuard.unregister() }
+    }
     LaunchedEffect(event?.id, eventLoading, occurrenceVerified, occurrenceUnavailable, notificationId, notificationOwner) {
         if (event != null && !eventLoading && occurrenceVerified && !occurrenceUnavailable &&
             notificationId != null && notificationOwner != null &&
@@ -255,9 +313,6 @@ fun EventDetailScreen(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var showCollaboration by rememberSaveable { mutableStateOf(false) }
-    var showReminderSettings by rememberSaveable { mutableStateOf(false) }
-    var showEditor by rememberSaveable { mutableStateOf(false) }
     var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingEventSnapshot by remember { mutableStateOf<Event?>(null) }
     val editingEvent = editingEventSnapshot ?: event?.takeIf { it.id == editingEventId }
@@ -381,7 +436,7 @@ fun EventDetailScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    IconButton(onClick = { unsavedChangesGuard.requestLeave { navController.popBackStack() } }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.event_detail_back),
@@ -391,9 +446,11 @@ fun EventDetailScreen(
                 actions = {
                     event?.takeIf { it.canEdit }?.let { editableEvent ->
                         IconButton(onClick = {
-                            editingEventSnapshot = editableEvent
-                            editingEventId = editableEvent.id
-                            showEditor = true
+                            unsavedChangesGuard.requestLeave {
+                                editingEventSnapshot = editableEvent
+                                editingEventId = editableEvent.id
+                                showEditor = true
+                            }
                         }) {
                             Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.event_edit))
                         }
@@ -441,7 +498,9 @@ fun EventDetailScreen(
             },
             offline = offline,
             privateNote = privateNote,
-            onSavePrivateNote = viewModel::savePrivateNote,
+            privateNoteDraft = privateNoteDraft,
+            onPrivateNoteDraftChange = { privateNoteDraft = it },
+            onSavePrivateNote = { viewModel.savePrivateNote(it) },
             onRetryEvent = viewModel::reload,
             permissionBlocked = permissionBlocked,
             onRetryPermission = {
@@ -468,8 +527,8 @@ fun EventDetailScreen(
             attendeesError = attendeesError,
             onRetryAttendees = viewModel::refreshAttendees,
             onRespond = viewModel::respond,
-            onOpenCollaboration = { showCollaboration = true },
-            onOpenReminders = { showReminderSettings = true },
+            onOpenCollaboration = { unsavedChangesGuard.requestLeave { showCollaboration = true } },
+            onOpenReminders = { unsavedChangesGuard.requestLeave { showReminderSettings = true } },
             modifier = Modifier.padding(padding),
             eventActions = {
                 if (event?.visibility == "full") {
@@ -535,18 +594,21 @@ internal fun EventDetailContent(
     onOpenReminders: () -> Unit = {},
     eventActions: @Composable () -> Unit = {},
     privateNote: EventDetailViewModel.PrivateNoteState? = null,
+    privateNoteDraft: String? = null,
+    onPrivateNoteDraftChange: (String) -> Unit = {},
     onSavePrivateNote: (String) -> Unit = {},
 ) {
     val visibleNote = privateNote?.takeIf {
         event?.visibility == "full" && !offline && !eventLoading && it.ownerId == currentUserId
     }
-    var noteDraft by remember(event?.id, visibleNote?.ownerId, visibleNote?.note) {
+    var localNoteDraft by remember(event?.id, visibleNote?.ownerId, visibleNote?.note) {
         mutableStateOf(visibleNote?.note.orEmpty())
     }
+    val noteDraft = privateNoteDraft ?: localNoteDraft
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("event_detail_list"),
         contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         notificationNotice?.let { notice ->
             item("notification_target_notice") {
@@ -562,7 +624,9 @@ internal fun EventDetailContent(
         eventDetails(event, eventLoading, onRetryEvent, onOpenLocation, onOpenLink,
             calendarName, calendarColor, onOpenCollaboration, onOpenReminders, offline,
             attendees, manageablePeople, attendeesLoading, attendeesError, onRetryAttendees, onRespond,
-            permissionBlocked, onRetryPermission, visibleNote, noteDraft, { noteDraft = it }, onSavePrivateNote)
+            permissionBlocked, onRetryPermission, visibleNote, noteDraft, {
+                if (privateNoteDraft != null) onPrivateNoteDraftChange(it) else localNoteDraft = it
+            }, onSavePrivateNote)
         if (event?.visibility == "full" && (attachments.isNotEmpty() || attachmentsLoading || attachmentsError)) {
             item("files_heading") {
                 HorizontalDivider()
@@ -617,7 +681,8 @@ internal fun EventDetailContent(
                     onDelete = { onDeleteComment(comment.id) },
                 ) {
                     val reactions = commentReactions[comment.id] ?: ReactionsRepository.State(loading = true)
-                    ReactionsBar(reactions.aggregates, currentUserId != null && !reactions.loading && reactions.error == null,
+                    ReactionsBar(reactions.aggregates, currentUserId != null &&
+                        !reactions.loading && !reactions.pending && reactions.error == null,
                         onToggle = { onToggleCommentReaction(comment.id, it) },
                         onShowPeople = { onShowReactionPeople(comment.id, it) }, tagPrefix = "comment_${comment.id}_",
                         alignEnd = comment.authorId == currentUserId)
@@ -720,9 +785,6 @@ private fun LazyListScope.eventDetails(
             }
         }
     }
-    if (!offline && !loading && privateNote != null) item("private_note-${event.id}") {
-        PrivateNoteEditor(privateNote, noteDraft, onNoteDraftChange, onSavePrivateNote)
-    }
     if (!calendarName.isNullOrBlank() || !event.recurrenceRule.isNullOrBlank()) item("metadata") {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
             Column {
@@ -753,6 +815,9 @@ private fun LazyListScope.eventDetails(
             EventMetadataRow(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.event_detail_open_link), url,
                 onClick = { onOpenLink(url) }, tag = "event_detail_link")
         }
+    }
+    if (!offline && !loading && privateNote != null) item("private_note-${event.id}") {
+        PrivateNoteEditor(privateNote, noteDraft, onNoteDraftChange, onSavePrivateNote)
     }
     item("attendees") {
         EventAttendees(attendees, manageablePeople, attendeesLoading, attendeesError,
@@ -813,24 +878,95 @@ private fun EventAttendees(
         } else if (!loading && attendees.isEmpty()) Text(stringResource(R.string.event_attendees_empty), color = TextMid)
         (if (expanded) attendees else attendees.take(5)).forEach { attendee ->
             androidx.compose.runtime.key(attendee.userId) {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val compact = maxWidth < 400.dp
-                    Row(Modifier.fillMaxWidth().testTag("attendee_${attendee.userId}"),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        AvatarCircle(attendee.displayName ?: stringResource(R.string.event_participant))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(attendee.displayName ?: stringResource(R.string.event_participant), style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.testTag("attendee_name_${attendee.userId}"))
-                            if (attendee.isOptional) Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.labelMedium, color = TextMid)
-                            if (compact) AttendeeResponse(attendee, attendee.userId in manageablePeople, !loading, onRespond)
-                        }
-                        if (!compact) AttendeeResponse(attendee, attendee.userId in manageablePeople, !loading, onRespond)
-                    }
-                }
+                EventDetailAttendeeRow(
+                    attendee = attendee,
+                    manageable = attendee.userId in manageablePeople,
+                    enabled = !loading,
+                    onRespond = onRespond,
+                )
             }
         }
         if (attendees.size > 5) TextButton(onClick = { expanded = !expanded }) {
             Text(stringResource(if (expanded) R.string.event_attendees_less else R.string.event_attendees_all, attendees.size))
+        }
+    }
+}
+
+@Composable
+private fun EventDetailAttendeeRow(
+    attendee: EventAttendeeDto,
+    manageable: Boolean,
+    enabled: Boolean,
+    onRespond: (String, String) -> Unit,
+) {
+    var menu by remember(attendee.userId) { mutableStateOf(false) }
+    val responses = listOf(
+        "accepted" to R.string.event_rsvp_accepted,
+        "tentative" to R.string.event_status_tentative,
+        "declined" to R.string.event_rsvp_declined,
+    )
+    val label = stringResource(
+        responses.firstOrNull { it.first == attendee.responseStatus }?.second ?: R.string.event_rsvp_pending,
+    )
+    Box(Modifier.fillMaxWidth().testTag("attendee_${attendee.userId}")) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .then(
+                    if (manageable) Modifier.clickable(
+                        enabled = enabled,
+                        onClickLabel = stringResource(R.string.event_response),
+                        role = androidx.compose.ui.semantics.Role.Button,
+                    ) { menu = true } else Modifier,
+                )
+                .padding(vertical = 6.dp)
+                .testTag("attendee_response_${attendee.userId}"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AvatarCircle(
+                seed = attendee.displayName ?: stringResource(R.string.event_participant),
+                size = 28.dp,
+                tag = "attendee_avatar_${attendee.userId}",
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    attendee.displayName ?: stringResource(R.string.event_participant),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.testTag("attendee_name_${attendee.userId}"),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMid,
+                        modifier = Modifier.testTag("attendee_response_label_${attendee.userId}"),
+                    )
+                    if (manageable) Icon(
+                        Icons.Filled.ArrowDropDown,
+                        contentDescription = null,
+                        modifier = Modifier.padding(start = 2.dp).size(18.dp),
+                        tint = TextMid,
+                    )
+                    if (attendee.isOptional) Text(
+                        " · ${stringResource(R.string.event_optional)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMid,
+                    )
+                }
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            responses.forEach { (status, resource) ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(resource)) },
+                    onClick = {
+                        menu = false
+                        onRespond(attendee.userId, status)
+                    },
+                )
+            }
         }
     }
 }
@@ -889,21 +1025,55 @@ private fun PrivateNoteEditor(
     onDraftChange: (String) -> Unit,
     onSave: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().testTag("event_private_note"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.event_private_note), style = MaterialTheme.typography.titleSmall)
-        Text(stringResource(R.string.event_private_note_hint), style = MaterialTheme.typography.bodySmall, color = TextMid)
-        OutlinedTextField(
-            value = draft,
-            onValueChange = { if (it.length <= 4000) onDraftChange(it) },
-            enabled = !state.saving,
-            label = { Text(stringResource(R.string.event_private_note)) },
-            modifier = Modifier.fillMaxWidth().testTag("event_private_note_input"),
-        )
-        if (state.error) Text(stringResource(R.string.event_collaboration_error), color = MaterialTheme.colorScheme.error)
-        if (state.saving) CircularProgressIndicator(Modifier.size(24.dp))
-        TextButton(onClick = { onSave(draft) }, enabled = !state.saving,
-            modifier = Modifier.testTag("event_private_note_save")) {
-            Text(stringResource(R.string.event_private_note_save))
+    val dirty = draft != state.note
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().testTag("event_private_note"),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(stringResource(R.string.event_private_note), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.event_private_note_hint), style = MaterialTheme.typography.bodySmall, color = TextMid)
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { if (it.length <= 4000) onDraftChange(it) },
+                enabled = !state.saving,
+                singleLine = false,
+                minLines = 3,
+                maxLines = 7,
+                modifier = Modifier.fillMaxWidth().testTag("event_private_note_input"),
+            )
+            if (state.error) Text(
+                stringResource(R.string.event_collaboration_error),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (dirty) Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = { onDraftChange(state.note) },
+                    enabled = !state.saving,
+                    modifier = Modifier.testTag("event_private_note_reset"),
+                ) { Text(stringResource(R.string.event_private_note_reset)) }
+                Button(
+                    onClick = { onSave(draft) },
+                    enabled = !state.saving,
+                    modifier = Modifier.testTag("event_private_note_save"),
+                ) {
+                    if (state.saving) CircularProgressIndicator(
+                        Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    else Text(stringResource(R.string.event_save))
+                }
+            }
         }
     }
 }
@@ -1169,32 +1339,40 @@ private fun CommentRow(
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     .testTag("comment_bubble_${comment.id}"),
             ) {
-                if (editing) {
-                    OutlinedTextField(
-                        value = editValue,
-                        onValueChange = { editValue = it },
-                        modifier = Modifier.widthIn(min = 200.dp),
-                        singleLine = false,
-                        maxLines = 6,
-                    )
-                } else {
-                    Text(text = comment.body, color = textColor, fontSize = 14.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (editing) {
+                        OutlinedTextField(
+                            value = editValue,
+                            onValueChange = { editValue = it },
+                            modifier = Modifier.widthIn(min = 200.dp),
+                            singleLine = false,
+                            maxLines = 6,
+                        )
+                    } else {
+                        Text(text = comment.body, color = textColor, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = formatTimestamp(comment.createdAt),
+                            color = TextMid,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.testTag("comment_timestamp_${comment.id}"),
+                        )
+                        if (comment.updatedAt != comment.createdAt) {
+                            Text(
+                                text = " · ${stringResource(R.string.comment_edited_marker)}",
+                                color = TextMid,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = formatTimestamp(comment.createdAt),
-                    color = TextMid,
-                    fontSize = 11.sp,
-                )
-                if (comment.updatedAt != comment.createdAt) {
-                    Text(
-                        text = " · ${stringResource(R.string.comment_edited_marker)}",
-                        color = TextMid,
-                        fontSize = 11.sp,
-                    )
-                }
+            if (!editing) Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) { reactionContent() }
                 if (isOwn && !editing) {
                     Box {
                         IconButton(
@@ -1240,7 +1418,6 @@ private fun CommentRow(
                     ) { Text(stringResource(R.string.comment_action_save)) }
                 }
             }
-            reactionContent()
         }
         if (isOwn) {
             Spacer(Modifier.width(8.dp))
@@ -1268,16 +1445,22 @@ private fun CommentRow(
 }
 
 @Composable
-private fun AvatarCircle(seed: String, color: Color = MaterialTheme.colorScheme.secondaryContainer) {
+private fun AvatarCircle(
+    seed: String,
+    color: Color = MaterialTheme.colorScheme.secondaryContainer,
+    size: androidx.compose.ui.unit.Dp = 32.dp,
+    tag: String = "",
+) {
     val initial = seed.firstOrNull()?.uppercaseChar()?.toString().orEmpty()
     Box(
         modifier = Modifier
-            .size(32.dp)
+            .size(size)
             .clip(CircleShape)
-            .background(color),
+            .background(color)
+            .then(if (tag.isEmpty()) Modifier else Modifier.testTag(tag)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = initial, color = if (color.luminance() > 0.5f) Color(0xFF18251D) else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(text = initial, color = if (color.luminance() > 0.5f) Color(0xFF18251D) else Color.White, fontSize = if (size <= 28.dp) 12.sp else 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

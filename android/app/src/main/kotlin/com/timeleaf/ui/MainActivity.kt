@@ -66,6 +66,7 @@ import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.settings.PeopleGroupsScreen
 import com.timeleaf.ui.settings.PersonDetailScreen
 import com.timeleaf.ui.settings.ProfileScreen
+import com.timeleaf.ui.settings.PushNotificationsScreen
 import com.timeleaf.ui.settings.SettingsScreen
 import com.timeleaf.ui.tasks.TaskBoardScreen
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
@@ -97,6 +98,7 @@ sealed class Screen(val route: String) {
     data object Settings : Screen("settings")
     data object Profile : Screen("settings/profile")
     data object Appearance : Screen("settings/appearance")
+    data object PushNotifications : Screen("settings/push-notifications")
     data object People : Screen("settings/people")
     data object PersonDetail : Screen("settings/people/person/{personId}") {
         fun route(personId: String) = "settings/people/person/$personId"
@@ -265,6 +267,7 @@ class MainActivity : FragmentActivity() {
                 composable(Screen.Appearance.route) {
                     AppearanceScreen(navController = navController, themeMode = themeMode, onThemeModeChange = onThemeModeChange)
                 }
+                composable(Screen.PushNotifications.route) { PushNotificationsScreen(navController) }
                 composable(Screen.People.route) { PeopleGroupsScreen(navController) }
                 composable(
                     route = Screen.PersonDetail.route,

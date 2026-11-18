@@ -56,6 +56,8 @@ import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.GroupDto
 import com.timeleaf.data.network.GroupMemberDto
+import com.timeleaf.data.network.NotificationPreferencesDto
+import com.timeleaf.data.network.NotificationPushPreferencesDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.preferences.MonthDensity
@@ -78,6 +80,7 @@ import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.widgets.MonthCalendarWidget
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -137,10 +140,15 @@ class SettingsFlowsTest {
         unmockkStatic("com.timeleaf.ui.UiEntryPointKt")
     }
 
-    private fun content(guard: UnsavedChangesGuard = UnsavedChangesGuard(), fontScale: Float = 1f, body: @Composable () -> Unit) {
+    private fun content(
+        guard: UnsavedChangesGuard = UnsavedChangesGuard(),
+        fontScale: Float = 1f,
+        darkTheme: Boolean = false,
+        body: @Composable () -> Unit,
+    ) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale), LocalUnsavedChangesGuard provides guard) {
-                TimeLeafTheme(darkTheme = false) {
+                TimeLeafTheme(darkTheme = darkTheme) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         body()
                         UnsavedChangesGuardDialog(guard)
@@ -693,8 +701,11 @@ class SettingsFlowsTest {
         listOf("Profile", "Appearance", "Manage calendars", "People and groups", "Administration", "Sync now", "Sign Out").forEach { label ->
             compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
         }
+        compose.onNodeWithText("Push notification preferences").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Theme").assertDoesNotExist()
         compose.onNodeWithText("Month event density").assertDoesNotExist()
+        compose.onNodeWithText("New events").assertDoesNotExist()
+        coVerify(exactly = 0) { api.getNotificationPreferences() }
         screenshot("settings-home", 360, 800, 1.3f)
     }
 
@@ -812,6 +823,176 @@ class SettingsFlowsTest {
             mutationQueue.flush()
             subtaskRepository.flushPendingChanges()
         }
+    }
+
+    @Test
+    fun pushPreferencesStageDiscardAndBatchSaveWithoutAutosave() {
+        val initial = NotificationPushPreferencesDto()
+        val saved = initial.copy(newEvent = false, eventUpdate = false)
+        coEvery { api.getNotificationPreferences() } returns ApiResponse(NotificationPreferencesDto(initial), null)
+        coEvery { api.saveNotificationPreferences(any()) } returns ApiResponse(NotificationPreferencesDto(saved), null)
+        val guard = UnsavedChangesGuard()
+        content(guard) { PushNotificationsScreen(rememberNavController()) }
+
+        listOf(
+            "New events", "Event changes", "Calendar invitations", "Reminders",
+            "Task assignment changes", "Event comments and reactions", "Calendar membership changes",
+        ).forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+        compose.onNodeWithText("Save changes").assertDoesNotExist()
+
+        compose.onNodeWithText("New events").performScrollTo().performClick()
+        compose.onNodeWithText("Event changes").performScrollTo().performClick()
+        coVerify(exactly = 0) { api.saveNotificationPreferences(any()) }
+        compose.onNodeWithText("Save changes").assertIsEnabled()
+        compose.runOnIdle { assertTrue(guard.hasUnsavedChanges) }
+
+        compose.onNodeWithText("Discard").performClick()
+        compose.onNodeWithText("Save changes").assertDoesNotExist()
+        compose.runOnIdle { assertFalse(guard.hasUnsavedChanges) }
+
+        compose.onNodeWithText("New events").performScrollTo().performClick()
+        compose.onNodeWithText("Event changes").performScrollTo().performClick()
+        compose.onNodeWithText("Save changes").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Notification preferences saved.").fetchSemanticsNodes().isNotEmpty()
+        }
+        coVerify(exactly = 1) {
+            api.saveNotificationPreferences(NotificationPreferencesDto(saved))
+        }
+        compose.onNodeWithText("Save changes").assertDoesNotExist()
+        compose.runOnIdle { assertFalse(guard.hasUnsavedChanges) }
+    }
+
+    @Test
+    fun pushSaveFailureKeepsDraftEnablesRetryAndHereStayOnlyCancelsPendingLeave() {
+        val initial = NotificationPushPreferencesDto()
+        var attempts = 0
+        val firstSave = CompletableDeferred<Unit>()
+        coEvery { api.getNotificationPreferences() } returns ApiResponse(NotificationPreferencesDto(initial), null)
+        coEvery { api.saveNotificationPreferences(any()) } coAnswers {
+            attempts++
+            if (attempts == 1) {
+                firstSave.await()
+                throw IOException("offline")
+            }
+            ApiResponse(NotificationPreferencesDto(initial.copy(newEvent = false)), null)
+        }
+        val guard = UnsavedChangesGuard()
+        var left = 0
+        content(guard) { PushNotificationsScreen(rememberNavController()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("New events").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText("New events").performScrollTo().performClick()
+        compose.onNodeWithText("Save changes").performClick()
+        compose.waitUntil(5_000) { attempts == 1 }
+        compose.onNode(androidx.compose.ui.test.hasText("New events") and androidx.compose.ui.test.hasClickAction())
+            .assertIsNotEnabled()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled()
+        compose.runOnIdle { guard.requestLeave { left++ } }
+        compose.onNodeWithText("Stay here").performClick()
+        firstSave.complete(Unit)
+
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(
+                androidx.compose.ui.test.hasText("Notification preferences could not be loaded or saved.", substring = true),
+            )
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle {
+            assertEquals(0, left)
+            assertFalse(guard.isSaving)
+            assertTrue(guard.hasUnsavedChanges)
+            assertFalse(guard.leavePending)
+        }
+        compose.onNode(androidx.compose.ui.test.hasText("New events") and androidx.compose.ui.test.hasClickAction())
+            .assertIsEnabled()
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(5_000) { attempts == 2 && !guard.isSaving }
+        compose.runOnIdle { assertEquals(0, left); assertFalse(guard.hasUnsavedChanges) }
+    }
+
+    @Test
+    fun pushSaveAndLeaveQueuesOnceAndFailureDoesNotNavigate() {
+        val initial = NotificationPushPreferencesDto()
+        val finishFirst = CompletableDeferred<Unit>()
+        var attempts = 0
+        coEvery { api.getNotificationPreferences() } returns ApiResponse(NotificationPreferencesDto(initial), null)
+        coEvery { api.saveNotificationPreferences(any()) } coAnswers {
+            attempts++
+            if (attempts == 1) {
+                finishFirst.await()
+                throw IOException("offline")
+            }
+            ApiResponse(NotificationPreferencesDto(initial.copy(newEvent = false)), null)
+        }
+        val guard = UnsavedChangesGuard()
+        var left = 0
+        content(guard) { PushNotificationsScreen(rememberNavController()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("New events").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("New events").performScrollTo().performClick()
+        compose.runOnIdle { guard.requestLeave { left++ } }
+        compose.onNodeWithText("Save and leave").performClick()
+        compose.waitUntil(5_000) { attempts == 1 }
+        compose.runOnIdle {
+            guard.requestLeave { left++ }
+            guard.requestLeave { left++ }
+            assertTrue(guard.leavePending)
+        }
+        finishFirst.complete(Unit)
+        compose.waitUntil(5_000) {
+            !guard.isSaving && compose.onAllNodesWithText("Save changes").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle {
+            assertEquals("failed save must not leave", 0, left)
+            assertFalse(guard.leavePending)
+            assertTrue(guard.hasUnsavedChanges)
+            assertFalse(guard.isSaving)
+        }
+
+        compose.runOnIdle { guard.requestLeave { left++ } }
+        compose.onNodeWithText("Save and leave").performClick()
+        compose.waitUntil(5_000) { attempts == 2 && !guard.isSaving }
+        compose.waitUntil(5_000) { left == 1 }
+        compose.runOnIdle { assertFalse(guard.leavePending) }
+    }
+
+    @Test
+    fun pushPreferencesLoadFailureOffersRetryBeforeEditing() {
+        var loadAttempts = 0
+        coEvery { api.getNotificationPreferences() } coAnswers {
+            loadAttempts++
+            if (loadAttempts == 1) throw IOException("offline")
+            ApiResponse(NotificationPreferencesDto(NotificationPushPreferencesDto()), null)
+        }
+        val guard = UnsavedChangesGuard()
+        var left = 0
+        content(guard) { PushNotificationsScreen(rememberNavController()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Retry").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("New events").assertDoesNotExist()
+        compose.runOnIdle {
+            guard.requestLeave { left++ }
+            assertEquals(1, left)
+        }
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(5_000) { loadAttempts == 2 }
+        compose.onNodeWithText("New events").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun pushPreferencesStayAccessibleInDarkWideLargeText() {
+        coEvery { api.getNotificationPreferences() } returns ApiResponse(
+            NotificationPreferencesDto(NotificationPushPreferencesDto()),
+            null,
+        )
+        content(fontScale = 1.3f, darkTheme = true) { PushNotificationsScreen(rememberNavController()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("New events").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("New events").performScrollTo().performClick()
+        compose.onNodeWithText("Discard").assertIsDisplayed()
+        compose.onNodeWithText("Save changes").assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.hasText("New events") and androidx.compose.ui.test.hasClickAction())
+            .assertIsEnabled()
+        screenshot("push-preferences", 480, 900, 1.3f)
     }
 
     private fun screenshot(surface: String, width: Int, height: Int, fontScale: Float) {
