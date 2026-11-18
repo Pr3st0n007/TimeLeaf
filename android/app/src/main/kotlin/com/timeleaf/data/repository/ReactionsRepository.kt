@@ -42,6 +42,7 @@ class ReactionsRepository @Inject constructor(
     data class State(
         val aggregates: List<Aggregate> = emptyList(),
         val loading: Boolean = false,
+        val mutating: Boolean = false,
         val error: String? = null,
     )
 

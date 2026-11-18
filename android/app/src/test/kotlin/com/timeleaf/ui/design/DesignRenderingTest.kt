@@ -2247,6 +2247,100 @@ class DesignRenderingTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w480dp-h1400dp-mdpi")
+    fun reactionSelectionDoesNotMoveFollowingContent() {
+        val first = EventComment(
+            "comment-first", "event", "sam", "First comment",
+            Instant.parse("2026-10-18T09:00:00Z"), Instant.parse("2026-10-18T09:00:00Z"),
+        )
+        val second = EventComment(
+            "comment-second", "event", "sam", "Following comment",
+            Instant.parse("2026-10-18T09:01:00Z"), Instant.parse("2026-10-18T09:01:00Z"),
+        )
+        val aggregate = ReactionsRepository.Aggregate("👍", 2, true, listOf("sam", "alex"))
+        val eventReactions = mutableStateOf(listOf(aggregate))
+        val reactions = mutableStateOf(mapOf(
+            first.id to ReactionsRepository.State(aggregates = listOf(aggregate)),
+            second.id to ReactionsRepository.State(),
+        ))
+        content(false, 1f) {
+            EventDetailContent(
+                event = detailEvent().copy(
+                    title = "Dinner",
+                    description = null,
+                    location = null,
+                    url = null,
+                    recurrenceRule = null,
+                ),
+                attachments = emptyList(),
+                attachmentsLoading = false,
+                comments = listOf(first, second),
+                commentReactions = reactions.value,
+                currentUserId = "alex",
+                onToggleCommentReaction = { commentId, _ ->
+                    reactions.value += commentId to reactions.value.getValue(commentId).copy(mutating = true)
+                },
+                eventActions = {
+                    ReactionsBar(
+                        aggregates = eventReactions.value,
+                        enabled = true,
+                        onToggle = { emoji ->
+                            eventReactions.value = ReactionsRepository.applyOptimistic(
+                                eventReactions.value,
+                                emoji,
+                                "alex",
+                                add = eventReactions.value.none { it.emoji == emoji && it.reactedByMe },
+                            )
+                        },
+                    )
+                },
+            )
+        }
+
+        val firstComment = compose.onNodeWithText(first.body)
+        val initialEventFollowingTop = firstComment.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        detailNode(hasTestTag("reaction_chip_👍")).performClick()
+        assertEquals(
+            "Tapping an event reaction must not move the comments",
+            initialEventFollowingTop,
+            firstComment.fetchSemanticsNode().boundsInRoot.top,
+            0.5f,
+        )
+
+        compose.runOnIdle { eventReactions.value = listOf(aggregate) }
+        detailNode(hasTestTag("reaction_add")).performClick()
+        compose.onNodeWithTag("reaction_sheet_🎉").performClick()
+        assertEquals(
+            "Picking an event reaction must not move the comments",
+            initialEventFollowingTop,
+            firstComment.fetchSemanticsNode().boundsInRoot.top,
+            0.5f,
+        )
+
+        val following = compose.onNodeWithText(second.body)
+        val initialTop = following.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        detailNode(hasTestTag("comment_comment-first_reaction_chip_👍")).performClick()
+        assertEquals(
+            "Tapping a comment reaction must not move the following comment",
+            initialTop,
+            following.fetchSemanticsNode().boundsInRoot.top,
+            0.5f,
+        )
+
+        compose.runOnIdle {
+            reactions.value += first.id to reactions.value.getValue(first.id).copy(mutating = false)
+        }
+        detailNode(hasTestTag("comment_comment-first_reaction_add")).performClick()
+        compose.onNodeWithTag("reaction_sheet_🎉").performClick()
+        assertEquals(
+            "Picking a comment reaction must not move the following comment",
+            initialTop,
+            following.fetchSemanticsNode().boundsInRoot.top,
+            0.5f,
+        )
+    }
+
+    @Test
     fun eventReactionSectionShowsAccessiblePickerWhenThereAreNoReactions() {
         var selectedReaction: String? = null
         content(false, 1f) {

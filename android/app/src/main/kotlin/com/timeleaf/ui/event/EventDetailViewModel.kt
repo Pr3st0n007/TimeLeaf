@@ -467,7 +467,7 @@ class EventDetailViewModel @Inject constructor(
     fun loadCommentReactions(commentId: String, retry: Boolean = false) {
         if (_event.value?.visibility != "full") return
         val current = _commentReactions.value[commentId]
-        if (current?.loading == true || (current != null && !retry)) return
+        if (current?.loading == true || current?.mutating == true || (current != null && !retry)) return
         _commentReactions.value += (commentId to (current ?: ReactionsRepository.State()).copy(loading = true, error = null))
         viewModelScope.launch {
             try {
@@ -485,8 +485,8 @@ class EventDetailViewModel @Inject constructor(
     fun toggleCommentReaction(commentId: String, emoji: String) {
         if (_event.value?.visibility != "full" || _currentUserId.value == null || emoji.isBlank() || emoji.length > 16) return
         val snapshot = _commentReactions.value[commentId] ?: return
-        if (snapshot.loading) return
-        _commentReactions.value += (commentId to snapshot.copy(loading = true, error = null))
+        if (snapshot.loading || snapshot.mutating) return
+        _commentReactions.value += (commentId to snapshot.copy(mutating = true, error = null))
         viewModelScope.launch {
             try {
                 val data = if (snapshot.aggregates.any { it.emoji == emoji && it.reactedByMe }) {
@@ -497,7 +497,7 @@ class EventDetailViewModel @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                _commentReactions.value += (commentId to snapshot.copy(error = "toggle_failed"))
+                _commentReactions.value += (commentId to snapshot.copy(mutating = false, error = "toggle_failed"))
             }
         }
     }

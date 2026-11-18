@@ -545,7 +545,8 @@ internal fun EventDetailContent(
                     onDelete = { onDeleteComment(comment.id) },
                 ) {
                     val reactions = commentReactions[comment.id] ?: ReactionsRepository.State(loading = true)
-                    ReactionsBar(reactions.aggregates, currentUserId != null && !reactions.loading && reactions.error == null,
+                    ReactionsBar(reactions.aggregates,
+                        currentUserId != null && !reactions.loading && !reactions.mutating && reactions.error == null,
                         onToggle = { onToggleCommentReaction(comment.id, it) },
                         onShowPeople = { onShowReactionPeople(comment.id, it) }, tagPrefix = "comment_${comment.id}_")
                     ReactionFeedback(reactions) { onRetryCommentReactions(comment.id) }
