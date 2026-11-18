@@ -9,6 +9,7 @@ import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.EventReactionAggregateDto
 import com.timeleaf.data.network.CalendarMemberDto
 import com.timeleaf.data.network.MembersResponse
 import com.timeleaf.data.network.UserDto
@@ -101,15 +102,39 @@ class EventDetailViewModelTest {
         assertEquals("Personal reminder", viewModel.privateNote.value?.note)
         assertEquals("viewer", viewModel.privateNote.value?.ownerId)
 
-        viewModel.savePrivateNote("x".repeat(4001))
+        assertFalse(viewModel.savePrivateNote("x".repeat(4001)))
         runCurrent()
         coVerify(exactly = 0) { api.setEventNote(any(), any()) }
         val note = "x".repeat(4000)
-        viewModel.savePrivateNote(note)
+        assertTrue(viewModel.savePrivateNote(note))
         runCurrent()
         coVerify(exactly = 1) { api.setEventNote("event", mapOf("private_note" to note)) }
         assertEquals(note, viewModel.privateNote.value?.note)
         assertFalse(viewModel.privateNote.value!!.saving)
+    }
+
+    @Test
+    fun `comment reaction optimistically updates without entering a loading presentation`() = runTest {
+        val (viewModel, _) = noteFixture()
+        runCurrent()
+        coEvery { api.getCommentReactions("event", "comment") } returns ApiResponse(emptyList(), null)
+        viewModel.loadCommentReactions("comment")
+        runCurrent()
+        val pending = CompletableDeferred<ApiResponse<List<EventReactionAggregateDto>>>()
+        coEvery { api.addCommentReaction("event", "comment", any()) } coAnswers { pending.await() }
+
+        viewModel.toggleCommentReaction("comment", "👍")
+        runCurrent()
+
+        val optimistic = viewModel.commentReactions.value.getValue("comment")
+        assertFalse(optimistic.loading)
+        assertNull(optimistic.error)
+        assertEquals(1, optimistic.aggregates.single().count)
+        assertTrue(optimistic.aggregates.single().reactedByMe)
+
+        pending.complete(ApiResponse(listOf(EventReactionAggregateDto("👍", 1, true, listOf("viewer"))), null))
+        runCurrent()
+        assertEquals(1, viewModel.commentReactions.value.getValue("comment").aggregates.single().count)
     }
 
     @Test

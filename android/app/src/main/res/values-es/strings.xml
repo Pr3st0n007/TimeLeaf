@@ -1056,6 +1056,7 @@
     <string name="event_private_note">Nota privada</string>
     <string name="event_private_note_hint">Solo visible para ti.</string>
     <string name="event_private_note_save">Guardar nota privada</string>
+    <string name="event_private_note_reset">Restablecer</string>
     <string name="event_collaboration_error">No se pudo cargar o guardar la participación y el uso compartido. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="event_participation">Participación y uso compartido</string>
     <string name="event_detail_back">Atrás</string>
