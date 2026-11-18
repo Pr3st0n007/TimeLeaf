@@ -103,7 +103,13 @@ for (const width of [1440, 390]) {
     await expect(trip.first()).toHaveAttribute('aria-label', /^Family trip: Family,/);
     await expect(trip.first()).toHaveCSS('background-color', 'rgba(255, 0, 0, 0.5)');
     await expect(trip.first()).toHaveCSS('border-left-color', 'rgb(54, 143, 106)');
-    await expect(trip.first()).toHaveCSS('border-left-width', '3px');
+    await expect(trip.first()).toHaveCSS('border-left-width', '1px');
+    await expect(trip.first()).toHaveCSS('border-right-width', '1px');
+    await expect(trip.first()).toHaveCSS('border-top-left-radius', '7.2px');
+    await expect(trip.first()).toHaveCSS('border-bottom-left-radius', '7.2px');
+    await expect(trip.first()).toHaveCSS('border-top-right-radius', '7.2px');
+    await expect(trip.first()).toHaveCSS('border-bottom-right-radius', '7.2px');
+    expect(await trip.first().evaluate((node) => getComputedStyle(node, '::after').content)).toBe('"›"');
     const transparent = page.locator('.fc-event').filter({ hasText: 'Overlapping holiday' }).first();
     await expect(transparent).toHaveCSS('background-color', 'rgba(0, 255, 0, 0)');
     await expect(transparent.locator('.fc-event-main')).toHaveCSS('color', 'rgb(17, 24, 39)');
@@ -173,6 +179,10 @@ for (const width of [1440, 390]) {
     await expect(page.locator('.fc-timegrid-body').getByText('Family trip', { exact: true })).toHaveCount(0);
     await expect(page.locator('.fc-daygrid-body').getByText('Family trip', { exact: true })).toHaveCount(1);
     await expect(trip).not.toHaveClass(/fc-event-draggable/);
+    await expect(trip).toHaveCSS('border-left-width', '1px');
+    await expect(trip).toHaveCSS('border-right-width', '1px');
+    await expect(trip).toHaveCSS('border-top-left-radius', '7.2px');
+    await expect(trip).toHaveCSS('border-top-right-radius', '7.2px');
     await assertCenteredTripTitle();
     await assertClippedLongTitle();
     await page.screenshot({ path: testInfo.outputPath('week-spanning.png'), fullPage: true });
