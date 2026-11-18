@@ -531,6 +531,12 @@ class EventRepository @Inject constructor(
                 pendingOccurrenceStart = null,
                 pendingEventBaseValues = null,
                 syncedAt = syncedAt,
+                participantIds = original.participantIds,
+                optionalParticipantIds = original.optionalParticipantIds,
+                filterPersonIds = original.filterPersonIds,
+                attendeesLoaded = original.attendeesLoaded,
+                attendeeSyncPending = original.attendeeSyncPending,
+                attendeeGroupId = original.attendeeGroupId,
             )
             return eventDao.applySyncedOccurrenceUpdate(persisted, master, dtoEntity)
         }
