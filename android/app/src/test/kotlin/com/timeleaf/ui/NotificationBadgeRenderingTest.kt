@@ -34,14 +34,18 @@ class NotificationBadgeRenderingTest {
     fun inbox shows a nonnumeric unread state only when unread notifications exist() {
         compose.setContent {
             var unread by remember { mutableStateOf(false) }
+            var currentRoute by remember { mutableStateOf(Screen.Calendar.route) }
             CompositionLocalProvider(LocalUnsavedChangesGuard provides remember { UnsavedChangesGuard() }) {
                 BottomNavigationBar(
                     navController = rememberNavController(),
-                    currentRoute = Screen.Calendar.route,
+                    currentRoute = currentRoute,
                     hasUnreadNotifications = unread,
                 )
                 TextButton(onClick = { unread = true }) {
                     androidx.compose.material3.Text("Add unread")
+                }
+                TextButton(onClick = { currentRoute = Screen.Notifications.route }) {
+                    androidx.compose.material3.Text("Open inbox")
                 }
             }
         }
@@ -50,5 +54,7 @@ class NotificationBadgeRenderingTest {
         compose.onNode(unreadState).assertDoesNotExist()
         compose.onNodeWithText("Add unread").performClick()
         compose.onNode(unreadState).assertExists()
+        compose.onNodeWithText("Open inbox").performClick()
+        compose.onNode(unreadState).assertDoesNotExist()
     }
 }

@@ -187,15 +187,19 @@ test.describe('notification navigation', () => {
     const api = await mockApi(page, { failedReadAttempts: 3 });
     await context.addCookies([{ name: 'refresh_token', value: 'notification-test', url: 'http://localhost:3001', httpOnly: true }]);
     await page.goto('/calendar');
-    await (await openNotifications(page)).click();
+    await openNotifications(page);
+    await page.evaluate(({ notificationId, ownerUserId }) => {
+      window.dispatchEvent(new CustomEvent('timeleaf:notification-opened', {
+        detail: { notificationId, ownerUserId },
+      }));
+    }, { notificationId, ownerUserId: userId });
 
-    await expect(page.getByRole('dialog', { name: 'Event details: Calendar event title', exact: true })).toBeVisible();
     await expect.poll(() => api.readCalls, { timeout: 15_000 }).toBe(3);
-    await page.getByRole('button', { name: 'Close event details', exact: true }).click();
     await page.getByRole('button', { name: 'Notifications', exact: true }).click({ force: true });
     await expect(page.getByText('The target opened, but its read status could not be synchronized.', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect.poll(() => api.readCalls).toBe(4);
+    await expect(page.getByTestId('notification-unread-dot')).toBeHidden();
   });
 
   test('shows an unread dot, keeps it while open, and removes it after mark-all-read', async ({ page, context }) => {

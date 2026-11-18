@@ -564,7 +564,9 @@ fun BottomNavigationBar(
         tonalElevation = 0.dp,
     ) {
         destinations.forEach { (screen, label, icon) ->
-        val unreadInbox = screen == Screen.Notifications && hasUnreadNotifications
+        val unreadInbox = screen == Screen.Notifications &&
+            selectedRoute != Screen.Notifications.route &&
+            hasUnreadNotifications
         val unreadDescription = stringResource(R.string.nav_inbox_unread)
         NavigationBarItem(
             modifier = if (unreadInbox) {
