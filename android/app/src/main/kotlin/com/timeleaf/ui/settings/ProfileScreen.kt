@@ -159,11 +159,15 @@ fun ProfileScreen(navController: NavController) {
     suspend fun loadProfile() {
         loading = true
         status = null
+        val avatarScope = viewModel.currentAvatarScope()
         try {
             calendars = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars().requiredData() }
             val user = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().requiredData() }
             preferencesRepository.setTimezone(user.timezone, user.useBrowserTimezone)
             preferencesRepository.setPublicHolidayPreferences(user.germanStatesForProfile(), user.publicHolidaysEnabled)
+            if (avatarScope != null && avatarScope == viewModel.currentAvatarScope()) {
+                preferencesRepository.setAvatarUrl(user.avatarUrl, avatarScope)
+            }
             SessionStore.setIsAdmin(context, user.isAdmin)
             SessionStore.setDefaultCalendarIds(context, user.defaultEventCalendarId, user.defaultTaskCalendarId)
             username = user.username
@@ -381,7 +385,12 @@ fun ProfileScreen(navController: NavController) {
                     }
                     when (avatarStatus) {
                         AvatarStatus.Uploading -> Text(stringResource(R.string.profile_avatar_uploading), style = MaterialTheme.typography.bodySmall)
-                        is AvatarStatus.Failed -> Text(stringResource(R.string.profile_avatar_upload_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        is AvatarStatus.Failed -> {
+                            Text(stringResource(R.string.profile_avatar_upload_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = viewModel::retryAvatarUpload) {
+                                Text(stringResource(R.string.profile_avatar_retry))
+                            }
+                        }
                         AvatarStatus.Idle -> Unit
                     }
                 }
