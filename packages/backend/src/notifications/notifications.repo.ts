@@ -97,7 +97,7 @@ export interface DbEventReminderDelivery {
 
 export interface DbCalendarInvitationState {
   invitation_id: string;
-  outcome: 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'deleted_calendar' | null;
+  outcome: 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'deleted_calendar' | 'unknown' | null;
   accepted_at: Date | null;
   member_exists: boolean;
 }
