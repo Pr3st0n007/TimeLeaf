@@ -240,6 +240,25 @@ CREATE TABLE IF NOT EXISTS calendar_access_revocations (
   PRIMARY KEY (calendar_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS calendar_invitation_outcomes (
+  invitation_id UUID PRIMARY KEY,
+  calendar_id UUID NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  outcome VARCHAR(24) NOT NULL CHECK (outcome IN (
+    'pending', 'accepted', 'declined', 'withdrawn', 'deleted_calendar'
+  )),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_calendar_invitation_outcomes_user_id
+  ON calendar_invitation_outcomes(user_id);
+CREATE INDEX IF NOT EXISTS idx_calendar_invitation_outcomes_calendar_user
+  ON calendar_invitation_outcomes(calendar_id, user_id, updated_at DESC);
+ALTER TABLE calendar_invitation_outcomes DROP CONSTRAINT IF EXISTS calendar_invitation_outcomes_outcome_check;
+ALTER TABLE calendar_invitation_outcomes ADD CONSTRAINT calendar_invitation_outcomes_outcome_check CHECK (
+  outcome IN ('pending', 'accepted', 'declined', 'withdrawn', 'deleted_calendar')
+);
+
 UPDATE calendars SET is_default = FALSE WHERE is_default;
 
 WITH new_personal_calendars AS (

@@ -49,7 +49,7 @@ export const notificationsRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   fastify.post('/api/v1/notifications/read-all', async (request, reply) => {
-    await repo.markAllNotificationsRead(request.user.sub);
+    await service.markAllRead(request.user.sub);
     return reply.send({ data: { success: true }, error: null });
   });
 
