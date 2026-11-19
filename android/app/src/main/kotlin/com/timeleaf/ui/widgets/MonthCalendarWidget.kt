@@ -618,28 +618,27 @@ class MonthCalendarWidget : AppWidgetProvider() {
 
         private fun setEventDot(
             views: RemoteViews,
-            ringId: Int,
-            centerId: Int,
+            calendarDotId: Int,
+            labelDotId: Int,
             calendarColor: Int?,
             labelColor: Int?,
             pending: Boolean,
             alpha: Int,
         ) {
             if (calendarColor == null) {
-                views.setViewVisibility(ringId, android.view.View.GONE)
-                views.setViewVisibility(centerId, android.view.View.GONE)
+                views.setViewVisibility(calendarDotId, android.view.View.GONE)
+                views.setViewVisibility(labelDotId, android.view.View.GONE)
                 return
             }
-            views.setViewVisibility(ringId, android.view.View.VISIBLE)
+            views.setViewVisibility(calendarDotId, android.view.View.VISIBLE)
             views.setImageViewResource(
-                ringId,
-                if (labelColor != null) R.drawable.widget_dot_ring
-                else if (pending) R.drawable.widget_dot_pending
+                calendarDotId,
+                if (pending) R.drawable.widget_dot_pending
                 else R.drawable.widget_dot,
             )
-            views.setInt(ringId, "setColorFilter", calendarColor)
-            views.setInt(ringId, "setImageAlpha", alpha)
-            setDot(views, centerId, labelColor, false, alpha)
+            views.setInt(calendarDotId, "setColorFilter", calendarColor)
+            views.setInt(calendarDotId, "setImageAlpha", alpha)
+            setDot(views, labelDotId, labelColor, false, alpha)
         }
 
         private fun widgetBroadcastPendingIntent(

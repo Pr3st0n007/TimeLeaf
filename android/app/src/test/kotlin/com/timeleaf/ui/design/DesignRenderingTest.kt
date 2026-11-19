@@ -599,7 +599,7 @@ class DesignRenderingTest {
 
     private fun renderedAccentPixel(): Int {
         compose.waitForIdle()
-        val bounds = compose.onNodeWithTag("event-accent-color-event", useUnmergedTree = true)
+        val bounds = compose.onNodeWithTag("event-calendar-color-color-event", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         val root = compose.activity.window.decorView
         val bitmap = createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
@@ -609,7 +609,7 @@ class DesignRenderingTest {
 
     private fun renderedAccentCenterPixel(): Int {
         compose.waitForIdle()
-        val bounds = compose.onNodeWithTag("event-accent-color-event", useUnmergedTree = true)
+        val bounds = compose.onNodeWithTag("event-label-color-color-event", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         val root = compose.activity.window.decorView
         val bitmap = createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)

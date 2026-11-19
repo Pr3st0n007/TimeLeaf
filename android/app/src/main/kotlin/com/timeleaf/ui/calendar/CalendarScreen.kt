@@ -3,11 +3,16 @@ package com.timeleaf.ui.calendar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +32,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
@@ -88,6 +94,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.math.abs
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -125,6 +132,12 @@ internal fun eventsOverlappingWeek(
     zone: ZoneId,
 ): List<Event> = events.filter { event ->
     (0..6).any { offset -> event.occursOn(weekStart.plusDays(offset.toLong()), zone) }
+}
+
+internal fun adjacentDayForHorizontalSwipe(currentDate: LocalDate, dragAmount: Float): LocalDate? = when {
+    dragAmount < 0f && currentDate < LocalDate.MAX -> currentDate.plusDays(1)
+    dragAmount > 0f && currentDate > LocalDate.MIN -> currentDate.minusDays(1)
+    else -> null
 }
 
 /**
@@ -610,14 +623,18 @@ fun CalendarScreen(
                     selectedDate = when (viewMode) {
                         ViewMode.MONTH -> selectedDate.minusMonths(1)
                         ViewMode.WEEK -> selectedDate.minusWeeks(1)
-                        ViewMode.DAY -> selectedDate.minusDays(1)
+                        ViewMode.DAY -> selectedDate.takeIf { it > LocalDate.MIN }
+                            ?.minusDays(1)
+                            ?: selectedDate
                     }
                 },
                 onNext = {
                     selectedDate = when (viewMode) {
                         ViewMode.MONTH -> selectedDate.plusMonths(1)
                         ViewMode.WEEK -> selectedDate.plusWeeks(1)
-                        ViewMode.DAY -> selectedDate.plusDays(1)
+                        ViewMode.DAY -> selectedDate.takeIf { it < LocalDate.MAX }
+                            ?.plusDays(1)
+                            ?: selectedDate
                     }
                 },
                 onViewModeChange = { viewMode = it },
@@ -800,6 +817,7 @@ fun CalendarScreen(
                         } else navController.navigate(eventDetailRoute(event.id))
                     },
                     onTaskClick = { editingTask = it },
+                    onDateChange = { selectedDate = it },
                     attendeeSummaries = attendeeSummaries,
                     holidays = publicHolidays.filter { it.date == selectedDate },
                 )
@@ -1830,6 +1848,9 @@ fun DayView(
     onTaskClick: (Task) -> Unit = {},
     attendeeSummaries: Map<String, String> = emptyMap(),
     holidays: List<GermanPublicHoliday> = emptyList(),
+    onDateChange: ((LocalDate) -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier,
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
@@ -1838,41 +1859,108 @@ fun DayView(
     }
     val dayTasks = tasks.filter { it.dueDate == currentDate }
     
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        item {
-            Text(currentDate.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(bottom = 12.dp))
+    val scope = rememberCoroutineScope()
+    var horizontalOffset by remember { mutableFloatStateOf(0f) }
+    var navigationInProgress by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize().testTag("day-view")) {
+        val widthPx = constraints.maxWidth.toFloat()
+        val density = LocalDensity.current
+        val swipeThreshold = with(density) { 56.dp.toPx() }.coerceAtMost(widthPx * 0.25f)
+        val swipeModifier = if (onDateChange == null) Modifier else Modifier.pointerInput(
+            currentDate,
+            onDateChange,
+            widthPx,
+        ) {
+            detectHorizontalDragGestures(
+                onDragCancel = {
+                    if (!navigationInProgress) {
+                        scope.launch {
+                            animate(horizontalOffset, 0f, tween(160)) { value, _ ->
+                                horizontalOffset = value
+                            }
+                        }
+                    }
+                },
+                onDragEnd = {
+                    if (!navigationInProgress) {
+                        val startOffset = horizontalOffset
+                        val targetDate = adjacentDayForHorizontalSwipe(currentDate, startOffset)
+                        scope.launch {
+                            navigationInProgress = true
+                            try {
+                                if (targetDate != null && abs(startOffset) >= swipeThreshold) {
+                                    val exitDirection = if (startOffset < 0f) -1f else 1f
+                                    animate(startOffset, exitDirection * widthPx, tween(150)) { value, _ ->
+                                        horizontalOffset = value
+                                    }
+                                    onDateChange(targetDate)
+                                    horizontalOffset = -exitDirection * widthPx
+                                    animate(horizontalOffset, 0f, tween(180)) { value, _ ->
+                                        horizontalOffset = value
+                                    }
+                                } else {
+                                    animate(startOffset, 0f, tween(140)) { value, _ ->
+                                        horizontalOffset = value
+                                    }
+                                }
+                            } finally {
+                                horizontalOffset = 0f
+                                navigationInProgress = false
+                            }
+                        }
+                    }
+                },
+                onHorizontalDrag = { change, dragAmount ->
+                    if (!navigationInProgress) {
+                        change.consume()
+                        horizontalOffset = (horizontalOffset + dragAmount).coerceIn(-widthPx, widthPx)
+                    }
+                },
+            )
         }
-        holidays.forEach { holiday ->
-            item(key = "holiday-${holiday.date}") {
-                PublicHolidayLabel(holiday, Modifier.padding(bottom = 6.dp), showJurisdiction = true)
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(swipeModifier)
+                .graphicsLayer { translationX = horizontalOffset }
+                .testTag("day-view-list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            item(key = "date-${currentDate}") {
+                Text(currentDate.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(bottom = 12.dp))
             }
-        }
-        if (dayEvents.isEmpty() && dayTasks.isEmpty() && holidays.isEmpty()) {
-            item {
-                EmptyDayAgenda("No events or tasks on this day")
+            holidays.forEach { holiday ->
+                item(key = "holiday-${holiday.date}") {
+                    PublicHolidayLabel(holiday, Modifier.padding(bottom = 6.dp), showJurisdiction = true)
+                }
             }
-        } else {
-            items(dayEvents) { event ->
-                val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
-                EventCard(
-                    event = event,
-                    calendarColor = parseHexColor(calendar?.color, fallbackColor),
-                    attendeeSummary = attendeeSummaries[event.id],
-                    labelColor = event.labelColor.takeIf { event.visibility == "full" }
-                        ?.let { parseHexColor(it, fallbackColor) },
-                    calendarName = calendar?.name,
-                    onClick = { onEventClick(event) },
-                    onEdit = if (event.canEdit) onEditEvent?.let { edit -> { edit(event) } } else null,
-                )
-            }
-            items(dayTasks, key = { "task-${it.id}-${it.occurrenceDueDate ?: it.dueDate}" }) { task ->
-                CalendarTaskCard(task = task, onClick = { onTaskClick(task) })
+            if (dayEvents.isEmpty() && dayTasks.isEmpty() && holidays.isEmpty()) {
+                item {
+                    EmptyDayAgenda("No events or tasks on this day")
+                }
+            } else {
+                items(dayEvents) { event ->
+                    val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
+                    EventCard(
+                        event = event,
+                        calendarColor = parseHexColor(calendar?.color, fallbackColor),
+                        attendeeSummary = attendeeSummaries[event.id],
+                        labelColor = event.labelColor.takeIf { event.visibility == "full" }
+                            ?.let { parseHexColor(it, fallbackColor) },
+                        calendarName = calendar?.name,
+                        onClick = { onEventClick(event) },
+                        onEdit = if (event.canEdit) onEditEvent?.let { edit -> { edit(event) } } else null,
+                    )
+                }
+                items(dayTasks, key = { "task-${it.id}-${it.occurrenceDueDate ?: it.dueDate}" }) { task ->
+                    CalendarTaskCard(task = task, onClick = { onTaskClick(task) })
+                }
             }
         }
     }
@@ -1959,27 +2047,22 @@ fun EventCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .height(48.dp)
-                    .testTag("event-accent-${event.id}")
-                    .background(
-                        if (labelColor == null) calendarColor else Color.Transparent,
-                        shape = RoundedCornerShape(2.dp),
-                    )
-                    .then(
-                        if (labelColor != null) Modifier.border(1.dp, calendarColor, RoundedCornerShape(2.dp))
-                        else Modifier,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                labelColor?.let {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(48.dp)
+                        .testTag("event-calendar-color-${event.id}")
+                        .background(calendarColor, RoundedCornerShape(2.dp)),
+                )
+                labelColor?.let { color ->
+                    Spacer(modifier = Modifier.width(2.dp))
                     Box(
-                        Modifier
-                            .width(2.dp)
-                            .fillMaxHeight()
-                            .background(it, RoundedCornerShape(1.dp)),
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(48.dp)
+                            .testTag("event-label-color-${event.id}")
+                            .background(color, RoundedCornerShape(2.dp)),
                     )
                 }
             }

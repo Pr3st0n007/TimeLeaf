@@ -176,7 +176,8 @@ class MonthWidgetRenderingTest {
             MonthWidgetEntry("span-$index", "Family trip $index with a long title",
                 day.atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
                 day.plusDays(3).atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
-                true, "#368F6A", false, "", false)
+                true, "#368F6A", false, "", false,
+                labelColor = if (index % 2 == 0) "#E74C3C" else "#E74C3C00")
         }
         context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
             .edit(commit = true) {
@@ -271,7 +272,7 @@ class MonthWidgetRenderingTest {
     }
 
     @Test
-    fun `custom event color renders on the month dot and selected agenda stripe`() {
+    fun `custom event color renders beside the calendar dot and on the selected agenda row`() {
         val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
         val customHex = "#E74C3C"
         val entry = MonthWidgetEntry("custom-color", "Custom color",
@@ -305,6 +306,12 @@ class MonthWidgetRenderingTest {
         assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelDot))
         assertEquals(0xFF368F6A.toInt(), renderedPixelAtCenter(stripe))
         assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelMarker))
+        assertEquals("Calendar dot is 4dp", 4, dot.width)
+        assertEquals("Event dot is 4dp", 4, labelDot.width)
+        assertEquals("The month markers are 2dp apart", 2, labelDot.left - dot.right)
+        assertEquals("Agenda calendar bar remains 4dp wide", 4, stripe.width)
+        assertTrue("Agenda event marker is at least 4dp", labelMarker.width >= 4)
+        assertTrue("Agenda colors are spatially separated", labelMarker.left - stripe.right >= 2)
         assertTrue(root.findViewById<View>(R.id.widget_day_click_target).contentDescription.toString().contains("Family"))
 
         val unlabeledRow = MonthCalendarWidget.eventRow(
@@ -313,10 +320,18 @@ class MonthWidgetRenderingTest {
             day,
         ).apply(context, LinearLayout(context))
         assertEquals(View.GONE, unlabeledRow.findViewById<ImageView>(R.id.widget_event_label_color).visibility)
+
+        val narrow = render(480, "month-custom-event-color-narrow", width = 250)
+        val narrowGrid = narrow.findViewById<LinearLayout>(R.id.widget_month_grid)
+        val narrowCell = narrowGrid.getChildAt(dayIndex / 7)
+            .findViewById<LinearLayout>(R.id.widget_week_row)
+            .getChildAt(dayIndex % 7)
+        val narrowDots = narrowCell.findViewById<View>(R.id.widget_day_dots)
+        assertTrue("Separated dot pairs fit the minimum-width widget", narrowDots.width <= narrowCell.width)
     }
 
     @Test
-    fun `transparent custom event color leaves the calendar ring visible`() {
+    fun `transparent custom event color leaves the separate calendar dot visible`() {
         val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
         val entry = MonthWidgetEntry(
             "transparent-color",
@@ -344,10 +359,12 @@ class MonthWidgetRenderingTest {
             .getChildAt(dayIndex / 7)
             .findViewById<LinearLayout>(R.id.widget_week_row)
             .getChildAt(dayIndex % 7)
-        val ring = cell.findViewById<ImageView>(R.id.widget_day_dot_1)
-        val center = cell.findViewById<ImageView>(R.id.widget_day_label_dot_1)
-        assertEquals(0xFF368F6A.toInt(), renderedPixel(ring, 1, ring.height / 2))
-        assertEquals(0, renderedPixelAtCenter(center))
+        val calendarDot = cell.findViewById<ImageView>(R.id.widget_day_dot_1)
+        val transparentDot = cell.findViewById<ImageView>(R.id.widget_day_label_dot_1)
+        assertEquals(0xFF368F6A.toInt(), renderedPixelAtCenter(calendarDot))
+        assertEquals(0, renderedPixelAtCenter(transparentDot))
+        assertEquals(View.VISIBLE, transparentDot.visibility)
+        assertEquals(2, transparentDot.left - calendarDot.right)
     }
 
     private fun renderedPixelAtCenter(view: View): Int {
