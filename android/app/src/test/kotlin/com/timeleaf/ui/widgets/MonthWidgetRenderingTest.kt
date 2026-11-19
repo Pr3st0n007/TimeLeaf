@@ -570,6 +570,78 @@ class MonthWidgetRenderingTest {
     }
 
     @Test
+    fun `holiday corner stays visible in compact crowded cells at large text`() =
+        holidayCornerRendering()
+
+    @Test
+    @Config(qualifiers = "night-mdpi")
+    fun `holiday corner stays visible in dark compact crowded cells`() =
+        holidayCornerRendering()
+
+    private fun holidayCornerRendering() {
+        val holiday = WidgetDayEvent(
+            id = "holiday-$day",
+            title = "Karfreitag",
+            timeLabel = context.getString(R.string.widget_public_holiday),
+            colorInt = context.getColor(R.color.widget_holiday),
+            busy = false,
+            people = "",
+            pending = false,
+            isHoliday = true,
+        )
+        val baseContext = context
+        for (fontScale in listOf(1f, 1.3f)) {
+            context = baseContext.createConfigurationContext(
+                Configuration(baseContext.resources.configuration).apply {
+                    this.fontScale = fontScale
+                },
+            )
+            val current = model()
+            val holidayModel = current.copy(
+                dayCells = current.dayCells.map {
+                    if (it.date == day) it.copy(holidayNames = listOf(holiday.title)) else it
+                },
+                selectedEvents = listOf(holiday) + current.selectedEvents,
+            )
+            val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+            for ((height, width) in listOf(320 to 250, 480 to 360, 480 to 480)) {
+                val root = render(
+                    height,
+                    "month-holiday-$height-${width}dp-${if (night) "night" else "day"}-font$fontScale",
+                    width,
+                    holidayModel,
+                )
+                val modelIndex = holidayModel.dayCells.indexOfFirst { it.date == day }
+                val cell = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+                    .getChildAt(modelIndex / 7)
+                    .findViewById<LinearLayout>(R.id.widget_week_row)
+                    .getChildAt(modelIndex % 7)
+                val corner = cell.findViewById<ImageView>(R.id.widget_day_holiday)
+                val number = cell.findViewById<TextView>(R.id.widget_day_number)
+                val overflow = cell.findViewById<TextView>(R.id.widget_day_more)
+                assertEquals(View.VISIBLE, corner.visibility)
+                assertEquals(6, corner.width)
+                assertEquals(6, corner.height)
+                assertTrue(corner.left >= 0 && corner.top >= 0)
+                assertTrue(corner.right <= cell.width && corner.bottom <= cell.height)
+                assertTrue(corner.left >= number.right || corner.bottom <= number.top)
+                assertTrue(corner.bottom <= overflow.top || corner.top >= overflow.bottom)
+                assertTrue(cell.contentDescription.toString().contains(holiday.title))
+                val list = root.findViewById<ListView>(R.id.widget_month_events)
+                assertTrue(
+                    list.adapter
+                        .getView(0, null, list)
+                        .findViewById<TextView>(R.id.widget_event_title)
+                        .text
+                        .toString()
+                        .contains(holiday.title),
+                )
+            }
+        }
+    }
+
+    @Test
     fun `toggle filters both dots and day list without losing snapshot date or filters`() {
         val configured = model().snapshot!!.copy(selectedCalendars = listOf("shared-calendar"),
             calendarNames = listOf("Shared"))
@@ -606,7 +678,12 @@ class MonthWidgetRenderingTest {
         val task = model().selectedEvents.single { it.isTask }
         assertEquals("timeleaf://task/task-1", task.deepLink(day).toString())
         val event = model().selectedEvents.first { !it.isTask }
-        assertEquals("timeleaf://event/${event.id}?details=true", event.deepLink(day).toString())
+        val eventLink = event.deepLink(day)
+        assertEquals("event", eventLink.host)
+        assertEquals(event.id, eventLink.pathSegments.single())
+        assertEquals("true", eventLink.getQueryParameter("details"))
+        assertEquals(day.toString(), eventLink.getQueryParameter("widgetDate"))
+        assertEquals(event.occurrenceStart.toString(), eventLink.getQueryParameter("occurrenceStart"))
         assertEquals("timeleaf://calendar?date=$day", event.copy(busy = true).deepLink(day).toString())
         assertEquals("task%2Fid", task.copy(id = "task/id").deepLink(day).encodedPath!!.removePrefix("/"))
     }
@@ -624,7 +701,58 @@ class MonthWidgetRenderingTest {
             isHoliday = true,
         )
 
-        assertEquals("timeleaf://calendar?date=$day", holiday.deepLink(day).toString())
+        assertEquals(
+            "timeleaf://calendar?date=$day&openDay=true&monthView=true",
+            holiday.deepLink(day).toString(),
+        )
+    }
+
+    @Test
+    fun `holiday day selection updates the widget and opens explicit day details`() {
+        val manager = AppWidgetManager.getInstance(context)
+        shadowOf(manager).addBoundWidget(widgetId, AppWidgetProviderInfo().apply {
+            provider = ComponentName(context, MonthCalendarWidget::class.java)
+        })
+        mockkObject(MonthCalendarWidget.Companion)
+        coEvery { MonthCalendarWidget.refreshSingle(any(), any(), any()) } returns Unit
+        MonthWidgetPrefs.setSelection(context, widgetId, 0, day.minusDays(1).toEpochDay())
+
+        MonthCalendarWidget().onReceive(
+            context,
+            Intent(MonthCalendarWidget.ACTION_SELECT_DATE).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                putExtra(MonthCalendarWidget.EXTRA_SELECTED_EPOCH_DAY, day.toEpochDay())
+                putExtra(MonthCalendarWidget.EXTRA_OPEN_DAY_DETAILS, true)
+            },
+        )
+
+        assertEquals(day.toEpochDay(), MonthWidgetPrefs.getSelectedEpochDay(context, widgetId))
+        val started = shadowOf(context as Application).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, started.action)
+        assertEquals(holidayDayDeepLink(day), started.data)
+
+        MonthCalendarWidget().onReceive(
+            context,
+            Intent(MonthCalendarWidget.ACTION_SELECT_DATE).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                putExtra(MonthCalendarWidget.EXTRA_SELECTED_EPOCH_DAY, day.toEpochDay())
+                putExtra(MonthCalendarWidget.EXTRA_OPEN_DAY_DETAILS, true)
+            },
+        )
+        assertEquals(holidayDayDeepLink(day), shadowOf(context as Application).nextStartedActivity.data)
+
+        val adjacentMonth = day.withDayOfMonth(1).plusMonths(1)
+        MonthCalendarWidget().onReceive(
+            context,
+            Intent(MonthCalendarWidget.ACTION_SELECT_DATE).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                putExtra(MonthCalendarWidget.EXTRA_SELECTED_EPOCH_DAY, adjacentMonth.toEpochDay())
+                putExtra(MonthCalendarWidget.EXTRA_OPEN_DAY_DETAILS, true)
+            },
+        )
+        assertEquals(1, MonthWidgetPrefs.getMonthOffset(context, widgetId))
+        assertEquals(adjacentMonth.toEpochDay(), MonthWidgetPrefs.getSelectedEpochDay(context, widgetId))
+        assertEquals(holidayDayDeepLink(adjacentMonth), shadowOf(context as Application).nextStartedActivity.data)
     }
 
     @Test

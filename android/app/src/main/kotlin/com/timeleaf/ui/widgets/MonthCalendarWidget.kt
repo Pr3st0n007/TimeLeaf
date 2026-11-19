@@ -132,19 +132,27 @@ class MonthCalendarWidget : AppWidgetProvider() {
                 val todayMonth = LocalDate.now().withDayOfMonth(1)
                 val selectedMonth = selected.withDayOfMonth(1)
                 val monthOffset = ChronoUnit.MONTHS.between(todayMonth, selectedMonth).toInt()
+                val selectionChanged =
+                    MonthWidgetPrefs.getMonthOffset(context, appWidgetId) != monthOffset ||
+                        MonthWidgetPrefs.getSelectedEpochDay(context, appWidgetId) != selectedEpochDay
 
-                if (
-                    MonthWidgetPrefs.getMonthOffset(context, appWidgetId) == monthOffset &&
-                    MonthWidgetPrefs.getSelectedEpochDay(context, appWidgetId) == selectedEpochDay
-                ) {
+                if (!selectionChanged) {
                     Log.d(WIDGET_ACTION_TAG, "SelectDateAction: skipping no-op update")
-                    return
+                } else {
+                    MonthWidgetPrefs.setSelection(context, appWidgetId, monthOffset, selectedEpochDay)
+                    Log.d(WIDGET_ACTION_TAG, "SelectDateAction: requesting widget refresh")
+                    runOffMainThread { refreshSingle(context, appWidgetId) }
+                    Log.d(WIDGET_ACTION_TAG, "SelectDateAction: widget refresh requested")
                 }
 
-                MonthWidgetPrefs.setSelection(context, appWidgetId, monthOffset, selectedEpochDay)
-                Log.d(WIDGET_ACTION_TAG, "SelectDateAction: requesting widget refresh")
-                runOffMainThread { refreshSingle(context, appWidgetId) }
-                Log.d(WIDGET_ACTION_TAG, "SelectDateAction: widget refresh requested")
+                if (intent.getBooleanExtra(EXTRA_OPEN_DAY_DETAILS, false)) {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, holidayDayDeepLink(selected)).apply {
+                            setClass(context, MainActivity::class.java)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        },
+                    )
+                }
             }
         }
     }
@@ -179,6 +187,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
         internal const val ACTION_TOGGLE_TASKS = "com.timeleaf.widget.month.TOGGLE_TASKS"
 
         internal const val EXTRA_SELECTED_EPOCH_DAY = "selected_epoch_day"
+        internal const val EXTRA_OPEN_DAY_DETAILS = "open_day_details"
 
         private const val REQUEST_BASE_PREV = 0x4D10
         private const val REQUEST_BASE_NEXT = 0x4D20
@@ -504,10 +513,12 @@ class MonthCalendarWidget : AppWidgetProvider() {
                             day.holidayNames.takeIf { it.isNotEmpty() }?.let { ", " + it.joinToString(", ") }.orEmpty())
 
                     val epochDay = day.date.toEpochDay()
+                    val openDayDetails = day.holidayNames.isNotEmpty()
                     val selectIntent = Intent(context, MonthCalendarWidget::class.java).apply {
                         action = ACTION_SELECT_DATE
                         putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                         putExtra(EXTRA_SELECTED_EPOCH_DAY, epochDay)
+                        putExtra(EXTRA_OPEN_DAY_DETAILS, openDayDetails)
                         // Unique data Uri per date so each cell's PendingIntent is distinct under
                         // Intent.filterEquals() (which ignores extras).
                         data = "timeleaf://widget/month/$appWidgetId/select/$epochDay".toUri()
@@ -1008,6 +1019,7 @@ internal object MonthWidgetDataSource {
                     pending = it.pending,
                     isTask = it.isTask,
                     calendarName = it.calendarName,
+                    occurrenceStart = it.start,
                 )
             }
             .toList()
@@ -1197,15 +1209,24 @@ internal data class WidgetDayEvent(
     val labelColorInt: Int? = null,
     val calendarName: String? = null,
     val isHoliday: Boolean = false,
+    val occurrenceStart: Instant? = null,
 )
 
 internal fun WidgetDayEvent.deepLink(date: LocalDate): Uri = when {
-    isHoliday -> "timeleaf://calendar?date=$date".toUri()
+    isHoliday -> holidayDayDeepLink(date)
     busy -> "timeleaf://calendar?date=$date".toUri()
     isTask -> Uri.Builder().scheme("timeleaf").authority("task").appendPath(id).build()
     else -> Uri.Builder().scheme("timeleaf").authority("event").appendPath(id)
-        .appendQueryParameter("details", "true").build()
+        .appendQueryParameter("details", "true")
+        .appendQueryParameter("widgetDate", date.toString())
+        .apply {
+            occurrenceStart?.let { appendQueryParameter("occurrenceStart", it.toString()) }
+        }
+        .build()
 }
+
+internal fun holidayDayDeepLink(date: LocalDate): Uri =
+    "timeleaf://calendar?date=$date&openDay=true&monthView=true".toUri()
 
 private const val WIDGET_ACTION_TAG = "MonthCalendarWidgetAction"
 

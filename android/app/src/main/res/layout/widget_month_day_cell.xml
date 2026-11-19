@@ -5,7 +5,6 @@
     full a day is while keeping its height fixed. "+N" sits in the top-end corner as a badge.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/widget_day_click_target"
     android:layout_width="0dp"
     android:layout_height="match_parent"
@@ -109,17 +108,18 @@
                     android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
-
-        <ImageView
-            android:id="@+id/widget_day_holiday"
-            android:layout_width="4dp"
-            android:layout_height="4dp"
-            android:layout_marginTop="1dp"
-            android:src="@drawable/widget_dot"
-            app:tint="@color/widget_holiday"
-            android:importantForAccessibility="no"
-            android:visibility="gone" />
     </LinearLayout>
+
+    <ImageView
+        android:id="@+id/widget_day_holiday"
+        android:layout_width="6dp"
+        android:layout_height="6dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="1dp"
+        android:layout_marginEnd="1dp"
+        android:src="@drawable/widget_holiday_corner"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/widget_day_more"
@@ -127,7 +127,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
         android:layout_marginTop="1dp"
-        android:layout_marginEnd="2dp"
+        android:layout_marginEnd="10dp"
         android:includeFontPadding="false"
         android:maxLines="1"
         android:textSize="11sp"
