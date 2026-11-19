@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -141,7 +142,9 @@ fun NotificationsScreen(navController: NavController) {
                 if (notifications.isNotEmpty()) item {
                     val unreadCount = notifications.count { it.isUnread }
                     Text(
-                        if (unreadCount > 0) stringResource(R.string.notification_unread_count, unreadCount)
+                        if (unreadCount > 0) {
+                            pluralStringResource(R.plurals.notification_unread_count, unreadCount, unreadCount)
+                        }
                         else stringResource(R.string.notification_all_read),
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                         style = MaterialTheme.typography.labelMedium,

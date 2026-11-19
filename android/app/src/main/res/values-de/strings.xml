@@ -182,7 +182,6 @@
     <string name="settings_discard_changes">Verwerfen</string>
     <string name="settings_saved">Gespeichert</string>
     <string name="settings_partial_save">Einstellungen gespeichert (%1$d/%2$d). Der Rest ist noch nicht gespeichert – tippe auf Speichern, um es erneut zu versuchen. „%3$s“ ist fehlgeschlagen: %4$s</string>
-    <string name="settings_nothing_to_save">Alles ist gespeichert</string>
     <string name="settings_section_danger">Entfernen</string>
     <string name="settings_appearance">Darstellung</string>
     <string name="settings_appearance_subtitle">Design: %1$s · Monatsansicht: %2$s</string>
@@ -446,7 +445,10 @@
     <string name="tasks_filter_due">Fälligkeit</string>
     <string name="tasks_filter_priority">Priorität</string>
     <string name="tasks_filter_status_all">Alle Status</string>
-    <string name="tasks_filter_selected_count">%1$d ausgewählt</string>
+    <plurals name="tasks_filter_selected_count">
+        <item quantity="one">%1$d ausgewählt</item>
+        <item quantity="other">%1$d ausgewählt</item>
+    </plurals>
     <string name="tasks_filter_status_summary">Status: %1$s</string>
     <string name="tasks_filter_calendar_summary">Kalender: %1$s</string>
     <string name="tasks_filter_due_summary">Fälligkeit: %1$s</string>
@@ -467,7 +469,6 @@
     <string name="tasks_delete_confirm_title">Aufgabe löschen?</string>
     <string name="tasks_delete_confirm_body">Die Aufgabe wird für alle mit Zugriff entfernt.</string>
     <string name="tasks_save">Speichern</string>
-    <string name="tasks_create">Anlegen</string>
     <string name="tasks_cancel">Abbrechen</string>
     <string name="tasks_delete">Löschen</string>
     <string name="tasks_saving">Wird gespeichert…</string>
@@ -624,7 +625,10 @@
     <string name="notification_unread">Ungelesen</string>
     <string name="notification_read">Gelesen</string>
     <string name="notification_all_read">Alles gelesen</string>
-    <string name="notification_unread_count">%1$d ungelesen</string>
+    <plurals name="notification_unread_count">
+        <item quantity="one">%1$d ungelesen</item>
+        <item quantity="other">%1$d ungelesen</item>
+    </plurals>
     <string name="notification_mark_read">Als gelesen markieren</string>
     <string name="notification_invitation_accepted">Du hast diese Kalendereinladung angenommen.</string>
     <string name="notification_invitation_declined">Du hast diese Kalendereinladung abgelehnt.</string>
@@ -653,13 +657,10 @@
     <string name="widget_choose_people">Personen auswählen</string>
     <string name="widget_people_title">Personen für dieses Widget</string>
     <string name="widget_calendars_title">Kalender</string>
-    <string name="widget_holidays_title">Feiertage für dieses Widget</string>
     <string name="widget_public_holiday">Feiertag</string>
-    <string name="widget_configure">Widget konfigurieren</string>
     <string name="widget_content_events">Nur Termine</string>
     <string name="widget_content_both">Beides</string>
     <string name="widget_configuration_title">Monatswidget</string>
-    <string name="agenda_widget_configuration_title">Agenda-Widget</string>
     <string name="widget_configure_content">Widget konfigurieren: %1$s, %2$s</string>
     <string name="widget_month_no_tasks">Keine Aufgaben an diesem Tag</string>
     <string name="widget_month_no_items">Keine Termine oder Aufgaben an diesem Tag</string>
@@ -675,7 +676,6 @@
     <string name="widget_people_retry">Erneut versuchen</string>
     <string name="widget_people_error">Personen konnten nicht geladen werden.</string>
     <string name="widget_sign_in">Bitte in TimeLeaf anmelden</string>
-    <string name="widget_sync_pending">Noch nicht synchronisiert</string>
     <string name="widget_sync_offline">Offline</string>
     <string name="widget_sync_retrying">Erneuter Versuch</string>
     <string name="widget_sync_failed">Sync fehlgeschlagen</string>
@@ -1035,7 +1035,6 @@
     <string name="event_can_edit">Darf bearbeiten</string>
     <string name="event_private_note">Private Notiz</string>
     <string name="event_private_note_hint">Nur für dich sichtbar.</string>
-    <string name="event_private_note_save">Private Notiz speichern</string>
     <string name="event_private_note_reset">Zurücksetzen</string>
     <string name="event_collaboration_error">Teilnahme und Freigaben konnten nicht geladen oder gespeichert werden. Verbindung prüfen und erneut versuchen.</string>
     <string name="event_participation">Teilnahme und Freigaben</string>

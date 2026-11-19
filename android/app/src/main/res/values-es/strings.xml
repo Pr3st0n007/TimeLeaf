@@ -184,7 +184,6 @@
     <string name="settings_discard_changes">Descartar</string>
     <string name="settings_saved">Guardado</string>
     <string name="settings_partial_save">Ajustes guardados (%1$d/%2$d). «%3$s» falló: %4$s El resto sigue sin guardar: toca Guardar para intentarlo de nuevo.</string>
-    <string name="settings_nothing_to_save">Todo está guardado</string>
     <string name="settings_section_danger">Eliminar</string>
     <string name="settings_appearance">Apariencia</string>
     <string name="settings_appearance_subtitle">Tema: %1$s · Vista mensual: %2$s</string>
@@ -451,7 +450,11 @@
     <string name="tasks_filter_due">Fecha límite</string>
     <string name="tasks_filter_priority">Prioridad</string>
     <string name="tasks_filter_status_all">Todos los estados</string>
-    <string name="tasks_filter_selected_count">%1$d seleccionados</string>
+    <plurals name="tasks_filter_selected_count">
+        <item quantity="one">%1$d seleccionado</item>
+        <item quantity="other">%1$d seleccionados</item>
+        <item quantity="many">%1$d seleccionados</item>
+    </plurals>
     <string name="tasks_filter_status_summary">Estado: %1$s</string>
     <string name="tasks_filter_calendar_summary">Calendario: %1$s</string>
     <string name="tasks_filter_due_summary">Fecha límite: %1$s</string>
@@ -473,7 +476,6 @@
     <string name="tasks_delete_confirm_title">¿Eliminar tarea?</string>
     <string name="tasks_delete_confirm_body">La tarea se eliminará para todas las personas con acceso.</string>
     <string name="tasks_save">Guardar</string>
-    <string name="tasks_create">Crear</string>
     <string name="tasks_cancel">Cancelar</string>
     <string name="tasks_delete">Eliminar</string>
     <string name="tasks_saving">Guardando…</string>
@@ -634,7 +636,11 @@
     <string name="notification_unread">Sin leer</string>
     <string name="notification_read">Leído</string>
     <string name="notification_all_read">Todo leído</string>
-    <string name="notification_unread_count">%1$d sin leer</string>
+    <plurals name="notification_unread_count">
+        <item quantity="one">%1$d sin leer</item>
+        <item quantity="other">%1$d sin leer</item>
+        <item quantity="many">%1$d sin leer</item>
+    </plurals>
     <string name="notification_mark_read">Marcar como leído</string>
     <string name="notification_invitation_accepted">Aceptaste esta invitación de calendario.</string>
     <string name="notification_invitation_declined">Rechazaste esta invitación de calendario.</string>
@@ -663,13 +669,10 @@
     <string name="widget_choose_people">Elegir personas</string>
     <string name="widget_people_title">Personas para este widget</string>
     <string name="widget_calendars_title">Calendarios</string>
-    <string name="widget_holidays_title">Festivos para este widget</string>
     <string name="widget_public_holiday">Festivo</string>
-    <string name="widget_configure">Configurar widget</string>
     <string name="widget_content_events">Solo eventos</string>
     <string name="widget_content_both">Ambos</string>
     <string name="widget_configuration_title">Widget mensual</string>
-    <string name="agenda_widget_configuration_title">Widget de agenda</string>
     <string name="widget_configure_content">Configurar widget: %1$s, %2$s</string>
     <string name="widget_month_no_tasks">Sin tareas este día</string>
     <string name="widget_month_no_items">Sin eventos ni tareas este día</string>
@@ -685,7 +688,6 @@
     <string name="widget_people_retry">Reintentar</string>
     <string name="widget_people_error">No se pudieron cargar las personas.</string>
     <string name="widget_sign_in">Inicia sesión en TimeLeaf</string>
-    <string name="widget_sync_pending">Aún no sincronizado</string>
     <string name="widget_sync_offline">Sin conexión</string>
     <string name="widget_sync_retrying">Reintentando</string>
     <string name="widget_sync_failed">Error de sync</string>
@@ -1060,7 +1062,6 @@
     <string name="event_can_edit">Puede editar</string>
     <string name="event_private_note">Nota privada</string>
     <string name="event_private_note_hint">Solo visible para ti.</string>
-    <string name="event_private_note_save">Guardar nota privada</string>
     <string name="event_private_note_reset">Restablecer</string>
     <string name="event_collaboration_error">No se pudo cargar o guardar la participación y el uso compartido. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="event_participation">Participación y uso compartido</string>

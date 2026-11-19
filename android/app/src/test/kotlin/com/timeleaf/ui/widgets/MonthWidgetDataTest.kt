@@ -1,5 +1,6 @@
 package com.timeleaf.ui.widgets
 
+import android.annotation.SuppressLint
 import com.google.gson.Gson
 import com.timeleaf.data.network.EventAttendeeDto
 import com.timeleaf.data.network.EventDto
@@ -81,6 +82,7 @@ class MonthWidgetDataTest {
     }
 
     @Test
+    @SuppressLint("RestrictedApi")
     fun `month sync request is an expedited network job where the platform supports it`() {
         val expedited = buildMonthWidgetSyncRequest(42, sdkInt = 31).workSpec
         assertTrue(expedited.expedited)

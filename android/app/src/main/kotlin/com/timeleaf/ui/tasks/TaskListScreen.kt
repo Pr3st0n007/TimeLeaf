@@ -384,7 +384,7 @@ internal fun TaskFilterRows(
     val statusSummary = when (filter.size) {
         0 -> stringResource(R.string.tasks_filter_status_all)
         1 -> taskStatusLabel(filter.first())
-        else -> stringResource(R.string.tasks_filter_selected_count, filter.size)
+        else -> pluralStringResource(R.plurals.tasks_filter_selected_count, filter.size, filter.size)
     }
     val calendarSummary = when (calendarFilter.size) {
         0 -> stringResource(R.string.tasks_filter_calendar_all)
