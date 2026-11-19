@@ -4174,15 +4174,19 @@ class DesignRenderingTest {
         fun assertCompactRow(withCalendar: Boolean = true) {
             compose.onAllNodesWithText(context.getString(R.string.calendar_filters_tasks)).assertCountEquals(1)
             val taskBounds = filter.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+            val personBounds = person.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
             assertTrue("Task chip keeps a 48dp semantic target", taskBounds.width >= 48f && taskBounds.height >= 48f)
+            assertTrue("People chip keeps a 48dp semantic target", personBounds.width >= 48f && personBounds.height >= 48f)
             assertTrue("Task target stays within the viewport", taskBounds.left >= 0f && taskBounds.right <= width)
-            assertTrue("People and task targets do not overlap", person.fetchSemanticsNode().boundsInRoot.bottom <= taskBounds.top)
+            assertTrue("People and task targets do not overlap", personBounds.bottom <= taskBounds.top)
+            assertSameVisibleChipHeight("People and task chips", person, filter)
             if (withCalendar) {
                 val calendarBounds = calendar.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
                 assertTrue("Calendar chip keeps a 48dp semantic target", calendarBounds.width >= 48f && calendarBounds.height >= 48f)
                 assertEquals("Task and first calendar align in one row", taskBounds.center.y, calendarBounds.center.y, 0.5f)
                 assertTrue("Task comes first without overlapping the calendar target", taskBounds.right <= calendarBounds.left)
                 assertTrue("First calendar stays within the viewport", calendarBounds.right <= width)
+                assertSameVisibleChipHeight("People and calendar chips", person, calendar)
             }
             val labels = if (withCalendar) listOf(context.getString(R.string.calendar_filters_tasks), "Family")
                 else listOf(context.getString(R.string.calendar_filters_tasks))
@@ -4249,6 +4253,27 @@ class DesignRenderingTest {
         }
         context.getSharedPreferences("timeleaf_calendar_filter", Context.MODE_PRIVATE)
             .edit(commit = true) { clear() }
+    }
+
+    private fun assertSameVisibleChipHeight(
+        label: String,
+        first: SemanticsNodeInteraction,
+        second: SemanticsNodeInteraction,
+    ) {
+        val firstHeight = visibleChipHeight(first)
+        val secondHeight = visibleChipHeight(second)
+        assertTrue("$label match in visible height ($firstHeight vs $secondHeight)", maxOf(firstHeight, secondHeight) - minOf(firstHeight, secondHeight) <= 1)
+    }
+
+    private fun visibleChipHeight(chip: SemanticsNodeInteraction): Int {
+        val bitmap = chip.captureToImage().asAndroidBitmap()
+        val column = bitmap.width / 2
+        val background = bitmap[column, 0]
+        val visibleRows = (0 until bitmap.height).filter { row ->
+            bitmap[column, row] != background
+        }
+        assertTrue("Chip must have a visible surface", visibleRows.isNotEmpty())
+        return visibleRows.last() - visibleRows.first() + 1
     }
 
     private fun calendar(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
