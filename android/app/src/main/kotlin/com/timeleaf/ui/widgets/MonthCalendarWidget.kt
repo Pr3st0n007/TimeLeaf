@@ -281,9 +281,17 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     appWidgetManager.updateAppWidget(appWidgetId, views)
                 }
             }
-            if (Build.VERSION.SDK_INT < 31) appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_month_events)
+            if (Build.VERSION.SDK_INT < 31) {
+                notifyLegacyCollectionDataChanged(appWidgetManager, appWidgetId)
+            }
             Log.d(WIDGET_ACTION_TAG, "Widget rendered in ${SystemClock.elapsedRealtime() - startedAt}ms")
             return true
+        }
+
+        @Suppress("DEPRECATION")
+        private fun notifyLegacyCollectionDataChanged(appWidgetManager: AppWidgetManager, appWidgetId: Int) {
+            // API 31 collection items replace the legacy notify callback on newer Android versions.
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_month_events)
         }
 
         internal fun createViews(context: Context, appWidgetId: Int, model: MonthWidgetModel, height: Int): RemoteViews {
@@ -556,7 +564,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     data = ("timeleaf://widget/month/$appWidgetId/list/${model.selectedDate}/" +
                         "${MonthWidgetPrefs.getSelectionVersion(context, appWidgetId)}/${model.snapshot?.owner?.hashCode()}/${model.monthDensity.name}").toUri()
                 }
-                views.setRemoteAdapter(R.id.widget_month_events, service)
+                setLegacyRemoteAdapter(views, service)
             }
             if (model.selectedEvents.isEmpty()) {
                 views.setViewVisibility(R.id.widget_month_events, android.view.View.GONE)
@@ -565,6 +573,12 @@ class MonthCalendarWidget : AppWidgetProvider() {
             }
             views.setViewVisibility(R.id.widget_month_empty, android.view.View.GONE)
             views.setViewVisibility(R.id.widget_month_events, android.view.View.VISIBLE)
+        }
+
+        @Suppress("DEPRECATION")
+        private fun setLegacyRemoteAdapter(views: RemoteViews, service: Intent) {
+            // The collection-item overload introduced in API 31 is unavailable to older widgets.
+            views.setRemoteAdapter(R.id.widget_month_events, service)
         }
 
         internal fun eventRow(context: Context, event: WidgetDayEvent, date: LocalDate, density: MonthDensity = MonthDensity.STANDARD): RemoteViews {
