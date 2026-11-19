@@ -270,33 +270,44 @@ class SettingsFlowsTest {
     }
 
     @Test
-    fun settingsAndCalendarDetailConsumeOuterScaffoldInsetsBeforeNestedInsets() {
+    fun nestedDetailRoutesConsumeNavigationAndImeInsetsBeforeNestedInsets() {
         var route by mutableStateOf("settings/profile")
-        val insetRoutes = listOf("settings/profile", "settings/admin", "calendar_detail/{calendarId}")
+        var bottomInset by mutableStateOf(24)
+        val insetRoutes = listOf(
+            "settings/profile",
+            "settings/admin",
+            "calendar_detail/{calendarId}",
+            "event_detail/{eventId}",
+        )
         content {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .appContentModifier(PaddingValues(bottom = 24.dp), route),
+                    .appContentModifier(PaddingValues(bottom = bottomInset.dp), route),
             ) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets(bottom = 24.dp))
+                        .windowInsetsPadding(WindowInsets(bottom = bottomInset.dp))
                         .testTag("nested-insets"),
                 )
             }
         }
 
-        insetRoutes.forEach { routeValue ->
-            compose.runOnIdle { route = routeValue }
-            val bottom = compose.onNodeWithTag("nested-insets").getUnclippedBoundsInRoot().bottom
-            assertEquals(
-                "the nested $routeValue page must not apply the outer bottom inset a second time",
-                776f,
-                bottom.value,
-                0.5f,
-            )
+        listOf(24, 320).forEach { inset ->
+            insetRoutes.forEach { routeValue ->
+                compose.runOnIdle {
+                    route = routeValue
+                    bottomInset = inset
+                }
+                val bottom = compose.onNodeWithTag("nested-insets").getUnclippedBoundsInRoot().bottom
+                assertEquals(
+                    "the nested $routeValue page must not apply the $inset dp outer inset a second time",
+                    (800 - inset).toFloat(),
+                    bottom.value,
+                    0.5f,
+                )
+            }
         }
     }
 

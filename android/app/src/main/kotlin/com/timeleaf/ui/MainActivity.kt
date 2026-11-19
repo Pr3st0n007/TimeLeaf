@@ -128,7 +128,8 @@ internal fun Modifier.appContentModifier(
     return if (
         currentRoute in compactHeaderRoutes ||
             currentRoute?.startsWith("settings/") == true ||
-            currentRoute?.startsWith("calendar_detail/") == true
+            currentRoute?.startsWith("calendar_detail/") == true ||
+            currentRoute?.startsWith("event_detail/") == true
     ) {
         padded.consumeWindowInsets(innerPadding)
     } else {
