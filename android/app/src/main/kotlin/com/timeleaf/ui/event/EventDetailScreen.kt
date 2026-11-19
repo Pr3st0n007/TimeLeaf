@@ -21,9 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -551,6 +555,7 @@ internal fun EventDetailContent(
     attachments: List<EventAttachmentDto>,
     attachmentsLoading: Boolean,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
     comments: List<EventComment> = emptyList(),
     commentReactions: Map<String, ReactionsRepository.State> = emptyMap(),
     onLoadCommentReactions: (String) -> Unit = {},
@@ -606,6 +611,7 @@ internal fun EventDetailContent(
     }
     val noteDraft = privateNoteDraft ?: localNoteDraft
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize().testTag("event_detail_list"),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -673,6 +679,8 @@ internal fun EventDetailContent(
             }
             items(comments.sortedBy { it.createdAt }, key = { "comment-${it.id}" }) { comment ->
                 LaunchedEffect(comment.id) { onLoadCommentReactions(comment.id) }
+                val reactionVisibility = remember(comment.id) { BringIntoViewRequester() }
+                val revealScope = rememberCoroutineScope()
                 CommentRow(
                     comment,
                     comment.authorId == currentUserId,
@@ -681,12 +689,26 @@ internal fun EventDetailContent(
                     onDelete = { onDeleteComment(comment.id) },
                 ) {
                     val reactions = commentReactions[comment.id] ?: ReactionsRepository.State(loading = true)
-                    ReactionsBar(reactions.aggregates,
-                        !reactions.loading && !reactions.pending && reactions.error == null,
-                        onToggle = { onToggleCommentReaction(comment.id, it) },
-                        onShowPeople = { onShowReactionPeople(comment.id, it) }, tagPrefix = "comment_${comment.id}_",
-                        alignEnd = comment.authorId == currentUserId)
-                    ReactionFeedback(reactions) { onRetryCommentReactions(comment.id) }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(reactionVisibility),
+                    ) {
+                        ReactionsBar(reactions.aggregates,
+                            !reactions.loading && !reactions.pending && reactions.error == null,
+                            onToggle = { emoji ->
+                                onToggleCommentReaction(comment.id, emoji)
+                                revealScope.launch {
+                                    androidx.compose.runtime.withFrameNanos { }
+                                    reactionVisibility.bringIntoView()
+                                }
+                            },
+                            onShowPeople = { onShowReactionPeople(comment.id, it) },
+                            tagPrefix = "comment_${comment.id}_",
+                            alignEnd = comment.authorId == currentUserId,
+                        )
+                        ReactionFeedback(reactions) { onRetryCommentReactions(comment.id) }
+                    }
                 }
             }
         }
@@ -1491,12 +1513,17 @@ private fun CommentAvatar(displayName: String?, color: Color = MaterialTheme.col
 }
 
 @Composable
-private fun CommentInputBar(
+internal fun CommentInputBar(
     enabled: Boolean,
     onSend: (String) -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
-    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.imePadding()) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .imePadding()
+            .testTag("comment_input_bar"),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

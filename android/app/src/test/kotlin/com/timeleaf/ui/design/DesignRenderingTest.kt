@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -189,6 +190,7 @@ import com.timeleaf.ui.keep.MemoDiscussionSheet
 import com.timeleaf.ui.keep.MemoDiscussionState
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.event.EventDetailContent
+import com.timeleaf.ui.event.CommentInputBar
 import com.timeleaf.ui.event.EventCollaborationDialog
 import com.timeleaf.ui.event.EventDetailViewModel
 import com.timeleaf.ui.event.EVENT_DELETE_MESSAGE_KEY
@@ -2757,6 +2759,98 @@ class DesignRenderingTest {
             following.fetchSemanticsNode().boundsInRoot.top,
             0.5f,
         )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h700dp-mdpi")
+    fun commentReactionsStayAboveFixedInputAfterBothReactionPaths() {
+        val comment = EventComment(
+            "comment-bottom", "event", "sam", "The final comment and its reactions must remain reachable.",
+            Instant.parse("2026-10-18T09:00:00Z"), Instant.parse("2026-10-18T09:00:00Z"),
+        )
+        val reactions = mutableStateOf(mapOf(
+            comment.id to ReactionsRepository.State(
+                aggregates = listOf(ReactionsRepository.Aggregate("👍", 1, true, listOf("alex"))),
+            ),
+        ))
+        lateinit var listState: androidx.compose.foundation.lazy.LazyListState
+
+        content(false, 1f) {
+            listState = rememberLazyListState()
+            Scaffold(
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                bottomBar = {
+                    CommentInputBar(enabled = true, onSend = {})
+                },
+            ) { padding ->
+                EventDetailContent(
+                    event = detailEvent().copy(
+                        title = "Dinner",
+                        description = null,
+                        location = null,
+                        url = null,
+                        recurrenceRule = null,
+                    ),
+                    attachments = emptyList(),
+                    attachmentsLoading = false,
+                    comments = listOf(comment),
+                    commentReactions = reactions.value,
+                    currentUserId = "alex",
+                    onToggleCommentReaction = { commentId, emoji ->
+                        val current = reactions.value.getValue(commentId)
+                        reactions.value += commentId to current.copy(
+                            aggregates = ReactionsRepository.applyOptimistic(
+                                current.aggregates,
+                                emoji,
+                                "alex",
+                                add = current.aggregates.none { it.emoji == emoji && it.reactedByMe },
+                            ),
+                            pending = false,
+                        )
+                    },
+                    listState = listState,
+                    modifier = Modifier.padding(padding),
+                )
+            }
+        }
+
+        fun leaveReactionPartlyBelowInput(): Int {
+            compose.runOnIdle {
+                runBlocking {
+                    listState.scrollToItem(listState.layoutInfo.totalItemsCount - 1)
+                    listState.scrollBy(-36f)
+                }
+            }
+            val inputTop = compose.onNodeWithTag("comment_input_bar").fetchSemanticsNode().boundsInRoot.top
+            val reactionsBottom = compose.onNodeWithTag("comment_${comment.id}_reactions_bar")
+                .fetchSemanticsNode().boundsInRoot.bottom
+            assertTrue("the test positions the affected reaction row beneath the input", reactionsBottom > inputTop)
+            val itemOffset = listState.layoutInfo.visibleItemsInfo.last().offset
+            return itemOffset
+        }
+
+        fun assertReactionVisibleAndInputFixed(expectedInputTop: Float) {
+            val input = compose.onNodeWithTag("comment_input_bar").fetchSemanticsNode().boundsInRoot
+            val reaction = compose.onNodeWithTag("comment_${comment.id}_reactions_bar")
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals("the fixed input must not move after reacting", expectedInputTop, input.top, 0.5f)
+            assertTrue("the complete reaction row stays above the input", reaction.bottom <= input.top)
+        }
+
+        val beforeChipScrollOffset = leaveReactionPartlyBelowInput()
+        val fixedInputTop = compose.onNodeWithTag("comment_input_bar").fetchSemanticsNode().boundsInRoot.top
+        compose.onNodeWithTag("comment_${comment.id}_reaction_chip_👍").performClick()
+        assertReactionVisibleAndInputFixed(fixedInputTop)
+        val chipScrollCorrection = beforeChipScrollOffset - listState.layoutInfo.visibleItemsInfo.last().offset
+        assertTrue("a tapped reaction only scrolls as far as needed", chipScrollCorrection in 1..72)
+
+        val beforePickerScrollOffset = leaveReactionPartlyBelowInput()
+        compose.onNodeWithTag("comment_${comment.id}_reaction_add").performClick()
+        compose.onNodeWithTag("reaction_sheet_🎉").performClick()
+        assertReactionVisibleAndInputFixed(fixedInputTop)
+        val pickerScrollCorrection = beforePickerScrollOffset - listState.layoutInfo.visibleItemsInfo.last().offset
+        assertTrue("a picked reaction only scrolls as far as needed", pickerScrollCorrection in 1..72)
+        screenshot("event-detail-comment-reactions-fixed-input", false, 360, 700, 1f)
     }
 
     @Test
