@@ -652,7 +652,7 @@
     <string name="reminder_refresh">Actualizar</string>
     <string name="reminder_read_all">Marcar todo como leído</string>
     <string name="reminder_empty">Sin notificaciones</string>
-    <string name="notification_target_unavailable">El destino de esta notificación no está disponible o ya no está pendiente. Sigue sin leerse.</string>
+    <string name="notification_target_unavailable">El destino de esta notificación no está disponible o ya no está pendiente.</string>
     <string name="notification_read_sync_failed">La notificación se abrió, pero el estado de lectura aún espera sincronizarse.</string>
     <string name="notification_retry">Reintentar</string>
     <string name="notification_series_fallback">Esta ocurrencia no está disponible. Se muestra la serie del evento.</string>

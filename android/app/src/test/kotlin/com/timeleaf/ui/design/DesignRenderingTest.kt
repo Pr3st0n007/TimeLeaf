@@ -2153,6 +2153,25 @@ class DesignRenderingTest {
     @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
     fun largeDarkEventDetailsLargeText() = eventDetails(true, 480, 900, 1.3f, true)
 
+    @Test
+    fun compactLightCalendarNameUsesAtMostTwoLines() =
+        eventCalendarNameLines(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun compactDarkCalendarNameUsesAtMostTwoLinesAtLargeText() =
+        eventCalendarNameLines(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkCalendarNameUsesAtMostTwoLines() =
+        eventCalendarNameLines(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun largeLightCalendarNameUsesAtMostTwoLinesAtLargeText() =
+        eventCalendarNameLines(false, 480, 900, 1.3f)
+
     private fun detailEvent(allDay: Boolean = false) = Event(
         id = "event", calendarId = "calendar-id-not-a-name", createdBy = "alex",
         title = "Family weekend with a very long event title that needs room to wrap",
@@ -2387,6 +2406,49 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals("comment" to "🎉", reaction) }
         assertDetailTextFits(width)
         screenshot("event-details-discussion", dark, width, height, fontScale)
+    }
+
+    private fun eventCalendarNameLines(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val calendarName = mutableStateOf("Family")
+        content(dark, fontScale) {
+            EventDetailContent(
+                event = detailEvent().copy(recurrenceRule = null),
+                attachments = emptyList(),
+                attachmentsLoading = false,
+                calendarName = calendarName.value,
+                calendarColor = "#167D5A",
+            )
+        }
+
+        fun assertCalendarName(name: String, ellipsized: Boolean) {
+            compose.runOnIdle { calendarName.value = name }
+            val row = detailNode(hasTestTag("event_detail_calendar")).fetchSemanticsNode().boundsInRoot
+            val text = compose.onNodeWithTag("event_detail_calendar_name", useUnmergedTree = true)
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assert(hasText(name))
+            val textBounds = text.fetchSemanticsNode().boundsInRoot
+            val layouts = mutableListOf<TextLayoutResult>()
+            text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertTrue("Calendar name stays inside its metadata row",
+                textBounds.left >= row.left && textBounds.right <= row.right)
+            assertTrue(
+                "Calendar name is capped at two lines: ${layouts.map { it.lineCount }}",
+                layouts.isNotEmpty() && layouts.all { it.lineCount <= 2 && it.layoutInput.maxLines == 2 },
+            )
+            val hasEllipsis = layouts.any { layout ->
+                (0 until layout.lineCount).any(layout::isLineEllipsized)
+            }
+            assertEquals(ellipsized, hasEllipsis)
+        }
+
+        assertCalendarName("Family", ellipsized = false)
+        assertCalendarName(
+            "Extended family planning and shared commitments across school activities ".repeat(4),
+            ellipsized = true,
+        )
+        assertCalendarName("UninterruptedCalendarName".repeat(12), ellipsized = true)
+        screenshot("event-details-calendar-name", dark, width, height, fontScale)
     }
 
     private fun assertReactionTargetsAndLongPress(prefix: String, width: Int) {

@@ -640,7 +640,7 @@
     <string name="reminder_refresh">Aktualisieren</string>
     <string name="reminder_read_all">Alle gelesen</string>
     <string name="reminder_empty">Keine Benachrichtigungen</string>
-    <string name="notification_target_unavailable">Dieses Benachrichtigungsziel ist nicht verfügbar oder nicht mehr ausstehend. Die Nachricht bleibt ungelesen.</string>
+    <string name="notification_target_unavailable">Dieses Benachrichtigungsziel ist nicht verfügbar oder nicht mehr ausstehend.</string>
     <string name="notification_read_sync_failed">Die Benachrichtigung wurde geöffnet, aber der Lesestatus wartet noch auf die Synchronisierung.</string>
     <string name="notification_retry">Erneut versuchen</string>
     <string name="notification_series_fallback">Dieser Termin ist nicht verfügbar. Stattdessen wird die Terminserie angezeigt.</string>
