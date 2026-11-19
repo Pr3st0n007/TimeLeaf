@@ -155,7 +155,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        intent?.let(deepLinkRequests::trySend)
+        intent?.let {
+            it.putExtra(EXTRA_COLD_START_NAVIGATION, savedInstanceState == null)
+            deepLinkRequests.trySend(it)
+        }
         
         // Ensure periodic sync is scheduled if the user is logged in.
         if (SessionStore.hasSession(this)) {
@@ -298,9 +301,16 @@ class MainActivity : FragmentActivity() {
                         notificationId = entry.arguments?.getString("notificationId"),
                         notificationOwner = entry.arguments?.getString("notificationOwner"),
                         onNotificationOpened = ::markNotificationOpened,
-                        onInboxInviteAccepted = if (entry.arguments?.getBoolean("fromInbox") == true) {
-                            { navController.popBackStack(Screen.Notifications.route, inclusive = false) }
-                        } else null,
+                        onNotificationInviteAccepted = if (entry.arguments?.getString("notificationInvite") != null) {
+                            {
+                                finishNotificationInviteNavigation(
+                                    navController,
+                                    fromInbox = entry.arguments?.getBoolean("fromInbox") == true,
+                                )
+                            }
+                        } else {
+                            null
+                        },
                     )
                 }
                 composable(Screen.Admin.route) { AdminScreen(navController) }
@@ -382,6 +392,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        intent.putExtra(EXTRA_COLD_START_NAVIGATION, false)
         deepLinkRequests.trySend(intent)
     }
 
@@ -405,7 +416,13 @@ class MainActivity : FragmentActivity() {
         if (!SessionStore.hasSession(this)) return
 
         fun navigate(route: String) = logoutGuard.requestNavigation {
-            guard.requestLeave { navController.navigate(route) }
+            guard.requestLeave {
+                navigateExternalTarget(
+                    navController,
+                    route,
+                    coldStart = intent.getBooleanExtra(EXTRA_COLD_START_NAVIGATION, false),
+                )
+            }
         }
         if (intent.hasExtra(EXTRA_NOTIFICATION_ID)) {
             val notificationType = intent.getStringExtra(EXTRA_NOTIFICATION_TYPE)
@@ -420,7 +437,7 @@ class MainActivity : FragmentActivity() {
                 lifecycleScope.launch {
                     val notification = notificationRepository.resolveForIntent(notificationId, ownerUserId)
                     val route = notification?.let { notificationTargetRoute(it, currentUserId) }
-                    if (route != null) navigate("$route&fromInbox=true")
+                    if (route != null) navigate(route)
                     else navigate(Screen.Notifications.route)
                 }
                 return
@@ -493,7 +510,71 @@ class MainActivity : FragmentActivity() {
         const val EXTRA_TARGET_ID = "target_id"
         const val EXTRA_INVITE_ID = "invite_id"
         const val EXTRA_OCCURRENCE_START = "occurrence_start"
+        internal const val EXTRA_COLD_START_NAVIGATION = "com.timeleaf.extra.COLD_START_NAVIGATION"
     }
+}
+
+internal fun externalNavigationRoot(route: String): String = when {
+    route == Screen.Tasks.route || route.startsWith("task/") -> Screen.Tasks.route
+    route == Screen.Calendars.route || route.startsWith("${Screen.Calendars.route}?") ||
+        route.startsWith("calendar_detail/") -> Screen.Calendars.route
+    else -> Screen.Calendar.route
+}
+
+internal fun navigateExternalTarget(
+    navController: NavController,
+    route: String,
+    coldStart: Boolean,
+) {
+    if (!coldStart) {
+        navController.navigate(route)
+        return
+    }
+
+    val root = externalNavigationRoot(route)
+    navController.navigate(Screen.Calendar.route) {
+        popUpTo(0) { inclusive = true }
+        launchSingleTop = true
+    }
+    if (root != Screen.Calendar.route) navController.navigate(root)
+    if (route != root) navController.navigate(route)
+}
+
+internal fun finishNotificationInviteNavigation(
+    navController: NavController,
+    fromInbox: Boolean,
+) {
+    val destination = if (fromInbox) Screen.Notifications.route else Screen.Calendars.route
+    val returned = if (fromInbox) {
+        navController.popBackStack(Screen.Notifications.route, inclusive = false)
+    } else {
+        navController.popBackStack()
+    }
+    if (!returned) {
+        navController.navigate(destination) {
+            popUpTo(0) { inclusive = true }
+        }
+    }
+}
+
+internal fun selectedBottomNavigationRoute(currentRoute: String?): String? = when {
+    currentRoute?.startsWith("settings") == true ||
+        currentRoute?.startsWith("calendar_detail/") == true -> Screen.Settings.route
+    currentRoute?.startsWith("task/") == true -> Screen.Tasks.route
+    currentRoute?.startsWith("calendar") == true ||
+        currentRoute?.startsWith("event") == true -> Screen.Calendar.route
+    else -> currentRoute
+}
+
+internal fun shouldHandleBottomNavigationClick(
+    currentRoute: String?,
+    destinationRoute: String,
+): Boolean {
+    if (currentRoute == destinationRoute) return false
+    if (destinationRoute != Screen.Settings.route) return true
+    if (selectedBottomNavigationRoute(currentRoute) != Screen.Settings.route) return true
+    return currentRoute?.startsWith(Screen.Calendars.route) == true ||
+        currentRoute?.startsWith("calendar_detail/") == true
 }
 
 internal fun appIntentRoute(intent: Intent, today: LocalDate): String? {
@@ -564,11 +645,7 @@ fun BottomNavigationBar(
 ) {
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val logoutNavigationGuard = LocalLogoutNavigationGuard.current
-    val selectedRoute = when {
-        currentRoute?.startsWith("settings") == true || currentRoute?.startsWith("calendar_detail/") == true -> Screen.Settings.route
-        currentRoute?.startsWith("calendar") == true || currentRoute?.startsWith("event") == true -> Screen.Calendar.route
-        else -> currentRoute
-    }
+    val selectedRoute = selectedBottomNavigationRoute(currentRoute)
     val destinations = listOf(
         Triple(Screen.Calendar, stringResource(R.string.nav_calendar), if (selectedRoute == Screen.Calendar.route) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth),
         Triple(Screen.Tasks, stringResource(R.string.nav_tasks), if (selectedRoute == Screen.Tasks.route) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle),
@@ -595,8 +672,7 @@ fun BottomNavigationBar(
             },
             selected = selectedRoute == screen.route,
             onClick = {
-                val isSettingsSubpage = screen == Screen.Settings && selectedRoute == Screen.Settings.route
-                if (currentRoute != screen.route && !isSettingsSubpage) {
+                if (shouldHandleBottomNavigationClick(currentRoute, screen.route)) {
                     logoutNavigationGuard.requestNavigation {
                         unsavedChangesGuard.requestLeave {
                             navController.navigate(screen.route) {
