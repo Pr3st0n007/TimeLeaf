@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import FormData from 'form-data';
 import sharp from 'sharp';
 import { buildApp } from '../../src/app.js';
@@ -242,6 +244,30 @@ describe('GET /api/v1/users/search', () => {
 });
 
 describe('account avatars', () => {
+  it('upgrades an existing users table before accepting an avatar upload', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const sql = getTestDb();
+
+    await sql`ALTER TABLE users DROP COLUMN avatar_data`;
+    try {
+      const initSql = readFileSync(
+        path.resolve(process.cwd(), '../../infrastructure/postgres/init.sql'),
+        'utf8',
+      );
+      const avatarCompatibilitySql = initSql
+        .split('\n')
+        .find((line) => line.trim() === 'ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data BYTEA;');
+      if (!avatarCompatibilitySql) throw new Error('Missing avatar schema compatibility statement');
+      await sql.unsafe(avatarCompatibilitySql);
+
+      const upload = await uploadAvatar(token, tinyJpeg);
+      expect(upload.statusCode).toBe(200);
+    } finally {
+      await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data BYTEA`;
+    }
+  });
+
   it('uploads and replaces a private JPEG, and authorizes retrieval by existing people visibility', async () => {
     const owner = await createTestUser();
     const ownerToken = await loginAndGetToken(app, owner.username, owner.password);
