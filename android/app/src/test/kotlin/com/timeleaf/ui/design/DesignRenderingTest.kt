@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.MaterialTheme
@@ -2816,7 +2817,7 @@ class DesignRenderingTest {
 
         fun leaveReactionPartlyBelowInput(): Int {
             compose.runOnIdle {
-                runBlocking {
+                runBlocking<Unit> {
                     listState.scrollToItem(listState.layoutInfo.totalItemsCount - 1)
                     listState.scrollBy(-36f)
                 }
