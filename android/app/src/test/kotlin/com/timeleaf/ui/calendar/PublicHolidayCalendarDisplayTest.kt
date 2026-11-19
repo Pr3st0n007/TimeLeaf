@@ -12,6 +12,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -185,8 +186,14 @@ class PublicHolidayCalendarDisplayTest {
             .getUnclippedBoundsInRoot()
         val taskBounds = compose.onNodeWithTag("month-event-fill-task-${task.id}", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
-        assertTrue(kotlin.math.abs(holidayBounds.height.value - eventBounds.height.value) <= 0.5f)
-        assertTrue(kotlin.math.abs(holidayBounds.height.value - taskBounds.height.value) <= 0.5f)
+        assertTrue(
+            kotlin.math.abs((holidayBounds.bottom - holidayBounds.top).value -
+                (eventBounds.bottom - eventBounds.top).value) <= 0.5f,
+        )
+        assertTrue(
+            kotlin.math.abs((holidayBounds.bottom - holidayBounds.top).value -
+                (taskBounds.bottom - taskBounds.top).value) <= 0.5f,
+        )
     }
 
     @Test
@@ -248,8 +255,14 @@ class PublicHolidayCalendarDisplayTest {
         val eventBounds = compose.onNodeWithTag("span-event-${event.id}", useUnmergedTree = true)
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
-        assertTrue(kotlin.math.abs(holidayBounds.height.value - taskBounds.height.value) <= 0.5f)
-        assertTrue(kotlin.math.abs(holidayBounds.height.value - eventBounds.height.value) <= 0.5f)
+        assertTrue(
+            kotlin.math.abs((holidayBounds.bottom - holidayBounds.top).value -
+                (taskBounds.bottom - taskBounds.top).value) <= 0.5f,
+        )
+        assertTrue(
+            kotlin.math.abs((holidayBounds.bottom - holidayBounds.top).value -
+                (eventBounds.bottom - eventBounds.top).value) <= 0.5f,
+        )
         assertTrue("holiday must move below the colliding event", holidayBounds.top >= eventBounds.bottom)
         assertTrue("task must remain below the holiday", taskBounds.top >= holidayBounds.bottom)
     }
