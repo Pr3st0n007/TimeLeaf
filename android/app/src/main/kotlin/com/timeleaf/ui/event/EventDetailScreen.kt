@@ -98,6 +98,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -141,6 +142,46 @@ private val TextMid: Color
     @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 internal const val EVENT_DELETE_MESSAGE_KEY = "event_delete_message"
+
+internal enum class NotificationOccurrenceResolution {
+    AVAILABLE,
+    SERIES_FALLBACK,
+    UNAVAILABLE,
+}
+
+internal suspend fun resolveNotificationOccurrence(
+    event: Event?,
+    eventId: String,
+    occurrenceStart: Instant,
+    exactOccurrenceExists: suspend (String, Instant) -> Boolean,
+): NotificationOccurrenceResolution {
+    if (event == null || event.id != eventId) return NotificationOccurrenceResolution.UNAVAILABLE
+    val recurring = event.recurrenceRule != null || event.parentEventId != null
+    if (!recurring) {
+        return if (event.startAt == occurrenceStart) {
+            NotificationOccurrenceResolution.AVAILABLE
+        } else {
+            NotificationOccurrenceResolution.UNAVAILABLE
+        }
+    }
+    return if (exactOccurrenceExists(event.calendarId, occurrenceStart)) {
+        NotificationOccurrenceResolution.AVAILABLE
+    } else {
+        NotificationOccurrenceResolution.SERIES_FALLBACK
+    }
+}
+
+internal fun shouldMarkNotificationOpened(
+    event: Event?,
+    eventId: String,
+    eventLoading: Boolean,
+    occurrenceVerified: Boolean,
+    occurrenceUnavailable: Boolean,
+    notificationId: String?,
+    notificationOwner: String?,
+    currentUserId: String?,
+): Boolean = event != null && !eventLoading && occurrenceVerified && !occurrenceUnavailable &&
+    notificationId != null && notificationOwner != null && currentUserId == notificationOwner && event.id == eventId
 
 internal fun navigateToCalendarAfterEventDelete(
     navController: NavHostController,
@@ -209,39 +250,44 @@ fun EventDetailScreen(
         occurrenceStart?.let { runCatching { Instant.parse(it) }.getOrNull() }
     }
     val invalidOccurrence = occurrenceStart != null && parsedOccurrence == null
-    var occurrenceVerified by remember(notificationId, occurrenceStart) { mutableStateOf(occurrenceStart == null) }
+    var occurrenceVerified by remember(notificationId, occurrenceStart) {
+        mutableStateOf(occurrenceStart == null || invalidOccurrence)
+    }
     var occurrenceUnavailable by remember(notificationId, occurrenceStart) { mutableStateOf(invalidOccurrence) }
     var seriesFallback by remember(notificationId, occurrenceStart) { mutableStateOf(false) }
     val notificationTargetMessage = stringResource(R.string.notification_target_unavailable)
     val occurrenceFallbackMessage = stringResource(R.string.notification_series_fallback)
     LaunchedEffect(loadedEvent, eventLoading, parsedOccurrence, notificationId, notificationOwner) {
         if (notificationId == null || occurrenceStart == null || parsedOccurrence == null ||
-            loadedEvent == null || eventLoading || occurrenceVerified) return@LaunchedEffect
+            eventLoading || occurrenceVerified) return@LaunchedEffect
         if (notificationOwner == null || SessionStore.userId(context) != notificationOwner) {
             occurrenceUnavailable = true
             occurrenceVerified = true
             return@LaunchedEffect
         }
-        val start = parsedOccurrence.toString()
-        val end = parsedOccurrence.plusSeconds(24 * 60 * 60).toString()
-        val response = runCatching {
-            context.uiDeps().api().getEvents(loadedEvent.calendarId, start, end)
-        }.getOrNull()
-        val exact = response?.data?.firstOrNull {
-            it.id == eventId && runCatching { Instant.parse(it.startAt) == parsedOccurrence }.getOrDefault(false)
+        val resolution = resolveNotificationOccurrence(loadedEvent, eventId, parsedOccurrence) { calendarId, occurrence ->
+            val response = runCatching {
+                context.uiDeps().api().getEvents(
+                    calendarId,
+                    occurrence.toString(),
+                    occurrence.plusSeconds(24 * 60 * 60).toString(),
+                )
+            }.getOrNull()
+            response?.data.orEmpty().any {
+                it.id == eventId &&
+                    runCatching { Instant.parse(it.startAt) == occurrence }.getOrDefault(false)
+            }
         }
-        if (exact != null) {
-            occurrenceVerified = true
-        } else if (loadedEvent.recurrenceRule != null || loadedEvent.parentEventId != null) {
-            seriesFallback = true
-            occurrenceVerified = true
-        } else {
-            occurrenceUnavailable = true
-            occurrenceVerified = true
+        when (resolution) {
+            NotificationOccurrenceResolution.AVAILABLE -> Unit
+            NotificationOccurrenceResolution.SERIES_FALLBACK -> seriesFallback = true
+            NotificationOccurrenceResolution.UNAVAILABLE -> occurrenceUnavailable = true
         }
+        occurrenceVerified = true
     }
-    val event = remember(loadedEvent, parsedOccurrence, occurrenceVerified, seriesFallback) {
-        if (loadedEvent != null && parsedOccurrence != null && occurrenceVerified && !seriesFallback) {
+    val event = remember(loadedEvent, parsedOccurrence, occurrenceVerified, occurrenceUnavailable, seriesFallback) {
+        if (loadedEvent != null && parsedOccurrence != null && occurrenceVerified &&
+            !occurrenceUnavailable && !seriesFallback) {
             val duration = java.time.Duration.between(loadedEvent.startAt, loadedEvent.endAt)
             loadedEvent.copy(
                 startAt = parsedOccurrence,
@@ -302,9 +348,16 @@ fun EventDetailScreen(
         onDispose { unsavedChangesGuard.unregister() }
     }
     LaunchedEffect(event?.id, eventLoading, occurrenceVerified, occurrenceUnavailable, notificationId, notificationOwner) {
-        if (event != null && !eventLoading && occurrenceVerified && !occurrenceUnavailable &&
-            notificationId != null && notificationOwner != null &&
-            SessionStore.userId(context) == notificationOwner && event.id == eventId) {
+        if (notificationId != null && notificationOwner != null && shouldMarkNotificationOpened(
+                event,
+                eventId,
+                eventLoading,
+                occurrenceVerified,
+                occurrenceUnavailable,
+                notificationId,
+                notificationOwner,
+                SessionStore.userId(context),
+            )) {
             onNotificationOpened(notificationId, notificationOwner)
         }
     }
@@ -816,6 +869,10 @@ private fun LazyListScope.eventDetails(
                         stringResource(R.string.event_calendar),
                         it,
                         calendarColor = calendarColor,
+                        tag = "event_detail_calendar",
+                        valueTag = "event_detail_calendar_name",
+                        valueMaxLines = 2,
+                        valueOverflow = TextOverflow.Ellipsis,
                     )
                 }
                 event.recurrenceRule?.takeIf { it.isNotBlank() }?.let {
@@ -1145,6 +1202,9 @@ private fun EventMetadataRow(
     onClick: (() -> Unit)? = null,
     tag: String = "",
     calendarColor: String? = null,
+    valueTag: String = "",
+    valueMaxLines: Int = Int.MAX_VALUE,
+    valueOverflow: TextOverflow = TextOverflow.Clip,
 ) {
     Row(
         Modifier.fillMaxWidth().testTag(tag)
@@ -1165,7 +1225,16 @@ private fun EventMetadataRow(
                                 .testTag("event-detail-calendar-color"),
                         )
                     }
-                    Text(value, style = MaterialTheme.typography.bodyLarge, color = TextHigh)
+                    Text(
+                        value,
+                        modifier = Modifier.then(
+                            if (valueTag.isNotEmpty()) Modifier.testTag(valueTag) else Modifier,
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = TextHigh,
+                        maxLines = valueMaxLines,
+                        overflow = valueOverflow,
+                    )
                 }
             }
         }
