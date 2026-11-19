@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.timeleaf.R
 import com.timeleaf.util.AppLanguage
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.network.PushDeviceUpsertRequest
 import com.timeleaf.data.network.TimeLeafApi
@@ -53,10 +54,18 @@ class PushReceiver : MessagingReceiver() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
             try {
-                notificationDao.upsert(PushPayload.toEntity(parsed))
+                val currentUserId = SessionStore.userId(context)
+                val ownerUserId = parsed.ownerUserId ?: currentUserId
+                if (currentUserId == null || ownerUserId != currentUserId) return@launch
+                val entity = PushPayload.toEntity(parsed).copy(ownerUserId = ownerUserId)
+                try {
+                    notificationDao.insertIfAbsent(entity)
+                } catch (err: Throwable) {
+                    logError("onMessage persistence failed", err)
+                }
                 showSystemNotification(context, parsed)
             } catch (err: Throwable) {
-                logError("onMessage persistence failed", err)
+                logError("onMessage processing failed", err)
             } finally {
                 pending?.finish()
             }
@@ -64,7 +73,6 @@ class PushReceiver : MessagingReceiver() {
     }
 
     override fun onNewEndpoint(context: Context, endpoint: PushEndpoint, instance: String) {
-        pushRegistration.onEndpointRegistered(endpoint.url)
         val pending = goAsync()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
@@ -73,9 +81,13 @@ class PushReceiver : MessagingReceiver() {
                     PushDeviceUpsertRequest(endpoint = endpoint.url, instanceId = instance),
                 )
                 if (response.error != null) {
+                    pushRegistration.onEndpointRegistrationFailed()
                     logError("device upsert API error: ${response.error.code}")
+                } else {
+                    pushRegistration.onEndpointRegistered(endpoint.url)
                 }
             } catch (err: Throwable) {
+                pushRegistration.onEndpointRegistrationFailed()
                 logError("device upsert failed", err)
             } finally {
                 pending?.finish()
@@ -109,13 +121,16 @@ class PushReceiver : MessagingReceiver() {
     private fun showSystemNotification(rawContext: Context, parsed: PushPayload.Parsed) {
         val context = AppLanguage.wrap(rawContext)
         ensureChannel(context)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-        }
+        val notificationPermissionGranted =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        if (!canPostSystemNotification(Build.VERSION.SDK_INT, notificationPermissionGranted)) return
         val title = parsed.title.ifBlank { context.getString(R.string.push_default_title) }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
@@ -174,3 +189,6 @@ class PushReceiver : MessagingReceiver() {
         const val CHANNEL_ID = "push"
     }
 }
+
+internal fun canPostSystemNotification(sdkInt: Int, permissionGranted: Boolean): Boolean =
+    sdkInt < Build.VERSION_CODES.TIRAMISU || permissionGranted

@@ -30,6 +30,9 @@ interface NotificationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: NotificationEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(item: NotificationEntity): Long
+
     @Query("UPDATE notifications SET readAt = :readAt, isDirty = :dirty WHERE id = :id AND ownerUserId = :ownerUserId AND readAt IS NULL")
     suspend fun markRead(id: String, ownerUserId: String, readAt: Long, dirty: Boolean): Int
 

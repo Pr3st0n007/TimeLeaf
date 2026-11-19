@@ -8,6 +8,19 @@ export interface NtfyPayload {
   tags?: string[];
 }
 
+function unifiedPushBody(payload: NtfyPayload): string {
+  const notificationId = payload.tags
+    ?.find((tag) => tag.startsWith("notification:"))
+    ?.slice("notification:".length);
+  return JSON.stringify({
+    ...(notificationId ? { id: notificationId } : {}),
+    title: payload.title,
+    message: payload.message,
+    ...(payload.priority !== undefined ? { priority: payload.priority } : {}),
+    ...(payload.tags?.length ? { tags: payload.tags } : {}),
+  });
+}
+
 /**
  * Send a push notification to a user's ntfy topic.
  * Topic is derived from userId: `timeleaf-user-{userId}`.
@@ -37,7 +50,7 @@ export async function sendPushNotification(userId: string, payload: NtfyPayload)
     const res = await fetch(url, {
       method: 'POST',
       headers,
-      body: payload.message,
+      body: unifiedPushBody(payload),
     });
     if (!res.ok) {
       // Log but don't throw — push failures are non-critical
@@ -61,8 +74,8 @@ export async function dispatchPushToUser(userId: string, payload: NtfyPayload): 
     console.warn("[push] failed to load registered devices");
     return false;
   }
-  // The in-app notification remains durable even when no device has registered
-  // for push yet, so there is no remote delivery to retry in that case.
+  // Inbox history remains durable, but absence of a registered endpoint is
+  // terminal for this event so a later registration cannot cause a stale push.
   if (devices.length === 0) return true;
 
   const headersBase: Record<string, string> = {
@@ -82,7 +95,7 @@ export async function dispatchPushToUser(userId: string, payload: NtfyPayload): 
         const res = await fetch(device.endpoint, {
           method: "POST",
           headers,
-          body: payload.message,
+          body: unifiedPushBody(payload),
         });
         if (res.status === 404 || res.status === 410) {
           await pushDevicesRepo.deletePushDeviceById(device.id).catch(() => undefined);

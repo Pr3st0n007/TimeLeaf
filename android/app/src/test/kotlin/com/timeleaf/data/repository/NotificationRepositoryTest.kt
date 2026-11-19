@@ -396,6 +396,12 @@ private class FakeNotificationDao : NotificationDao {
     override suspend fun upsert(item: NotificationEntity) {
         storage[item.id] = item; refreshFlows()
     }
+    override suspend fun insertIfAbsent(item: NotificationEntity): Long {
+        if (storage.containsKey(item.id)) return -1L
+        storage[item.id] = item
+        refreshFlows()
+        return 1L
+    }
 
     override suspend fun markRead(id: String, ownerUserId: String, readAt: Long, dirty: Boolean): Int {
         val existing = storage[id]?.takeIf { it.ownerUserId == ownerUserId } ?: return 0

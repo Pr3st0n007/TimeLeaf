@@ -5,6 +5,9 @@ import { createTestUser } from '../helpers/fixtures.js';
 import { loginAndGetToken } from '../helpers/auth.js';
 import { dispatchPushToUser } from '../../src/notifications/ntfy.js';
 import * as pushRepo from '../../src/notifications/push-devices.repo.js';
+import * as notificationRepo from '../../src/notifications/notifications.repo.js';
+import { createAndDispatch } from '../../src/notifications/notifications.service.js';
+import { dispatchDueNotifications } from '../../src/notifications/reminder-dispatcher.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
@@ -181,11 +184,39 @@ describe('dispatchPushToUser', () => {
     const mockFetch = jest.fn(async () => new Response('ok', { status: 200 }));
     globalThis.fetch = mockFetch as unknown as typeof fetch;
 
-    await dispatchPushToUser(user.id, { title: 'Hi', message: 'There' });
+    const sent = await dispatchPushToUser(user.id, {
+      title: 'Hi',
+      message: 'There',
+      tags: [
+        'notification:5c3a5da4-a877-4702-bb31-08dc02facf3a',
+        'account:a849ee81-5bc6-4f90-b60f-cdfbd452a1e2',
+        'type:event_update',
+        'target:event',
+        'event:1cbd137c-0056-462f-8fdb-9d8d13796e67',
+      ],
+    });
 
+    expect(sent).toBe(true);
     expect(mockFetch).toHaveBeenCalledTimes(2);
     const urls = mockFetch.mock.calls.map((c) => c[0]).sort();
     expect(urls).toEqual(['https://ntfy.example.com/a', 'https://ntfy.example.com/b']);
+    const request = mockFetch.mock.calls[0]?.[1] as RequestInit;
+    expect(request.headers).toMatchObject({
+      'Content-Type': 'application/json',
+      Title: 'Hi',
+    });
+    expect(JSON.parse(String(request.body))).toEqual({
+      id: '5c3a5da4-a877-4702-bb31-08dc02facf3a',
+      title: 'Hi',
+      message: 'There',
+      tags: [
+        'notification:5c3a5da4-a877-4702-bb31-08dc02facf3a',
+        'account:a849ee81-5bc6-4f90-b60f-cdfbd452a1e2',
+        'type:event_update',
+        'target:event',
+        'event:1cbd137c-0056-462f-8fdb-9d8d13796e67',
+      ],
+    });
   });
 
   it('removes a device whose endpoint returns 410 Gone', async () => {
@@ -205,11 +236,112 @@ describe('dispatchPushToUser', () => {
     expect(remaining.map((d) => d.instance_id).sort()).toEqual(['ok-1']);
   });
 
-  it('is a no-op when the user has no devices', async () => {
+  it('does not queue a retroactive push when the user has no devices', async () => {
     const user = await createTestUser();
     const mockFetch = jest.fn(async () => new Response('ok', { status: 200 }));
     globalThis.fetch = mockFetch as unknown as typeof fetch;
-    await dispatchPushToUser(user.id, { title: 'X', message: 'Y' });
+    const sent = await dispatchPushToUser(user.id, { title: 'X', message: 'Y' });
+    expect(sent).toBe(true);
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('marks an event terminal when no device is registered', async () => {
+    const user = await createTestUser();
+    const mockFetch = jest.fn(async () => new Response('ok', { status: 200 }));
+    globalThis.fetch = mockFetch as unknown as typeof fetch;
+
+    const notification = await createAndDispatch({
+      user_id: user.id,
+      reference_type: 'event',
+      reference_id: '1cbd137c-0056-462f-8fdb-9d8d13796e67',
+      type: 'new_event',
+      channel: 'browser',
+      payload: {},
+      trigger_at: new Date(),
+    });
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    const [stored] = await getTestDb()<{ sent_at: Date | null }[]>`
+      SELECT sent_at FROM notifications WHERE id = ${notification.id}
+    `;
+    expect(stored.sent_at).not.toBeNull();
+    await pushRepo.upsertPushDevice({
+      userId: user.id,
+      endpoint: 'https://ntfy.example.com/late',
+      instanceId: 'late-device',
+    });
+    await dispatchDueNotifications();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('dispatches every existing push category through its saved preference', async () => {
+    const user = await createTestUser();
+    await pushRepo.upsertPushDevice({
+      userId: user.id,
+      endpoint: 'https://ntfy.example.com/category-test',
+      instanceId: 'category-device',
+    });
+    const mockFetch = jest.fn(async () => new Response('ok', { status: 200 }));
+    globalThis.fetch = mockFetch as unknown as typeof fetch;
+    const cases = [
+      ['new_event', 'event'],
+      ['event_update', 'event'],
+      ['calendar_invite', 'calendar'],
+      ['reminder', 'event'],
+      ['task_assignment', 'task'],
+      ['event_activity', 'event'],
+      ['calendar_membership', 'calendar'],
+    ] as const;
+
+    for (const [type, referenceType] of cases) {
+      await createAndDispatch({
+        user_id: user.id,
+        reference_type: referenceType,
+        reference_id: '1cbd137c-0056-462f-8fdb-9d8d13796e67',
+        type,
+        channel: 'browser',
+        payload: {},
+        trigger_at: new Date(),
+      });
+    }
+
+    expect(mockFetch).toHaveBeenCalledTimes(cases.length);
+    const sentTypes = await getTestDb()<{ type: string }[]>`
+      SELECT type FROM notifications WHERE user_id = ${user.id} AND sent_at IS NOT NULL
+    `;
+    expect(sentTypes.map(({ type }) => type).sort()).toEqual(cases.map(([type]) => type).sort());
+  });
+
+  it('preserves the inbox entry without dispatch when its category is disabled', async () => {
+    const user = await createTestUser();
+    await pushRepo.upsertPushDevice({
+      userId: user.id,
+      endpoint: 'https://ntfy.example.com/preference-test',
+      instanceId: 'preference-device',
+    });
+    const preferences = await notificationRepo.getPushPreferences(user.id);
+    await notificationRepo.savePushPreferences(user.id, {
+      ...preferences,
+      event_activity: false,
+    });
+    const mockFetch = jest.fn(async () => new Response('ok', { status: 200 }));
+    globalThis.fetch = mockFetch as unknown as typeof fetch;
+
+    const notification = await createAndDispatch({
+      user_id: user.id,
+      reference_type: 'event',
+      reference_id: '1cbd137c-0056-462f-8fdb-9d8d13796e67',
+      type: 'event_activity',
+      channel: 'browser',
+      payload: {},
+      trigger_at: new Date(),
+    });
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    const [stored] = await getTestDb()<{ sent_at: Date | null; read_at: Date | null }[]>`
+      SELECT sent_at, read_at FROM notifications WHERE id = ${notification.id}
+    `;
+    expect(stored.sent_at).not.toBeNull();
+    expect(stored.read_at).toBeNull();
   });
 });

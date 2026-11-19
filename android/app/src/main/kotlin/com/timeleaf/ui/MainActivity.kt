@@ -229,6 +229,9 @@ class MainActivity : FragmentActivity() {
 
         LaunchedEffect(showBottomBar) {
             if (showBottomBar) {
+                if (SessionStore.hasSession(context)) {
+                    runCatching { pushRegistration.ensureRegistered() }
+                }
                 try {
                     val user = context.uiDeps().api().getMe().data
                     if (user != null) {

@@ -42,6 +42,18 @@ class PushRegistrationTest {
     }
 
     @Test
+    fun `single installed distributor is selected automatically`() {
+        bridge.installed = listOf("io.heckel.ntfy")
+        val reg = newRegistration()
+
+        reg.ensureRegistered()
+
+        assertEquals("io.heckel.ntfy", bridge.savedDistributor)
+        assertEquals(PushRegistration.Status.Registering, reg.statusFlow.value)
+        assertEquals(1, bridge.registerCalls.size)
+    }
+
+    @Test
     fun `selected distributor moves state to Registering`() {
         bridge.saveDistributor(ctx, "io.heckel.ntfy")
         val reg = newRegistration()

@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import { notificationPushTags } from '../../src/notifications/notification-target.js';
+import { notificationCategory } from '../../src/notifications/notifications.service.js';
 
 describe('notificationPushTags', () => {
   it('includes scoped target and known event occurrence metadata', () => {
@@ -44,5 +45,25 @@ describe('notificationPushTags', () => {
       type: 'push',
       payload: { occurrence_start: 'not-a-date' },
     })).toEqual(['type:push']);
+  });
+});
+
+describe('notificationCategory', () => {
+  it.each([
+    ['new_event', 'new_event'],
+    ['event_invite', 'new_event'],
+    ['event_update', 'event_update'],
+    ['update', 'event_update'],
+    ['calendar_invite', 'calendar_invite'],
+    ['invite', 'calendar_invite'],
+    ['reminder', 'reminder'],
+    ['task_assignment', 'task_assignment'],
+    ['event_activity', 'event_activity'],
+    ['comment', 'event_activity'],
+    ['reaction', 'event_activity'],
+    ['calendar_membership', 'calendar_membership'],
+    ['event_unavailable', 'calendar_membership'],
+  ])('maps %s to %s', (type, category) => {
+    expect(notificationCategory(type)).toBe(category);
   });
 });
