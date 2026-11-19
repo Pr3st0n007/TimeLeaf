@@ -1876,7 +1876,7 @@ fun DayView(
                 onDragCancel = {
                     if (!navigationInProgress) {
                         scope.launch {
-                            animate(horizontalOffset, 0f, tween(160)) { value, _ ->
+                            animate(horizontalOffset, 0f, animationSpec = tween(160)) { value, _ ->
                                 horizontalOffset = value
                             }
                         }
@@ -1891,16 +1891,16 @@ fun DayView(
                             try {
                                 if (targetDate != null && abs(startOffset) >= swipeThreshold) {
                                     val exitDirection = if (startOffset < 0f) -1f else 1f
-                                    animate(startOffset, exitDirection * widthPx, tween(150)) { value, _ ->
+                                    animate(startOffset, exitDirection * widthPx, animationSpec = tween(150)) { value, _ ->
                                         horizontalOffset = value
                                     }
                                     onDateChange(targetDate)
                                     horizontalOffset = -exitDirection * widthPx
-                                    animate(horizontalOffset, 0f, tween(180)) { value, _ ->
+                                    animate(horizontalOffset, 0f, animationSpec = tween(180)) { value, _ ->
                                         horizontalOffset = value
                                     }
                                 } else {
-                                    animate(startOffset, 0f, tween(140)) { value, _ ->
+                                    animate(startOffset, 0f, animationSpec = tween(140)) { value, _ ->
                                         horizontalOffset = value
                                     }
                                 }
