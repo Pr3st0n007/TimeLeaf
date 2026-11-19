@@ -1,0 +1,174 @@
+package com.timeleaf.ui
+
+import android.app.Application
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.timeleaf.R
+import com.timeleaf.ui.theme.TimeLeafTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h800dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class NotificationNavigationTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private lateinit var navigation: NavHostController
+
+    private fun showNavigationGraph() {
+        compose.setContent {
+            TimeLeafTheme(darkTheme = false) {
+                val controller = rememberNavController()
+                navigation = controller
+                val entry by controller.currentBackStackEntryAsState()
+                Scaffold(bottomBar = { BottomNavigationBar(controller, entry?.destination?.route) }) { padding ->
+                    NavHost(
+                        controller,
+                        startDestination = Screen.Calendar.route,
+                        modifier = Modifier.padding(padding),
+                    ) {
+                        composable(Screen.Calendar.route) { Text("Calendar root") }
+                        composable(Screen.Tasks.route) { Text("Tasks root") }
+                        composable(Screen.Notifications.route) { Text("Inbox root") }
+                        composable(Screen.Settings.route) { Text("Settings root") }
+                        composable(Screen.Calendars.route) { Text("Calendars root") }
+                        composable(Screen.Profile.route) { Text("Profile settings") }
+                        composable("event_detail/{eventId}") { Text("Event target") }
+                        composable("task/{taskId}") { Text("Task target") }
+                        composable("calendar_detail/{calendarId}") { Text("Calendar target") }
+                        composable("${Screen.Calendars.route}?notificationInvite={inviteId}") {
+                            Text("Invitation target")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun affectedSelectedTabsLeaveDetailDestinationsWithoutAddingLoops() {
+        showNavigationGraph()
+
+        compose.runOnIdle {
+            navigation.navigate(Screen.Notifications.route)
+            navigation.navigate("event_detail/event-1")
+        }
+        compose.onNode(hasText(compose.activity.getString(R.string.nav_calendar)) and hasClickAction()).performClick()
+        compose.onNodeWithText("Calendar root").assertIsDisplayed()
+        compose.runOnIdle { assertFalse(navigation.popBackStack()) }
+
+        compose.runOnIdle {
+            navigation.navigate(Screen.Notifications.route)
+            navigation.navigate("task/task-1")
+        }
+        compose.onNode(hasText(compose.activity.getString(R.string.nav_tasks)) and hasClickAction()).performClick()
+        compose.onNodeWithText("Tasks root").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(navigation.popBackStack())
+            assertEquals(Screen.Calendar.route, navigation.currentDestination?.route)
+        }
+
+        compose.runOnIdle {
+            navigation.navigate(Screen.Settings.route)
+            navigation.navigate("${Screen.Calendars.route}?notificationInvite=invite-1")
+        }
+        compose.onNode(hasText(compose.activity.getString(R.string.nav_settings)) and hasClickAction()).performClick()
+        compose.onNodeWithText("Settings root").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(Screen.Settings.route, navigation.currentDestination?.route)
+            assertTrue(navigation.popBackStack())
+        }
+        compose.onNodeWithText("Calendar root").assertIsDisplayed()
+    }
+
+    @Test
+    fun taskAndCalendarTabsRecognizeDetailRoutesButOtherSettingsSubpagesKeepTheirBehavior() {
+        assertEquals(Screen.Tasks.route, selectedBottomNavigationRoute("task/task-1"))
+        assertEquals(Screen.Calendar.route, selectedBottomNavigationRoute("event/event-1"))
+        assertTrue(shouldHandleBottomNavigationClick("task/task-1", Screen.Tasks.route))
+        assertTrue(shouldHandleBottomNavigationClick("${Screen.Calendars.route}?notificationInvite=invite-1", Screen.Settings.route))
+        assertTrue(shouldHandleBottomNavigationClick("calendar_detail/calendar-1", Screen.Settings.route))
+        assertFalse(shouldHandleBottomNavigationClick(Screen.Profile.route, Screen.Settings.route))
+    }
+
+    @Test
+    fun warmExternalTargetReturnsToPreviousAppState() {
+        showNavigationGraph()
+        compose.runOnIdle {
+            navigation.navigate(Screen.Settings.route)
+            navigateExternalTarget(navigation, "task/task-1", coldStart = false)
+        }
+        compose.onNodeWithText("Task target").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(navigation.popBackStack())
+            assertEquals(Screen.Settings.route, navigation.currentDestination?.route)
+        }
+    }
+
+    @Test
+    fun coldExternalTargetsReceiveTheirAppropriateMainScreenFallback() {
+        assertEquals(Screen.Calendar.route, externalNavigationRoot("event_detail/event-1"))
+        assertEquals(Screen.Tasks.route, externalNavigationRoot("task/task-1"))
+        assertEquals(Screen.Calendars.route, externalNavigationRoot("calendar_detail/calendar-1"))
+        assertEquals(
+            Screen.Calendars.route,
+            externalNavigationRoot("${Screen.Calendars.route}?notificationInvite=invite-1"),
+        )
+
+        showNavigationGraph()
+        compose.runOnIdle {
+            navigation.navigate(Screen.Notifications.route)
+            navigateExternalTarget(navigation, "task/task-1", coldStart = true)
+        }
+        compose.onNodeWithText("Task target").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(navigation.popBackStack())
+            assertEquals(Screen.Tasks.route, navigation.currentDestination?.route)
+            assertTrue(navigation.popBackStack())
+            assertEquals(Screen.Calendar.route, navigation.currentDestination?.route)
+            assertFalse(navigation.popBackStack())
+        }
+    }
+
+    @Test
+    fun invitationCompletionUsesInboxOrSystemNotificationOrigin() {
+        showNavigationGraph()
+        compose.runOnIdle {
+            navigation.navigate(Screen.Notifications.route)
+            navigation.navigate("${Screen.Calendars.route}?notificationInvite=invite-1")
+            finishNotificationInviteNavigation(navigation, fromInbox = true)
+        }
+        compose.onNodeWithText("Inbox root").assertIsDisplayed()
+
+        compose.runOnIdle {
+            navigation.navigate(Screen.Settings.route)
+            navigation.navigate("${Screen.Calendars.route}?notificationInvite=invite-2")
+            finishNotificationInviteNavigation(navigation, fromInbox = false)
+            assertEquals(Screen.Settings.route, navigation.currentDestination?.route)
+        }
+    }
+}

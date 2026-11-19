@@ -64,14 +64,14 @@ data class CalendarsUiState(
 /** A person or group that may own a new calendar; `null` id means the signed-in user. */
 data class CalendarOwnerOption(val id: String?, val label: String, val isGroup: Boolean)
 
-internal fun completeInboxInvite(
+internal fun completeNotificationInvite(
     invite: PendingInviteDto,
     openInviteId: String?,
     notificationCalendarId: String?,
-    onInboxInviteAccepted: (() -> Unit)?,
+    onNotificationInviteAccepted: (() -> Unit)?,
 ): Boolean {
-    if (invite.id != openInviteId || invite.calendarId != notificationCalendarId || onInboxInviteAccepted == null) return false
-    onInboxInviteAccepted()
+    if (invite.id != openInviteId || invite.calendarId != notificationCalendarId || onNotificationInviteAccepted == null) return false
+    onNotificationInviteAccepted()
     return true
 }
 
@@ -218,7 +218,7 @@ fun CalendarsScreen(
     notificationId: String? = null,
     notificationOwner: String? = null,
     onNotificationOpened: (String, String) -> Unit = { _, _ -> },
-    onInboxInviteAccepted: (() -> Unit)? = null,
+    onNotificationInviteAccepted: (() -> Unit)? = null,
 ) {
     val vm: CalendarsViewModel = hiltViewModel()
     val state by vm.state.collectAsState()
@@ -402,7 +402,7 @@ fun CalendarsScreen(
                             vm.refresh()
                         },
                         onAccepted = { invite ->
-                            completeInboxInvite(invite, openInviteId, notificationCalendarId, onInboxInviteAccepted)
+                            completeNotificationInvite(invite, openInviteId, notificationCalendarId, onNotificationInviteAccepted)
                         },
                     )
                 }

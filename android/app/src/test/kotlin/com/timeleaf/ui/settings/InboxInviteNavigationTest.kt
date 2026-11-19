@@ -73,7 +73,7 @@ class InboxInviteNavigationTest {
                                 Text("Calendar settings")
                                 InvitationSheet(onDismiss = {}) {
                                     InvitesContent(repository, onDone = {}, onAccepted = {
-                                        completeInboxInvite(it, invite.id, invite.calendarId) {
+                                        completeNotificationInvite(it, invite.id, invite.calendarId) {
                                             controller.popBackStack(Screen.Notifications.route, inclusive = false)
                                         }
                                     })
@@ -121,6 +121,15 @@ class InboxInviteNavigationTest {
         showFlow(listOf(invite), InviteRespondResult.Failure("FORBIDDEN"))
         compose.onNodeWithText(compose.activity.getString(R.string.invites_accept)).performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.api_error_forbidden)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(Screen.Calendars.route, navigation.currentDestination?.route) }
+    }
+
+    @Test
+    fun backClosesInvitationDialogBeforeLeavingCalendars() {
+        showFlow(listOf(invite), InviteRespondResult.Success)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Calendar settings").assertIsDisplayed()
+        compose.onNodeWithText("Family").assertDoesNotExist()
         compose.runOnIdle { assertEquals(Screen.Calendars.route, navigation.currentDestination?.route) }
     }
 }
