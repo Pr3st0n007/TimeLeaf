@@ -1844,13 +1844,13 @@ fun DayView(
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onEventClick: (Event) -> Unit,
+    modifier: Modifier = Modifier,
     onEditEvent: ((Event) -> Unit)? = null,
     onTaskClick: (Task) -> Unit = {},
     attendeeSummaries: Map<String, String> = emptyMap(),
     holidays: List<GermanPublicHoliday> = emptyList(),
     onDateChange: ((LocalDate) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
-    modifier: Modifier = Modifier,
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
