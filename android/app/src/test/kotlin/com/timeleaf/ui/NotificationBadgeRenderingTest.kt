@@ -120,8 +120,8 @@ class NotificationBadgeRenderingTest {
             "Unread badge must sit above the icon's top edge",
             badgeBounds.bottom <= iconBounds.top,
         )
-        assertEquals(8f, (badgeBounds.right - badgeBounds.left).value, 0.25f)
-        assertEquals(8f, (badgeBounds.bottom - badgeBounds.top).value, 0.25f)
+        assertEquals(8f, badgeBounds.right - badgeBounds.left, 0.25f)
+        assertEquals(8f, badgeBounds.bottom - badgeBounds.top, 0.25f)
         screenshot("notification-badge")
     }
 
