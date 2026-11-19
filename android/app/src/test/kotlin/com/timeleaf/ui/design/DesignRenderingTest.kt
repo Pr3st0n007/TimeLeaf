@@ -99,7 +99,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.unit.Density
@@ -3220,19 +3219,19 @@ class DesignRenderingTest {
         val eventBounds = compose.onNodeWithTag(
             "span-event-${event.id}",
             useUnmergedTree = true,
-        ).getUnclippedBoundsInRoot()
+        ).fetchSemanticsNode().boundsInRoot
         val collidingBounds = compose.onNodeWithTag(
             "holiday-clip-${collidingHoliday.date}-${collidingHoliday.name}",
             useUnmergedTree = true,
-        ).getUnclippedBoundsInRoot()
+        ).fetchSemanticsNode().boundsInRoot
         val freeBounds = compose.onNodeWithTag(
             "holiday-clip-${freeHoliday.date}-${freeHoliday.name}",
             useUnmergedTree = true,
-        ).getUnclippedBoundsInRoot()
+        ).fetchSemanticsNode().boundsInRoot
         val taskBounds = compose.onNodeWithTag(
             "week-task-chip-${task.id}",
             useUnmergedTree = true,
-        ).getUnclippedBoundsInRoot()
+        ).fetchSemanticsNode().boundsInRoot
         assertEquals(eventBounds.top, freeBounds.top)
         assertTrue(collidingBounds.top >= eventBounds.bottom)
         assertTrue(taskBounds.top >= collidingBounds.bottom)
