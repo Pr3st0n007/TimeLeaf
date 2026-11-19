@@ -140,6 +140,23 @@ internal fun adjacentDayForHorizontalSwipe(currentDate: LocalDate, dragAmount: F
     else -> null
 }
 
+internal data class CalendarLinkTarget(
+    val date: LocalDate,
+    val createEvent: Boolean,
+    val openDayDetails: Boolean,
+    val forceMonthView: Boolean,
+)
+
+internal fun parseCalendarLinkTarget(
+    initialDate: String?,
+    createEvent: Boolean,
+    openDayDetails: Boolean,
+    forceMonthView: Boolean,
+): CalendarLinkTarget? {
+    val date = initialDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+    return CalendarLinkTarget(date, createEvent, openDayDetails, forceMonthView)
+}
+
 /**
  * Remembers which month grids were loaded since the last requested refresh. Swiping then only
  * loads months that are not prepared yet, and a prepared month is never shown as loading.
@@ -206,6 +223,8 @@ fun CalendarScreen(
     initialDate: String? = null,
     openEventId: String? = null,
     createEvent: Boolean = false,
+    openDayDetails: Boolean = false,
+    forceMonthView: Boolean = false,
 ) {
     val calendarEntry = remember(navController) { navController.currentBackStackEntry }
     val deleteMessageFlow = remember(calendarEntry) {
@@ -555,19 +574,21 @@ fun CalendarScreen(
     }
     
     // Handle deep link initial date
-    LaunchedEffect(initialDate, createEvent) {
-        initialDate?.let {
-            try {
-                selectedDate = LocalDate.parse(it)
-                if (createEvent) {
-                    editingEventId = null
-                    editingEventSnapshot = null
-                    showEventEditor = true
-                }
-            } catch (_: Exception) {
-                // Do not log the raw input — it comes from an external deep link.
+    LaunchedEffect(initialDate, createEvent, openDayDetails, forceMonthView) {
+        val target = parseCalendarLinkTarget(initialDate, createEvent, openDayDetails, forceMonthView)
+        if (target == null) {
+            if (initialDate != null) {
                 android.util.Log.e("CalendarScreen", "Invalid date format from deep link")
             }
+            return@LaunchedEffect
+        }
+        selectedDate = target.date
+        if (target.forceMonthView) viewMode = ViewMode.MONTH
+        if (target.openDayDetails) daySheetDate = target.date
+        if (target.createEvent) {
+            editingEventId = null
+            editingEventSnapshot = null
+            showEventEditor = true
         }
     }
     

@@ -1,5 +1,6 @@
 package com.timeleaf.ui.event
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -118,6 +119,7 @@ import com.timeleaf.ui.settings.CalendarRemindersDialog
 import com.timeleaf.ui.calendar.parseHexColor
 import com.timeleaf.ui.calendar.EventEditorDialog
 import com.timeleaf.ui.Screen
+import com.timeleaf.ui.navigateBackFromEventDetail
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.util.userFacingErrorMessage
 import com.timeleaf.util.RecurrenceRule
@@ -129,6 +131,14 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun EventDetailSystemBackHandler(
+    widgetReturnDate: String?,
+    onBack: () -> Unit,
+) {
+    BackHandler(enabled = widgetReturnDate != null, onBack = onBack)
+}
 
 private val TimeTreeGreen: Color
     @Composable get() = MaterialTheme.colorScheme.primary
@@ -212,6 +222,7 @@ fun EventDetailScreen(
     notificationId: String? = null,
     notificationOwner: String? = null,
     occurrenceStart: String? = null,
+    widgetReturnDate: String? = null,
     onNotificationOpened: (String, String) -> Unit = { _, _ -> },
 ) {
     val loadedEvent = viewModel.event.collectAsStateWithLifecycle().value
@@ -323,6 +334,14 @@ fun EventDetailScreen(
     var showReminderSettings by rememberSaveable { mutableStateOf(false) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    val returnFromDetails = remember(navController, widgetReturnDate, unsavedChangesGuard) {
+        {
+            unsavedChangesGuard.requestLeave {
+                navigateBackFromEventDetail(navController, widgetReturnDate)
+            }
+        }
+    }
+    EventDetailSystemBackHandler(widgetReturnDate, returnFromDetails)
     LaunchedEffect(
         privateNoteDirty,
         privateNote?.saving,
@@ -493,7 +512,7 @@ fun EventDetailScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = { unsavedChangesGuard.requestLeave { navController.popBackStack() } }) {
+                    IconButton(onClick = returnFromDetails) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.event_detail_back),

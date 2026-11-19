@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import com.timeleaf.ui.widgets.QuickAddWidget
+import com.timeleaf.ui.calendar.parseCalendarLinkTarget
 import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
@@ -43,6 +44,44 @@ class DeepLinkRequestEffectTest {
         assertEquals("event_detail/event-123", appIntentRoute(reminder, today))
         assertEquals(null, appIntentRoute(malformed, today))
         assertEquals(null, appIntentRoute(Intent(), today))
+        assertEquals(
+            "calendar?date=2026-11-09&create=false&openDay=true&monthView=true",
+            calendarDeepLinkRoute(
+                "timeleaf://calendar?date=2026-11-09&openDay=true&monthView=true".toUri(),
+            ),
+        )
+        assertEquals(null, calendarDeepLinkRoute("timeleaf://calendar?date=invalid&openDay=true".toUri()))
+        assertEquals(
+            LocalDate.of(2026, 11, 9),
+            parseCalendarLinkTarget(
+                initialDate = "2026-11-09",
+                createEvent = false,
+                openDayDetails = true,
+                forceMonthView = true,
+            )?.date,
+        )
+        assertEquals(
+            true,
+            parseCalendarLinkTarget(
+                initialDate = "2026-11-09",
+                createEvent = false,
+                openDayDetails = true,
+                forceMonthView = true,
+            )?.openDayDetails,
+        )
+        assertEquals(
+            "event_detail/event-123?occurrenceStart=2026-11-09T08%3A00%3A00Z&widgetDate=2026-11-10",
+            eventDeepLinkRoute(
+                Uri.Builder()
+                    .scheme("timeleaf")
+                    .authority("event")
+                    .appendPath("event-123")
+                    .appendQueryParameter("details", "true")
+                    .appendQueryParameter("occurrenceStart", "2026-11-09T08:00:00Z")
+                    .appendQueryParameter("widgetDate", "2026-11-10")
+                    .build(),
+            ),
+        )
     }
 
     @Test
@@ -76,7 +115,7 @@ class DeepLinkRequestEffectTest {
             navigateToCalendar()
         }
 
-        compose.onNodeWithText("Calendar: 2026-11-09: true").assertIsDisplayed()
+        compose.onNodeWithText("Calendar: 2026-11-09: true: false: false").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(listOf(widgetIntent.data), handledUris)
         }
@@ -103,7 +142,7 @@ class DeepLinkRequestEffectTest {
         val widgetIntent = Intent(Intent.ACTION_VIEW, "timeleaf://calendar?date=2026-11-09&create=true".toUri())
         compose.runOnIdle { requests.trySend(widgetIntent) }
 
-        compose.onNodeWithText("Calendar: 2026-11-09: true").assertIsDisplayed()
+        compose.onNodeWithText("Calendar: 2026-11-09: true: false: false").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(listOf(widgetIntent.data), handledUris)
         }
@@ -141,13 +180,20 @@ class DeepLinkRequestEffectTest {
 
     private fun androidx.navigation.NavGraphBuilder.calendarDestination() {
         composable(
-            route = "calendar?date={date}&create={create}",
+            route = "calendar?date={date}&create={create}&openDay={openDay}&monthView={monthView}",
             arguments = listOf(
                 navArgument("date") { type = NavType.StringType; nullable = true },
                 navArgument("create") { type = NavType.BoolType; defaultValue = false },
+                navArgument("openDay") { type = NavType.BoolType; defaultValue = false },
+                navArgument("monthView") { type = NavType.BoolType; defaultValue = false },
             ),
         ) { entry ->
-            Text("Calendar: ${entry.arguments?.getString("date")}: ${entry.arguments?.getBoolean("create")}")
+            Text(
+                "Calendar: ${entry.arguments?.getString("date")}: " +
+                    "${entry.arguments?.getBoolean("create")}: " +
+                    "${entry.arguments?.getBoolean("openDay")}: " +
+                    "${entry.arguments?.getBoolean("monthView")}",
+            )
         }
     }
 }

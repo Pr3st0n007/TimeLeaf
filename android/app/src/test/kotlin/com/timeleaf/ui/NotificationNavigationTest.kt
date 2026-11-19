@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,11 +16,14 @@ import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.timeleaf.R
+import com.timeleaf.ui.event.EventDetailSystemBackHandler
 import com.timeleaf.ui.theme.TimeLeafTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,12 +56,43 @@ class NotificationNavigationTest {
                         modifier = Modifier.padding(padding),
                     ) {
                         composable(Screen.Calendar.route) { Text("Calendar root") }
+                        composable(
+                            "calendar?date={date}&create={create}&openDay={openDay}&monthView={monthView}",
+                            arguments = listOf(
+                                navArgument("date") { type = NavType.StringType; nullable = true },
+                                navArgument("create") { type = NavType.BoolType; defaultValue = false },
+                                navArgument("openDay") { type = NavType.BoolType; defaultValue = false },
+                                navArgument("monthView") { type = NavType.BoolType; defaultValue = false },
+                            ),
+                        ) { entry ->
+                            Text(
+                                "Calendar date: ${entry.arguments?.getString("date")} " +
+                                    "month=${entry.arguments?.getBoolean("monthView")} " +
+                                    "day=${entry.arguments?.getBoolean("openDay")}",
+                            )
+                        }
                         composable(Screen.Tasks.route) { Text("Tasks root") }
                         composable(Screen.Notifications.route) { Text("Inbox root") }
                         composable(Screen.Settings.route) { Text("Settings root") }
                         composable(Screen.Calendars.route) { Text("Calendars root") }
                         composable(Screen.Profile.route) { Text("Profile settings") }
-                        composable("event_detail/{eventId}") { Text("Event target") }
+                        composable(
+                            "event_detail/{eventId}?widgetDate={widgetDate}",
+                            arguments = listOf(
+                                navArgument("eventId") { type = NavType.StringType },
+                                navArgument("widgetDate") {
+                                    type = NavType.StringType
+                                    nullable = true
+                                    defaultValue = null
+                                },
+                            ),
+                        ) { entry ->
+                            val widgetDate = entry.arguments?.getString("widgetDate")
+                            val back = { navigateBackFromEventDetail(controller, widgetDate) }
+                            EventDetailSystemBackHandler(widgetDate, back)
+                            Text("Event target")
+                            TextButton(onClick = back) { Text("Event app back") }
+                        }
                         composable("task/{taskId}") { Text("Task target") }
                         composable("calendar_detail/{calendarId}") { Text("Calendar target") }
                         composable("${Screen.Calendars.route}?notificationInvite={inviteId}") {
@@ -150,6 +185,62 @@ class NotificationNavigationTest {
             assertEquals(Screen.Tasks.route, navigation.currentDestination?.route)
             assertTrue(navigation.popBackStack())
             assertEquals(Screen.Calendar.route, navigation.currentDestination?.route)
+            assertFalse(navigation.popBackStack())
+        }
+    }
+
+    @Test
+    fun widgetEventAppBackReturnsToItsSelectedDayWhenWarmAndColdStarting() {
+        showNavigationGraph()
+        val widgetDate = "2026-11-09"
+        val route = eventDetailRoute("event-1", widgetDate = widgetDate)
+
+        compose.runOnIdle {
+            navigation.navigate(Screen.Settings.route)
+            navigateExternalTarget(navigation, route, coldStart = false)
+        }
+        compose.onNodeWithText("Event app back").performClick()
+        assertWidgetCalendarReturn(widgetDate)
+
+        compose.runOnIdle {
+            navigation.navigate(Screen.Tasks.route)
+            navigateExternalTarget(navigation, route, coldStart = true)
+        }
+        compose.onNodeWithText("Event app back").performClick()
+        assertWidgetCalendarReturn(widgetDate)
+    }
+
+    @Test
+    fun widgetEventSystemBackReturnsToItsSelectedDayWhenWarmAndColdStarting() {
+        showNavigationGraph()
+        val widgetDate = "2026-11-09"
+        val route = eventDetailRoute("event-1", widgetDate = widgetDate)
+
+        compose.runOnIdle {
+            navigation.navigate(Screen.Settings.route)
+            navigateExternalTarget(navigation, route, coldStart = false)
+        }
+        compose.onNodeWithText("Event target").assertIsDisplayed()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertWidgetCalendarReturn(widgetDate)
+
+        compose.runOnIdle {
+            navigation.navigate(Screen.Tasks.route)
+            navigateExternalTarget(navigation, route, coldStart = true)
+        }
+        compose.onNodeWithText("Event target").assertIsDisplayed()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertWidgetCalendarReturn(widgetDate)
+    }
+
+    private fun assertWidgetCalendarReturn(widgetDate: String) {
+        compose.onNodeWithText(
+            "Calendar date: $widgetDate month=true day=false",
+        ).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(widgetDate, navigation.currentBackStackEntry?.arguments?.getString("date"))
+            assertEquals(true, navigation.currentBackStackEntry?.arguments?.getBoolean("monthView"))
+            assertEquals(false, navigation.currentBackStackEntry?.arguments?.getBoolean("openDay"))
             assertFalse(navigation.popBackStack())
         }
     }

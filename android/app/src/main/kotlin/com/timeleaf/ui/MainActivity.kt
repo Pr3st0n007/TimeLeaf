@@ -84,6 +84,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -112,7 +113,18 @@ sealed class Screen(val route: String) {
 }
 
 /** Builds a concrete navigation destination for the event-detail screen (T-D1/T-D2). */
-internal fun eventDetailRoute(eventId: String): String = "event_detail/$eventId"
+internal fun eventDetailRoute(
+    eventId: String,
+    occurrenceStart: String? = null,
+    widgetDate: String? = null,
+): String = buildString {
+    append("event_detail/").append(eventId)
+    val query = buildList {
+        if (occurrenceStart != null) add("occurrenceStart=${Uri.encode(occurrenceStart)}")
+        if (widgetDate != null) add("widgetDate=${Uri.encode(widgetDate)}")
+    }
+    if (query.isNotEmpty()) append("?").append(query.joinToString("&"))
+}
 
 private val compactHeaderRoutes = setOf(
     Screen.Tasks.route,
@@ -352,15 +364,22 @@ class MainActivity : FragmentActivity() {
                     )
                 }
                 composable(
-                    "calendar?date={date}&create={create}",
+                    "calendar?date={date}&create={create}&openDay={openDay}&monthView={monthView}",
                     arguments = listOf(
                         navArgument("date") { type = NavType.StringType; nullable = true },
                         navArgument("create") { type = NavType.BoolType; defaultValue = false },
+                        navArgument("openDay") { type = NavType.BoolType; defaultValue = false },
+                        navArgument("monthView") { type = NavType.BoolType; defaultValue = false },
                     ),
                 ) { backStackEntry ->
                     val date = backStackEntry.arguments?.getString("date")
-                    CalendarScreen(navController, initialDate = date,
-                        createEvent = backStackEntry.arguments?.getBoolean("create") == true)
+                    CalendarScreen(
+                        navController,
+                        initialDate = date,
+                        createEvent = backStackEntry.arguments?.getBoolean("create") == true,
+                        openDayDetails = backStackEntry.arguments?.getBoolean("openDay") == true,
+                        forceMonthView = backStackEntry.arguments?.getBoolean("monthView") == true,
+                    )
                 }
                 composable(
                     "event/{eventId}",
@@ -371,12 +390,13 @@ class MainActivity : FragmentActivity() {
                 }
                 // Event detail (comments + reactions, T-D1 / T-D2)
                 composable(
-                    "event_detail/{eventId}?notificationId={notificationId}&notificationOwner={notificationOwner}&occurrenceStart={occurrenceStart}",
+                    "event_detail/{eventId}?notificationId={notificationId}&notificationOwner={notificationOwner}&occurrenceStart={occurrenceStart}&widgetDate={widgetDate}",
                     arguments = listOf(
                         navArgument("eventId") { type = NavType.StringType },
                         navArgument("notificationId") { type = NavType.StringType; nullable = true; defaultValue = null },
                         navArgument("notificationOwner") { type = NavType.StringType; nullable = true; defaultValue = null },
                         navArgument("occurrenceStart") { type = NavType.StringType; nullable = true; defaultValue = null },
+                        navArgument("widgetDate") { type = NavType.StringType; nullable = true; defaultValue = null },
                     ),
                 ) { backStackEntry ->
                     val eventId = backStackEntry.arguments?.getString("eventId").orEmpty()
@@ -386,6 +406,9 @@ class MainActivity : FragmentActivity() {
                         notificationId = backStackEntry.arguments?.getString("notificationId"),
                         notificationOwner = backStackEntry.arguments?.getString("notificationOwner"),
                         occurrenceStart = backStackEntry.arguments?.getString("occurrenceStart"),
+                        widgetReturnDate = backStackEntry.arguments
+                            ?.getString("widgetDate")
+                            ?.takeIf(::isIsoDate),
                         onNotificationOpened = ::markNotificationOpened,
                     )
                 }
@@ -471,14 +494,7 @@ class MainActivity : FragmentActivity() {
         when (uri.host) {
             "tasks" -> navigate(Screen.Tasks.route)
             "calendar" -> {
-                val rawDate = uri.getQueryParameter("date")
-                val safeDate = rawDate?.takeIf(::isIsoDate)
-                if (safeDate != null) {
-                    val create = uri.getQueryParameter("create") == "true"
-                    navigate("calendar?date=$safeDate&create=$create")
-                } else {
-                    navigate(Screen.Calendar.route)
-                }
+                navigate(calendarDeepLinkRoute(uri) ?: Screen.Calendar.route)
             }
             "task" -> {
                 uri.pathSegments.firstOrNull()?.takeIf(::isSafeEventId)?.let { taskId ->
@@ -486,19 +502,10 @@ class MainActivity : FragmentActivity() {
                 }
             }
             "event" -> {
-                val raw = uri.pathSegments.firstOrNull()
-                val safeId = raw?.takeIf(::isSafeEventId)
-                if (safeId != null) {
-                    navigate(if (uri.getQueryParameter("details") == "true") eventDetailRoute(safeId) else "event/$safeId")
-                }
+                eventDeepLinkRoute(uri)?.let(::navigate)
             }
         }
     }
-
-    /** ISO-8601 calendar date (`YYYY-MM-DD`), strictly validated. */
-    private fun isIsoDate(value: String): Boolean = runCatching {
-        value.length == 10 && LocalDate.parse(value) != null
-    }.getOrDefault(false)
 
     private fun markNotificationOpened(notificationId: String, ownerUserId: String) {
         if (SessionStore.userId(this) != ownerUserId) return
@@ -593,6 +600,48 @@ internal fun appIntentRoute(intent: Intent, today: LocalDate): String? {
     }
     return eventDetailRoute(eventId)
 }
+
+internal fun calendarDeepLinkRoute(uri: Uri): String? {
+    val rawDate = uri.getQueryParameter("date") ?: return null
+    if (!isIsoDate(rawDate)) return null
+    val create = uri.getQueryParameter("create") == "true"
+    val openDay = uri.getQueryParameter("openDay") == "true"
+    val monthView = uri.getQueryParameter("monthView") == "true"
+    return "calendar?date=$rawDate&create=$create&openDay=$openDay&monthView=$monthView"
+}
+
+internal fun eventDeepLinkRoute(uri: Uri): String? {
+    val eventId = uri.pathSegments.firstOrNull()?.takeIf(::isSafeEventId) ?: return null
+    if (uri.getQueryParameter("details") != "true") return "event/$eventId"
+    val occurrenceStart = uri.getQueryParameter("occurrenceStart")?.takeIf(::isIsoInstant)
+    val widgetDate = uri.getQueryParameter("widgetDate")?.takeIf(::isIsoDate)
+    return eventDetailRoute(eventId, occurrenceStart, widgetDate)
+}
+
+internal fun navigateBackFromEventDetail(
+    navController: NavController,
+    widgetReturnDate: String?,
+) {
+    if (widgetReturnDate == null || !isIsoDate(widgetReturnDate)) {
+        navController.popBackStack()
+        return
+    }
+    navController.navigate(
+        "calendar?date=$widgetReturnDate&create=false&openDay=false&monthView=true",
+    ) {
+        popUpTo(0) { inclusive = true }
+        launchSingleTop = true
+    }
+}
+
+/** ISO-8601 calendar date (`YYYY-MM-DD`), strictly validated. */
+private fun isIsoDate(value: String): Boolean = runCatching {
+    value.length == 10 && LocalDate.parse(value) != null
+}.getOrDefault(false)
+
+private fun isIsoInstant(value: String): Boolean = runCatching {
+    Instant.parse(value) != null
+}.getOrDefault(false)
 
 /** UUIDs or short slugs, maximum 64 characters. */
 private fun isSafeEventId(value: String): Boolean =
