@@ -15,13 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -30,14 +27,14 @@ import androidx.navigation.compose.rememberNavController
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuard
 import com.timeleaf.ui.theme.TimeLeafTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -66,14 +63,26 @@ class NotificationBadgeRenderingTest {
         }
 
         val unreadState = hasStateDescription("Notifications inbox has unread notifications")
-        compose.onNode(unreadState).assertDoesNotExist()
-        compose.onNodeWithTag("inbox-unread-badge", useUnmergedTree = true).assertDoesNotExist()
+        assertTrue(compose.onAllNodes(unreadState).fetchSemanticsNodes().isEmpty())
+        assertTrue(
+            compose.onAllNodesWithTag("inbox-unread-badge", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
         compose.onNodeWithText("Add unread").performClick()
-        compose.onNode(unreadState).assertExists()
-        compose.onNodeWithTag("inbox-unread-badge", useUnmergedTree = true).assertExists()
+        assertTrue(compose.onAllNodes(unreadState).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(
+            compose.onAllNodesWithTag("inbox-unread-badge", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
         compose.onNodeWithText("Open inbox").performClick()
-        compose.onNode(unreadState).assertDoesNotExist()
-        compose.onNodeWithTag("inbox-unread-badge", useUnmergedTree = true).assertDoesNotExist()
+        assertTrue(compose.onAllNodes(unreadState).fetchSemanticsNodes().isEmpty())
+        assertTrue(
+            compose.onAllNodesWithTag("inbox-unread-badge", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
     }
 
     @Test
@@ -96,12 +105,12 @@ class NotificationBadgeRenderingTest {
             }
         }
 
-        val iconBounds = compose.onNodeWithTag("inbox-navigation-icon", useUnmergedTree = true)
+        val icon = compose.onNodeWithTag("inbox-navigation-icon", useUnmergedTree = true)
             .assertIsDisplayed()
-            .getUnclippedBoundsInRoot()
-        val badgeBounds = compose.onNodeWithTag("inbox-unread-badge", useUnmergedTree = true)
+        val badge = compose.onNodeWithTag("inbox-unread-badge", useUnmergedTree = true)
             .assertIsDisplayed()
-            .getUnclippedBoundsInRoot()
+        val iconBounds = icon.fetchSemanticsNode().boundsInRoot
+        val badgeBounds = badge.fetchSemanticsNode().boundsInRoot
 
         assertTrue(
             "Unread badge must not overlap the icon from the right",
