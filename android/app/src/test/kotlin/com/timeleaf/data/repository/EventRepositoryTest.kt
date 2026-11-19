@@ -54,11 +54,28 @@ class EventRepositoryTest {
 
     @Before
     fun setUp() {
+        com.timeleaf.data.sync.ConflictSessionBoundary.activate()
         dao = FakeEventDao()
         api = FakeEventApi()
         scheduler = Mockito.mock(ReminderScheduler::class.java)
-        repo = EventRepository(dao, api, scheduler)
+        repo = newRepository(dao, api)
     }
+
+    private fun newRepository(eventDao: EventDao, eventApi: com.timeleaf.data.network.TimeLeafApi) =
+        EventRepository(
+            eventDao,
+            eventApi,
+            scheduler,
+            com.timeleaf.data.sync.MutationQueue(
+                eventApi,
+                eventDao,
+                Mockito.mock(com.timeleaf.data.db.dao.TaskDao::class.java),
+                Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
+                Mockito.mock(com.timeleaf.data.db.dao.CalendarDao::class.java),
+                Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java),
+                com.timeleaf.data.sync.ConflictEventBus(),
+            ),
+        )
 
     @Test
     fun `refresh propagates cancellation without fetching remaining calendars`() = runTest {
@@ -68,7 +85,7 @@ class EventRepositoryTest {
         val cancellation = CancellationException("Calendar left composition")
         Mockito.`when`(cancellingApi.getEvents("cal-1", from.toString(), to.toString()))
             .thenThrow(cancellation)
-        val repository = EventRepository(dao, cancellingApi, scheduler)
+        val repository = newRepository(dao, cancellingApi)
 
         val failure = runCatching {
             repository.refresh(listOf("cal-1", "cal-2"), from, to)
@@ -95,7 +112,7 @@ class EventRepositoryTest {
         Mockito.`when`(remoteApi.getEvents("cal-1", from.toString(), to.toString()))
             .thenReturn(ApiResponse(remote, null))
 
-        EventRepository(dao, remoteApi, scheduler).refresh(listOf("cal-1"), from, to)
+        newRepository(dao, remoteApi).refresh(listOf("cal-1"), from, to)
 
         assertEquals(localEdit, dao.storage["edited"])
         assertEquals(localDelete, dao.storage["deleted"])
@@ -111,7 +128,7 @@ class EventRepositoryTest {
         Mockito.`when`(remoteApi.getEvents("cal-1", from.toString(), to.toString()))
             .thenReturn(ApiResponse(listOf(eventDto("restricted", "Busy", 2).copy(visibility = "busy")), null))
 
-        EventRepository(dao, remoteApi, scheduler).refresh(listOf("cal-1"), from, to)
+        newRepository(dao, remoteApi).refresh(listOf("cal-1"), from, to)
 
         assertEquals("Busy", dao.storage["restricted"]?.title)
         assertFalse(dao.storage["restricted"]!!.isDirty)
@@ -217,7 +234,7 @@ class EventRepositoryTest {
             upstreamThread = Thread.currentThread()
             emit(listOf(entity("daily", recurrenceRule = "FREQ=DAILY;COUNT=3")))
         })
-        val repository = EventRepository(eventDao, api, scheduler)
+        val repository = newRepository(eventDao, api)
 
         val events = repository.getEventsInRange(from, to).first()
 
@@ -243,7 +260,7 @@ class EventRepositoryTest {
                 pendingOccurrenceStart = occurrence,
             ),
         )))
-        val repository = EventRepository(eventDao, api, scheduler)
+        val repository = newRepository(eventDao, api)
 
         val events = repository.getEventsInRange(from, to).first()
 
@@ -331,12 +348,19 @@ class EventRepositoryTest {
             data = eventDto("server-1", title = "Standup", version = 1),
             error = null,
         )
-        val id = repo.createEvent(draft(title = "Standup"))
+        val id = repo.createEvent(draft(title = "Standup").copy(
+            participantIds = listOf("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"),
+            optionalParticipantIds = listOf("22222222-2222-4222-8222-222222222222"),
+            attendeeSelectionLoaded = true,
+        ))
         assertEquals("server-1", id)
         assertEquals(1, dao.storage.size)
         val stored = dao.storage.values.first()
         assertEquals("server-1", stored.id)
         assertEquals(false, stored.isDirty)
+        assertEquals(listOf("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"), stored.participantIds)
+        assertEquals(listOf("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"), api.lastCreatePayload?.get("participant_ids"))
+        assertEquals(listOf("22222222-2222-4222-8222-222222222222"), api.lastCreatePayload?.get("optional_participant_ids"))
     }
 
     @Test
@@ -353,7 +377,7 @@ class EventRepositoryTest {
                     endAt = Instant.parse("2026-10-24T11:00:00Z"),
                 ),
             )))
-            val repository = EventRepository(eventDao, api, scheduler)
+            val repository = newRepository(eventDao, api)
             assertEquals(listOf(
                 Instant.parse("2026-10-24T10:00:00Z"),
                 Instant.parse("2026-10-25T10:00:00Z"),
@@ -389,6 +413,7 @@ class EventRepositoryTest {
         assertEquals("future-series", savedId)
         assertEquals("this_and_future", api.lastUpdateScope)
         assertEquals(3, api.lastUpdatePayload?.get("version"))
+        assertEquals("T", (api.lastUpdatePayload?.get("base_values") as? Map<*, *>)?.get("title"))
     assertEquals("2026-05-14T10:00:00Z", api.lastUpdateOccurrenceStart)
     assertEquals(null, api.lastUpdatePayload?.get("occurrence_start"))
         val stored = dao.storage["e1"]!!
@@ -409,6 +434,66 @@ class EventRepositoryTest {
         val stored = dao.storage["e1"]!!
         assertTrue(stored.isDirty)
         assertEquals("all", stored.pendingScope)
+    }
+
+    @Test
+    fun `online event update is not replayed concurrently by the mutation queue`() = runTest {
+        com.timeleaf.data.sync.ConflictSessionBoundary.activate()
+        dao.upsert(entity("e1", version = 3))
+        var server = eventDto("e1", "Original", 3)
+        var requests = 0
+        val requestStarted = CompletableDeferred<Unit>()
+        val releaseRequest = CompletableDeferred<Unit>()
+        api.update = { _, _, _, changes ->
+            requests++
+            if (requests > 1) {
+                ApiResponse(null, ApiError(
+                    "CONFLICT",
+                    "Version conflict",
+                    mapOf("current_server_state" to mapOf("version" to server.version)),
+                ))
+            } else {
+                requestStarted.complete(Unit)
+                releaseRequest.await()
+                if (changes["version"] != server.version) {
+                    ApiResponse(null, ApiError(
+                        "CONFLICT",
+                        "Version conflict",
+                        mapOf("current_server_state" to mapOf("version" to server.version)),
+                    ))
+                } else {
+                    server = server.copy(title = changes["title"] as String, version = server.version + 1)
+                    ApiResponse(server, null)
+                }
+            }
+        }
+        api.event = { ApiResponse(server, null) }
+        val conflictBus = com.timeleaf.data.sync.ConflictEventBus()
+        val queue = com.timeleaf.data.sync.MutationQueue(
+            api,
+            dao,
+            Mockito.mock(com.timeleaf.data.db.dao.TaskDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.CalendarDao::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java),
+            conflictBus,
+        )
+        val concurrentRepository = EventRepository(dao, api, scheduler, queue)
+        val directUpdate = async { concurrentRepository.updateEvent("e1", draft(title = "Final title")) }
+        requestStarted.await()
+        val backgroundSync = async { queue.flushEvents() }
+        kotlinx.coroutines.test.runCurrent()
+        releaseRequest.complete(Unit)
+        directUpdate.await()
+        backgroundSync.await()
+
+        assertEquals(1, requests)
+        assertEquals("Final title", server.title)
+        assertEquals(4, server.version)
+        assertEquals("Final title", dao.storage["e1"]?.title)
+        assertEquals(4, dao.storage["e1"]?.version)
+        assertEquals(false, dao.storage["e1"]?.isDirty)
+        assertEquals(null, conflictBus.eventConflict("e1"))
     }
 
     @Test
@@ -447,6 +532,27 @@ class EventRepositoryTest {
         assertFalse(stored.isDirty)
         assertEquals(listOf(occurrence.toString()), stored.recurrenceExceptions)
         assertEquals(2, stored.version)
+    }
+
+    @Test
+    fun `deleteEvent removes moved override without resurrecting original occurrence`() = runTest {
+        val occurrence = Instant.parse("2026-05-15T10:00:00Z")
+        val master = entity("series", recurrenceRule = "FREQ=DAILY;COUNT=3").copy(version = 6)
+        val override = entity("override", version = 2, parentEventId = "series").copy(
+            startAt = Instant.parse("2026-05-16T16:00:00Z"),
+            endAt = Instant.parse("2026-05-16T17:00:00Z"),
+            recurrenceSeriesId = "series",
+            occurrenceStart = occurrence,
+            seriesVersion = 6,
+        )
+        dao.storage["series"] = master
+        dao.storage["override"] = override
+
+        repo.deleteEvent("override", EventEditScope.THIS, occurrence)
+
+        assertNull(dao.storage["override"])
+        assertEquals(listOf(occurrence.toString()), dao.storage["series"]?.recurrenceExceptions)
+        assertEquals(6, dao.storage["series"]?.version)
     }
 
     @Test
@@ -545,6 +651,46 @@ class EventRepositoryTest {
         )
     }
 
+    @Test
+    fun `online deleted occurrence is discarded instead of queued for resurrection`() = runTest {
+        val occurrence = Instant.parse("2026-05-15T10:00:00Z")
+        val master = entity("e1", recurrenceRule = "FREQ=DAILY;COUNT=3")
+        dao.storage["e1"] = master
+        api.updateResponse = ApiResponse(
+            null,
+            ApiError(
+                "CONFLICT",
+                "Occurrence deleted",
+                mapOf("reason" to "target_deleted", "occurrence_start" to occurrence.toString()),
+            ),
+        )
+        api.event = {
+            ApiResponse(
+                eventDto("e1", master.title, 4).copy(
+                    recurrenceRule = master.recurrenceRule,
+                    recurrenceExceptions = listOf(occurrence.toString()),
+                ),
+                null,
+            )
+        }
+
+        val failure = runCatching {
+            repo.updateEvent(
+                "e1",
+                draft("Discard this"),
+                EventEditScope.THIS,
+                occurrence,
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is EventTargetDeletedException)
+        val stored = dao.storage["e1"]!!
+        assertFalse(stored.isDirty)
+        assertFalse(stored.isDeleted)
+        assertEquals(master.title, stored.title)
+        assertEquals(listOf(occurrence.toString()), stored.recurrenceExceptions)
+    }
+
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
@@ -629,6 +775,8 @@ class EventRepositoryTest {
         version = version,
         createdAt = "2026-05-13T00:00:00Z",
         updatedAt = "2026-05-13T00:00:00Z",
+        canEdit = true,
+        visibility = "full",
     )
 }
 
@@ -702,6 +850,9 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     var peopleEvents: () -> ApiResponse<List<EventDto>> = { error("Unexpected people events request") }
     var events: (String, String, String) -> ApiResponse<List<EventDto>> = { _, _, _ -> ApiResponse(emptyList(), null) }
     var event: suspend (String) -> ApiResponse<EventDto> = { error("Unexpected event request") }
+    var update: suspend (String, String, String?, Map<String, Any?>) -> ApiResponse<EventDto> =
+        { _, _, _, _ -> updateResponse }
+    var lastCreatePayload: Map<String, Any?>? = null
 
     override suspend fun getPeopleEvents(personIds: String, start: String, end: String, match: String) = peopleEvents()
 
@@ -736,6 +887,7 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
 
     override suspend fun createEvent(event: Map<String, Any?>): ApiResponse<EventDto> {
         if (failCreate) throw IOException("network")
+        lastCreatePayload = event
         return createResponse
     }
 
@@ -749,7 +901,7 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
         lastUpdateScope = scope
         lastUpdateOccurrenceStart = occurrenceStart
         lastUpdatePayload = changes
-        return updateResponse
+        return update(id, scope, occurrenceStart, changes)
     }
 
     override suspend fun deleteEvent(id: String, scope: String, occurrenceStart: String?, version: Int?): ApiResponse<Map<String, String>> {

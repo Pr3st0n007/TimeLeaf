@@ -226,7 +226,7 @@ export async function actOnOccurrence(id: string, userId: string, until: Date | 
       confirmed_at = CASE WHEN ${until}::timestamptz IS NULL THEN COALESCE(confirmed_at, now()) ELSE confirmed_at END,
       next_reminder_at = CASE WHEN confirmed_at IS NULL THEN ${until}::timestamptz ELSE NULL END,
       reminder_stopped = FALSE,
-      read_at = now(), delivery_claimed_at = NULL, updated_at = now()
+      delivery_claimed_at = NULL, updated_at = now()
     WHERE id = ${id} AND user_id = ${userId} AND calendar_reminder
     RETURNING id`;
   return row;

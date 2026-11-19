@@ -549,6 +549,7 @@ export function TaskEditorDialog({ task, onClose }: Props) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="task-editor-title"
+            data-notification-navigation-guard="true"
             className="bg-white rounded-xl shadow-2xl w-full max-w-xl p-6 my-8"
             onClick={(e) => e.stopPropagation()}
           >

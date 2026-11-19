@@ -20,12 +20,15 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.preferences.GermanPublicHolidayPreferences
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.PersonDto
+import com.timeleaf.data.network.germanStatesForProfile
 import com.timeleaf.ui.MainActivity
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.auth.BiometricGate
 import com.timeleaf.ui.auth.BiometricLockController
+import com.timeleaf.ui.settings.requiredData
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +44,15 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED)
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        if (AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider != ComponentName(this, MonthCalendarWidget::class.java)) {
+        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider
+        val monthWidget = provider == ComponentName(this, MonthCalendarWidget::class.java)
+        val agendaWidget = provider == ComponentName(this, AgendaWidgetReceiver::class.java)
+        if (!monthWidget && !agendaWidget) {
+            finish()
+            return
+        }
+        if (agendaWidget) {
+            setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
             finish()
             return
         }
@@ -80,6 +91,14 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                     check(calendarResponse.error == null)
                     calendars = checkNotNull(calendarResponse.data).filter { it.deletedAt == null }
                     selectedCalendars = selectedCalendars.intersect(calendars.map { it.id }.toSet())
+                    runCatching {
+                        val user = widgetDeps().api().getUsersMe().requiredData()
+                        GermanPublicHolidayPreferences.syncProfile(
+                            applicationContext,
+                            user.germanStatesForProfile(),
+                            user.publicHolidaysEnabled,
+                        )
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -132,7 +151,10 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                 }
                 Button(modifier = Modifier.fillMaxWidth(), enabled = !loading && !failed && owner != null,
                     onClick = {
-                        if (owner != MonthWidgetStore.owner(this@MonthWidgetConfigureActivity)) { finish(); return@Button }
+                        if (owner != MonthWidgetStore.owner(this@MonthWidgetConfigureActivity)) {
+                            finish()
+                            return@Button
+                        }
                         loading = true
                         lifecycleScope.launch {
                             withContext(Dispatchers.IO) {
@@ -147,6 +169,7 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
             }
         }
     }
+
 }
 
 @Composable

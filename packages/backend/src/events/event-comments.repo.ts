@@ -4,6 +4,7 @@ export interface DbEventComment {
   id: string;
   event_id: string;
   author_id: string;
+  client_request_id: string | null;
   body: string;
   created_at: Date;
   updated_at: Date;
@@ -51,15 +52,31 @@ export async function findCommentById(id: string): Promise<DbEventComment | null
 export async function insertComment(params: {
   event_id: string;
   author_id: string;
+  client_request_id?: string;
   body: string;
-}): Promise<DbEventComment> {
+}): Promise<{ comment: DbEventComment; created: boolean }> {
   const sql = getDb();
   const rows = await sql<DbEventComment[]>`
-    INSERT INTO event_comments (event_id, author_id, body)
-    VALUES (${params.event_id}, ${params.author_id}, ${params.body})
+    INSERT INTO event_comments (event_id, author_id, client_request_id, body)
+    VALUES (${params.event_id}, ${params.author_id}, ${params.client_request_id ?? null}, ${params.body})
+    ON CONFLICT (event_id, author_id, client_request_id)
+      WHERE client_request_id IS NOT NULL
+      DO NOTHING
     RETURNING *
   `;
-  return rows[0];
+  if (rows[0]) return { comment: rows[0], created: true };
+  if (!params.client_request_id) throw new Error('Comment insert returned no row');
+
+  const existing = await sql<DbEventComment[]>`
+    SELECT id, event_id, author_id, client_request_id, body, created_at, updated_at, deleted_at
+    FROM event_comments
+    WHERE event_id = ${params.event_id}
+      AND author_id = ${params.author_id}
+      AND client_request_id = ${params.client_request_id}
+    LIMIT 1
+  `;
+  if (!existing[0]) throw new Error('Idempotent comment insert could not find the existing comment');
+  return { comment: existing[0], created: false };
 }
 
 export async function updateComment(id: string, body: string): Promise<DbEventComment | null> {

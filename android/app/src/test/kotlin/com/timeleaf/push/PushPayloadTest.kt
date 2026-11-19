@@ -19,23 +19,30 @@ class PushPayloadTest {
             {"id":"abc123","time":1700000000,"event":"message","topic":"timeleaf-user-1",
              "title":"Calendar Invite","message":"You have been invited",
              "priority":3,
-             "tags":["type:invite","calendar:cal-42","event:evt-9"]}
+             "tags":["notification:10000000-0000-4000-8000-000000000001",
+             "account:10000000-0000-4000-8000-000000000002","type:invite","target:calendar",
+             "calendar:10000000-0000-4000-8000-000000000003","invite:10000000-0000-4000-8000-000000000004"]}
         """.trimIndent()
         val parsed = PushPayload.parse(json.toByteArray())
-        assertEquals("abc123", parsed.id)
+        assertEquals("10000000-0000-4000-8000-000000000001", parsed.id)
         assertEquals("Calendar Invite", parsed.title)
         assertEquals("You have been invited", parsed.body)
         assertEquals("invite", parsed.type)
-        assertEquals("cal-42", parsed.calendarId)
-        assertEquals("evt-9", parsed.eventId)
+        assertEquals("10000000-0000-4000-8000-000000000003", parsed.calendarId)
+        assertNull(parsed.eventId)
+        assertEquals("calendar", parsed.targetType)
+        assertEquals("10000000-0000-4000-8000-000000000003", parsed.targetId)
+        assertEquals("10000000-0000-4000-8000-000000000004", parsed.inviteId)
+        assertEquals("10000000-0000-4000-8000-000000000002", parsed.ownerUserId)
     }
 
     @Test
     fun `tags as comma-separated string are accepted`() {
-        val json = """{"id":"x","title":"T","message":"M","tags":"type:reminder,event:evt-1"}"""
+        val json = """{"id":"x","title":"T","message":"M","tags":"type:reminder,target:event,event:10000000-0000-4000-8000-000000000001"}"""
         val parsed = PushPayload.parse(json.toByteArray())
         assertEquals("reminder", parsed.type)
-        assertEquals("evt-1", parsed.eventId)
+        assertEquals("10000000-0000-4000-8000-000000000001", parsed.eventId)
+        assertEquals("event", parsed.targetType)
         assertNull(parsed.calendarId)
     }
 
@@ -66,6 +73,11 @@ class PushPayloadTest {
             type = "reminder",
             eventId = "e-1",
             calendarId = "c-1",
+            targetType = "event",
+            targetId = "e-1",
+            inviteId = null,
+            ownerUserId = "u-1",
+            occurrenceStart = "2026-10-19T00:00:00Z",
             payloadJson = "{}",
         )
         val entity = PushPayload.toEntity(parsed, nowMs = 1_700_000_000_000L)
@@ -75,6 +87,10 @@ class PushPayloadTest {
         assertEquals("B", entity.body)
         assertEquals("e-1", entity.eventId)
         assertEquals("c-1", entity.calendarId)
+        assertEquals("event", entity.targetType)
+        assertEquals("e-1", entity.targetId)
+        assertEquals("u-1", entity.ownerUserId)
+        assertEquals("2026-10-19T00:00:00Z", entity.occurrenceStart)
         assertEquals(1_700_000_000_000L, entity.createdAt)
         assertNull(entity.readAt)
         assertEquals(false, entity.isDirty)

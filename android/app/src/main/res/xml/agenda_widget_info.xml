@@ -10,7 +10,9 @@
     android:maxResizeWidth="400dp"
     android:maxResizeHeight="600dp"
     android:resizeMode="horizontal|vertical"
-    android:updatePeriodMillis="0"
+    android:updatePeriodMillis="1800000"
+    android:configure="com.timeleaf.ui.widgets.MonthWidgetConfigureActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional"
     android:description="@string/agenda_widget_description"
     android:previewImage="@drawable/widget_agenda_preview"
     android:widgetCategory="home_screen">

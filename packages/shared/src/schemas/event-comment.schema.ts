@@ -13,6 +13,7 @@ export const EventCommentSchema = z.object({
 export type EventComment = z.infer<typeof EventCommentSchema>;
 
 export const CreateEventCommentSchema = z.object({
+  client_request_id: z.string().uuid().optional(),
   body: z.string().min(1).max(4000),
 });
 

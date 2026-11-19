@@ -9,9 +9,10 @@ import android.net.Uri
  */
 interface AvatarStore {
     /**
-     * Reads the image at [source], compresses it to a max-edge 512 JPEG and
-     * writes it to local storage. Returns a `file://` URI to the cached image,
-     * or null when the source could not be decoded.
+     * Reads the image at [source] and compresses it to a max-edge 512 JPEG.
+     * Returns null when the source could not be decoded.
      */
-    suspend fun cacheLocally(source: Uri): String?
+    suspend fun prepareJpeg(source: Uri): ByteArray?
+
+    suspend fun clearLegacyCache()
 }

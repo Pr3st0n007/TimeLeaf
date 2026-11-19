@@ -40,7 +40,13 @@ export const eventCommentsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
     try {
-      const comment = await service.createEventComment(request.params.id, request.user.sub, parsed.data.body);
+      const comment = await service.createEventComment(
+        request.params.id,
+        request.user.sub,
+        parsed.data.body,
+        parsed.data.client_request_id,
+        request.log,
+      );
       return reply.status(201).send({ data: comment, error: null });
     } catch (err) {
       if (err instanceof AppError) {

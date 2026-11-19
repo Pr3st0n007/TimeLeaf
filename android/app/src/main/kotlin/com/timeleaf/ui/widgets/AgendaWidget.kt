@@ -2,6 +2,7 @@ package com.timeleaf.ui.widgets
 
 import android.content.Context
 import android.content.Intent
+import android.appwidget.AppWidgetManager
 import androidx.core.net.toUri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
@@ -9,12 +10,16 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.*
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.layout.*
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -22,6 +27,10 @@ import androidx.glance.unit.ColorProvider
 import java.time.*
 import java.time.format.DateTimeFormatter
 import com.timeleaf.data.preferences.UserPreferencesRepository
+import com.timeleaf.data.preferences.GermanPublicHolidayPreferences
+import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.sync.ConflictSessionBoundary
+import com.timeleaf.domain.model.GermanPublicHolidays
 import kotlinx.coroutines.flow.first
 
 /**
@@ -31,40 +40,84 @@ import kotlinx.coroutines.flow.first
 class AgendaWidget : GlanceAppWidget() {
     
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val generation = ConflictSessionBoundary.capture()
+        val hasSession = SessionStore.hasSession(context)
         val zone = UserPreferencesRepository(context).prefsFlow.first().displayZone()
         val now = Instant.now()
         val horizon = now.plus(Duration.ofDays(14))
+        val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
+        val accountKey = GermanPublicHolidayPreferences.activeAccountKey(context)
+        val accountHolidayPreferences =
+            GermanPublicHolidayPreferences.accountPreferences(context, accountKey)
 
         val deps = context.widgetDeps()
-        val calendars = runCatching { deps.calendarDao().getAllCalendarsOnce() }
+        val calendars = if (hasSession) runCatching { deps.calendarDao().getAllCalendarsOnce() }
             .getOrDefault(emptyList())
-            .associateBy({ it.id }, { it.color })
-        val events = runCatching {
+            .associateBy { it.id }
+        else emptyMap()
+        val events = if (hasSession) runCatching {
             deps.eventDao().getEventsBetween(from = now, to = horizon, limit = 50)
         }.getOrDefault(emptyList())
+        else emptyList()
 
         val upcoming = events
             .filter { it.endAt.isAfter(now) }
             .take(20)
             .map { event ->
+                val calendar = calendars[event.calendarId]
+                val fullVisibility = event.visibility == "full"
                 AgendaEvent(
                     id = event.id,
                     title = event.title,
                     startAt = event.startAt.atZone(if (event.allDay) ZoneOffset.UTC else zone),
                     endAt = event.endAt.atZone(if (event.allDay) ZoneOffset.UTC else zone),
                     location = event.location,
-                    calendarColor = calendars[event.calendarId] ?: "#3B8752",
+                    calendarColor = calendar?.color ?: "#3B8752",
                     allDay = event.allDay,
+                    labelColor = event.labelColor.takeIf { fullVisibility },
+                    calendarName = calendar?.name?.takeIf { fullVisibility },
                 )
             }
+        val firstHolidayDate = now.atZone(zone).toLocalDate()
+        val lastHolidayDate = horizon.atZone(zone).toLocalDate()
+        val upcomingHolidays = if (accountHolidayPreferences.profileEnabled) {
+            (firstHolidayDate.year..lastHolidayDate.year)
+                .flatMap { GermanPublicHolidays.forYear(it, accountHolidayPreferences.selectedStates) }
+                .filter { it.date in firstHolidayDate..lastHolidayDate }
+                .map { holiday ->
+                    val start = holiday.date.atStartOfDay(zone)
+                    AgendaEvent(
+                        id = "holiday-${holiday.date}-${holiday.name}",
+                        title = holiday.name,
+                        startAt = start,
+                        endAt = start.plusDays(1),
+                        location = null,
+                        calendarColor = "#A15C00",
+                        allDay = true,
+                        isHoliday = true,
+                    )
+                }
+        } else emptyList()
+        val visibleEvents = agendaEventsForSession(
+            hasSession && SessionStore.hasSession(context) && ConflictSessionBoundary.isCurrent(generation),
+            (upcoming + upcomingHolidays).sortedWith(
+                compareBy<AgendaEvent> { it.startAt }.thenByDescending { it.isHoliday },
+            ),
+        )
+        val signedOut = !SessionStore.hasSession(context)
 
         provideContent {
-            AgendaContent(context, upcoming)
+            AgendaContent(context, visibleEvents, signedOut, widgetId)
         }
     }
     
     @Composable
-    fun AgendaContent(context: Context, events: List<AgendaEvent>) {
+    fun AgendaContent(
+        context: Context,
+        events: List<AgendaEvent>,
+        signedOut: Boolean = false,
+        widgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+    ) {
         val colorScheme = ColorScheme(
             primary = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color(0xFF3B8752)),
             onPrimary = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color.White),
@@ -107,6 +160,7 @@ class AgendaWidget : GlanceAppWidget() {
                             )
                         )
                 )
+                Spacer(modifier = GlanceModifier.defaultWeight())
             }
             
             if (events.isEmpty()) {
@@ -119,7 +173,7 @@ class AgendaWidget : GlanceAppWidget() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "No upcoming events",
+                        if (signedOut) context.getString(com.timeleaf.R.string.widget_sign_in) else "No upcoming events",
                         style = TextStyle(
                             fontSize = 13.sp,
                             color = colorScheme.onSurfaceVariant
@@ -168,25 +222,44 @@ class AgendaWidget : GlanceAppWidget() {
                 .fillMaxWidth()
                 .padding(vertical = 6.dp)
                 .clickable(
-                    androidx.glance.appwidget.action.actionStartActivity(
+                    actionStartActivity(
                         Intent(
                             Intent.ACTION_VIEW,
-                            "timeleaf://event/${event.id}".toUri()
+                            if (event.isHoliday) "timeleaf://calendar?date=${event.startAt.toLocalDate()}".toUri()
+                            else "timeleaf://event/${event.id}".toUri(),
                         ).apply {
                             setPackage(context.packageName)
-                        }
-                    )
+                        },
+                    ),
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Colored stripe
             Box(
                 modifier = GlanceModifier
                     .width(4.dp)
                     .height(40.dp)
                     .cornerRadius(2.dp)
-                    .background(agendaEventColorProvider(event.calendarColor))
-            ) {}
+                    .background(agendaEventColorProvider(event.calendarColor)),
+                contentAlignment = Alignment.Center,
+            ) {
+                event.labelColor?.let {
+                    Box(
+                        modifier = GlanceModifier
+                            .width(2.dp)
+                            .height(38.dp)
+                            .cornerRadius(1.dp)
+                            .background(colorScheme.surface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxHeight()
+                                .fillMaxWidth()
+                                .background(agendaEventColorProvider(it)),
+                        ) {}
+                    }
+                }
+            }
             
             Spacer(modifier = GlanceModifier.width(8.dp))
             
@@ -201,19 +274,31 @@ class AgendaWidget : GlanceAppWidget() {
                     )
                 )
                 Spacer(modifier = GlanceModifier.height(2.dp))
-                Text(
-                    event.title,
-                    style = TextStyle(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colorScheme.onSurface
-                    ),
-                    maxLines = 1
-                )
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth().semantics {
+                        contentDescription = listOfNotNull(
+                            event.title,
+                            event.calendarName?.takeIf(String::isNotBlank),
+                        ).joinToString(", ")
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        event.title,
+                        style = TextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colorScheme.onSurface
+                        ),
+                        maxLines = 1,
+                        modifier = GlanceModifier.defaultWeight(),
+                    )
+                }
                 Spacer(modifier = GlanceModifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (event.allDay) "All-day"
+                        if (event.isHoliday) context.getString(com.timeleaf.R.string.widget_public_holiday)
+                        else if (event.allDay) "All-day"
                         else event.startAt.format(DateTimeFormatter.ofPattern("HH:mm")),
                         style = TextStyle(
                             fontSize = 11.sp,
@@ -242,6 +327,11 @@ class AgendaWidget : GlanceAppWidget() {
  */
 class AgendaWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = AgendaWidget()
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        appWidgetIds.forEach { GermanPublicHolidayPreferences.clearWidget(context, it) }
+    }
 }
 
 // Data model for agenda events
@@ -253,7 +343,13 @@ data class AgendaEvent(
     val location: String?,
     val calendarColor: String,
     val allDay: Boolean = false,
+    val labelColor: String? = null,
+    val calendarName: String? = null,
+    val isHoliday: Boolean = false,
 )
+
+internal fun agendaEventsForSession(hasSession: Boolean, events: List<AgendaEvent>): List<AgendaEvent> =
+    if (hasSession) events else emptyList()
 
 // Helper to parse hex color strings — delegates to the shared widget helper.
 private fun parseColor(hex: String): androidx.compose.ui.graphics.Color = parseCalendarColor(hex)

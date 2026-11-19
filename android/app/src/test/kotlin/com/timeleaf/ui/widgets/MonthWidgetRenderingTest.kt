@@ -277,16 +277,18 @@ class MonthWidgetRenderingTest {
         val entry = MonthWidgetEntry("custom-color", "Custom color",
             day.atTime(6, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
             day.atTime(7, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
-            false, customHex, false, "", false)
+            false, "#368F6A", false, "", false, labelColor = customHex, calendarName = "Family")
         context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
             .edit(commit = true) {
                 putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry)))
             }
 
         val model = model()
-        assertEquals(customHex, model.selectedEvents.first { it.id == "custom-color" }.let {
-            "#%06X".format(it.colorInt and 0xFFFFFF)
-        })
+        val selected = model.selectedEvents.first { it.id == "custom-color" }
+        assertEquals("#368F6A", "#%06X".format(selected.colorInt and 0xFFFFFF))
+        assertEquals(0xFFE74C3C.toInt(), selected.labelColorInt)
+        assertEquals(listOf("Family"), model.dayCells.single { it.date == day }.calendarNames)
+        assertEquals(listOf(0xFFE74C3C.toInt()), model.dayCells.single { it.date == day }.labelDotColors)
         val root = render(480, "month-custom-event-color")
         val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
         val dayIndex = model.dayCells.indexOfFirst { it.date == day }
@@ -294,18 +296,70 @@ class MonthWidgetRenderingTest {
             .findViewById<LinearLayout>(R.id.widget_week_row)
             .getChildAt(dayIndex % 7)
         val dot = cell.findViewById<ImageView>(R.id.widget_day_dot_1)
+        val labelDot = cell.findViewById<ImageView>(R.id.widget_day_label_dot_1)
         val list = root.findViewById<ListView>(R.id.widget_month_events)
         val stripe = list.getChildAt(0).findViewById<ImageView>(R.id.widget_event_color)
-        val expected = 0xFFE74C3C.toInt()
+        val labelMarker = list.getChildAt(0).findViewById<ImageView>(R.id.widget_event_label_color)
 
-        assertEquals(expected, renderedPixelAtCenter(dot))
-        assertEquals(expected, renderedPixelAtCenter(stripe))
+        assertEquals(0xFF368F6A.toInt(), renderedPixel(dot, 1, dot.height / 2))
+        assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelDot))
+        assertEquals(0xFF368F6A.toInt(), renderedPixelAtCenter(stripe))
+        assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelMarker))
+        assertTrue(root.findViewById<View>(R.id.widget_day_click_target).contentDescription.toString().contains("Family"))
+
+        val unlabeledRow = MonthCalendarWidget.eventRow(
+            context,
+            selected.copy(labelColorInt = null, calendarName = null),
+            day,
+        ).apply(context, LinearLayout(context))
+        assertEquals(View.GONE, unlabeledRow.findViewById<ImageView>(R.id.widget_event_label_color).visibility)
+    }
+
+    @Test
+    fun `transparent custom event color leaves the calendar ring visible`() {
+        val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+        val entry = MonthWidgetEntry(
+            "transparent-color",
+            "Transparent color",
+            day.atTime(6, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            day.atTime(7, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            false,
+            "#368F6A",
+            false,
+            "",
+            false,
+            labelColor = "#E74C3C00",
+        )
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+            .edit(commit = true) {
+                putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry)))
+            }
+
+        val model = model()
+        val dayCell = model.dayCells.single { it.date == day }
+        assertEquals(0x00E74C3C, dayCell.labelDotColors.first())
+        val root = render(480, "month-transparent-event-color")
+        val dayIndex = model.dayCells.indexOfFirst { it.date == day }
+        val cell = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+            .getChildAt(dayIndex / 7)
+            .findViewById<LinearLayout>(R.id.widget_week_row)
+            .getChildAt(dayIndex % 7)
+        val ring = cell.findViewById<ImageView>(R.id.widget_day_dot_1)
+        val center = cell.findViewById<ImageView>(R.id.widget_day_label_dot_1)
+        assertEquals(0xFF368F6A.toInt(), renderedPixel(ring, 1, ring.height / 2))
+        assertEquals(0, renderedPixelAtCenter(center))
     }
 
     private fun renderedPixelAtCenter(view: View): Int {
         val bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
         return bitmap[bitmap.width / 2, bitmap.height / 2]
+    }
+
+    private fun renderedPixel(view: View, x: Int, y: Int): Int {
+        val bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        return bitmap[x.coerceIn(0, bitmap.width - 1), y.coerceIn(0, bitmap.height - 1)]
     }
 
     private fun render(height: Int, name: String, width: Int = 360, widgetModel: MonthWidgetModel = model()): View {
@@ -538,6 +592,22 @@ class MonthWidgetRenderingTest {
         assertEquals("timeleaf://event/${event.id}?details=true", event.deepLink(day).toString())
         assertEquals("timeleaf://calendar?date=$day", event.copy(busy = true).deepLink(day).toString())
         assertEquals("task%2Fid", task.copy(id = "task/id").deepLink(day).encodedPath!!.removePrefix("/"))
+    }
+
+    @Test
+    fun `holiday click opens its calendar day`() {
+        val holiday = WidgetDayEvent(
+            id = "holiday-$day",
+            title = "Karfreitag",
+            timeLabel = "Public holiday",
+            colorInt = 0xFFA15C00.toInt(),
+            busy = false,
+            people = "",
+            pending = false,
+            isHoliday = true,
+        )
+
+        assertEquals("timeleaf://calendar?date=$day", holiday.deepLink(day).toString())
     }
 
     @Test

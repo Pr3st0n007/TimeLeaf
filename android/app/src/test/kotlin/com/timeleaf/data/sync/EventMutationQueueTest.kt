@@ -83,6 +83,165 @@ class EventMutationQueueTest {
     }
 
     @Test
+    fun `server choice applies the currently verified server event`() = runTest {
+        val server = event(version = 4, title = "Server")
+        coEvery { api.updateEvent(any(), any(), any(), any()) } returns ApiResponse(
+            null,
+            ApiError("CONFLICT", "Version conflict", mapOf("current_server_state" to mapOf("version" to 4))),
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(server.toDto(), null)
+
+        queue.flushEvents()
+        val conflict = bus.eventConflict("event")!!
+
+        assertThat(queue.resolveEventConflict(conflict, serverWins = true)).isTrue()
+        assertThat(local.title).isEqualTo("Server")
+        assertThat(local.version).isEqualTo(4)
+        assertThat(local.isDirty).isFalse()
+        assertThat(bus.eventConflict("event")).isNull()
+    }
+
+    @Test
+    fun `server choice requires another decision when the server changed since conflict`() = runTest {
+        val server = event(version = 4, title = "Server")
+        coEvery { api.updateEvent(any(), any(), any(), any()) } returns ApiResponse(
+            null,
+            ApiError("CONFLICT", "Version conflict", mapOf("current_server_state" to mapOf("version" to 4))),
+        )
+        coEvery { api.getEvent("event") } returnsMany listOf(
+            ApiResponse(server.toDto(), null),
+            ApiResponse(server.copy(version = 5, title = "Newer server").toDto(), null),
+        )
+
+        queue.flushEvents()
+        val conflict = bus.eventConflict("event")!!
+
+        assertThat(queue.resolveEventConflict(conflict, serverWins = true)).isFalse()
+        assertThat(local.title).isEqualTo("Local")
+        assertThat(local.isDirty).isTrue()
+        assertThat(bus.eventConflict("event")?.serverVersion).isEqualTo(5)
+        assertThat(bus.eventConflict("event")?.serverState?.get("title")).isEqualTo("Newer server")
+    }
+
+    @Test
+    fun `offline update sends baseline and acknowledges merged independent fields`() = runTest {
+        local = event(version = 2, title = "Local title", isDirty = true).copy(
+            location = "Local room",
+            pendingEventBaseValues = """{"title":"Original title","location":"Original room"}""",
+        )
+        val payload = io.mockk.slot<Map<String, Any?>>()
+        coEvery { api.updateEvent(any(), any(), any(), capture(payload)) } returns ApiResponse(
+            local.copy(title = "Local title", location = "Server room", version = 3).toDto(),
+            null,
+        )
+
+        queue.flushEvents()
+
+        assertThat((payload.captured["base_values"] as Map<*, *>)["title"]).isEqualTo("Original title")
+        assertThat(local.title).isEqualTo("Local title")
+        assertThat(local.location).isEqualTo("Server room")
+        assertThat(local.version).isEqualTo(3)
+        assertThat(local.isDirty).isFalse()
+    }
+
+    @Test
+    fun `same field conflict remains pending`() = runTest {
+        local = event(version = 2, title = "Local title", isDirty = true).copy(
+            pendingEventBaseValues = """{"title":"Original title"}""",
+        )
+        coEvery { api.updateEvent(any(), any(), any(), any()) } returns ApiResponse(
+            null,
+            ApiError(
+                "CONFLICT",
+                "Conflicting title",
+                mapOf(
+                    "reason" to "field_conflict",
+                    "conflicting_fields" to listOf("title"),
+                    "current_server_state" to mapOf(
+                        "version" to 3,
+                        "id" to "event",
+                        "calendar_id" to "calendar",
+                        "created_by" to "user",
+                        "title" to "Server title",
+                        "description" to null,
+                        "start_at" to instant.toString(),
+                        "end_at" to instant.plusSeconds(3600).toString(),
+                        "all_day" to false,
+                        "recurrence_rule" to null,
+                        "created_at" to instant.toString(),
+                        "updated_at" to instant.toString(),
+                    ),
+                ),
+            ),
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(event(version = 3, title = "Server title").toDto(), null)
+
+        queue.flushEvents()
+
+        assertThat(local.isDirty).isTrue()
+        assertThat(bus.eventConflict("event")?.serverState?.get("title")).isEqualTo("Server title")
+        coVerify(exactly = 1) { api.updateEvent(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `deleted recurrence target is discarded without resurrection`() = runTest {
+        val deletedOccurrence = instant.plusSeconds(86_400)
+        local = event(version = 2, title = "Local title", isDirty = true).copy(
+            recurrenceRule = "FREQ=DAILY;COUNT=3",
+            pendingScope = "this",
+            pendingOccurrenceStart = deletedOccurrence,
+            pendingEventBaseValues = """{"title":"Original title"}""",
+        )
+        val originalMaster = local.restoredForTest()
+        coEvery { api.updateEvent(any(), any(), any(), any()) } returns ApiResponse(
+            null,
+            ApiError(
+                "CONFLICT",
+                "Target deleted",
+                mapOf(
+                    "reason" to "target_deleted",
+                    "occurrence_start" to deletedOccurrence.toString(),
+                ),
+            ),
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(originalMaster.toDto().copy(
+            recurrenceExceptions = listOf(deletedOccurrence.toString()),
+            version = 3,
+        ), null)
+
+        queue.flushEvents()
+
+        assertThat(local.isDirty).isFalse()
+        assertThat(local.isDeleted).isFalse()
+        assertThat(local.title).isEqualTo("Original title")
+        assertThat(local.recurrenceExceptions).contains(deletedOccurrence.toString())
+        assertThat(bus.eventConflict("event")).isNull()
+        assertThat(bus.eventTargetDeletedNotices.value).containsKey("event")
+    }
+
+    @Test
+    fun `failed keep mine retry retains the conflict and local changes`() = runTest {
+        val server = event(version = 4, title = "Server")
+        coEvery { api.updateEvent(any(), any(), any(), any()) } returnsMany listOf(
+            ApiResponse(
+                null,
+                ApiError("CONFLICT", "Version conflict", mapOf("current_server_state" to mapOf("version" to 4))),
+            ),
+            ApiResponse(null, ApiError("UNAVAILABLE", "Retry later", null)),
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(server.toDto(), null)
+
+        queue.flushEvents()
+        val conflict = bus.eventConflict("event")!!
+
+        assertThat(queue.resolveEventConflict(conflict, serverWins = false)).isFalse()
+        assertThat(local.title).isEqualTo("Local")
+        assertThat(local.version).isEqualTo(4)
+        assertThat(local.isDirty).isTrue()
+        assertThat(bus.eventConflict("event")?.localEvent).isEqualTo(local)
+    }
+
+    @Test
     fun `participant additions and removals replay before clearing pending state`() = runTest {
         local = event(version = 2, isDirty = true).copy(
             participantIds = listOf("wanted"),
@@ -220,6 +379,8 @@ class EventMutationQueueTest {
         canEdit = true,
         visibility = "full",
     )
+
+    private fun EventEntity.restoredForTest() = copy(title = "Original title", isDirty = false)
 
     private fun attendee(personId: String, optional: Boolean) = EventAttendeeDto(
         id = "attendee-$personId",

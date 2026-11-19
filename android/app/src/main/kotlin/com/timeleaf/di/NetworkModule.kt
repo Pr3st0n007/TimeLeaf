@@ -2,6 +2,7 @@ package com.timeleaf.di
 
 import android.content.Context
 import com.timeleaf.BuildConfig
+import com.timeleaf.data.auth.AvatarUploadSessionTag
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.TokenRefreshCoordinator
 import com.timeleaf.data.network.TimeLeafApi
@@ -42,10 +43,10 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideTimeLeafApi(
+    fun provideAuthenticatedHttpClient(
         @ApplicationContext context: Context,
         tokenRefreshCoordinator: TokenRefreshCoordinator,
-    ): TimeLeafApi {
+    ): OkHttpClient {
         // SECURITY (OWASP A09): BASIC only — BODY would log bearer tokens from
         // the Authorization header and the login/refresh response bodies.
         val logging = HttpLoggingInterceptor().apply {
@@ -60,9 +61,12 @@ object NetworkModule {
             // recreating the singleton Retrofit instance.
             .addInterceptor { chain ->
                 val original = chain.request()
-                val configured = SessionStore
-                    .serverBaseUrl(context, BuildConfig.API_BASE_URL)
-                    .toHttpUrlOrNull()
+                val boundAvatarSession = original.tag(AvatarUploadSessionTag::class.java)
+                val configured = if (boundAvatarSession == null) {
+                    SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL).toHttpUrlOrNull()
+                } else {
+                    null
+                }
                 val request = if (configured != null) {
                     val newUrl = original.url.newBuilder()
                         .scheme(configured.scheme)
@@ -81,7 +85,7 @@ object NetworkModule {
                 val builder = chain.request().newBuilder()
                     // Ask the backend for body-based refresh tokens (no cookies on Android).
                     .header("X-TimeLeaf-Client", "native")
-                if (token != null) {
+                if (token != null && chain.request().header("Authorization") == null) {
                     builder.header("Authorization", "Bearer $token")
                 }
                 chain.proceed(builder.build())
@@ -89,6 +93,7 @@ object NetworkModule {
             // On 401, refresh the token pair once and retry with the new access token.
             .addInterceptor(BackendCompatibilityInterceptor())
             .authenticator { _, response ->
+                if (response.request.tag(AvatarUploadSessionTag::class.java) != null) return@authenticator null
                 val path = response.request.url.encodedPath
                 if (AUTH_ENDPOINT_SUFFIXES.any { path.endsWith(it) }) return@authenticator null
                 if (responseCount(response) >= 2) {
@@ -107,9 +112,12 @@ object NetworkModule {
                     .build()
             }
             .build()
+        return client
+    }
 
-        // baseUrl here is only a placeholder; the interceptor above rewrites it
-        // for every request based on the currently configured server URL.
+    @Provides
+    @Singleton
+    fun provideTimeLeafApi(client: OkHttpClient): TimeLeafApi {
         val placeholderBaseUrl = INTERNAL_PLACEHOLDER_BASE_URL
         return Retrofit.Builder()
             .baseUrl(placeholderBaseUrl)

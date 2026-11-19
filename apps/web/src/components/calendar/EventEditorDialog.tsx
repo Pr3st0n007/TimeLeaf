@@ -77,6 +77,13 @@ import { EventCalendarReminder } from './CalendarReminderSettings';
 import { ColorPicker } from '@/components/shared/ColorPicker';
 import { useI18n } from '@/lib/useI18n';
 import { colorForDisplay } from '@/lib/colors';
+import {
+  changedEventValues,
+  conflictRetryBaseValues,
+  eventMutationPath,
+  eventMutationTarget,
+  type RecurrenceMutationEvent,
+} from '@/lib/event-mutation';
 
 
 interface Calendar {
@@ -108,6 +115,9 @@ interface EventData {
   pinned?: boolean;
   reminder_offsets?: number[];
   version?: number;
+  series_version?: number;
+  recurrence_series_id?: string | null;
+  occurrence_start?: string | null;
 }
 
 interface Props {
@@ -178,6 +188,23 @@ class ApiEnvelopeError extends Error {
   }
 }
 
+interface SaveRequest {
+  scope?: EventScope;
+  retry?: {
+    id: string;
+    version: number;
+    baseValues: Record<string, unknown>;
+  };
+}
+
+interface DeleteRequest {
+  scope?: EventScope;
+  retry?: {
+    id: string;
+    version: number;
+  };
+}
+
 function requireApiData<T>(response: ApiResponse<T>): T {
   if (response.error) {
     throw new ApiEnvelopeError(response.error.message, response.error.code, response.error.details);
@@ -237,6 +264,13 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
     queryKey: ['event-attendees', event?.id],
     enabled: Boolean(isEdit && event?.id),
     queryFn: async () => requireApiData(await getApiClient().get<EventAttendee[]>(`/api/v1/events/${event!.id}/attendees`)),
+  });
+  const seriesEvent = useQuery({
+    queryKey: ['event-series', event?.parent_event_id],
+    enabled: Boolean(isEdit && event?.parent_event_id),
+    queryFn: async () => requireApiData(
+      await getApiClient().get<EventData>(`/api/v1/events/${event!.parent_event_id}`),
+    ),
   });
   useEffect(() => {
     if (isEdit && eventAttendees.data && !optionalAttendeesTouched) {
@@ -325,8 +359,10 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [conflictData, setConflictData] = useState<{
     yourChanges: Record<string, unknown>;
     serverState: Record<string, unknown>;
+    baseValues: Record<string, unknown>;
   } | null>(null);
-  const [pendingSave, setPendingSave] = useState<{ scope?: EventScope; versionOverride?: number } | null>(null);
+  const [pendingSave, setPendingSave] = useState<SaveRequest | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<DeleteRequest | null>(null);
 
   // Revoke any object URL when the preview closes / dialog unmounts to avoid
   // leaking blob references in memory.
@@ -350,7 +386,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   });
 
   const saveMut = useMutation({
-    mutationFn: async ({ scope, versionOverride }: { scope?: EventScope; versionOverride?: number }) => {
+    mutationFn: async ({ scope, retry }: SaveRequest) => {
       const startIso = allDay
         ? wallDateToUtc(startAt.slice(0, 10), 0, 0, 'UTC')
         : wallClockToUtc(startAt, tz);
@@ -362,20 +398,10 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
       }
 
       if (isEdit && event?.id) {
-        const params = new URLSearchParams();
-        if (scope) params.set("scope", scope);
         const isRecurringRow = Boolean(event.recurrence_rule || event.parent_event_id);
-        if (scope && scope !== "all" && isRecurringRow) {
-          const startValue = typeof event.start_at === "string"
-            ? event.start_at
-            : new Date(event.start_at).toISOString();
-          params.set("occurrence_start", startValue);
-        }
-        const query = params.toString();
-        const endpoint = query ? `/api/v1/events/${event.id}?${query}` : `/api/v1/events/${event.id}`;
         const calendarChanged = calendarId !== event.calendar_id;
         const allowCalendarMove = !isRecurringRow || !scope || scope === "all";
-        const response = await getApiClient().patch<EventData>(endpoint, {
+        const desiredValues: Record<string, unknown> = {
           ...(calendarChanged && allowCalendarMove ? { calendar_id: calendarId } : {}),
           ...(optionalAttendeesTouched && { optional_attendee_ids: optionalParticipantIds }),
           title,
@@ -389,8 +415,73 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           recurrence_rule: recurrenceRule || null,
           pinned,
           ...(reminderChanged && { reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [] }),
-          version: versionOverride ?? event.version,
-        });
+        };
+        const originalValues: Record<string, unknown> = {
+          calendar_id: event.calendar_id,
+          optional_attendee_ids: (eventAttendees.data ?? [])
+            .filter((attendee) => attendee.is_optional)
+            .map((attendee) => attendee.user_id),
+          title: event.title,
+          description: event.description ?? null,
+          start_at: event.start_at,
+          end_at: event.end_at,
+          all_day: event.all_day,
+          location: event.location ?? null,
+          url: event.url ?? null,
+          label_color: event.label_color ?? null,
+          recurrence_rule: event.recurrence_rule ?? null,
+          pinned: event.pinned ?? false,
+          reminder_offsets: event.reminder_offsets ?? [],
+        };
+        const { changes, baseValues: displayedBaseValues } = changedEventValues(
+          desiredValues,
+          originalValues,
+        );
+        const usesSeriesBaseline = Boolean(scope && scope !== "this" && event.parent_event_id);
+        if (usesSeriesBaseline && !seriesEvent.data) {
+          throw new ApiEnvelopeError(
+            "Unable to load the event series. Close the editor, refresh the calendar, and try again.",
+          );
+        }
+        const seriesOriginalValues: Record<string, unknown> = seriesEvent.data
+          ? {
+              calendar_id: seriesEvent.data.calendar_id,
+              optional_attendee_ids: originalValues.optional_attendee_ids,
+              title: seriesEvent.data.title,
+              description: seriesEvent.data.description ?? null,
+              start_at: seriesEvent.data.start_at,
+              end_at: seriesEvent.data.end_at,
+              all_day: seriesEvent.data.all_day,
+              location: seriesEvent.data.location ?? null,
+              url: seriesEvent.data.url ?? null,
+              label_color: seriesEvent.data.label_color ?? null,
+              recurrence_rule: seriesEvent.data.recurrence_rule ?? null,
+              pinned: seriesEvent.data.pinned ?? false,
+              reminder_offsets: seriesEvent.data.reminder_offsets ?? [],
+            }
+          : originalValues;
+        const baseValues = Object.fromEntries(
+          Object.keys(changes).map((field) => [
+            field,
+            usesSeriesBaseline
+              ? seriesOriginalValues[field]
+              : displayedBaseValues[field],
+          ]),
+        );
+        const target = eventMutationTarget(
+          event as RecurrenceMutationEvent,
+          scope,
+        );
+        const response = await getApiClient().patch<EventData>(
+          eventMutationPath({ ...target, id: retry?.id ?? target.id }),
+          {
+            ...changes,
+            ...(Object.keys(baseValues).length > 0 && {
+              base_values: retry?.baseValues ?? baseValues,
+            }),
+            version: retry?.version ?? target.version,
+          },
+        );
         return requireApiData(response);
       }
 
@@ -452,11 +543,20 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
     onError: (err: unknown, variables) => {
       if (err instanceof ApiEnvelopeError && err.code === "CONFLICT") {
         const conflict = err.details as Partial<ConflictDetails> | undefined;
+        if (conflict?.reason === "target_deleted") {
+          setConflictData(null);
+          setPendingSave(null);
+          queryClient.invalidateQueries({ queryKey: ["events"] });
+          window.alert(tr("eventEditor.targetDeleted"));
+          onClose();
+          return;
+        }
         if (conflict?.your_changes && conflict.current_server_state) {
           setPendingSave(variables);
           setConflictData({
             yourChanges: conflict.your_changes,
             serverState: conflict.current_server_state,
+            baseValues: (conflict.base_values as Record<string, unknown> | undefined) ?? {},
           });
           return;
         }
@@ -499,31 +599,49 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
 
 
   function handleKeepYourSave() {
+    if (pendingDelete && conflictData) {
+      const version = conflictData.serverState.version;
+      const id = conflictData.serverState.id;
+      setConflictData(null);
+      setPendingDelete(null);
+      if (typeof id === "string" && typeof version === "number") {
+        deleteMut.mutate({ ...pendingDelete, retry: { id, version } });
+      }
+      return;
+    }
     const version = conflictData?.serverState.version;
-    if (!pendingSave || typeof version !== "number") {
+    const id = conflictData?.serverState.id;
+    if (!pendingSave || !conflictData || typeof version !== "number" || typeof id !== "string") {
       setConflictData(null);
       setPendingSave(null);
       return;
     }
+    const retry: NonNullable<SaveRequest["retry"]> = {
+      id,
+      version,
+      baseValues: conflictRetryBaseValues(
+        conflictData.yourChanges,
+        conflictData.baseValues,
+        conflictData.serverState,
+      ),
+    };
     setConflictData(null);
     setPendingSave(null);
-    saveMut.mutate({ ...pendingSave, versionOverride: version });
+    saveMut.mutate({ ...pendingSave, retry });
   }
 
   const deleteMut = useMutation({
-    mutationFn: async (scope?: EventScope) => {
+    mutationFn: async ({ scope, retry }: DeleteRequest) => {
       if (!event?.id) throw new Error("No event to delete");
-      const params = new URLSearchParams();
-      if (scope) params.set("scope", scope);
-      const isRecurringRow = Boolean(event.recurrence_rule || event.parent_event_id);
-      if (scope && scope !== "all" && isRecurringRow) {
-        const startValue = typeof event.start_at === "string"
-          ? event.start_at
-          : new Date(event.start_at).toISOString();
-        params.set("occurrence_start", startValue);
-      }
-      const query = params.toString();
-      const endpoint = query ? `/api/v1/events/${event.id}?${query}` : `/api/v1/events/${event.id}`;
+      const target = eventMutationTarget(
+        event as RecurrenceMutationEvent,
+        scope,
+      );
+      const endpoint = eventMutationPath({
+        ...target,
+        id: retry?.id ?? target.id,
+        version: retry?.version ?? target.version,
+      }, "delete");
       const response = await getApiClient().delete<{ message: string }>(endpoint);
       return requireApiData(response);
     },
@@ -531,7 +649,39 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
       queryClient.invalidateQueries({ queryKey: ["events"] });
       onClose();
     },
-    onError: (err: unknown) => {
+    onError: (err: unknown, variables) => {
+      if (err instanceof ApiEnvelopeError && err.code === "CONFLICT") {
+        const conflict = err.details as Partial<ConflictDetails> | undefined;
+        if (conflict?.reason === "target_deleted") {
+          setConflictData(null);
+          setPendingDelete(null);
+          queryClient.invalidateQueries({ queryKey: ["events"] });
+          window.alert(tr("eventEditor.targetDeleted"));
+          onClose();
+          return;
+        }
+        if (conflict?.your_changes && conflict.current_server_state) {
+          setPendingDelete(variables);
+          setConflictData({
+            yourChanges: conflict.your_changes,
+            serverState: conflict.current_server_state,
+            baseValues: {},
+          });
+          return;
+        }
+      }
+      if (
+        err instanceof ApiEnvelopeError &&
+        err.code === "RESOURCE_NOT_FOUND" &&
+        Boolean(event?.recurrence_rule || event?.parent_event_id)
+      ) {
+        setConflictData(null);
+        setPendingDelete(null);
+        queryClient.invalidateQueries({ queryKey: ["events"] });
+        window.alert(tr("eventEditor.targetUnavailable"));
+        onClose();
+        return;
+      }
       setError(err instanceof Error ? err.message : "Failed to delete event");
     },
   });
@@ -674,6 +824,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         <div
           className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 my-4"
           onClick={(e) => e.stopPropagation()}
+          data-notification-navigation-guard="true"
           role="dialog"
           aria-label={isEdit ? 'Edit Event' : 'Create Event'}
         >
@@ -1213,7 +1364,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
                     setScopePrompt('delete');
                     return;
                   }
-                  if (window.confirm('Delete this event?')) deleteMut.mutate(undefined);
+                  if (window.confirm('Delete this event?')) deleteMut.mutate({});
                 }}
                 disabled={deleteMut.isPending}
                 className="px-4 border border-red-300 text-red-600 py-2 rounded text-sm hover:bg-red-50 disabled:opacity-50"
@@ -1240,12 +1391,14 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           onAcceptServer={() => {
             setConflictData(null);
             setPendingSave(null);
+            setPendingDelete(null);
             queryClient.invalidateQueries({ queryKey: ["events"] });
             onClose();
           }}
           onClose={() => {
             setConflictData(null);
             setPendingSave(null);
+            setPendingDelete(null);
           }}
         />
       )}
@@ -1261,7 +1414,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             if (action === 'save') {
               saveMut.mutate({ scope });
             } else {
-              deleteMut.mutate(scope);
+              deleteMut.mutate({ scope });
             }
           }}
         />

@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.timeleaf.R
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.network.CalendarMemberDto
@@ -244,12 +246,27 @@ fun inferCurrentUserRole(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarDetailScreen(navController: NavController) {
+fun CalendarDetailScreen(
+    navController: NavController,
+    notificationId: String? = null,
+    notificationOwner: String? = null,
+    onNotificationOpened: (String, String) -> Unit = { _, _ -> },
+) {
     val vm: CalendarDetailViewModel = hiltViewModel()
     val resources = LocalResources.current
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val state by vm.state.collectAsState()
     val cal = state.calendar
+    val context = LocalContext.current
+    var notificationOpened by remember(notificationId) { mutableStateOf(false) }
+    LaunchedEffect(cal?.id, state.loading, notificationId, notificationOwner) {
+        if (!notificationOpened && !state.loading && cal?.id == vm.calendarId &&
+            notificationId != null && notificationOwner != null &&
+            SessionStore.userId(context) == notificationOwner) {
+            notificationOpened = true
+            onNotificationOpened(notificationId, notificationOwner)
+        }
+    }
     val isOwner = state.currentUserRole == "owner"
     val isPersonal = cal?.personalUserId != null
     var pendingMemberRemoval by remember { mutableStateOf<CalendarMemberDto?>(null) }
@@ -291,14 +308,16 @@ fun CalendarDetailScreen(navController: NavController) {
         return true
     }
     val dialogOpen = state.showInviteDialog || state.showEditDialog || showReminders
+    val guardSaving = savingRoles
+    val guardFailed = saveFailed
     if (!dialogOpen) {
         SideEffect {
             unsavedChangesGuard.register(
                 isDirty = rolesDirty,
-                saving = savingRoles,
+                saving = guardSaving,
                 discard = ::discardRoles,
                 save = ::saveRoles,
-                failed = saveFailed,
+                failed = guardFailed,
                 leaveWhenDone = true,
             )
         }
@@ -649,9 +668,11 @@ private fun InviteDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
+    val isDirty = username.isNotBlank()
+    val guardSaving = sending
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
-        unsavedChangesGuard.register(isDirty = username.isNotBlank(), saving = sending, discard = { username = "" })
+        unsavedChangesGuard.register(isDirty = isDirty, saving = guardSaving, discard = { username = "" })
     }
     DisposableEffect(unsavedChangesGuard) {
         onDispose { unsavedChangesGuard.unregister() }
@@ -791,8 +812,10 @@ private fun EditCalendarDialog(
         }
         return true
     }
+    val guardSaving = saving
+    val guardFailed = saveFailed
     SideEffect {
-        unsavedChangesGuard.register(isDirty = isDirty, saving = saving, discard = {
+        unsavedChangesGuard.register(isDirty = isDirty, saving = guardSaving, discard = {
             name = calendar.name
             color = initialColor
             description = originalDescription
@@ -801,7 +824,7 @@ private fun EditCalendarDialog(
             visibility = originalVisibility
             eventAssignment = originalEventAssignment
             taskAssignment = originalTaskAssignment
-        }, save = ::submit, failed = saveFailed, leaveWhenDone = true)
+        }, save = ::submit, failed = guardFailed, leaveWhenDone = true)
     }
     DisposableEffect(unsavedChangesGuard, calendar.id) {
         onDispose { unsavedChangesGuard.unregister() }

@@ -10,6 +10,7 @@ import type { User, ApiResponse } from '@timeleaf/shared';
 import { fetchSetupStatus } from '@/lib/setup-status';
 import { LanguageSelect } from '@/components/i18n/LanguageSelect';
 import { resolveLanguage, setStoredLanguage, t, type AppLanguage } from '@/lib/i18n';
+import { isNotificationUuid } from '@/lib/notification-navigation';
 
 type LoginResponse = { user: User; access_token: string; expires_in: number };
 
@@ -76,6 +77,31 @@ export default function LoginPage() {
     if (body.data) {
       setUser(body.data.user);
       setToken(body.data.access_token);
+      try {
+        const pending = JSON.parse(sessionStorage.getItem('timeleaf.pending-notification-navigation') ?? 'null') as {
+          ownerUserId?: unknown;
+          notificationId?: unknown;
+          url?: unknown;
+        } | null;
+        if (pending && isNotificationUuid(pending.ownerUserId) && isNotificationUuid(pending.notificationId) &&
+            typeof pending.url === 'string' && (pending.url.startsWith('/calendar?') || pending.url.startsWith('/tasks?'))) {
+          const targetUrl = new URL(pending.url, window.location.origin);
+          const params = targetUrl.searchParams;
+          const hasTarget = ['notificationEvent', 'notificationTask', 'notificationInvite', 'notificationCalendar']
+            .some((key) => isNotificationUuid(params.get(key)));
+          if (targetUrl.origin === window.location.origin && params.get('notificationId') === pending.notificationId &&
+              params.get('notificationUser') === pending.ownerUserId && hasTarget) {
+            sessionStorage.removeItem('timeleaf.pending-notification-navigation');
+            router.push(pending.ownerUserId === body.data.user.id
+              ? `${targetUrl.pathname}${targetUrl.search}`
+              : '/calendar?notificationStatus=accountMismatch');
+            return;
+          }
+        }
+        sessionStorage.removeItem('timeleaf.pending-notification-navigation');
+      } catch {
+        sessionStorage.removeItem('timeleaf.pending-notification-navigation');
+      }
       router.push('/calendar');
     }
   };

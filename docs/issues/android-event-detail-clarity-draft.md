@@ -12,6 +12,12 @@ Später ergänzte der Nutzer mit einem weiteren Screenshot:
 
 Dieser Screenshot zeigt die separate Zeile „Terminstatus: Bestätigt“ unter dem Titel. Auch dieses Bild ist nicht beigefügt.
 
+In einer späteren Unterhaltung wurde dieselbe Stelle erneut angesprochen und mit einem Screenshot belegt:
+
+> Das teilnehmende menü siieht doof aus
+
+Gemeint ist laut Interview der Abschnitt „Teilnehmende“ in der Android-Terminansicht, nicht das separate Vollbildmenü „Teilnahme und Freigaben“. Dieser Screenshot zeigt Teilnehmende mit unterschiedlich wirkenden Antwortdarstellungen, große Abstände, dominante Initialenkreise, eine unklare Zuordnung von Name und Status sowie die Zusammenfassung der Antworten. Personenbezeichnungen und das Bild selbst werden im Entwurf nicht wiederholt bzw. eingebettet.
+
 ## Problem und Ziel
 
 Die Teilnahmestatus wirken uneinheitlich positioniert. Der alleinstehende Plus-Knopf erklärt visuell nicht, dass er Reaktionen öffnet. Die Terminansicht soll klar gegliedert werden, ohne Funktionen oder Berechtigungen zu verändern.
@@ -23,15 +29,18 @@ Die Teilnahmestatus wirken uneinheitlich positioniert. Der alleinstehende Plus-K
 3. Zum Reaktionsbereich vor den Kommentaren scrollen, insbesondere wenn noch keine Reaktionen vorliegen.
 4. Den Plus-Knopf antippen: Die Reaktionsauswahl öffnet sich.
 
-Ist: Änderbare Antworten werden als Textbutton, andere als normaler Text dargestellt; Abstände und Einzüge unterscheiden sich. Der Reaktionseinstieg ist ein alleinstehendes Plus.
+Ist: Änderbare Antworten erscheinen mit einer eigenen Dropdown-Zeile und Pfeil, andere als Text ohne Pfeil; bei schmalen Displays werden diese Unterschiede in hohe, uneinheitliche Zeilen übertragen. Initialenkreise und Freiräume dominieren gegenüber Name und Antwort, die Zuordnung wirkt lose. Der Reaktionseinstieg ist ein alleinstehendes Plus.
 
-Soll: Einheitlich ausgerichtete Statuszeilen mit erkennbarem Auswahlhinweis nur bei änderbaren Antworten; eindeutig erkennbarer und zugeordneter Reaktionseinstieg.
+Soll: Kompakte, einheitlich aufgebaute Personenzeilen mit erkennbarem Auswahlhinweis nur bei änderbaren Antworten; die Zusammenfassung bleibt dezent erhalten. Der Abschnitt wirkt als offene Liste statt als eigene Karte. Zusätzlich wird der Reaktionseinstieg eindeutig und zugeordnet dargestellt.
 
 Die technische Erklärung ist eine aus dem lokalen Code abgeleitete Layout-Hypothese, keine durch einen neuen Gerätelauf bestätigte Diagnose. Geräteversion und ursprüngliche App-Version wurden nicht erhoben.
 
 ## Bestätigtes Konzept
 
-- Alle Teilnahmestatus stehen einheitlich direkt unter dem jeweiligen Namen, mit gleicher Schriftgröße und Ausrichtung. Änderbare Antworten erhalten einen kleinen Auswahlpfeil; nicht änderbare keinen. [Q1/A1, Q6/A2]
+- Jede Person erhält eine kompakte Zeile: Initialenkreis von etwa 28 dp links, Name darüber und der Teilnahmestatus direkt darunter in gleicher Ausrichtung. „Optional“ bleibt als eigene, visuell schwächere Information erhalten. [Q1/A1, Q6/A2, ergänzende Q6/A6]
+- Die bereits bestehende Zusammenfassung der Antworten bleibt als eine kompakte, schwächere Zeile unter der Überschrift erhalten. Sie ersetzt nicht die Statusangaben der einzelnen Personen. [Ergänzende Q4/A4]
+- Änderbare Antworten erhalten einen kleinen Pfeil direkt am Status und die gesamte Personenzeile bleibt mindestens 48 dp groß sowie als Bedienfläche nutzbar. Nicht änderbare Antworten haben keinen Pfeil und keine Klickwirkung. [Q1/A1, Q6/A2, ergänzende Q6/A6, ergänzende Q9/A9]
+- „Teilnehmende“ wird als offener Listenabschnitt ohne zusätzliche Kartenbox, ohne Trennlinie zwischen jeder Person und nur mit einem ruhigen Abschnittsabstand gestaltet. [Ergänzende Q3/A3, ergänzende Q8/A8]
 - Ein Reaktionssymbol, beispielsweise Smiley mit kleinem Plus, ersetzt das alleinstehende Plus. Der Termin erhält einen klar bezeichneten Abschnitt „Reaktionen“. Vorhandene Reaktionen und ihre Anzahlen bleiben sichtbar. [Q2/A1]
 - Reihenfolge: Termindaten → Teilnehmende → Erinnerungen und Freigaben → Reaktionen → Kommentare. Klare Abstände und dezente Trennlinien schaffen die Gliederung. Die Nachrichteneingabe bleibt unten fixiert. [Q4/A2]
 - Auch bei Kommentarreaktionen wird der neue Reaktionseinstieg verwendet, jedoch ohne zusätzliche Abschnittsüberschrift pro Kommentar. [Q5/A2]
@@ -49,7 +58,7 @@ Keine Umsetzung wurde beauftragt. Die Bestätigung dieses Konzepts ist weder Ver
 
 Stand: im Arbeitsverzeichnis untersucht; nicht als gegen den veröffentlichten Hauptbranch verifiziert auszugeben.
 
-- `android/app/src/main/kotlin/com/timeleaf/ui/event/EventDetailScreen.kt`: `EventAttendees` zeigt Antworten für `manageablePeople` als `TextButton`, sonst als `Text`. Das erklärt plausibel die sichtbaren Unterschiede.
+- `android/app/src/main/kotlin/com/timeleaf/ui/event/EventDetailScreen.kt`: `EventAttendees` zeigt bei schmalen Breiten den `AttendeeResponse`-Baustein als zweite Zeile innerhalb der Personenspalte. Der änderbare Status ist eine mindestens 48 dp hohe klickbare `Row` mit Dropdown, der nicht änderbare Status eine Textzeile mit anderer Innenformatierung. Der 32-dp-Initialenkreis, Abstände und die eigene Dropdown-Höhe erklären die sichtbaren Unterschiede plausibel.
 - Dieselbe Datei: `ReactionsBar` verwendet `AddReactionChip` mit `Icons.Filled.Add`; dieser öffnet `ReactionPickerSheet`.
 - `ReactionsBar` wird sowohl für den Termin als auch für Kommentare verwendet. Die gemeinsame Symboländerung ist ausdrücklich gewünscht; die Abschnittsüberschrift gehört nur zum Terminbereich.
 - Dieselbe Datei: Der Titelbereich zeigt für vollständig sichtbare Termine über `event_detail_status` eine eigene Statuszeile für `CONFIRMED`, `TENTATIVE` oder `CANCELLED`. Diese Darstellung ist vom Teilnahmestatus in `EventAttendees` unabhängig.
@@ -72,7 +81,8 @@ Für dieses Issue bleibt „Teilnahmestatus“ die Antwort einer beteiligten Per
 
 ## Abwägungen und offene Punkte
 
-- Einheitliche Statuszeilen ersetzen die optische Unterscheidung durch Button-Abstände; der Auswahlpfeil erhält die Erkennbarkeit der Änderbarkeit.
+- Einheitliche Personenzeilen ersetzen die optische Unterscheidung durch unterschiedliche Dropdown-Höhen; der Auswahlpfeil erhält die Erkennbarkeit der Änderbarkeit.
+- Die kompakte Zeile trägt die Interaktionsfläche. Dadurch bleibt das 48-dp-Mindestmaß erhalten, ohne den Status als eigene hohe Unterzeile darzustellen.
 - Das gemeinsame Reaktionssymbol sorgt für Konsistenz zwischen Termin und Kommentaren, ohne zusätzliche Überschriften an jedem Kommentar.
 - Die genaue Material-Icon-Variante ist ein Implementierungsdetail; sie muss die bestätigte Bedeutung „Reaktion hinzufügen“ erkennbar transportieren.
 - Bestätigte und vorläufige Termine benötigen keinen separaten Statushinweis mehr. Bei abgesagten Terminen bleibt die Information am Titel erhalten, damit die vereinfachte Darstellung nicht über eine Absage hinwegtäuscht. [Q7/A3]
@@ -80,8 +90,11 @@ Für dieses Issue bleibt „Teilnahmestatus“ die Antwort einer beteiligten Per
 
 ## Verifizierbare Abnahmekriterien
 
-- [ ] Änderbare und nicht änderbare Teilnahmestatus stehen gleich ausgerichtet direkt unter dem Namen und verwenden dieselbe Schriftgröße. [Q1/A1]
-- [ ] Nur änderbare Antworten besitzen einen Auswahlpfeil und öffnen die bisherige Statusauswahl. Nicht berechtigte Personen erhalten keine neue Änderungsmöglichkeit. [Q1/A1, Q6/A2]
+- [ ] Änderbare und nicht änderbare Teilnahmestatus stehen gleich ausgerichtet direkt unter dem Namen; Name und Status gehören visuell klar zur gleichen Person. [Q1/A1, ergänzende Q3/A3, ergänzende Q6/A6]
+- [ ] Jede Personenzeile verwendet einen Initialenkreis von etwa 28 dp und bleibt kompakt; der Kreis ist keine dominierende Information. [Ergänzende Q3/A3, ergänzende Q7/A7]
+- [ ] Die Zusammenfassung unter „Teilnehmende“ bleibt als eine kompakte, schwächere Zeile sichtbar; Einzelstatus bleiben vollständig lesbar. [Ergänzende Q4/A4]
+- [ ] Nur änderbare Antworten besitzen einen kleinen Pfeil direkt beim Status und öffnen die bisherige Statusauswahl über eine mindestens 48 dp große Zeilenfläche. Nicht berechtigte Personen erhalten keine Klickwirkung oder neue Änderungsmöglichkeit. [Q1/A1, Q6/A2, ergänzende Q6/A6, ergänzende Q9/A9]
+- [ ] Der Teilnehmendenbereich ist eine offene Liste ohne zusätzliche Kartenbox oder Trennlinie zwischen jeder Person und ist dezent vom nächsten Abschnitt getrennt. [Ergänzende Q8/A8]
 - [ ] Der Termin-Reaktionsbereich trägt die Überschrift „Reaktionen“ und besitzt auch ohne vorhandene Reaktionen einen erkennbaren Reaktionseinstieg statt des alleinstehenden Plus. [Q2/A1]
 - [ ] Die bestätigte Abschnittsreihenfolge ist umgesetzt; die Nachrichteneingabe bleibt unten fixiert. [Q4/A2]
 - [ ] Kommentarreaktionen verwenden dasselbe neue Symbol ohne zusätzliche Überschrift pro Kommentar. [Q5/A2]
@@ -107,10 +120,10 @@ Im Rahmen dieses Interviews wurden keine App-Tests ausgeführt und keine Impleme
 
 ## Vollständiges verfügbares Interviewprotokoll
 
-Die drei sichtbaren Fragerunden und Nutzerantworten sowie die zwischenzeitliche Veröffentlichungsfrage sind unten wortgetreu wiedergegeben. Die Originalnotiz steht oben. Dazwischen erfolgte technische Fortschrittsmeldungen sind keine zusätzlichen Interviewfragen oder Entscheidungen. Die Screenshots sind nicht eingebettet; ihre eingeschränkte Verfügbarkeit ist oben ausdrücklich dokumentiert.
+Die ursprünglichen drei sichtbaren Fragerunden sowie die spätere Ergänzungsrunde und alle Nutzerantworten sind unten wortgetreu wiedergegeben. Beide Originalnotizen stehen oben. Dazwischen erfolgte technische Fortschrittsmeldungen sind keine zusätzlichen Interviewfragen oder Entscheidungen. Die Screenshots sind nicht eingebettet; ihre eingeschränkte Verfügbarkeit ist oben ausdrücklich dokumentiert.
 
 <details>
-<summary>Interview: Q1–Q7 mit Antworten und ursprünglichem Kontext</summary>
+<summary>Interview: ursprüngliche Q1–Q7 und ergänzende Q1–Q9</summary>
 
 ### Assistent: Runde 1
 
@@ -179,5 +192,69 @@ Soll ich das so in den Entwurf aufnehmen? Veröffentlicht ist noch nichts.
 ### Nutzer: A3 zu Q7
 
 deine empfehlung
+
+### Ergänzende Runde 1 — Assistent
+
+❓ **Q1 – Gemeinte Oberfläche:** Meinst du mit „teilnehmende menü“ den gezeigten Abschnitt „Teilnehmende“ auf der Terminansicht, nicht den separaten Verwaltungsdialog „Teilnahme und Freigaben“?
+
+➡️ Empfehlung: ja; aktuell und technisch passt die Notiz zur Terminansicht.
+
+❓ **Q2 – Verhältnis zum bestehenden Entwurf:** Soll dieser neue Satz als Fortsetzung/Ergänzung derselben Anforderung verstanden werden, statt als separates Issue?
+
+➡️ Empfehlung: ja, weil beide Notizen dasselbe UI-Problem im Bereich „Teilnehmende“ ansprechen; Umfangsänderungen werden trotzdem ausdrücklich bestätigt, nicht automatisch übernommen.
+
+### Nutzer: A1 zu ergänzender Q1–Q2
+
+- Gemeinte Oberfläche: Ja, Abschnitt „Teilnehmende“ in der Terminansicht
+- Verhältnis zum bestehenden Entwurf: Ja, als Fortsetzung/Ergänzung des bestehenden Entwurfs
+
+### Ergänzende Runde 2 — Assistent
+
+❓ **Q3 – Was ist am gezeigten Bereich noch hässlich?** Welche der folgenden Kritikpunkte entsprechen deinem „sieht doof aus“? Bitte alles markieren und konkret ergänzen, was fehlt.
+
+➡️ Empfehlung: Die Hauptursachen sind der unterschiedliche Eindruck zwischen „Antwort ausstehend“ und „Zugesagt“ sowie der große Abstand/unklare Zusammenhang zwischen Person und Status; den aktuellen Funktionsumfang belassen und nur diese Darstellung vereinheitlichen.
+
+❓ **Q4 – Zusammenfassung über den Personen:** Soll die Zeile „1 Zugesagt · 1 Antwort ausstehend“ bleiben? Sie ergänzt die Einzelzeilen um einen schnellen Überblick, ist aber bei wenigen Personen möglicherweise redundant.
+
+➡️ Empfehlung: ja, als kompakte Zusammenfassung beibehalten, aber visuell deutlich schwächer und weniger hoch als die Personenliste gestalten.
+
+❓ **Q5 – Geltungsbereich des bestehenden Entwurfs:** Übernimmt der Fortsetzungsentwurf weiterhin die bereits bestätigten benachbarten Änderungen (Reaktionseinstieg, klare Abschnittsreihenfolge, Entfernen der separaten Terminstatuszeile), obwohl deine neue Notiz speziell die Teilnehmenden betrifft?
+
+➡️ Empfehlung: ja, alle früheren Entscheidungen bleiben als bestätigter Gesamtumfang im selben Issue; keine neuen Funktionen oder Backend-Änderungen.
+
+### Nutzer: A2 zu ergänzender Q3–Q5
+
+- Visuelle Kritikpunkte: Änderbarer und nicht änderbarer Status wirken unterschiedlich dargestellt; Großer Leerraum/zu hohe Personenzeilen; Name und Status gehören visuell nicht eindeutig zusammen; Avatare sind zu groß oder zu dominant; Die Zusammenfassung wirkt wie eine eigene, unklare Zeile; Der Bereich insgesamt wirkt wie eine unruhige Karte/Box; Der Pfeil oder die Auswahlmöglichkeit ist unklar.
+- Ergänzung in eigenen Worten: leer.
+- Zusammenfassung behalten: Ja, kompakte Zusammenfassung beibehalten.
+- Frühere Entscheidungen übernehmen: Ja, Reaktionen/Reihenfolge/Terminstatus bleiben Teil des selben Issues.
+
+### Ergänzende Runde 3 — Assistent
+
+❓ **Q6 – Aufbau jeder Personenzeile:** Soll die Zeile künftig so aufgebaut sein: kleiner Kreis links, daneben Name oben und Teilnahmestatus direkt darunter, bei änderbaren Antworten ein kleiner Pfeil rechts; die ganze Zeile bleibt die mindestens 48-dp große Bedienfläche? „Optional“ bleibt als separate, schwächere Information erhalten.
+
+➡️ Empfehlung: ja. Das beseitigt die eigene hohe Dropdown-Zeile, hält Name und Status eindeutig zusammen und vermeidet einen Status-Textblock neben statt unter dem Namen.
+
+❓ **Q7 – Avatargröße:** Soll der Initialen-Kreis von derzeit 32 dp auf etwa 28 dp verkleinert werden, damit er nicht dominiert, während die Personenzeile weiterhin schnell erkennbar bleibt?
+
+➡️ Empfehlung: ja; 28 dp ist visuell ruhig, der Name bleibt die Hauptinformation und die Bedienfläche wird unabhängig davon groß genug gehalten.
+
+❓ **Q8 – Abschnittsumrandung und Abstände:** Soll „Teilnehmende“ als offener, einfacher Listenabschnitt erscheinen — ohne zusätzliche Kartenbox, mit nur ruhigem Abstand zur Zusammenfassung und einer dezenten Trennung zum nächsten Abschnitt?
+
+➡️ Empfehlung: ja. Keine neue Karte, keine zusätzliche Rahmenfläche und keine horizontale Linie zwischen jeder Person; nur der Abschnitt wird vom Rest der Termindetails getrennt.
+
+❓ **Q9 – Auswahlhinweis:** Soll der Pfeil bei änderbaren Antworten klein und direkt beim Status stehen, während nicht änderbare Antworten keinerlei Pfeil und keinerlei Klickwirkung zeigen?
+
+➡️ Empfehlung: ja. Der Pfeil erklärt die Interaktion, ohne den Status optisch wie einen großen Button oder ein separates Menü wirken zu lassen.
+
+### Nutzer: A3 zu ergänzender Q6–Q9
+
+- Personenzeile: Ja, kompakte Zeile wie empfohlen.
+- Abweichender Aufbau: leer.
+- Avatargröße: Ja, etwa 28 dp.
+- Andere Avatargröße: leer.
+- Abschnittsumrandung: Ja, offener Listenabschnitt wie empfohlen.
+- Auswahlhinweis: Ja, kleiner Pfeil direkt beim Status nur bei änderbaren Antworten.
+- Anderer Hinweis: leer.
 
 </details>

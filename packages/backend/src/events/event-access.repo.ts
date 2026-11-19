@@ -95,6 +95,7 @@ export async function candidateEventsForPeople(personIds: string[], start: Date,
     SELECT e.* FROM events e JOIN calendars c ON c.id = e.calendar_id AND c.deleted_at IS NULL
     WHERE e.deleted_at IS NULL
       AND ((e.start_at < ${end} AND e.end_at > ${start})
+        OR (e.parent_event_id IS NOT NULL AND e.occurrence_start >= ${start} AND e.occurrence_start < ${end})
         OR (e.recurrence_rule IS NOT NULL AND e.start_at < ${end} AND (e.recurrence_until IS NULL OR e.recurrence_until >= ${start})))
       AND (SELECT COUNT(DISTINCT ea.user_id) FROM event_attendees ea
         WHERE ea.event_id = COALESCE(e.parent_event_id, e.id)

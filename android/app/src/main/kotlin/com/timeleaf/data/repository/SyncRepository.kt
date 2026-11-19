@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.WorkManager
 import com.timeleaf.data.db.TimeLeafDatabase
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.NotificationDao
@@ -27,10 +28,13 @@ import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.util.normalizeApiLocalDate
 import com.timeleaf.util.RecurrenceRule
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.google.gson.Gson
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -53,8 +57,10 @@ class SyncRepository @Inject constructor(
     private val reactionsRepository: ReactionsRepository,
     private val notificationRepository: NotificationRepository,
 ) : SseRemoteSink {
+    private val gson = Gson()
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val localStateMutex = Mutex()
 
     fun schedulePeriodicSync() {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
@@ -66,6 +72,7 @@ class SyncRepository @Inject constructor(
 
     fun cancelSync() {
         WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.WORK_NAME)
+        WorkManager.getInstance(context).cancelAllWorkByTag(SyncWorker.TAG)
     }
 
     /**
@@ -74,12 +81,14 @@ class SyncRepository @Inject constructor(
      */
     suspend fun resetLocalStateForEnvironmentSwitch() {
         ConflictSessionBoundary.invalidate()
-        withContext(Dispatchers.IO) {
-            db.clearAllTables()
-            prefs.edit { clear() }
-            commentsRepository.clearAll()
-            reactionsRepository.clearAll()
+        localStateMutex.withLock {
+            withContext(Dispatchers.IO) {
+                db.clearAllTables()
+                prefs.edit { clear() }
+            }
         }
+        commentsRepository.clearAll()
+        reactionsRepository.clearAll()
     }
 
     /**
@@ -88,24 +97,30 @@ class SyncRepository @Inject constructor(
      * pending offline edits.
      */
     suspend fun pullTasks(updatedAfter: Instant? = null) {
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
         val cutoff = updatedAfter ?: Instant.EPOCH
         val response = api.getChanges(cutoff.toString())
         val changes = response.data ?: return
-        val now = Instant.now()
 
-        // Remove tasks deleted on the server (deleted_at set). Skip dirty rows
-        // so pending offline edits are not clobbered.
-        changes.tasks
-            .filter { it.deletedAt != null }
-            .forEach { taskDao.deleteRemoteIfClean(it.id) }
+        localStateMutex.withLock {
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock
+            val now = Instant.now()
 
-        val entities = changes.tasks
-            .filter { it.deletedAt == null }
-            .map { dto -> dto.toEntity(syncedAt = now) }
-            .filter { taskDao.upsertRemoteIfClean(it) }
-        if (entities.isNotEmpty()) {
-            // Schedule reminders for updated tasks
-            reminderScheduler.scheduleTaskReminders(entities)
+            // Remove tasks deleted on the server (deleted_at set). Skip dirty rows
+            // so pending offline edits are not clobbered.
+            changes.tasks
+                .filter { it.deletedAt != null }
+                .forEach { taskDao.deleteRemoteIfClean(it.id) }
+
+            val entities = changes.tasks
+                .filter { it.deletedAt == null }
+                .map { dto -> dto.toEntity(syncedAt = now) }
+                .filter { taskDao.upsertRemoteIfClean(it) }
+            if (entities.isNotEmpty()) {
+                // Schedule reminders for updated tasks
+                reminderScheduler.scheduleTaskReminders(entities)
+            }
         }
     }
 
@@ -115,59 +130,64 @@ class SyncRepository @Inject constructor(
      * used by pull-to-refresh in the UI.
      */
     override suspend fun pullAll(force: Boolean) {
-        val cursor = if (force) EPOCH else (prefs.getString(KEY_CURSOR, null) ?: EPOCH)
-        val response = api.getChanges(cursor)
-        response.error?.let { throw IllegalStateException(it.message) }
-        val changes = response.data ?: throw IllegalStateException("Sync returned no data")
-        changes.requireEventSnapshot()
-        val calendarResponse = api.getCalendars()
-        calendarResponse.error?.let { throw IllegalStateException(it.message) }
-        val calendarSnapshot = calendarResponse.data
-            ?: throw IllegalStateException("Calendar refresh returned no data")
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        localStateMutex.withLock {
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock
+            val cursor = if (force) EPOCH else (prefs.getString(KEY_CURSOR, null) ?: EPOCH)
+            val response = api.getChanges(cursor)
+            response.error?.let { throw IllegalStateException(it.message) }
+            val changes = response.data ?: throw IllegalStateException("Sync returned no data")
+            changes.requireEventSnapshot()
+            val calendarResponse = api.getCalendars()
+            calendarResponse.error?.let { throw IllegalStateException(it.message) }
+            val calendarSnapshot = calendarResponse.data
+                ?: throw IllegalStateException("Calendar refresh returned no data")
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock
 
-        if (changes.eventSnapshot) {
-            val visibleIds = changes.events.filter { it.deletedAt == null }.map { it.id }.toSet()
-            eventDao.getSyncedEvents().filter { it.id !in visibleIds }.forEach {
-                reminderScheduler.cancel(it.id, it.reminderOffsets)
-                eventDao.delete(it.id)
+            if (changes.eventSnapshot) {
+                val visibleIds = changes.events.filter { it.deletedAt == null }.map { it.id }.toSet()
+                eventDao.getSyncedEvents().filter { !it.isDirty && it.id !in visibleIds }.forEach {
+                    if (eventDao.deleteIfUnchanged(it)) {
+                        reminderScheduler.cancel(it.id, it.reminderOffsets)
+                    }
+                }
             }
-        }
 
-        reconcileCalendarSnapshot(calendarSnapshot, changes.events.filter { it.deletedAt == null }.map { it.id }.toSet())
-        applyCalendarChanges(changes.calendars)
+            reconcileCalendarSnapshot(calendarSnapshot, changes.events.filter { it.deletedAt == null }.map { it.id }.toSet())
+            applyCalendarChanges(changes.calendars)
 
         // The /sync/changes endpoint returns soft-deleted rows too (deleted_at
         // set, updated_at bumped). Partition them so deletions are applied
         // locally instead of being re-inserted as visible rows.
-        val dirtyEventIds = eventDao.getDirtyEvents().map { it.id }.toSet()
-        val (deletedEvents, activeEvents) = changes.events.partition { it.deletedAt != null }
-        deletedEvents
-            .filter { it.id !in dirtyEventIds }
-            .forEach { eventDao.delete(it.id) }
-        val activeEntities = activeEvents.filter { !it.canEdit || it.id !in dirtyEventIds }.map { it.toEntity() }
-        activeEntities.filter { it.visibility != "full" }.forEach { redacted ->
-            eventDao.getEventById(redacted.id)?.let { previous -> reminderScheduler.cancel(previous.id, previous.reminderOffsets) }
-        }
-        if (activeEntities.isNotEmpty()) {
-            eventDao.upsertAll(activeEntities)
-        }
+            val (deletedEvents, activeEvents) = changes.events.partition { it.deletedAt != null }
+            deletedEvents.forEach { eventDao.deleteRemoteIfClean(it.id) }
+            val activeEntities = activeEvents.map { it.toEntity() }
+            activeEntities.forEach { entity ->
+                val previous = if (entity.visibility != "full") eventDao.getEventById(entity.id) else null
+                if (eventDao.upsertRemoteIfClean(entity) && previous != null) {
+                    reminderScheduler.cancel(previous.id, previous.reminderOffsets)
+                }
+            }
 
-        val (deletedTasks, activeTasks) = changes.tasks.partition { it.deletedAt != null }
-        deletedTasks.forEach { taskDao.deleteRemoteIfClean(it.id) }
-        val activeTaskEntities = activeTasks.map { it.toEntity() }.filter { taskDao.upsertRemoteIfClean(it) }
-        if (activeTaskEntities.isNotEmpty()) {
-            // Schedule reminders for all pulled tasks
-            reminderScheduler.scheduleTaskReminders(activeTaskEntities)
+            val (deletedTasks, activeTasks) = changes.tasks.partition { it.deletedAt != null }
+            deletedTasks.forEach { taskDao.deleteRemoteIfClean(it.id) }
+            val activeTaskEntities = activeTasks.map { it.toEntity() }.filter { taskDao.upsertRemoteIfClean(it) }
+            if (activeTaskEntities.isNotEmpty()) {
+                // Schedule reminders for all pulled tasks
+                reminderScheduler.scheduleTaskReminders(activeTaskEntities)
+            }
+
+            notificationRepository.sync()
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock
+            prefs.edit { putString(KEY_CURSOR, Instant.now().toString()) }
+
+            // After every pull the upcoming-7-day window is re-armed so newly
+            // synced events/tasks get their reminders even if the app was offline.
+            reminderScheduler.rescheduleNext7Days()
+            reminderScheduler.rescheduleTaskRemindersNext7Days()
+            com.timeleaf.ui.widgets.MonthCalendarWidget.refreshAll(context)
         }
-
-        notificationRepository.sync()
-        prefs.edit { putString(KEY_CURSOR, Instant.now().toString()) }
-
-        // After every pull the upcoming-7-day window is re-armed so newly
-        // synced events/tasks get their reminders even if the app was offline.
-        reminderScheduler.rescheduleNext7Days()
-        reminderScheduler.rescheduleTaskRemindersNext7Days()
-        com.timeleaf.ui.widgets.MonthCalendarWidget.refreshAll(context)
     }
 
     private suspend fun applyCalendarChanges(calendars: List<CalendarDto>) {
@@ -194,12 +214,14 @@ class SyncRepository @Inject constructor(
             .filter { !it.isDirty && it.id !in authoritativeIds }
             .forEach { calendar ->
                 eventDao.getEventsForCalendar(calendar.id).filter { it.id !in visibleEventIds }.forEach { event ->
-                    reminderScheduler.cancel(event.id, event.reminderOffsets)
-                    eventDao.delete(event.id)
+                    if (eventDao.deleteRemoteIfClean(event.id)) {
+                        reminderScheduler.cancel(event.id, event.reminderOffsets)
+                    }
                 }
                 taskDao.getTasksForCalendar(calendar.id).forEach { task ->
-                    reminderScheduler.cancelTaskReminders(task.id, task.reminderOffsets)
-                    taskDao.delete(task.id)
+                    if (taskDao.deleteRemoteIfClean(task.id)) {
+                        reminderScheduler.cancelTaskReminders(task.id, task.reminderOffsets)
+                    }
                 }
                 commentsRepository.clearAll()
                 reactionsRepository.clearAll()
@@ -215,31 +237,69 @@ class SyncRepository @Inject constructor(
     }
 
     override suspend fun applyRemoteEvent(dto: EventDto) {
-        eventDao.upsert(dto.toEntity())
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        localStateMutex.withLock {
+            if (ConflictSessionBoundary.isCurrent(generation)) eventDao.upsertRemoteIfClean(dto.toEntity())
+        }
     }
 
     override suspend fun applyRemoteEventDelete(eventId: String) {
-        eventDao.delete(eventId)
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        localStateMutex.withLock {
+            if (ConflictSessionBoundary.isCurrent(generation)) eventDao.deleteRemoteIfClean(eventId)
+        }
     }
 
     override suspend fun applyRemoteTask(dto: TaskDto) {
-        taskDao.upsertRemoteIfClean(dto.toEntity())
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        localStateMutex.withLock {
+            if (ConflictSessionBoundary.isCurrent(generation)) taskDao.upsertRemoteIfClean(dto.toEntity())
+        }
     }
 
     override suspend fun applyRemoteTaskDelete(taskId: String) {
-        taskDao.deleteRemoteIfClean(taskId)
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        localStateMutex.withLock {
+            if (ConflictSessionBoundary.isCurrent(generation)) taskDao.deleteRemoteIfClean(taskId)
+        }
     }
 
     override suspend fun applyRemoteCalendar(dto: CalendarDto) {
-        calendarDao.upsert(dto.toEntity())
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        localStateMutex.withLock {
+            if (ConflictSessionBoundary.isCurrent(generation)) calendarDao.upsert(dto.toEntity())
+        }
     }
 
     override suspend fun applyRemoteCalendarDelete(calendarId: String) {
-        calendarDao.delete(calendarId)
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        localStateMutex.withLock {
+            if (ConflictSessionBoundary.isCurrent(generation)) calendarDao.delete(calendarId)
+        }
     }
 
     override suspend fun applyRemoteNotification(dto: NotificationDto) {
-        notificationDao.upsert(dto.toEntity())
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        val ownerUserId = SessionStore.userId(context) ?: return
+        if (dto.userId == ownerUserId) {
+            localStateMutex.withLock {
+                if (ConflictSessionBoundary.isCurrent(generation) && SessionStore.userId(context) == ownerUserId) {
+                    val incoming = dto.toEntity(ownerUserId, gson)
+                    val local = notificationDao.getById(dto.id, ownerUserId)
+                    notificationDao.upsert(
+                        if (local?.isDirty == true) incoming.copy(readAt = local.readAt, isDirty = true)
+                        else incoming,
+                    )
+                }
+            }
+        }
     }
 
     /** Membership changes do not have a dedicated table yet; trigger an
@@ -249,26 +309,45 @@ class SyncRepository @Inject constructor(
     }
 
     override suspend fun reloadEventDiscussion(eventId: String) {
-        commentsRepository.loadInitial(eventId)
-        reactionsRepository.loadInitial(eventId)
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        localStateMutex.withLock {
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock
+            commentsRepository.loadInitial(eventId)
+            if (ConflictSessionBoundary.isCurrent(generation)) reactionsRepository.loadInitial(eventId)
+        }
     }
 
     override suspend fun applyRemoteCommentUpsert(
         eventId: String,
         dto: com.timeleaf.data.network.EventCommentDto,
     ) {
-        commentsRepository.applyRemoteUpsert(eventId, dto)
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        localStateMutex.withLock {
+            if (ConflictSessionBoundary.isCurrent(generation)) commentsRepository.applyRemoteUpsert(eventId, dto)
+        }
     }
 
     override suspend fun applyRemoteCommentDelete(eventId: String, commentId: String) {
-        commentsRepository.applyRemoteDelete(eventId, commentId)
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        localStateMutex.withLock {
+            if (ConflictSessionBoundary.isCurrent(generation)) commentsRepository.applyRemoteDelete(eventId, commentId)
+        }
     }
 
     override suspend fun applyRemoteReactionChanged(
         eventId: String,
         aggregates: List<com.timeleaf.data.network.EventReactionAggregateDto>,
     ) {
-        reactionsRepository.applyRemoteAggregate(eventId, aggregates)
+        val generation = ConflictSessionBoundary.capture()
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        localStateMutex.withLock {
+            if (ConflictSessionBoundary.isCurrent(generation)) {
+                reactionsRepository.applyRemoteAggregate(eventId, aggregates)
+            }
+        }
     }
 
     companion object {
@@ -296,6 +375,9 @@ internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boole
         recurrenceUntil = recurrenceUntil?.takeIf { it.isNotBlank() }?.let { parseInstant(it, syncedAt) }
             ?: RecurrenceRule.parseOrNull(recurrenceRule)?.until,
         parentEventId = parentEventId,
+        recurrenceSeriesId = recurrenceSeriesId,
+        occurrenceStart = occurrenceStart?.takeIf { it.isNotBlank() }?.let { parseInstant(it, syncedAt) },
+        seriesVersion = seriesVersion,
         reminderOffsets = reminderOffsets ?: emptyList(),
         pinned = pinned,
         status = status,
@@ -340,6 +422,7 @@ internal fun TaskDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boolea
         version = version,
         syncedAt = syncedAt,
         isDirty = isDirty,
+        isDeleted = deletedAt != null,
         createdAt = parseInstant(createdAt, now),
         updatedAt = parseInstant(updatedAt, now),
         recurrenceRule = recurrenceRule,
@@ -374,10 +457,17 @@ internal fun CalendarDto.toEntity(): CalendarEntity = CalendarEntity(
     role = role,
 )
 
-internal fun NotificationDto.toEntity(): NotificationEntity {
+internal fun NotificationDto.toEntity(
+    ownerUserId: String = userId,
+    gson: Gson = Gson(),
+): NotificationEntity {
     val createdMs = Instant.parse(createdAt).toEpochMilli()
     val readMs = readAt?.let { Instant.parse(it).toEpochMilli() }
-    val payloadStr = payload?.toString() ?: "{}"
+    val payloadMap = (payload ?: emptyMap()).toMutableMap().apply {
+        if (targetUnavailable) put("_target_unavailable", true)
+        invitationOutcome?.let { put("invitation_outcome", it) }
+    }
+    val payloadStr = gson.toJson(payloadMap)
     val eventId = if (referenceType == "event") referenceId else null
     val calendarId = if (referenceType == "calendar") referenceId else null
     return NotificationEntity(
@@ -390,5 +480,10 @@ internal fun NotificationDto.toEntity(): NotificationEntity {
         createdAt = createdMs,
         eventId = eventId,
         calendarId = calendarId,
+        ownerUserId = ownerUserId,
+        targetType = referenceType,
+        targetId = referenceId,
+        inviteId = payload?.get("member_id") as? String,
+        occurrenceStart = payload?.get("occurrence_start") as? String ?: occurrenceStart,
     )
 }

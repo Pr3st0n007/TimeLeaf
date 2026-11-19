@@ -28,9 +28,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -49,7 +51,9 @@ class ForegroundSyncObserverTest {
     private val refreshCoordinator = mockk<TokenRefreshCoordinator>()
     private val repository = mockk<SyncRepository>(relaxed = true)
     private val mutationQueue = mockk<MutationQueue>(relaxed = true)
+    private val subtaskRepository = mockk<com.timeleaf.data.repository.SubtaskRepository>(relaxed = true)
     private val connectivityManager = mockk<ConnectivityManager>(relaxed = true)
+    private val calendarRefreshBus = VisibleCalendarRefreshBus()
     private val networkCallback = slot<ConnectivityManager.NetworkCallback>()
     private val process = TestProcess()
     private lateinit var observer: ForegroundSyncObserver
@@ -66,7 +70,10 @@ class ForegroundSyncObserverTest {
         every { SessionStore.hasSession(context) } answers { !token.isNullOrBlank() }
         every { SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL) } answers { baseUrl }
         every { connectivityManager.registerDefaultNetworkCallback(capture(networkCallback)) } returns Unit
-        observer = ForegroundSyncObserver(context, client, refreshCoordinator, repository, mutationQueue, connectivityManager)
+        observer = ForegroundSyncObserver(
+            context, client, refreshCoordinator, repository, mutationQueue, subtaskRepository, connectivityManager,
+            calendarRefreshBus,
+        )
         process.registry.currentState = Lifecycle.State.CREATED
         observer.attach(process.lifecycle)
     }
@@ -273,12 +280,37 @@ class ForegroundSyncObserverTest {
         coVerify(exactly = 2) { repository.pullAll(force = false) }
     }
 
+    @Test
+    fun `validated reconnect requests one visible calendar refresh per connection`() = runTest {
+        val requests = mutableListOf<Unit>()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            calendarRefreshBus.requests.collect { requests += it }
+        }
+        process.foreground()
+        runCurrent()
+
+        networkAvailable()
+        networkAvailable()
+        runCurrent()
+        assertEquals(1, requests.size)
+
+        networkLost()
+        networkAvailable()
+        runCurrent()
+        assertEquals(2, requests.size)
+        collector.cancel()
+    }
+
     private fun networkAvailable() {
         val capabilities = mockk<NetworkCapabilities>()
         every {
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         } returns true
         networkCallback.captured.onCapabilitiesChanged(mockk<Network>(), capabilities)
+    }
+
+    private fun networkLost() {
+        networkCallback.captured.onLost(mockk())
     }
 
     @Test

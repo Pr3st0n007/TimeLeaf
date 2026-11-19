@@ -1,10 +1,12 @@
 import { AppError, ErrorCodes, type EventReactionAggregate } from '@timeleaf/shared';
+import type { FastifyBaseLogger } from 'fastify';
 import * as repo from './event-reactions.repo.js';
 import * as eventRepo from './events.repo.js';
 import { listCalendarMembers } from '../calendars/calendars.repo.js';
 import { broadcastToUser } from '../sync/sse.js';
 import { assertEventDetails } from './events.service.js';
 import { findCommentById } from './event-comments.repo.js';
+import { notifyEventActivitySafely } from './event-activity-notification.js';
 
 const MAX_USERS_PER_AGGREGATE = 20;
 
@@ -61,11 +63,17 @@ export async function listReactions(eventId: string, userId: string): Promise<Ev
   return aggregate(rows, userId);
 }
 
-export async function addReaction(eventId: string, userId: string, emoji: string): Promise<EventReactionAggregate[]> {
+export async function addReaction(
+  eventId: string,
+  userId: string,
+  emoji: string,
+  logger: FastifyBaseLogger,
+): Promise<EventReactionAggregate[]> {
   const event = await loadEventOrThrow(eventId);
   await assertEventDetails(eventId, userId);
-  await repo.addReaction(eventId, userId, emoji);
+  const added = await repo.addReaction(eventId, userId, emoji);
   const rows = await repo.listReactionsForEvent(eventId);
+  if (added) await notifyEventActivitySafely(logger, event, userId, 'event.reaction.add');
   void broadcastReactionChange(event.calendar_id, eventId, rows);
   return aggregate(rows, userId);
 }
@@ -94,11 +102,23 @@ export async function listCommentReactions(eventId: string, commentId: string, u
   return aggregate(await repo.listCommentReactions(commentId), userId);
 }
 
-export async function changeCommentReaction(eventId: string, commentId: string, userId: string, emoji: string, add: boolean) {
+export async function changeCommentReaction(
+  eventId: string,
+  commentId: string,
+  userId: string,
+  emoji: string,
+  add: boolean,
+  logger: FastifyBaseLogger,
+) {
   await assertComment(eventId, commentId, userId);
-  if (add) await repo.addCommentReaction(commentId, userId, emoji);
+  const event = await loadEventOrThrow(eventId);
+  let added = false;
+  if (add) added = await repo.addCommentReaction(commentId, userId, emoji);
   else await repo.removeCommentReaction(commentId, userId, emoji);
-  return aggregate(await repo.listCommentReactions(commentId), userId);
+  if (added) await notifyEventActivitySafely(logger, event, userId, 'comment.reaction.add');
+  const rows = await repo.listCommentReactions(commentId);
+  void broadcastReactionChange(event.calendar_id, eventId, rows);
+  return aggregate(rows, userId);
 }
 
 export async function listReactionPeople(eventId: string, commentId: string | null, userId: string, emoji: string, cursor: string | null) {

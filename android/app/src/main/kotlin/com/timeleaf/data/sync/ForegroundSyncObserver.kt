@@ -13,6 +13,7 @@ import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.TokenRefreshCoordinator
 import com.timeleaf.data.repository.SyncRepository
+import com.timeleaf.data.repository.SubtaskRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -37,7 +38,9 @@ class ForegroundSyncObserver @Inject constructor(
     private val tokenRefreshCoordinator: TokenRefreshCoordinator,
     private val syncRepository: SyncRepository,
     private val mutationQueue: MutationQueue,
+    private val subtaskRepository: SubtaskRepository,
     private val connectivityManager: ConnectivityManager,
+    private val calendarRefreshBus: VisibleCalendarRefreshBus,
 ) : DefaultLifecycleObserver {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var attached = false
@@ -47,11 +50,22 @@ class ForegroundSyncObserver @Inject constructor(
     private var catchUpJob: Job? = null
     private var catchUpRequested = false
     private var networkCallbackRegistered = false
+    private var hasValidatedNetwork = false
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                if (!hasValidatedNetwork) {
+                    hasValidatedNetwork = true
+                    if (visible && !sessionSuspended) calendarRefreshBus.requestRefresh()
+                }
                 scope.launch { scheduleCatchUp() }
+            } else {
+                hasValidatedNetwork = false
             }
+        }
+
+        override fun onLost(network: Network) {
+            hasValidatedNetwork = false
         }
     }
 
@@ -121,6 +135,7 @@ class ForegroundSyncObserver @Inject constructor(
                 catchUpRequested = false
                 try {
                     mutationQueue.flush()
+                    subtaskRepository.flushPendingChanges()
                     syncRepository.pullAll(force = false)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -135,6 +150,7 @@ class ForegroundSyncObserver @Inject constructor(
         catchUpJob?.cancel()
         catchUpJob = null
         catchUpRequested = false
+        hasValidatedNetwork = false
         if (networkCallbackRegistered) {
             connectivityManager.unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false

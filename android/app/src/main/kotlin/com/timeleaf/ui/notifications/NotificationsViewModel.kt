@@ -19,6 +19,9 @@ data class NotificationsUiState(
     val isRefreshing: Boolean = false,
     val errorResource: Int? = null,
     val actionPending: Boolean = false,
+    val pendingReadCount: Int = 0,
+    val readSyncError: Boolean = false,
+    val retryingReadSync: Boolean = false,
 )
 
 @HiltViewModel
@@ -33,6 +36,11 @@ class NotificationsViewModel @Inject constructor(
     val uiState: StateFlow<NotificationsUiState> = _ui
 
     init {
+        viewModelScope.launch {
+            repository.observePendingReadCount().collect { count ->
+                _ui.value = _ui.value.copy(pendingReadCount = count, readSyncError = count > 0)
+            }
+        }
         refresh()
     }
 
@@ -41,12 +49,28 @@ class NotificationsViewModel @Inject constructor(
             _ui.value = _ui.value.copy(isRefreshing = true, errorResource = null)
             runCatching { repository.sync() }
                 .onFailure { _ui.value = _ui.value.copy(errorResource = userFacingErrorResource(it)) }
-            _ui.value = _ui.value.copy(isRefreshing = false)
+            _ui.value = _ui.value.copy(
+                isRefreshing = false,
+                readSyncError = repository.hasPendingReads(),
+            )
         }
     }
 
     fun markRead(id: String) {
-        viewModelScope.launch { repository.markRead(id) }
+        viewModelScope.launch {
+            val synced = repository.markRead(id)
+            _ui.value = _ui.value.copy(readSyncError = !synced && repository.hasPendingReads())
+        }
+    }
+
+    fun retryPendingReads() {
+        if (_ui.value.retryingReadSync) return
+        viewModelScope.launch {
+            _ui.value = _ui.value.copy(retryingReadSync = true)
+            repository.flushPendingReads()
+            val pending = repository.hasPendingReads()
+            _ui.value = _ui.value.copy(retryingReadSync = false, readSyncError = pending)
+        }
     }
 
     fun markAllRead() {

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.Module
@@ -41,6 +42,9 @@ data class UserFormatPrefs(
     val timezone: String = "UTC",
     val useDeviceTimezone: Boolean = false,
     val monthDensity: MonthDensity = MonthDensity.STANDARD,
+    val germanStates: Set<String> = emptySet(),
+    val publicHolidaysEnabled: Boolean = true,
+    val avatarScope: String? = null,
 ) {
     fun displayZone(deviceZone: ZoneId = ZoneId.systemDefault()): ZoneId =
         if (useDeviceTimezone) deviceZone
@@ -68,11 +72,14 @@ open class UserPreferencesRepository @Inject constructor(
         val TIME_FORMAT = stringPreferencesKey("time_format")
         val WEEK_START = intPreferencesKey("week_start")
         val AVATAR_URL = stringPreferencesKey("avatar_url")
+        val AVATAR_SCOPE = stringPreferencesKey("avatar_scope")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val TIMEZONE = stringPreferencesKey("timezone")
         val USE_DEVICE_TIMEZONE = booleanPreferencesKey("use_device_timezone")
         val MONTH_DENSITY = stringPreferencesKey("month_density")
+        val GERMAN_STATES = stringSetPreferencesKey("german_states")
+        val PUBLIC_HOLIDAYS_ENABLED = booleanPreferencesKey("public_holidays_enabled")
     }
 
     open val prefsFlow: Flow<UserFormatPrefs>
@@ -82,11 +89,14 @@ open class UserPreferencesRepository @Inject constructor(
                 timeFormat = p[Keys.TIME_FORMAT] ?: "auto",
                 weekStart = p[Keys.WEEK_START] ?: 1,
                 avatarUrl = p[Keys.AVATAR_URL],
+                avatarScope = p[Keys.AVATAR_SCOPE],
                 displayName = p[Keys.DISPLAY_NAME],
                 timezone = p[Keys.TIMEZONE] ?: "UTC",
                 useDeviceTimezone = p[Keys.USE_DEVICE_TIMEZONE] ?: false,
                 monthDensity = MonthDensity.entries.firstOrNull { it.name == p[Keys.MONTH_DENSITY] }
                     ?: MonthDensity.STANDARD,
+                germanStates = p[Keys.GERMAN_STATES].orEmpty(),
+                publicHolidaysEnabled = p[Keys.PUBLIC_HOLIDAYS_ENABLED] ?: true,
             )
         }
 
@@ -106,6 +116,14 @@ open class UserPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[Keys.WEEK_START] = value }
     }
 
+    open suspend fun setPublicHolidayPreferences(germanStates: Set<String>, enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.GERMAN_STATES] = germanStates
+            prefs[Keys.PUBLIC_HOLIDAYS_ENABLED] = enabled
+        }
+        GermanPublicHolidayPreferences.syncProfile(context, germanStates, enabled)
+    }
+
     open suspend fun setTimezone(timezone: String, useDeviceTimezone: Boolean) {
         context.dataStore.edit {
             it[Keys.TIMEZONE] = timezone
@@ -113,9 +131,10 @@ open class UserPreferencesRepository @Inject constructor(
         }
     }
 
-    open suspend fun setAvatarUrl(value: String?) {
+    open suspend fun setAvatarUrl(value: String?, scope: String) {
         context.dataStore.edit { prefs ->
             if (value == null) prefs.remove(Keys.AVATAR_URL) else prefs[Keys.AVATAR_URL] = value
+            prefs[Keys.AVATAR_SCOPE] = scope
         }
     }
 
@@ -142,15 +161,22 @@ open class UserPreferencesRepository @Inject constructor(
         timeFormat: String,
         weekStart: Int,
         avatarUrl: String?,
+        avatarScope: String,
         displayName: String?,
+        germanStates: Set<String>,
+        publicHolidaysEnabled: Boolean,
     ) {
         context.dataStore.edit { p ->
             p[Keys.DATE_FORMAT] = dateFormat
             p[Keys.TIME_FORMAT] = timeFormat
             p[Keys.WEEK_START] = weekStart
+            p[Keys.GERMAN_STATES] = germanStates
+            p[Keys.PUBLIC_HOLIDAYS_ENABLED] = publicHolidaysEnabled
             if (avatarUrl == null) p.remove(Keys.AVATAR_URL) else p[Keys.AVATAR_URL] = avatarUrl
+            p[Keys.AVATAR_SCOPE] = avatarScope
             if (displayName == null) p.remove(Keys.DISPLAY_NAME) else p[Keys.DISPLAY_NAME] = displayName
         }
+        GermanPublicHolidayPreferences.syncProfile(context, germanStates, publicHolidaysEnabled)
     }
 }
 

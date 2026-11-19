@@ -1,5 +1,8 @@
 package com.timeleaf.data.repository
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.entity.NotificationEntity
 import com.timeleaf.data.network.ApiResponse
@@ -23,18 +26,27 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], manifest = Config.NONE)
 class NotificationRepositoryTest {
 
     private lateinit var dao: FakeNotificationDao
     private lateinit var api: FakeApi
     private lateinit var repo: NotificationRepository
+    private lateinit var context: Context
 
     @Before
     fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        SessionStore.clear(context)
+        SessionStore.saveSession(context, "token", "User", "", "u1")
         dao = FakeNotificationDao()
         api = FakeApi()
-        repo = NotificationRepository(dao, api)
+        repo = NotificationRepository(dao, api, context)
     }
 
     @Test
@@ -74,6 +86,10 @@ class NotificationRepositoryTest {
 
         assertNotNull(dao.storage["n1"]?.readAt)
         assertEquals(true, dao.storage["n1"]?.isDirty)
+        assertEquals(false, repo.flushPendingReads())
+        api.failMarkRead = false
+        assertEquals(true, repo.flushPendingReads())
+        assertEquals(false, dao.storage["n1"]?.isDirty)
     }
 
     @Test
@@ -133,6 +149,19 @@ class NotificationRepositoryTest {
         assertNotNull(dao.storage["group"])
     }
 
+    @Test
+    fun `notifications and read writes are isolated to the active account`() = runTest {
+        dao.storage["old-account"] = entity("old-account", null).copy(ownerUserId = "u1")
+        dao.storage["active-account"] = entity("active-account", null).copy(ownerUserId = "u2")
+        dao.refreshFlows()
+        SessionStore.saveSession(context, "token-2", "User 2", "", "u2")
+
+        assertEquals(listOf("active-account"), repo.observeAll().first().map { it.id })
+        assertEquals(false, repo.markRead("old-account"))
+        assertNull(dao.storage["old-account"]?.readAt)
+        assertTrue(api.markReadCalls.isEmpty())
+    }
+
     // ---- helpers ----------------------------------------------------------
     @Test
     fun `calendar reminder state survives structured JSON cache roundtrip`() = runTest {
@@ -148,6 +177,32 @@ class NotificationRepositoryTest {
         assertEquals(Instant.parse("2026-10-18T09:00:00Z").toEpochMilli(), notification.nextReminderAt)
         assertEquals(title, notification.title)
         assertEquals(title, JsonParser.parseString(dao.storage["n1"]!!.payloadJson).asJsonObject.get("title").asString)
+    }
+
+    @Test
+    fun `invitation outcome survives cache and drives a consistent domain state`() = runTest {
+        api.notificationsResponse = ApiResponse(listOf(
+            dto("n1", "calendar_invite", "Invite").copy(
+                referenceType = "calendar",
+                referenceId = "calendar-1",
+                payload = mapOf("member_id" to "member-1"),
+                targetUnavailable = true,
+                invitationOutcome = "declined",
+            ),
+            dto("n2", "calendar_invite", "Invite").copy(
+                referenceType = "calendar",
+                referenceId = "calendar-1",
+                payload = mapOf("member_id" to "member-1"),
+                targetUnavailable = true,
+                invitationOutcome = "declined",
+            ),
+        ), null)
+
+        repo.sync()
+
+        val notifications = repo.observeAll().first()
+        assertTrue(notifications.all { it.invitationOutcome == "declined" })
+        assertTrue(notifications.all { it.targetUnavailable })
     }
 
     @Test
@@ -200,6 +255,7 @@ class NotificationRepositoryTest {
         eventId = null,
         calendarId = null,
         isDirty = dirty,
+        ownerUserId = "u1",
     )
 }
 
@@ -321,11 +377,17 @@ private class FakeNotificationDao : NotificationDao {
 
     fun refreshFlows() { allFlow.value = storage.values.sortedByDescending { it.createdAt } }
 
-    override fun observeAll(): Flow<List<NotificationEntity>> = allFlow
-    override fun observeUnreadCount(): Flow<Int> = allFlow.map { list -> list.count { it.readAt == null } }
+    override fun observeAll(ownerUserId: String): Flow<List<NotificationEntity>> =
+        allFlow.map { list -> list.filter { it.ownerUserId == ownerUserId } }
+    override fun observeUnreadCount(ownerUserId: String): Flow<Int> =
+        allFlow.map { list -> list.count { it.ownerUserId == ownerUserId && it.readAt == null } }
+    override fun observePendingReadCount(ownerUserId: String): Flow<Int> =
+        allFlow.map { list -> list.count { it.ownerUserId == ownerUserId && it.isDirty } }
 
-    override suspend fun getById(id: String): NotificationEntity? = storage[id]
-    override suspend fun getDirty(): List<NotificationEntity> = storage.values.filter { it.isDirty }
+    override suspend fun getById(id: String, ownerUserId: String): NotificationEntity? =
+        storage[id]?.takeIf { it.ownerUserId == ownerUserId }
+    override suspend fun getDirty(ownerUserId: String): List<NotificationEntity> =
+        storage.values.filter { it.isDirty && it.ownerUserId == ownerUserId }
 
     override suspend fun upsertAll(items: List<NotificationEntity>) {
         items.forEach { storage[it.id] = it }
@@ -335,18 +397,18 @@ private class FakeNotificationDao : NotificationDao {
         storage[item.id] = item; refreshFlows()
     }
 
-    override suspend fun markRead(id: String, readAt: Long, dirty: Boolean): Int {
-        val existing = storage[id] ?: return 0
+    override suspend fun markRead(id: String, ownerUserId: String, readAt: Long, dirty: Boolean): Int {
+        val existing = storage[id]?.takeIf { it.ownerUserId == ownerUserId } ?: return 0
         if (existing.readAt != null) return 0
         storage[id] = existing.copy(readAt = readAt, isDirty = dirty)
         refreshFlows()
         return 1
     }
 
-    override suspend fun markAllRead(readAt: Long, dirty: Boolean): Int {
+    override suspend fun markAllRead(ownerUserId: String, readAt: Long, dirty: Boolean): Int {
         var n = 0
         storage.entries.toList().forEach { (k, v) ->
-            if (v.readAt == null) {
+            if (v.ownerUserId == ownerUserId && v.readAt == null) {
                 storage[k] = v.copy(readAt = readAt, isDirty = dirty); n++
             }
         }
@@ -354,11 +416,11 @@ private class FakeNotificationDao : NotificationDao {
         return n
     }
 
-    override suspend fun clearDirty(id: String) {
-        storage[id]?.let { storage[id] = it.copy(isDirty = false); refreshFlows() }
+    override suspend fun clearDirty(id: String, ownerUserId: String) {
+        storage[id]?.takeIf { it.ownerUserId == ownerUserId }?.let { storage[id] = it.copy(isDirty = false); refreshFlows() }
     }
-    override suspend fun removeHiddenEventNotifications(visibleIds: List<String>) {
-        storage.entries.removeAll { it.value.eventId != null && it.key !in visibleIds }
+    override suspend fun removeHiddenEventNotifications(ownerUserId: String, visibleIds: List<String>) {
+        storage.entries.removeAll { it.value.ownerUserId == ownerUserId && it.value.eventId != null && it.key !in visibleIds }
         refreshFlows()
     }
 }

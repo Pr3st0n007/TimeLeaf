@@ -5,6 +5,7 @@
     full a day is while keeping its height fixed. "+N" sits in the top-end corner as a badge.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/widget_day_click_target"
     android:layout_width="0dp"
     android:layout_height="match_parent"
@@ -31,37 +32,89 @@
         <LinearLayout
             android:id="@+id/widget_day_dots"
             android:layout_width="wrap_content"
-            android:layout_height="5dp"
+            android:layout_height="6dp"
             android:layout_marginTop="1dp"
             android:orientation="horizontal"
             android:gravity="center">
 
-            <ImageView
-                android:id="@+id/widget_day_dot_1"
-                android:layout_width="5dp"
-                android:layout_height="5dp"
-                android:src="@drawable/widget_dot"
-                android:importantForAccessibility="no"
-                android:visibility="gone" />
+            <FrameLayout
+                android:layout_width="6dp"
+                android:layout_height="6dp">
 
-            <ImageView
-                android:id="@+id/widget_day_dot_2"
-                android:layout_width="5dp"
-                android:layout_height="5dp"
-                android:layout_marginStart="2dp"
-                android:src="@drawable/widget_dot"
-                android:importantForAccessibility="no"
-                android:visibility="gone" />
+                <ImageView
+                    android:id="@+id/widget_day_dot_1"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:src="@drawable/widget_dot"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
 
-            <ImageView
-                android:id="@+id/widget_day_dot_3"
-                android:layout_width="5dp"
-                android:layout_height="5dp"
-                android:layout_marginStart="2dp"
-                android:src="@drawable/widget_dot"
-                android:importantForAccessibility="no"
-                android:visibility="gone" />
+                <ImageView
+                    android:id="@+id/widget_day_label_dot_1"
+                    android:layout_width="4dp"
+                    android:layout_height="4dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/widget_dot"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="6dp"
+                android:layout_height="6dp"
+                android:layout_marginStart="2dp">
+
+                <ImageView
+                    android:id="@+id/widget_day_dot_2"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:src="@drawable/widget_dot"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/widget_day_label_dot_2"
+                    android:layout_width="4dp"
+                    android:layout_height="4dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/widget_dot"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="6dp"
+                android:layout_height="6dp"
+                android:layout_marginStart="2dp">
+
+                <ImageView
+                    android:id="@+id/widget_day_dot_3"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:src="@drawable/widget_dot"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/widget_day_label_dot_3"
+                    android:layout_width="4dp"
+                    android:layout_height="4dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/widget_dot"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
+            </FrameLayout>
         </LinearLayout>
+
+        <ImageView
+            android:id="@+id/widget_day_holiday"
+            android:layout_width="4dp"
+            android:layout_height="4dp"
+            android:layout_marginTop="1dp"
+            android:src="@drawable/widget_dot"
+            app:tint="@color/widget_holiday"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView

@@ -34,12 +34,15 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -47,27 +50,42 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavController
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.GroupDto
 import com.timeleaf.data.network.GroupMemberDto
+import com.timeleaf.data.network.NotificationPreferencesDto
+import com.timeleaf.data.network.NotificationPushPreferencesDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.preferences.MonthDensity
+import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.preferences.UserFormatPrefs
+import com.timeleaf.data.repository.SubtaskRepository
+import com.timeleaf.data.repository.SyncRepository
+import com.timeleaf.data.sync.ForegroundSyncObserver
+import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.ui.BottomNavigationBar
+import com.timeleaf.ui.Screen
 import com.timeleaf.ui.UiEntryPoint
 import com.timeleaf.ui.appContentModifier
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.ui.shared.LocalLogoutNavigationGuard
+import com.timeleaf.ui.shared.LogoutNavigationGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuardDialog
 import com.timeleaf.ui.theme.TimeLeafTheme
 import com.timeleaf.ui.uiDeps
+import com.timeleaf.ui.widgets.MonthCalendarWidget
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.verify
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
@@ -94,6 +112,7 @@ class SettingsFlowsTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var api: TimeLeafApi
+    private lateinit var deps: UiEntryPoint
 
     @Before
     fun setUp() {
@@ -104,7 +123,7 @@ class SettingsFlowsTest {
         every { SessionStore.email(any()) } returns "alex@example.invalid"
         every { SessionStore.isAdmin(any()) } returns true
         api = mockk()
-        val deps = mockk<UiEntryPoint>()
+        deps = mockk()
         mockkStatic("com.timeleaf.ui.UiEntryPointKt")
         every { any<Context>().uiDeps() } returns deps
         every { deps.api() } returns api
@@ -121,10 +140,15 @@ class SettingsFlowsTest {
         unmockkStatic("com.timeleaf.ui.UiEntryPointKt")
     }
 
-    private fun content(guard: UnsavedChangesGuard = UnsavedChangesGuard(), fontScale: Float = 1f, body: @Composable () -> Unit) {
+    private fun content(
+        guard: UnsavedChangesGuard = UnsavedChangesGuard(),
+        fontScale: Float = 1f,
+        darkTheme: Boolean = false,
+        body: @Composable () -> Unit,
+    ) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale), LocalUnsavedChangesGuard provides guard) {
-                TimeLeafTheme(darkTheme = false) {
+                TimeLeafTheme(darkTheme = darkTheme) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         body()
                         UnsavedChangesGuardDialog(guard)
@@ -175,10 +199,14 @@ class SettingsFlowsTest {
         val dirtyBottom = compose.onNodeWithTag("settings-content").getUnclippedBoundsInRoot().bottom
         assertTrue("the dirty footer reserves space", dirtyBottom < cleanBottom)
         val saveBarBounds = compose.onNodeWithTag("settings-save-bar").getUnclippedBoundsInRoot()
-        assertTrue("the save bar stays within 64 dp at normal text size", saveBarBounds.height <= 64f)
+        assertTrue(
+            "the save bar stays within 64 dp at normal text size",
+            (saveBarBounds.bottom - saveBarBounds.top) <= 64.dp,
+        )
+        val saveActionBounds = compose.onNodeWithText("Save changes").getUnclippedBoundsInRoot()
         assertTrue(
             "the save action keeps a 48 dp touch target",
-            compose.onNodeWithText("Save changes").getUnclippedBoundsInRoot().height >= 48f,
+            (saveActionBounds.bottom - saveActionBounds.top) >= 48.dp,
         )
         compose.runOnIdle { valid = true }
         compose.onNodeWithText("Save changes").assertIsEnabled()
@@ -262,10 +290,11 @@ class SettingsFlowsTest {
 
         insetRoutes.forEach { routeValue ->
             compose.runOnIdle { route = routeValue }
+            val bottom = compose.onNodeWithTag("nested-insets").getUnclippedBoundsInRoot().bottom
             assertEquals(
                 "the nested $routeValue page must not apply the outer bottom inset a second time",
                 776f,
-                compose.onNodeWithTag("nested-insets").getUnclippedBoundsInRoot().bottom,
+                bottom.value,
                 0.5f,
             )
         }
@@ -312,18 +341,18 @@ class SettingsFlowsTest {
         compose.onNodeWithText(saveLabel).assertIsDisplayed()
         val discardBounds = compose.onNodeWithText(discardLabel).getUnclippedBoundsInRoot()
         val saveBounds = compose.onNodeWithText(saveLabel).getUnclippedBoundsInRoot()
-        assertTrue("the Discard action remains at least 48 dp high", discardBounds.height >= 48f)
+        assertTrue("the Discard action remains at least 48 dp high", (discardBounds.bottom - discardBounds.top) >= 48.dp)
         assertTrue(
             "both translated actions stay within the screen width",
-            discardBounds.left >= 0f && discardBounds.right <= 360f &&
-                saveBounds.left >= 0f && saveBounds.right <= 360f,
+            discardBounds.left >= 0.dp && discardBounds.right <= 360.dp &&
+                saveBounds.left >= 0.dp && saveBounds.right <= 360.dp,
         )
         assertTrue(
             "the translated actions do not overlap",
             discardBounds.right <= saveBounds.left || saveBounds.right <= discardBounds.left ||
                 discardBounds.bottom <= saveBounds.top || saveBounds.bottom <= discardBounds.top,
         )
-        assertTrue("the Save action remains at least 48 dp high", saveBounds.height >= 48f)
+        assertTrue("the Save action remains at least 48 dp high", (saveBounds.bottom - saveBounds.top) >= 48.dp)
         compose.onNodeWithText(discardLabel).performClick()
         compose.onNodeWithText(saveLabel).performClick()
         compose.runOnIdle {
@@ -355,18 +384,20 @@ class SettingsFlowsTest {
         content(guard) { PersonDetailScreen(rememberNavController(), "p-child") }
         compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Display name")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Save changes").assertDoesNotExist()
-        compose.onNodeWithText("Display name").performScrollTo().performTextInput("berly")
+        compose.onNodeWithText("Display name").performScrollTo().performTextReplacement("Kimberly")
         compose.onNodeWithText("Save changes").assertIsEnabled().performClick()
         compose.waitUntil(5_000) { attempts == 1 }
         compose.onNodeWithText("Saving…").assertIsNotEnabled()
         gate.complete(Unit)
-        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Something went wrong")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText("Something went wrong", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Display name").assertTextContains("Kimberly")
         compose.onNodeWithText("Discard").assertIsDisplayed()
         compose.onNodeWithText("Save changes").assertIsEnabled().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Saved")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Save changes").assertDoesNotExist()
-        compose.onNodeWithText("Display name").performScrollTo().performTextInput(" edited")
+        compose.onNodeWithText("Display name").performScrollTo().performTextReplacement("Unsaved name")
         compose.onNodeWithText("Discard").performClick()
         assertEquals("Kimberly", compose.onNodeWithText("Display name").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         compose.onNodeWithText("Save changes").assertDoesNotExist()
@@ -524,6 +555,143 @@ class SettingsFlowsTest {
     }
 
     @Test
+    fun appearanceSaveThenBackNavigatesOnceWhenWidgetRefreshCompletes() {
+        every { SessionStore.themeMode(any()) } returns ThemeMode.SYSTEM
+        every { SessionStore.setThemeMode(any(), any()) } returns Unit
+        val repository = mockk<UserPreferencesRepository>()
+        coEvery { repository.setMonthDensity(MonthDensity.COMPACT) } returns Unit
+        val refreshStarted = CompletableDeferred<Unit>()
+        val finishRefresh = CompletableDeferred<Unit>()
+        mockkObject(MonthCalendarWidget.Companion)
+        coEvery { MonthCalendarWidget.refreshAll(any(), false) } coAnswers {
+            refreshStarted.complete(Unit)
+            finishRefresh.await()
+        }
+
+        val guard = UnsavedChangesGuard()
+        var firstLeaveCount = 0
+        var secondLeaveCount = 0
+        try {
+            content(guard) {
+                CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT) {
+                    AppearanceScreen(rememberNavController(), ThemeMode.SYSTEM, {}, repository)
+                }
+            }
+            compose.onNodeWithText("Compact").performClick()
+            compose.onNodeWithText("Save changes").performClick()
+            compose.waitUntil(5_000) { refreshStarted.isCompleted }
+            compose.runOnIdle {
+                guard.requestLeave { firstLeaveCount++ }
+                guard.requestLeave { secondLeaveCount++ }
+            }
+            assertTrue(guard.leavePending)
+
+            finishRefresh.complete(Unit)
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Saved").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitUntil(5_000) { !guard.isSaving }
+            compose.runOnIdle {
+                assertFalse("the completed save must clear its pending leave", guard.leavePending)
+                assertEquals(1, firstLeaveCount)
+                assertEquals(0, secondLeaveCount)
+            }
+        } finally {
+            finishRefresh.cancel()
+            unmockkObject(MonthCalendarWidget.Companion)
+        }
+    }
+
+    @Test
+    fun appearanceSaveStayHereCancelsQueuedBackNavigation() {
+        every { SessionStore.themeMode(any()) } returns ThemeMode.SYSTEM
+        every { SessionStore.setThemeMode(any(), any()) } returns Unit
+        val repository = mockk<UserPreferencesRepository>()
+        coEvery { repository.setMonthDensity(MonthDensity.COMPACT) } returns Unit
+        val refreshStarted = CompletableDeferred<Unit>()
+        val finishRefresh = CompletableDeferred<Unit>()
+        mockkObject(MonthCalendarWidget.Companion)
+        coEvery { MonthCalendarWidget.refreshAll(any(), false) } coAnswers {
+            refreshStarted.complete(Unit)
+            finishRefresh.await()
+        }
+
+        val guard = UnsavedChangesGuard()
+        var left = 0
+        try {
+            content(guard) {
+                CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT) {
+                    AppearanceScreen(rememberNavController(), ThemeMode.SYSTEM, {}, repository)
+                }
+            }
+            compose.onNodeWithText("Compact").performClick()
+            compose.onNodeWithText("Save changes").performClick()
+            compose.waitUntil(5_000) { refreshStarted.isCompleted }
+            compose.runOnIdle { guard.requestLeave { left++ } }
+            compose.onNodeWithText("Stay here").performClick()
+            finishRefresh.complete(Unit)
+
+            compose.waitUntil(5_000) { !guard.isSaving }
+            compose.runOnIdle {
+                assertFalse(guard.leavePending)
+                assertEquals(0, left)
+            }
+        } finally {
+            finishRefresh.cancel()
+            unmockkObject(MonthCalendarWidget.Companion)
+        }
+    }
+
+    @Test
+    fun appearanceSaveStalledInWidgetRefreshEndsPendingBackWithinFiveSeconds() {
+        every { SessionStore.themeMode(any()) } returns ThemeMode.SYSTEM
+        every { SessionStore.setThemeMode(any(), any()) } returns Unit
+        val repository = mockk<UserPreferencesRepository>()
+        var persistCalls = 0
+        coEvery { repository.setMonthDensity(MonthDensity.COMPACT) } coAnswers { persistCalls++ }
+        val refreshStarted = CompletableDeferred<Unit>()
+        val stalledRefresh = CompletableDeferred<Unit>()
+        var refreshCalls = 0
+        mockkObject(MonthCalendarWidget.Companion)
+        coEvery { MonthCalendarWidget.refreshAll(any(), false) } coAnswers {
+            refreshCalls++
+            refreshStarted.complete(Unit)
+            if (refreshCalls == 1) stalledRefresh.await()
+        }
+
+        val guard = UnsavedChangesGuard()
+        var left = 0
+        try {
+            content(guard) {
+                CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT) {
+                    AppearanceScreen(rememberNavController(), ThemeMode.SYSTEM, {}, repository)
+                }
+            }
+            compose.onNodeWithText("Compact").performClick()
+            compose.onNodeWithText("Save changes").performClick()
+            compose.waitUntil(5_000) { refreshStarted.isCompleted }
+            val backRequestedAtNanos = System.nanoTime()
+            compose.runOnIdle { guard.requestLeave { left++ } }
+            assertTrue(guard.leavePending)
+
+            compose.waitUntil(6_000) { !guard.leavePending && !guard.isSaving }
+            val elapsedMillis = (System.nanoTime() - backRequestedAtNanos) / 1_000_000
+            assertTrue("the appearance result took $elapsedMillis ms, exceeding five seconds", elapsedMillis <= 5_000)
+            assertEquals("a stalled refresh must not leave the back request pending", 0, left)
+            assertEquals(1, persistCalls)
+            assertEquals(1, refreshCalls)
+            compose.onNodeWithText("Month density is saved, but widgets could not be refreshed. Retry the widget update.").assertIsDisplayed()
+            compose.onNodeWithText("Retry").performClick()
+            compose.waitUntil(5_000) { !guard.isSaving && refreshCalls == 2 }
+            assertEquals("retrying the partial failure must not persist the density again", 1, persistCalls)
+            assertEquals(0, left)
+        } finally {
+            stalledRefresh.cancel()
+            unmockkObject(MonthCalendarWidget.Companion)
+        }
+    }
+
+    @Test
     fun settingsHomeShowsTaskGroupsAndRendersAtLargeFont() {
         content(fontScale = 1.3f) {
             CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT) {
@@ -533,9 +701,298 @@ class SettingsFlowsTest {
         listOf("Profile", "Appearance", "Manage calendars", "People and groups", "Administration", "Sync now", "Sign Out").forEach { label ->
             compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
         }
+        compose.onNodeWithText("Push notification preferences").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Theme").assertDoesNotExist()
         compose.onNodeWithText("Month event density").assertDoesNotExist()
+        compose.onNodeWithText("New events").assertDoesNotExist()
+        coVerify(exactly = 0) { api.getNotificationPreferences() }
         screenshot("settings-home", 360, 800, 1.3f)
+    }
+
+    @Test
+    fun silentLogoutBlocksDuplicateNavigationAndBackWhilePreparationIsDeferred() {
+        val flushStarted = CompletableDeferred<Unit>()
+        val finishFlush = CompletableDeferred<Unit>()
+        val mutationQueue = mockk<MutationQueue>()
+        val subtaskRepository = mockk<SubtaskRepository>()
+        val syncRepository = mockk<SyncRepository>()
+        val foregroundSync = mockk<ForegroundSyncObserver>()
+        val navController = mockk<NavController>(relaxed = true)
+        val logoutGuard = LogoutNavigationGuard()
+        every { deps.mutationQueue() } returns mutationQueue
+        every { deps.subtaskRepository() } returns subtaskRepository
+        every { deps.syncRepository() } returns syncRepository
+        every { deps.foregroundSync() } returns foregroundSync
+        coEvery { mutationQueue.flush() } coAnswers {
+            flushStarted.complete(Unit)
+            finishFlush.await()
+        }
+        coEvery { subtaskRepository.flushPendingChanges() } returns Unit
+        coEvery { mutationQueue.hasPendingChanges() } returns false
+        coEvery { subtaskRepository.hasPendingChanges() } returns false
+        every { syncRepository.cancelSync() } returns Unit
+        coEvery { syncRepository.resetLocalStateForEnvironmentSwitch() } returns Unit
+        every { foregroundSync.stop() } returns Unit
+        every { SessionStore.refreshToken(any()) } returns null
+        every { SessionStore.clear(any()) } returns Unit
+
+        content {
+            CompositionLocalProvider(
+                LocalUserPreferences provides UserFormatPrefs.DEFAULT,
+                LocalLogoutNavigationGuard provides logoutGuard,
+            ) {
+                Column {
+                    Box(Modifier.weight(1f)) {
+                        SettingsScreen(navController, ThemeMode.SYSTEM)
+                    }
+                    BottomNavigationBar(navController, Screen.Settings.route)
+                }
+            }
+        }
+
+        compose.onNodeWithText("Sign Out").performScrollTo().performClick()
+        compose.onAllNodesWithText("Sign Out").onLast().performClick()
+        compose.waitUntil(5_000) { flushStarted.isCompleted }
+
+        compose.onNodeWithText("Syncing offline changes…").assertDoesNotExist()
+        compose.onNodeWithText("Sign Out").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Profile").performScrollTo().assertIsNotEnabled()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Calendar").performClick()
+        verify(exactly = 0) { navController.navigate(any<String>()) }
+        io.mockk.coVerify(exactly = 1) { mutationQueue.flush() }
+
+        finishFlush.complete(Unit)
+        compose.waitUntil(5_000) {
+            runCatching { verify(atLeast = 1) { SessionStore.clear(any()) } }.isSuccess
+        }
+    }
+
+    @Test
+    fun pendingLogoutWarningRetainsCancelAndDiscardChoices() {
+        val mutationQueue = mockk<MutationQueue>()
+        val subtaskRepository = mockk<SubtaskRepository>()
+        val syncRepository = mockk<SyncRepository>()
+        val foregroundSync = mockk<ForegroundSyncObserver>()
+        val navController = mockk<NavController>(relaxed = true)
+        val logoutGuard = LogoutNavigationGuard()
+        every { deps.mutationQueue() } returns mutationQueue
+        every { deps.subtaskRepository() } returns subtaskRepository
+        every { deps.syncRepository() } returns syncRepository
+        every { deps.foregroundSync() } returns foregroundSync
+        coEvery { mutationQueue.flush() } returns Unit
+        coEvery { subtaskRepository.flushPendingChanges() } returns Unit
+        coEvery { mutationQueue.hasPendingChanges() } returns true
+        every { syncRepository.cancelSync() } returns Unit
+        coEvery { syncRepository.resetLocalStateForEnvironmentSwitch() } returns Unit
+        every { foregroundSync.stop() } returns Unit
+        every { SessionStore.refreshToken(any()) } returns null
+        every { SessionStore.clear(any()) } returns Unit
+
+        content {
+            CompositionLocalProvider(
+                LocalUserPreferences provides UserFormatPrefs.DEFAULT,
+                LocalLogoutNavigationGuard provides logoutGuard,
+            ) {
+                SettingsScreen(navController, ThemeMode.SYSTEM)
+            }
+        }
+
+        compose.onNodeWithText("Sign Out").performScrollTo().performClick()
+        compose.onAllNodesWithText("Sign Out").onLast().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Unsynced changes").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Cancel").assertIsDisplayed()
+        compose.onNodeWithText("Discard and sign out").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(logoutGuard.isBlocked) }
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertFalse(logoutGuard.isBlocked) }
+        verify(exactly = 0) { SessionStore.clear(any()) }
+
+        compose.onNodeWithText("Sign Out").performScrollTo().performClick()
+        compose.onAllNodesWithText("Sign Out").onLast().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Unsynced changes").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Discard and sign out").performClick()
+        compose.waitUntil(5_000) {
+            runCatching { verify(atLeast = 1) { SessionStore.clear(any()) } }.isSuccess
+        }
+        io.mockk.coVerify(exactly = 2) {
+            mutationQueue.flush()
+            subtaskRepository.flushPendingChanges()
+        }
+    }
+
+    @Test
+    fun pushPreferencesStageDiscardAndBatchSaveWithoutAutosave() {
+        val initial = NotificationPushPreferencesDto()
+        val saved = initial.copy(newEvent = false, eventUpdate = false)
+        coEvery { api.getNotificationPreferences() } returns ApiResponse(NotificationPreferencesDto(initial), null)
+        coEvery { api.saveNotificationPreferences(any()) } returns ApiResponse(NotificationPreferencesDto(saved), null)
+        val guard = UnsavedChangesGuard()
+        content(guard) { PushNotificationsScreen(rememberNavController()) }
+
+        listOf(
+            "New events", "Event changes", "Calendar invitations", "Reminders",
+            "Task assignment changes", "Event comments and reactions", "Calendar membership changes",
+        ).forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+        compose.onNodeWithText("Save changes").assertDoesNotExist()
+
+        compose.onNodeWithText("New events").performScrollTo().performClick()
+        compose.onNodeWithText("Event changes").performScrollTo().performClick()
+        coVerify(exactly = 0) { api.saveNotificationPreferences(any()) }
+        compose.onNodeWithText("Save changes").assertIsEnabled()
+        compose.runOnIdle { assertTrue(guard.hasUnsavedChanges) }
+
+        compose.onNodeWithText("Discard").performClick()
+        compose.onNodeWithText("Save changes").assertDoesNotExist()
+        compose.runOnIdle { assertFalse(guard.hasUnsavedChanges) }
+
+        compose.onNodeWithText("New events").performScrollTo().performClick()
+        compose.onNodeWithText("Event changes").performScrollTo().performClick()
+        compose.onNodeWithText("Save changes").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Notification preferences saved.").fetchSemanticsNodes().isNotEmpty()
+        }
+        coVerify(exactly = 1) {
+            api.saveNotificationPreferences(NotificationPreferencesDto(saved))
+        }
+        compose.onNodeWithText("Save changes").assertDoesNotExist()
+        compose.runOnIdle { assertFalse(guard.hasUnsavedChanges) }
+    }
+
+    @Test
+    fun pushSaveFailureKeepsDraftEnablesRetryAndHereStayOnlyCancelsPendingLeave() {
+        val initial = NotificationPushPreferencesDto()
+        var attempts = 0
+        val firstSave = CompletableDeferred<Unit>()
+        coEvery { api.getNotificationPreferences() } returns ApiResponse(NotificationPreferencesDto(initial), null)
+        coEvery { api.saveNotificationPreferences(any()) } coAnswers {
+            attempts++
+            if (attempts == 1) {
+                firstSave.await()
+                throw IOException("offline")
+            }
+            ApiResponse(NotificationPreferencesDto(initial.copy(newEvent = false)), null)
+        }
+        val guard = UnsavedChangesGuard()
+        var left = 0
+        content(guard) { PushNotificationsScreen(rememberNavController()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("New events").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText("New events").performScrollTo().performClick()
+        compose.onNodeWithText("Save changes").performClick()
+        compose.waitUntil(5_000) { attempts == 1 }
+        compose.onNode(androidx.compose.ui.test.hasText("New events") and androidx.compose.ui.test.hasClickAction())
+            .assertIsNotEnabled()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled()
+        compose.runOnIdle { guard.requestLeave { left++ } }
+        compose.onNodeWithText("Stay here").performClick()
+        firstSave.complete(Unit)
+
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(
+                androidx.compose.ui.test.hasText("Notification preferences could not be loaded or saved.", substring = true),
+            )
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle {
+            assertEquals(0, left)
+            assertFalse(guard.isSaving)
+            assertTrue(guard.hasUnsavedChanges)
+            assertFalse(guard.leavePending)
+        }
+        compose.onNode(androidx.compose.ui.test.hasText("New events") and androidx.compose.ui.test.hasClickAction())
+            .assertIsEnabled()
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(5_000) { attempts == 2 && !guard.isSaving }
+        compose.runOnIdle { assertEquals(0, left); assertFalse(guard.hasUnsavedChanges) }
+    }
+
+    @Test
+    fun pushSaveAndLeaveQueuesOnceAndFailureDoesNotNavigate() {
+        val initial = NotificationPushPreferencesDto()
+        val finishFirst = CompletableDeferred<Unit>()
+        var attempts = 0
+        coEvery { api.getNotificationPreferences() } returns ApiResponse(NotificationPreferencesDto(initial), null)
+        coEvery { api.saveNotificationPreferences(any()) } coAnswers {
+            attempts++
+            if (attempts == 1) {
+                finishFirst.await()
+                throw IOException("offline")
+            }
+            ApiResponse(NotificationPreferencesDto(initial.copy(newEvent = false)), null)
+        }
+        val guard = UnsavedChangesGuard()
+        var left = 0
+        content(guard) { PushNotificationsScreen(rememberNavController()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("New events").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("New events").performScrollTo().performClick()
+        compose.runOnIdle { guard.requestLeave { left++ } }
+        compose.onNodeWithText("Save and leave").performClick()
+        compose.waitUntil(5_000) { attempts == 1 }
+        compose.runOnIdle {
+            guard.requestLeave { left++ }
+            guard.requestLeave { left++ }
+            assertTrue(guard.leavePending)
+        }
+        finishFirst.complete(Unit)
+        compose.waitUntil(5_000) {
+            !guard.isSaving && compose.onAllNodesWithText("Save changes").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle {
+            assertEquals("failed save must not leave", 0, left)
+            assertFalse(guard.leavePending)
+            assertTrue(guard.hasUnsavedChanges)
+            assertFalse(guard.isSaving)
+        }
+
+        compose.runOnIdle { guard.requestLeave { left++ } }
+        compose.onNodeWithText("Save and leave").performClick()
+        compose.waitUntil(5_000) { attempts == 2 && !guard.isSaving }
+        compose.waitUntil(5_000) { left == 1 }
+        compose.runOnIdle { assertFalse(guard.leavePending) }
+    }
+
+    @Test
+    fun pushPreferencesLoadFailureOffersRetryBeforeEditing() {
+        var loadAttempts = 0
+        coEvery { api.getNotificationPreferences() } coAnswers {
+            loadAttempts++
+            if (loadAttempts == 1) throw IOException("offline")
+            ApiResponse(NotificationPreferencesDto(NotificationPushPreferencesDto()), null)
+        }
+        val guard = UnsavedChangesGuard()
+        var left = 0
+        content(guard) { PushNotificationsScreen(rememberNavController()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Retry").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("New events").assertDoesNotExist()
+        compose.runOnIdle {
+            guard.requestLeave { left++ }
+            assertEquals(1, left)
+        }
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(5_000) { loadAttempts == 2 }
+        compose.onNodeWithText("New events").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun pushPreferencesStayAccessibleInDarkWideLargeText() {
+        coEvery { api.getNotificationPreferences() } returns ApiResponse(
+            NotificationPreferencesDto(NotificationPushPreferencesDto()),
+            null,
+        )
+        content(fontScale = 1.3f, darkTheme = true) { PushNotificationsScreen(rememberNavController()) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("New events").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("New events").performScrollTo().performClick()
+        compose.onNodeWithText("Discard").assertIsDisplayed()
+        compose.onNodeWithText("Save changes").assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.hasText("New events") and androidx.compose.ui.test.hasClickAction())
+            .assertIsEnabled()
+        screenshot("push-preferences", 480, 900, 1.3f)
     }
 
     private fun screenshot(surface: String, width: Int, height: Int, fontScale: Float) {

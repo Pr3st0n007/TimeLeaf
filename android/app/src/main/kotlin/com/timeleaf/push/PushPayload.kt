@@ -3,6 +3,7 @@ package com.timeleaf.push
 import com.timeleaf.data.db.entity.NotificationEntity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -30,6 +31,11 @@ object PushPayload {
         val type: String,
         val eventId: String?,
         val calendarId: String?,
+        val targetType: String?,
+        val targetId: String?,
+        val inviteId: String?,
+        val ownerUserId: String?,
+        val occurrenceStart: String?,
         val payloadJson: String,
     )
 
@@ -50,6 +56,11 @@ object PushPayload {
             createdAt = nowMs,
             eventId = parsed.eventId,
             calendarId = parsed.calendarId,
+            ownerUserId = parsed.ownerUserId,
+            targetType = parsed.targetType,
+            targetId = parsed.targetId,
+            inviteId = parsed.inviteId,
+            occurrenceStart = parsed.occurrenceStart,
             isDirty = false,
         )
 
@@ -58,9 +69,22 @@ object PushPayload {
         val body = obj.optString("message").ifBlank { obj.optString("body") }
         val tags = parseTags(obj.opt("tags"))
         val type = tagValue(tags, "type") ?: "push"
-        val eventId = tagValue(tags, "event")
-        val calendarId = tagValue(tags, "calendar")
-        val id = obj.optString("id").ifBlank { "push-${nowMs}-${UUID.randomUUID()}" }
+        val targetType = tagValue(tags, "target")?.takeIf { it in setOf("event", "task", "calendar") }
+            ?: when {
+                uuid(tagValue(tags, "event")) != null -> "event"
+                uuid(tagValue(tags, "task")) != null -> "task"
+                uuid(tagValue(tags, "calendar")) != null -> "calendar"
+                else -> null
+            }
+        val targetId = targetType?.let { uuid(tagValue(tags, it)) }
+        val eventId = targetId?.takeIf { targetType == "event" }
+        val calendarId = targetId?.takeIf { targetType == "calendar" }
+        val notificationId = uuid(tagValue(tags, "notification"))
+        val ownerUserId = uuid(tagValue(tags, "account"))
+        val inviteId = uuid(tagValue(tags, "invite"))
+        val occurrenceStart = tagValue(tags, "occurrence")?.let(::isoInstant)
+        val id = notificationId ?: obj.optString("id").takeIf { it.isNotBlank() }
+            ?: "push-${nowMs}-${UUID.randomUUID()}"
         return Parsed(
             id = id,
             title = title,
@@ -68,6 +92,11 @@ object PushPayload {
             type = type,
             eventId = eventId,
             calendarId = calendarId,
+            targetType = targetType?.takeIf { targetId != null },
+            targetId = targetId,
+            inviteId = inviteId,
+            ownerUserId = ownerUserId,
+            occurrenceStart = occurrenceStart?.takeIf { targetType == "event" },
             payloadJson = raw,
         )
     }
@@ -81,6 +110,11 @@ object PushPayload {
             type = "push",
             eventId = null,
             calendarId = null,
+            targetType = null,
+            targetId = null,
+            inviteId = null,
+            ownerUserId = null,
+            occurrenceStart = null,
             payloadJson = JSONObject().put("message", body).toString(),
         )
     }
@@ -96,4 +130,10 @@ object PushPayload {
         val prefix = "$key:"
         return tags.firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix)?.takeIf { it.isNotBlank() }
     }
+
+    private fun uuid(value: String?): String? =
+        value?.takeIf { runCatching { UUID.fromString(it).toString() == it.lowercase() }.getOrDefault(false) }
+
+    private fun isoInstant(value: String): String? =
+        runCatching { Instant.parse(value).toString() }.getOrNull()
 }

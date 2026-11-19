@@ -28,6 +28,8 @@ import { TaskListView } from './tasks/TaskListView';
 import { formatDate, formatTime } from '@/lib/formatting';
 import { usePreferences } from '@/lib/usePreferences';
 import { useI18n } from '@/lib/useI18n';
+import { useAuthStore } from '@/store/auth.store';
+import { isNotificationUuid, NOTIFICATION_OPENED_EVENT } from '@/lib/notification-navigation';
 
 const STATUS_COLUMNS = ['open', 'in_progress', 'done', 'cancelled'] as const;
 
@@ -108,7 +110,11 @@ export function TaskBoard() {
   const queryClient = useQueryClient();
   const prefs = usePreferences();
   const { tr } = useI18n();
+  const user = useAuthStore((state) => state.user);
   const [editingTask, setEditingTask] = useState<Task | null | 'new'>(null);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
+  const [notificationContext, setNotificationContext] = useState<{ id: string; ownerUserId: string; taskId: string } | null>(null);
+  const openedNotifications = useRef(new Set<string>());
   const [conflictData, setConflictData] = useState<{
     your_changes: Record<string, unknown>;
     current_server_state: Record<string, unknown>;
@@ -123,6 +129,70 @@ export function TaskBoard() {
     }
     return 'kanban';
   });
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('notificationStatus') === 'accountMismatch') {
+      setNotificationError(tr('notifications.accountMismatch'));
+      window.history.replaceState(null, '', '/tasks');
+      return;
+    }
+    const taskId = params.get('notificationTask');
+    const notificationId = params.get('notificationId');
+    const ownerUserId = params.get('notificationUser');
+    if (!taskId || !notificationId || !ownerUserId || !user?.id) return;
+    const clearTargetQuery = () => window.history.replaceState(null, '', '/tasks');
+    if (ownerUserId !== user.id) {
+      setNotificationError(tr('notifications.accountMismatch'));
+      clearTargetQuery();
+      return;
+    }
+    if (![taskId, notificationId, ownerUserId].every(isNotificationUuid)) {
+      setNotificationError(tr('notifications.targetUnavailable'));
+      clearTargetQuery();
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await getApiClient().get<Task>(`/api/v1/tasks/${taskId}`);
+        if (response.error || !response.data || response.data.id !== taskId) throw new Error('Task unavailable');
+        if (!cancelled && useAuthStore.getState().user?.id === ownerUserId) {
+          setNotificationError(null);
+          setNotificationContext({ id: notificationId, ownerUserId, taskId });
+          setEditingTask(response.data);
+        }
+      } catch {
+        if (!cancelled) {
+          setNotificationError(tr('notifications.targetUnavailable'));
+          if (useAuthStore.getState().user?.id === ownerUserId) {
+            try {
+              sessionStorage.removeItem('timeleaf.pending-notification-navigation');
+            } catch {
+              // Ignore unavailable browser storage.
+            }
+          }
+        }
+      } finally {
+        clearTargetQuery();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tr, user?.id]);
+
+  useEffect(() => {
+    if (!notificationContext || !editingTask || editingTask === 'new' ||
+        editingTask.id !== notificationContext.taskId ||
+        useAuthStore.getState().user?.id !== notificationContext.ownerUserId ||
+        openedNotifications.current.has(notificationContext.id)) return;
+    openedNotifications.current.add(notificationContext.id);
+    window.dispatchEvent(new CustomEvent(NOTIFICATION_OPENED_EVENT, {
+      detail: { notificationId: notificationContext.id, ownerUserId: notificationContext.ownerUserId },
+    }));
+    setNotificationContext(null);
+  }, [editingTask, notificationContext]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -280,6 +350,7 @@ export function TaskBoard() {
           onClose={() => { setConflictData(null); pendingMutation.current = null; }}
         />
       )}
+      {notificationError && <p role="alert" className="mb-3 text-sm text-amber-800">{notificationError}</p>}
       {editingTask !== null && (
         <TaskEditorDialog
           task={editingTask === 'new' ? null : editingTask}

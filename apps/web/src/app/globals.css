@@ -49,6 +49,13 @@
 	min-height: 1.35rem;
 }
 
+.timetree-calendar .fc .fc-dayGridMonth-view .fc-daygrid-event.has-event-label-color,
+.timetree-calendar .fc .fc-timeGridWeek-view .fc-daygrid-event.has-event-label-color {
+	border-style: solid;
+	border-width: 1px;
+	border-radius: 0.45rem;
+}
+
 .timetree-calendar .fc .fc-dayGridMonth-view .fc-daygrid-block-event .fc-event-main {
 	padding: 0.08rem 0.42rem;
 	font-size: 0.86rem;
@@ -74,6 +81,13 @@
 .timetree-calendar .fc .calendar-span:not(.fc-event-end) {
 	border-top-right-radius: 0;
 	border-bottom-right-radius: 0;
+}
+
+.timetree-calendar .fc .fc-daygrid-event.calendar-span.has-event-label-color {
+	border-top-left-radius: 0.45rem;
+	border-bottom-left-radius: 0.45rem;
+	border-top-right-radius: 0.45rem;
+	border-bottom-right-radius: 0.45rem;
 }
 
 .timetree-calendar .fc .calendar-span .fc-event-main {

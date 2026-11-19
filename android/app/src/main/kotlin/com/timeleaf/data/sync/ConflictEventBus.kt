@@ -34,6 +34,8 @@ data class EventPermissionError(
     val localDraft: Boolean,
 )
 
+data class EventTargetDeletedNotice(val eventId: String, val title: String)
+
 @Singleton
 class ConflictEventBus @Inject constructor() {
     private val _taskAssignmentErrors = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -41,6 +43,8 @@ class ConflictEventBus @Inject constructor() {
 
     private val _eventPermissionErrors = MutableStateFlow<Map<String, EventPermissionError>>(emptyMap())
     val eventPermissionErrors = _eventPermissionErrors.asStateFlow()
+    private val _eventTargetDeletedNotices = MutableStateFlow<Map<String, EventTargetDeletedNotice>>(emptyMap())
+    val eventTargetDeletedNotices = _eventTargetDeletedNotices.asStateFlow()
 
     fun rejectEventPermission(eventId: String, title: String, generation: Long, localDraft: Boolean = false) {
         ConflictSessionBoundary.ifCurrent(generation) {
@@ -54,6 +58,18 @@ class ConflictEventBus @Inject constructor() {
 
     fun clearEventPermissionError(eventId: String) {
         clearEventPermissionError(eventId, ConflictSessionBoundary.capture())
+    }
+
+    fun reportEventTargetDeleted(eventId: String, title: String, generation: Long) {
+        ConflictSessionBoundary.ifCurrent(generation) {
+            _eventTargetDeletedNotices.value += eventId to EventTargetDeletedNotice(eventId, title)
+        }
+    }
+
+    fun clearEventTargetDeletedNotice(eventId: String, generation: Long = ConflictSessionBoundary.capture()) {
+        ConflictSessionBoundary.ifCurrent(generation) {
+            _eventTargetDeletedNotices.value -= eventId
+        }
     }
 
     fun rejectTaskAssignment(taskId: String, title: String, generation: Long) {
@@ -106,5 +122,6 @@ class ConflictEventBus @Inject constructor() {
         _eventConflicts.value = emptyMap()
         _taskAssignmentErrors.value = emptyMap()
         _eventPermissionErrors.value = emptyMap()
+        _eventTargetDeletedNotices.value = emptyMap()
     }
 }

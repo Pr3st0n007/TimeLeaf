@@ -120,6 +120,9 @@
     <string name="settings_version_value">%1$s (build %2$d)</string>
     <string name="settings_sign_out">Sign Out</string>
     <string name="settings_sign_out_confirm">Are you sure you want to sign out?</string>
+    <string name="settings_sign_out_pending_title">Unsynced changes</string>
+    <string name="settings_sign_out_pending_message">Some offline changes could not be synced. Cancel to stay signed in and keep them, or discard them and sign out.</string>
+    <string name="settings_sign_out_discard">Discard and sign out</string>
 
     <!-- Administration -->
     <string name="admin_title">Administration</string>
@@ -160,6 +163,8 @@
     <string name="profile_avatar_cd">Profile picture</string>
     <string name="profile_change_avatar">Change profile picture</string>
     <string name="profile_avatar_uploading">Uploading picture…</string>
+    <string name="profile_avatar_upload_failed">Could not upload profile picture. Your current picture is unchanged.</string>
+    <string name="profile_avatar_retry">Try again</string>
     <string name="profile_updated">Profile saved.</string>
     <string name="unsaved_changes_title">Discard unsaved changes?</string>
     <string name="unsaved_changes_body">Your edits haven’t been saved. Leave this screen and discard them?</string>
@@ -185,6 +190,8 @@
     <string name="settings_month_density_hint">How many events fit into a day in the month view and in month widgets.</string>
     <string name="settings_density_standard">Standard</string>
     <string name="settings_density_compact">Compact</string>
+    <string name="settings_appearance_save_timeout">The appearance save did not finish within 5 seconds. Check the saved values and retry.</string>
+    <string name="settings_appearance_widget_refresh_failed">Month density is saved, but widgets could not be refreshed. Retry the widget update.</string>
     <string name="settings_section_sharing">Sharing</string>
     <string name="settings_section_server">Server</string>
     <string name="settings_section_data">Data</string>
@@ -234,6 +241,9 @@
     <string name="profile_default_timezone">Default time zone</string>
     <string name="profile_timezone_help">Used when the device time zone is not applied.</string>
     <string name="profile_section_format">Formats</string>
+    <string name="profile_section_holidays">Public holidays</string>
+    <string name="profile_show_public_holidays">Show German public holidays</string>
+    <string name="profile_show_public_holidays_hint">Display statutory holidays in the calendar</string>
     <string name="profile_date_format">Date format</string>
     <string name="profile_date_auto">Automatic (device)</string>
     <string name="profile_date_iso" tools:ignore="TypographyDashes">2026-10-21 (ISO)</string>
@@ -291,6 +301,7 @@
     <string name="calendar_view_day">Day</string>
     <string name="calendar_view_menu_description">Calendar view: %1$s</string>
     <string name="calendar_view_selected">Selected</string>
+    <string name="calendar_retry">Retry</string>
     <string name="conflict_title">Conflict detected</string>
     <string name="conflict_body">This item was modified by someone else.</string>
     <string name="conflict_your_changes">Your changes</string>
@@ -402,8 +413,8 @@
         <item quantity="other">%1$d comments</item>
     </plurals>
     <string name="calendar_show_tasks">Show tasks</string>
-    <string name="calendar_filters_hide">Hide people, task and calendar filters</string>
-    <string name="calendar_filters_show">Show people, task and calendar filters</string>
+    <string name="calendar_filters_hide">Hide people, task, calendar and holiday filters</string>
+    <string name="calendar_filters_show">Show people, task, calendar and holiday filters</string>
     <string name="calendar_filters_expanded">Filters shown</string>
     <string name="calendar_filters_collapsed">Filters hidden</string>
     <string name="calendar_filters_summary">People (%1$d) · Hidden calendars (%2$d) · Tasks: %3$s</string>
@@ -413,6 +424,16 @@
     <string name="calendar_filter_enabled">on</string>
     <string name="calendar_filter_disabled">off</string>
     <string name="calendar_filters_clear_people">Reset people selection</string>
+    <string name="calendar_holidays">Public holidays</string>
+    <string name="calendar_holidays_nationwide">Nationwide only</string>
+    <string name="calendar_holidays_nationwide_hint">No federal states selected means nationwide holidays only.</string>
+    <string name="calendar_holidays_select_states">Select federal states</string>
+    <string name="calendar_holiday_applies_in">Applies in: %1$s</string>
+    <string name="calendar_holiday_nationwide">Nationwide</string>
+    <plurals name="calendar_holidays_states_selected">
+        <item quantity="one">%1$d state selected</item>
+        <item quantity="other">%1$d states selected</item>
+    </plurals>
 
     <!-- Tasks screen -->
     <string name="tasks_title">Tasks</string>
@@ -433,6 +454,10 @@
     <string name="tasks_filter_advanced_priority">Advanced filters · priority: %1$d</string>
     <string name="tasks_filter_range_with_undated">%1$s + no due date</string>
     <string name="tasks_filter_calendar_all">All calendars</string>
+    <plurals name="tasks_filter_calendar_count">
+        <item quantity="one">%1$d calendar</item>
+        <item quantity="other">%1$d calendars</item>
+    </plurals>
     <string name="tasks_empty_with_filters">No tasks match your filters</string>
     <string name="tasks_empty_default">No tasks yet. Tap + to create one.</string>
     <string name="tasks_new">New task</string>
@@ -565,9 +590,56 @@
     <string name="reminder_next">Next reminder: %1$s</string>
     <string name="reminder_open_event">Open event</string>
     <string name="reminder_notifications">Notifications</string>
+    <string name="notification_preferences_title">Push notification preferences</string>
+    <string name="notification_preferences_categories">Push categories</string>
+    <string name="notification_preferences_description">Choose which notification categories may send push alerts. In-app notification history is always kept.</string>
+    <string name="notification_preferences_error">Notification preferences could not be loaded or saved.</string>
+    <string name="notification_preferences_failed">Could not save notification preferences.</string>
+    <string name="notification_preferences_saved">Notification preferences saved.</string>
+    <string name="notification_category_new_events">New events</string>
+    <string name="notification_category_event_changes">Event changes</string>
+    <string name="notification_category_calendar_invites">Calendar invitations</string>
+    <string name="notification_category_reminders">Reminders</string>
+    <string name="notification_category_task_assignments">Task assignment changes</string>
+    <string name="notification_category_event_activity">Event comments and reactions</string>
+    <string name="notification_category_membership">Calendar membership changes</string>
+    <string name="notification_type_new_event">New event</string>
+    <string name="notification_type_event_update">Event changed</string>
+    <string name="notification_type_calendar_invite">Calendar invitation</string>
+    <string name="notification_type_reminder">Reminder</string>
+    <string name="notification_type_task_assignment">Task assignment changed</string>
+    <string name="notification_type_event_activity">Event comment or reaction</string>
+    <string name="notification_type_calendar_membership">Calendar membership changed</string>
+    <string name="notification_type_unavailable">This item is no longer available.</string>
+    <string name="notification_series">Event series</string>
+    <string name="notification_occurrence">This occurrence</string>
+    <string name="notification_this_and_future">This and future occurrences</string>
+    <string name="notification_participant">Participant</string>
+    <string name="notification_viewer">Calendar viewer</string>
+    <string name="notification_response_status">Response</string>
+    <string name="notification_response_accepted">Accepted</string>
+    <string name="notification_response_declined">Declined</string>
+    <string name="notification_response_tentative">Tentative</string>
+    <string name="notification_response_pending">Pending</string>
+    <string name="notification_unread">Unread</string>
+    <string name="notification_read">Read</string>
+    <string name="notification_all_read">All read</string>
+    <string name="notification_unread_count">%1$d unread</string>
+    <string name="notification_mark_read">Mark as read</string>
+    <string name="notification_invitation_accepted">You accepted this calendar invitation.</string>
+    <string name="notification_invitation_declined">You declined this calendar invitation.</string>
+    <string name="notification_invitation_withdrawn">This calendar invitation was withdrawn.</string>
+    <string name="notification_invitation_deleted_calendar">The invited calendar was deleted.</string>
+    <string name="notification_invitation_unknown">This invitation’s status can no longer be determined.</string>
+    <string name="notification_invitation_unavailable">This invitation is no longer pending.</string>
+    <string name="nav_inbox_unread">Notifications inbox has unread notifications</string>
     <string name="reminder_refresh">Refresh</string>
     <string name="reminder_read_all">Mark all read</string>
     <string name="reminder_empty">No notifications</string>
+    <string name="notification_target_unavailable">This notification target is unavailable or no longer pending. It remains unread.</string>
+    <string name="notification_read_sync_failed">The notification opened, but its read status is still waiting to sync.</string>
+    <string name="notification_retry">Retry</string>
+    <string name="notification_series_fallback">This event occurrence is unavailable. Showing the event series instead.</string>
 
     <!-- Widgets -->
     <string name="month_calendar_widget_description">Monthly calendar with event dots</string>
@@ -581,9 +653,13 @@
     <string name="widget_choose_people">Choose people</string>
     <string name="widget_people_title">People for this widget</string>
     <string name="widget_calendars_title">Calendars</string>
+    <string name="widget_holidays_title">Public holidays for this widget</string>
+    <string name="widget_public_holiday">Public holiday</string>
+    <string name="widget_configure">Configure widget</string>
     <string name="widget_content_events">Events only</string>
     <string name="widget_content_both">Both</string>
     <string name="widget_configuration_title">Month widget</string>
+    <string name="agenda_widget_configuration_title">Agenda widget</string>
     <string name="widget_configure_content">Configure widget: %1$s, %2$s</string>
     <string name="widget_month_no_tasks">No tasks on this day</string>
     <string name="widget_month_no_items">No events or tasks on this day</string>
@@ -707,6 +783,7 @@
     <string name="event_editor_end_before_start">End must be after start</string>
     <string name="event_editor_create_failed">Failed to create event: %1$s</string>
     <string name="event_editor_update_failed">Failed to update event: %1$s</string>
+    <string name="event_editor_target_deleted">This occurrence was deleted in the meantime. Your unsaved change was discarded.</string>
     <string name="event_editor_delete_failed">Failed to delete event: %1$s</string>
     <string name="event_delete_success">Event deleted.</string>
     <string name="event_delete_pending">Deletion queued; waiting to sync.</string>
@@ -797,6 +874,8 @@
     <string name="event_editor_no_attendees">No attendees</string>
     <string name="event_editor_no_attendees_hint">Add people from this calendar or search by name.</string>
     <string name="event_editor_attendee_summary">Required (%1$d) · Optional (%2$d)</string>
+    <string name="event_editor_selected_people">Selected (%1$d)</string>
+    <string name="event_editor_all_matches_selected">All matching people are already selected.</string>
     <string name="event_editor_add_all_group_members">Add all group members</string>
     <string name="event_editor_add_all_calendar_members">Add all calendar members</string>
     <string name="event_editor_include_person">Include %1$s</string>
@@ -957,6 +1036,7 @@
     <string name="event_private_note">Private note</string>
     <string name="event_private_note_hint">Only visible to you.</string>
     <string name="event_private_note_save">Save private note</string>
+    <string name="event_private_note_reset">Reset</string>
     <string name="event_collaboration_error">Participation and sharing could not be loaded or saved. Check your connection and try again.</string>
     <string name="event_participation">Participation and sharing</string>
     <string name="event_detail_back">Back</string>

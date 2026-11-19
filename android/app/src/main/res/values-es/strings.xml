@@ -121,6 +121,9 @@
     <string name="settings_version_value">%1$s (compilación %2$d)</string>
     <string name="settings_sign_out">Cerrar sesión</string>
     <string name="settings_sign_out_confirm">¿Seguro que quieres cerrar sesión?</string>
+    <string name="settings_sign_out_pending_title">Cambios sin sincronizar</string>
+    <string name="settings_sign_out_pending_message">No se pudieron sincronizar algunos cambios sin conexión. Cancela para mantener la sesión y conservarlos, o descártalos y cierra sesión.</string>
+    <string name="settings_sign_out_discard">Descartar y cerrar sesión</string>
 
     <!-- Administration -->
     <string name="admin_title">Administración</string>
@@ -162,6 +165,8 @@
     <string name="profile_avatar_cd">Foto de perfil</string>
     <string name="profile_change_avatar">Cambiar foto de perfil</string>
     <string name="profile_avatar_uploading">Subiendo foto…</string>
+    <string name="profile_avatar_upload_failed">No se pudo subir la foto de perfil. Se conserva la foto actual.</string>
+    <string name="profile_avatar_retry">Reintentar</string>
     <string name="profile_updated">Perfil guardado.</string>
     <string name="unsaved_changes_title">¿Descartar los cambios sin guardar?</string>
     <string name="unsaved_changes_body">Tus cambios no se han guardado. ¿Quieres salir y descartarlos?</string>
@@ -187,6 +192,8 @@
     <string name="settings_month_density_hint">Cuántos eventos caben por día en la vista mensual y en los widgets de mes.</string>
     <string name="settings_density_standard">Estándar</string>
     <string name="settings_density_compact">Compacta</string>
+    <string name="settings_appearance_save_timeout">El guardado de la apariencia no terminó en 5 segundos. Comprueba los valores guardados e inténtalo de nuevo.</string>
+    <string name="settings_appearance_widget_refresh_failed">La densidad mensual se guardó, pero no se pudieron actualizar los widgets. Vuelve a intentar la actualización.</string>
     <string name="settings_section_sharing">Compartir</string>
     <string name="settings_section_server">Servidor</string>
     <string name="settings_section_data">Datos</string>
@@ -236,6 +243,9 @@
     <string name="profile_default_timezone">Zona horaria predeterminada</string>
     <string name="profile_timezone_help">Se usa cuando no se aplica la zona horaria del dispositivo.</string>
     <string name="profile_section_format">Formatos</string>
+    <string name="profile_section_holidays">Festivos</string>
+    <string name="profile_show_public_holidays">Mostrar festivos oficiales alemanes</string>
+    <string name="profile_show_public_holidays_hint">Mostrar los festivos oficiales en el calendario</string>
     <string name="profile_date_format">Formato de fecha</string>
     <string name="profile_date_auto">Automático (dispositivo)</string>
     <string name="profile_date_iso" tools:ignore="TypographyDashes">2026-10-21 (ISO)</string>
@@ -293,6 +303,7 @@
     <string name="calendar_view_day">Día</string>
     <string name="calendar_view_menu_description">Vista del calendario: %1$s</string>
     <string name="calendar_view_selected">Seleccionado</string>
+    <string name="calendar_retry">Reintentar</string>
     <string name="conflict_title">Conflicto detectado</string>
     <string name="conflict_body">Otra persona modificó este elemento.</string>
     <string name="conflict_your_changes">Tus cambios</string>
@@ -406,8 +417,8 @@
         <item quantity="many">%1$d comentarios</item>
     </plurals>
     <string name="calendar_show_tasks">Mostrar tareas</string>
-    <string name="calendar_filters_hide">Ocultar filtros de personas, tareas y calendarios</string>
-    <string name="calendar_filters_show">Mostrar filtros de personas, tareas y calendarios</string>
+    <string name="calendar_filters_hide">Ocultar filtros de personas, tareas, calendarios y festivos</string>
+    <string name="calendar_filters_show">Mostrar filtros de personas, tareas, calendarios y festivos</string>
     <string name="calendar_filters_expanded">Filtros visibles</string>
     <string name="calendar_filters_collapsed">Filtros ocultos</string>
     <string name="calendar_filters_summary">Personas (%1$d) · Calendarios ocultos (%2$d) · Tareas: %3$s</string>
@@ -417,6 +428,17 @@
     <string name="calendar_filter_enabled">sí</string>
     <string name="calendar_filter_disabled">no</string>
     <string name="calendar_filters_clear_people">Restablecer selección de personas</string>
+    <string name="calendar_holidays">Festivos</string>
+    <string name="calendar_holidays_nationwide">Solo nacionales</string>
+    <string name="calendar_holidays_nationwide_hint">Si no seleccionas ningún estado federado, solo se muestran los festivos nacionales.</string>
+    <string name="calendar_holidays_select_states">Seleccionar estados federados</string>
+    <string name="calendar_holiday_applies_in">Se aplica en: %1$s</string>
+    <string name="calendar_holiday_nationwide">Nacional</string>
+    <plurals name="calendar_holidays_states_selected">
+        <item quantity="one">%1$d estado seleccionado</item>
+        <item quantity="other">%1$d estados seleccionados</item>
+        <item quantity="many">%1$d estados seleccionados</item>
+    </plurals>
 
     <!-- Tasks screen -->
     <string name="tasks_title">Tareas</string>
@@ -437,6 +459,11 @@
     <string name="tasks_filter_advanced_priority">Filtros avanzados · prioridad: %1$d</string>
     <string name="tasks_filter_range_with_undated">%1$s + sin fecha límite</string>
     <string name="tasks_filter_calendar_all">Todos los calendarios</string>
+    <plurals name="tasks_filter_calendar_count">
+        <item quantity="one">%1$d calendario</item>
+        <item quantity="other">%1$d calendarios</item>
+        <item quantity="many">%1$d calendarios</item>
+    </plurals>
     <string name="tasks_empty_with_filters">Ninguna tarea coincide con tus filtros</string>
     <string name="tasks_empty_default">Aún no hay tareas. Pulsa + para crear una.</string>
     <string name="tasks_new">Nueva tarea</string>
@@ -573,9 +600,56 @@
     <string name="reminder_next">Próximo recordatorio: %1$s</string>
     <string name="reminder_open_event">Abrir evento</string>
     <string name="reminder_notifications">Notificaciones</string>
+    <string name="notification_preferences_title">Preferencias de notificaciones push</string>
+    <string name="notification_preferences_categories">Categorías push</string>
+    <string name="notification_preferences_description">Elige qué categorías pueden enviar alertas push. El historial dentro de la aplicación siempre se conserva.</string>
+    <string name="notification_preferences_error">No se pudieron cargar o guardar las preferencias de notificaciones.</string>
+    <string name="notification_preferences_failed">No se pudieron guardar las preferencias de notificaciones.</string>
+    <string name="notification_preferences_saved">Preferencias de notificaciones guardadas.</string>
+    <string name="notification_category_new_events">Nuevos eventos</string>
+    <string name="notification_category_event_changes">Cambios en eventos</string>
+    <string name="notification_category_calendar_invites">Invitaciones de calendario</string>
+    <string name="notification_category_reminders">Recordatorios</string>
+    <string name="notification_category_task_assignments">Cambios en asignaciones de tareas</string>
+    <string name="notification_category_event_activity">Comentarios y reacciones a eventos</string>
+    <string name="notification_category_membership">Cambios en miembros del calendario</string>
+    <string name="notification_type_new_event">Nuevo evento</string>
+    <string name="notification_type_event_update">Evento modificado</string>
+    <string name="notification_type_calendar_invite">Invitación de calendario</string>
+    <string name="notification_type_reminder">Recordatorio</string>
+    <string name="notification_type_task_assignment">Cambio en la asignación de tareas</string>
+    <string name="notification_type_event_activity">Comentario o reacción al evento</string>
+    <string name="notification_type_calendar_membership">Cambio en la membresía del calendario</string>
+    <string name="notification_type_unavailable">Este elemento ya no está disponible.</string>
+    <string name="notification_series">Serie del evento</string>
+    <string name="notification_occurrence">Esta ocurrencia</string>
+    <string name="notification_this_and_future">Esta y futuras ocurrencias</string>
+    <string name="notification_participant">Participante</string>
+    <string name="notification_viewer">Observador del calendario</string>
+    <string name="notification_response_status">Respuesta</string>
+    <string name="notification_response_accepted">Aceptada</string>
+    <string name="notification_response_declined">Rechazada</string>
+    <string name="notification_response_tentative">Provisional</string>
+    <string name="notification_response_pending">Pendiente</string>
+    <string name="notification_unread">Sin leer</string>
+    <string name="notification_read">Leído</string>
+    <string name="notification_all_read">Todo leído</string>
+    <string name="notification_unread_count">%1$d sin leer</string>
+    <string name="notification_mark_read">Marcar como leído</string>
+    <string name="notification_invitation_accepted">Aceptaste esta invitación de calendario.</string>
+    <string name="notification_invitation_declined">Rechazaste esta invitación de calendario.</string>
+    <string name="notification_invitation_withdrawn">Esta invitación de calendario fue retirada.</string>
+    <string name="notification_invitation_deleted_calendar">El calendario invitado fue eliminado.</string>
+    <string name="notification_invitation_unknown">Ya no se puede determinar el estado de esta invitación.</string>
+    <string name="notification_invitation_unavailable">Esta invitación ya no está pendiente.</string>
+    <string name="nav_inbox_unread">La bandeja de notificaciones contiene notificaciones sin leer</string>
     <string name="reminder_refresh">Actualizar</string>
     <string name="reminder_read_all">Marcar todo como leído</string>
     <string name="reminder_empty">Sin notificaciones</string>
+    <string name="notification_target_unavailable">El destino de esta notificación no está disponible o ya no está pendiente. Sigue sin leerse.</string>
+    <string name="notification_read_sync_failed">La notificación se abrió, pero el estado de lectura aún espera sincronizarse.</string>
+    <string name="notification_retry">Reintentar</string>
+    <string name="notification_series_fallback">Esta ocurrencia no está disponible. Se muestra la serie del evento.</string>
 
     <!-- Widgets -->
     <string name="month_calendar_widget_description">Calendario mensual con puntos de eventos</string>
@@ -589,9 +663,13 @@
     <string name="widget_choose_people">Elegir personas</string>
     <string name="widget_people_title">Personas para este widget</string>
     <string name="widget_calendars_title">Calendarios</string>
+    <string name="widget_holidays_title">Festivos para este widget</string>
+    <string name="widget_public_holiday">Festivo</string>
+    <string name="widget_configure">Configurar widget</string>
     <string name="widget_content_events">Solo eventos</string>
     <string name="widget_content_both">Ambos</string>
     <string name="widget_configuration_title">Widget mensual</string>
+    <string name="agenda_widget_configuration_title">Widget de agenda</string>
     <string name="widget_configure_content">Configurar widget: %1$s, %2$s</string>
     <string name="widget_month_no_tasks">Sin tareas este día</string>
     <string name="widget_month_no_items">Sin eventos ni tareas este día</string>
@@ -716,6 +794,7 @@
     <string name="event_editor_end_before_start">El fin debe ser posterior al inicio</string>
     <string name="event_editor_create_failed">No se pudo crear el evento: %1$s</string>
     <string name="event_editor_update_failed">No se pudo actualizar el evento: %1$s</string>
+    <string name="event_editor_target_deleted">Esta repetición se eliminó mientras tanto. Tu cambio sin guardar se descartó.</string>
     <string name="event_editor_delete_failed">No se pudo eliminar el evento: %1$s</string>
     <string name="event_delete_success">Evento eliminado.</string>
     <string name="event_delete_pending">Eliminación pendiente de sincronización.</string>
@@ -815,6 +894,8 @@
     <string name="event_editor_no_attendees">Sin asistentes</string>
     <string name="event_editor_no_attendees_hint">Añade personas de este calendario o busca por nombre.</string>
     <string name="event_editor_attendee_summary">Obligatorios (%1$d) · Opcionales (%2$d)</string>
+    <string name="event_editor_selected_people">Seleccionados (%1$d)</string>
+    <string name="event_editor_all_matches_selected">Todas las personas coincidentes ya están seleccionadas.</string>
     <string name="event_editor_add_all_group_members">Añadir todos los miembros del grupo</string>
     <string name="event_editor_add_all_calendar_members">Añadir todos los miembros del calendario</string>
     <string name="event_editor_include_person">Incluir a %1$s</string>
@@ -980,6 +1061,7 @@
     <string name="event_private_note">Nota privada</string>
     <string name="event_private_note_hint">Solo visible para ti.</string>
     <string name="event_private_note_save">Guardar nota privada</string>
+    <string name="event_private_note_reset">Restablecer</string>
     <string name="event_collaboration_error">No se pudo cargar o guardar la participación y el uso compartido. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="event_participation">Participación y uso compartido</string>
     <string name="event_detail_back">Atrás</string>

@@ -33,7 +33,11 @@ export const EventSchema = z.object({
   url: z.string().nullable().default(null),
   recurrence_rule: z.string().nullable(),
   recurrence_until: z.string().datetime().nullable(),
+  recurrence_exceptions: z.array(z.string().datetime()).nullable().optional(),
   parent_event_id: z.string().uuid().nullable(),
+  recurrence_series_id: z.string().uuid().nullable().optional(),
+  occurrence_start: z.string().datetime().nullable().optional(),
+  series_version: z.number().int().positive().optional(),
   status: EventStatusSchema.default("confirmed"),
   pinned: z.boolean().default(false),
   can_edit: z.boolean().optional(),
@@ -78,7 +82,7 @@ export const CreateEventSchema = z.object({
   }
 });
 
-export const UpdateEventSchema = z.object({
+const EventUpdateFieldsSchema = z.object({
   /** When provided and different from the current value, moves the event
    *  to a different calendar. The user must be an accepted member of both
    *  the source and the target calendar. */
@@ -98,7 +102,11 @@ export const UpdateEventSchema = z.object({
   status: EventStatusSchema.optional(),
   pinned: z.boolean().optional(),
   reminder_offsets: ReminderOffsetsSchema.optional(),
+});
+
+export const UpdateEventSchema = EventUpdateFieldsSchema.extend({
   version: z.number().int().positive(),
+  base_values: EventUpdateFieldsSchema.optional(),
 }).superRefine(addEndAfterStartIssue);
 
 export const EventScopeSchema = z.enum(["this", "this_and_future", "all"]);

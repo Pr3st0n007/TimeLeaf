@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
@@ -63,6 +65,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasClickAction
@@ -100,7 +103,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -152,6 +154,8 @@ import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.domain.model.GermanFederalStates
+import com.timeleaf.domain.model.GermanPublicHoliday
 import com.timeleaf.domain.model.Memo
 import com.timeleaf.domain.model.MemoComment
 import com.timeleaf.domain.model.MemoReaction
@@ -167,11 +171,13 @@ import com.timeleaf.ui.calendar.DayEventsSheet
 import com.timeleaf.ui.calendar.formatDayEventAttendeeSummary
 import com.timeleaf.ui.calendar.MonthView
 import com.timeleaf.ui.calendar.WeekView
+import com.timeleaf.ui.calendar.eventsOverlappingWeek
 import com.timeleaf.ui.calendar.CalendarFilterRow
 import com.timeleaf.ui.calendar.CalendarSelectionPanel
 import com.timeleaf.ui.calendar.CalendarFilterPrefs
 import com.timeleaf.ui.calendar.CalendarViewMenu
 import com.timeleaf.ui.calendar.CalendarTopBar
+import com.timeleaf.ui.calendar.SearchResultRow
 import com.timeleaf.ui.calendar.ViewMode
 import com.timeleaf.ui.tasks.TaskCard
 import com.timeleaf.ui.tasks.TaskDueDateFilter
@@ -187,6 +193,7 @@ import com.timeleaf.ui.event.EventCollaborationDialog
 import com.timeleaf.ui.event.EventDetailViewModel
 import com.timeleaf.ui.event.EVENT_DELETE_MESSAGE_KEY
 import com.timeleaf.ui.event.navigateToCalendarAfterEventDelete
+import com.timeleaf.ui.event.ReactionPeopleSheet
 import com.timeleaf.ui.event.ReactionsBar
 import com.timeleaf.ui.event.recurrenceSummary
 import java.util.Locale
@@ -298,17 +305,91 @@ class DesignRenderingTest {
         }
 
         render("#FF0000", "#00FF00")
-        assertEquals(0xFFFF0000.toInt(), renderedAccentPixel())
+        assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
+        assertEquals(0xFFFF0000.toInt(), renderedAccentCenterPixel())
+        assertEquals(0xFFFFFFFF.toInt(), renderedCardSurfacePixel())
+        compose.onNodeWithContentDescription("Color event, Family").assertIsDisplayed()
         compose.onNodeWithText("Alex · Emma (optional)").assertIsDisplayed()
         compose.runOnIdle { displayedAttendeeSummary.value = null }
         compose.onAllNodesWithText("Alex · Emma (optional)").assertCountEquals(0)
-        compose.onAllNodesWithText("Family").assertCountEquals(0)
+
+        render("#FF000080", "#00FF00")
+        assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
+        assertEquals(0xFFFF7F7F.toInt(), renderedAccentCenterPixel())
+        assertEquals(0xFFFFFFFF.toInt(), renderedCardSurfacePixel())
+
+        render("#00FF0000", "#00FF00")
+        assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
+        assertEquals(0xFFFFFFFF.toInt(), renderedAccentCenterPixel())
+        assertEquals(0xFFFFFFFF.toInt(), renderedCardSurfacePixel())
 
         render(null, "#00FF00")
         assertEquals(0xFF00FF00.toInt(), renderedAccentPixel())
 
         render(null, "invalid")
         assertEquals(0xFF0000FF.toInt(), renderedAccentPixel())
+    }
+
+    @Test
+    fun searchResultKeepsCalendarAndLabelMarkersSeparate() {
+        val dto = EventDto(
+            id = "search-color",
+            calendarId = "color-calendar",
+            createdBy = "alex",
+            title = "Search color event",
+            description = null,
+            startAt = "2026-10-17T10:00:00Z",
+            endAt = "2026-10-17T11:00:00Z",
+            allDay = false,
+            location = null,
+            url = null,
+            labelColor = "#FF000080",
+            recurrenceRule = null,
+            recurrenceUntil = null,
+            reminderOffsets = emptyList(),
+            status = "confirmed",
+            version = 1,
+            createdAt = "2026-10-01T00:00:00Z",
+            updatedAt = "2026-10-01T00:00:00Z",
+            visibility = "full",
+        )
+        content(false, 1f) {
+            MaterialTheme {
+                SearchResultRow(
+                    dto = dto,
+                    calendarColor = androidx.compose.ui.graphics.Color(0xFF00FF00),
+                    labelColor = androidx.compose.ui.graphics.Color(0x80FF0000),
+                    calendarName = "Family",
+                    zone = ZoneId.of("UTC"),
+                    onClick = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("search-calendar-marker-search-color").assertIsDisplayed()
+        compose.onNodeWithTag("search-label-marker-search-color").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Search color event, Family, Sat, Oct 17, 2026 · 10:00")
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun eventDetailsKeepCalendarAndExplicitLabelColorsSeparate() {
+        val event = mutableStateOf(detailEvent().copy(labelColor = "#FF000080"))
+        content(false, 1f) {
+            EventDetailContent(
+                event = event.value,
+                attachments = emptyList(),
+                attachmentsLoading = false,
+                calendarName = "Family",
+                calendarColor = "#00FF00",
+            )
+        }
+
+        compose.onNodeWithTag("event-detail-label-color").assertIsDisplayed()
+        compose.onNodeWithTag("event-detail-calendar-color").assertIsDisplayed()
+        compose.runOnIdle { event.value = event.value.copy(labelColor = null) }
+        compose.onAllNodesWithTag("event-detail-label-color").assertCountEquals(0)
+        compose.onNodeWithTag("event-detail-calendar-color").assertIsDisplayed()
     }
 
     @Test
@@ -382,6 +463,65 @@ class DesignRenderingTest {
         compose.runOnIdle { displayedAttendeeSummary.value = null }
         compose.onAllNodesWithText("Alex · Emma (optional)").assertCountEquals(0)
         compose.onAllNodesWithText("Family").assertCountEquals(0)
+    }
+
+    @Test
+    fun publicHolidayDayDetails360Light() = publicHolidayDayDetails(false, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun publicHolidayDayDetails360Dark() = publicHolidayDayDetails(true, 360, 800, 1f)
+
+    @Test
+    fun publicHolidayDayDetails360LightLargeText() = publicHolidayDayDetails(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun publicHolidayDayDetails360DarkLargeText() = publicHolidayDayDetails(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun publicHolidayDayDetails480Light() = publicHolidayDayDetails(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun publicHolidayDayDetails480Dark() = publicHolidayDayDetails(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun publicHolidayDayDetails480LightLargeText() = publicHolidayDayDetails(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun publicHolidayDayDetails480DarkLargeText() = publicHolidayDayDetails(true, 480, 900, 1.3f)
+
+    private fun publicHolidayDayDetails(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        val date = LocalDate.of(2026, 10, 31)
+        val holiday = GermanPublicHoliday(
+            date,
+            "Reformationstag",
+            setOf("BB", "MV", "SN", "ST", "TH", "HB", "HH", "NI", "SH"),
+        )
+        val stateNames = GermanFederalStates.all
+            .filter { it.code in holiday.applicableStates }
+            .joinToString { it.name }
+
+        content(dark, fontScale) {
+            DayView(
+                currentDate = date,
+                events = emptyList(),
+                tasks = emptyList(),
+                calendarsById = emptyMap(),
+                fallbackColor = androidx.compose.ui.graphics.Color.Blue,
+                holidays = listOf(holiday),
+                onEventClick = {},
+            )
+        }
+
+        compose.onNodeWithText("Reformationstag").assertIsDisplayed()
+        val jurisdiction = compose.activity.getString(R.string.calendar_holiday_applies_in, stateNames)
+        compose.onNodeWithText(jurisdiction).assertIsDisplayed()
+        screenshot("public-holiday-day-details", dark, width, height, fontScale)
     }
 
     @Test
@@ -460,7 +600,27 @@ class DesignRenderingTest {
         val root = compose.activity.window.decorView
         val bitmap = createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
+        return bitmap[bounds.left.toInt(), bounds.center.y.toInt()]
+    }
+
+    private fun renderedAccentCenterPixel(): Int {
+        compose.waitForIdle()
+        val bounds = compose.onNodeWithTag("event-accent-color-event", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val root = compose.activity.window.decorView
+        val bitmap = createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bitmap))
         return bitmap[bounds.center.x.toInt(), bounds.center.y.toInt()]
+    }
+
+    private fun renderedCardSurfacePixel(): Int {
+        compose.waitForIdle()
+        val bounds = compose.onNodeWithTag("event-card-color-event", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val root = compose.activity.window.decorView
+        val bitmap = createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bitmap))
+        return bitmap[bounds.right.toInt() - 8, bounds.top.toInt() + 8]
     }
 
     @Test
@@ -638,16 +798,18 @@ class DesignRenderingTest {
         compose.onNodeWithText("Add file").performScrollTo().assertIsEnabled()
         compose.onNodeWithText("No files selected").assertExists()
         compose.onNodeWithText("Attendees").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Include Alex").performScrollTo().assertIsOn()
+        compose.onNodeWithText("Selected (2)").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Alex").assertCountEquals(1)
         compose.onNodeWithContentDescription("Alex is optional").assertIsOff()
-        compose.onNodeWithContentDescription("Include Morgan with a very long display name").performScrollTo().assertIsOn()
+        compose.onAllNodesWithText("Morgan with a very long display name").assertCountEquals(1)
         compose.onNodeWithContentDescription("Morgan with a very long display name is optional")
             .performScrollTo().assertIsOn().performClick().assertIsOff()
         compose.onNodeWithText("Required (2) · Optional (0)").assertExists()
         compose.onNodeWithText("No attendees").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Include Alex").assertIsOff()
+        compose.onNodeWithText("Selected (2)").assertDoesNotExist()
         compose.onNodeWithText("Add all calendar members").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Include Alex").assertIsOn()
+        compose.onNodeWithText("Selected (2)").assertIsDisplayed()
         compose.onNodeWithContentDescription("Morgan with a very long display name is optional").assertIsOff()
         compose.onNodeWithText("Save").performClick()
         compose.onNodeWithText("Apply changes to").assertIsDisplayed()
@@ -663,6 +825,63 @@ class DesignRenderingTest {
         compose.onNodeWithText("Delete recurring event").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Existing family event").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-mdpi")
+    fun eventEditorParticipantSelectionKeepsSelectedPeopleSeparateAndEditable() {
+        val people = (1..12).map { index ->
+            PersonDto("person-$index", "person-$index", "Person ${index.toString().padStart(2, '0')}", true)
+        }
+        mockEventEditorDependencies(invitees = people, attendees = emptyList())
+        content(dark = false, fontScale = 1.3f) {
+            EventEditorDialog(
+                initialDate = LocalDate.of(2026, 10, 21),
+                onDismiss = {},
+                onSaved = {},
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Attendees").performScrollTo().performClick()
+
+        compose.onAllNodesWithText("Person 01", useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText("Person 05", useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithText("Person 06").assertDoesNotExist()
+        val actions = compose.onNodeWithText("Add all calendar members").fetchSemanticsNode().boundsInRoot
+        val search = compose.onNodeWithText("Find people").fetchSemanticsNode().boundsInRoot
+        assertTrue("Grouped actions precede search", actions.bottom <= search.top)
+        compose.onNodeWithTag("event_editor_participant_results").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot.let { assertTrue("Results are bounded", it.height <= 181f) }
+
+        compose.onNodeWithContentDescription("Include Person 02").performScrollTo().performClick()
+        compose.onAllNodesWithText("Person 02").assertCountEquals(1)
+        compose.onNodeWithText("Selected (1)").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Person 02 is optional").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithContentDescription("Remove Person 02").assertHasClickAction()
+
+        compose.onNodeWithText("Find people").performTextInput("Person 01")
+        compose.onNodeWithContentDescription("Include Person 01").performScrollTo().assertIsOff()
+        compose.onNodeWithText("Selected (1)").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Person 02 is optional").assertIsOn()
+
+        compose.onNodeWithContentDescription("Include Person 01").performClick()
+        compose.onAllNodesWithText("Person 01").assertCountEquals(1)
+        compose.onNodeWithText("Find people").performTextReplacement("Person 02")
+        compose.onNodeWithContentDescription("Remove Person 02").performClick()
+        compose.onNodeWithContentDescription("Include Person 02").assertIsOff().performClick()
+        compose.onNodeWithContentDescription("Person 02 is optional").assertIsOff()
+        compose.onNodeWithText("All matching people are already selected.").assertIsDisplayed()
+
+        compose.onNodeWithText("No attendees").performScrollTo().performClick()
+        compose.onNodeWithText("Selected (2)").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Include Person 02").assertIsOff()
+        compose.onNodeWithText("Add all calendar members").performScrollTo().performClick()
+        compose.onNodeWithText("Selected (12)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("event_editor_selected_participants").fetchSemanticsNode()
+            .boundsInRoot.let { assertTrue("Selected people are bounded", it.height <= 193f) }
     }
 
     @Test
@@ -805,7 +1024,8 @@ class DesignRenderingTest {
         }
         compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.onNodeWithText("Title").performTextInput("Task first")
-        compose.onNodeWithText("Description").performScrollTo().performClick()
+        compose.onNode(hasText("Description") and hasSetTextAction())
+            .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Description").performTextInput("Task description")
         compose.onNodeWithText("Event").performClick()
         compose.onNodeWithText("Task description").performScrollTo().assertIsDisplayed()
@@ -815,6 +1035,43 @@ class DesignRenderingTest {
         compose.onNodeWithText("Save").assertIsEnabled().performClick()
         compose.onNodeWithText("Saving…").assertIsDisplayed().assertIsNotEnabled()
         compose.runOnIdle { assertEquals("Task description", savedDescription) }
+    }
+
+    @Test
+    fun taskDescriptionStartsVisibleGrowsToSixLinesAndScrollsForLongText() {
+        val deps = mockEventEditorDependencies()
+        every { deps.subtaskRepository() } returns mockk(relaxed = true)
+        var savedDescription: String? = null
+        content(dark = false, fontScale = 1.3f) {
+            EventTaskCreationDialog(
+                initialDate = LocalDate.of(2026, 11, 12),
+                initialType = CreationEntryType.TASK,
+                onDismiss = {}, onEventSaved = {},
+                onTaskSave = { _, description, _, _, _, _, _, _, _, _ -> savedDescription = description },
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Family calendar").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+
+        val descriptionField = compose.onNode(hasText("Description") and hasSetTextAction())
+        descriptionField.performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Title").performTextInput("Optional description")
+        compose.onNodeWithText("Save").assertIsEnabled()
+        val initialHeight = descriptionField.fetchSemanticsNode().boundsInRoot.height
+        val firstSixLines = (1..6).joinToString("\n") { "Description line $it" }
+        descriptionField.performTextInput(firstSixLines)
+        val sixLineHeight = descriptionField.fetchSemanticsNode().boundsInRoot.height
+        assertTrue("Description field should grow beyond its three-line minimum", sixLineHeight > initialHeight)
+
+        val fullDescription = "$firstSixLines\n" + (7..12).joinToString("\n") { "Description line $it" }
+        descriptionField.performTextInput("\n" + (7..12).joinToString("\n") { "Description line $it" })
+        assertEquals(sixLineHeight, descriptionField.fetchSemanticsNode().boundsInRoot.height, 0.1f)
+        descriptionField.assertTextContains(fullDescription)
+
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(fullDescription, savedDescription) }
     }
 
     @Test
@@ -1331,7 +1588,16 @@ class DesignRenderingTest {
         }
     }
 
-    private fun mockEventEditorDependencies(): UiEntryPoint {
+    private fun mockEventEditorDependencies(
+        invitees: List<PersonDto> = listOf(
+            PersonDto("alex", "alex", "Alex", true),
+            PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
+        ),
+        attendees: List<EventAttendeeDto> = listOf(
+            EventAttendeeDto("a", "editor-event", "alex", displayName = "Alex", isOptional = false),
+            EventAttendeeDto("m", "editor-event", "morgan", displayName = "Morgan with a very long display name", isOptional = true),
+        ),
+    ): UiEntryPoint {
         val api = mockk<TimeLeafApi>()
         val deps = mockk<UiEntryPoint>()
         val repository = mockk<EventRepository>(relaxed = true)
@@ -1346,20 +1612,11 @@ class DesignRenderingTest {
             description = null, isDefault = true, createdAt = "2026-10-21T00:00:00Z", updatedAt = "2026-10-21T00:00:00Z",
         )
         coEvery { optionsRepository.calendars() } returns CachedOptions(listOf(calendar), false)
-        coEvery { optionsRepository.invitees("family") } returns CachedOptions(listOf(
-            PersonDto("alex", "alex", "Alex", true),
-            PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
-        ), false)
+        coEvery { optionsRepository.invitees("family") } returns CachedOptions(invitees, false)
         coEvery { api.getCalendars() } returns ApiResponse(listOf(calendar), null)
         coEvery { api.getMe() } returns ApiResponse(null, null)
-        coEvery { api.getEventInvitees("family") } returns ApiResponse(listOf(
-            PersonDto("alex", "alex", "Alex", true),
-            PersonDto("morgan", "morgan", "Morgan with a very long display name", true),
-        ), null)
-        coEvery { api.getEventAttendees("editor-event") } returns ApiResponse(listOf(
-            EventAttendeeDto("a", "editor-event", "alex", displayName = "Alex", isOptional = false),
-            EventAttendeeDto("m", "editor-event", "morgan", displayName = "Morgan with a very long display name", isOptional = true),
-        ), null)
+        coEvery { api.getEventInvitees("family") } returns ApiResponse(invitees, null)
+        coEvery { api.getEventAttendees("editor-event") } returns ApiResponse(attendees, null)
         return deps
     }
 
@@ -1921,21 +2178,42 @@ class DesignRenderingTest {
         var response: Pair<String, String>? = null
         var reaction: Pair<String?, String>? = null
         var people: Pair<String?, String>? = null
+        val statuses = listOf("pending", "accepted", "tentative", "declined")
         val attendees = (1..7).map { index -> EventAttendeeDto("attendee-$index", "event", "person-$index",
-            if (index % 2 == 0) "accepted" else "pending", if (index == 1) "Alexandra with a longer family name" else "Participant $index", index == 1) }
+            statuses[(index - 1) % statuses.size], if (index == 1) "Alexandra with a longer family name" else "Participant $index", index == 1) }
         val aggregates = listOf(ReactionsRepository.Aggregate("👍", 2, true, listOf("sam", "alex")))
         val comment = EventComment("comment", "event", "sam", "See you at the entrance!",
             Instant.parse("2026-10-18T09:00:00Z"), Instant.parse("2026-10-18T09:00:00Z"))
+        val ownComment = EventComment(
+            "own-comment",
+            "event",
+            "alex",
+            "I will bring the detailed map and a backup copy for everyone joining later.",
+            Instant.parse("2026-10-18T09:01:00Z"),
+            Instant.parse("2026-10-18T09:02:00Z"),
+        )
+        val unnamedComment = EventComment("unnamed-comment", "event", "unknown-user", "See you there.",
+            Instant.parse("2026-10-18T09:02:00Z"), Instant.parse("2026-10-18T09:02:00Z"))
+        val authorNames = mutableStateOf(mapOf("sam" to "Sam Rivera", "alex" to "Lee Parker"))
         content(dark, fontScale) {
             CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT.copy(
                 dateFormat = "iso", timeFormat = "h12", timezone = "America/Los_Angeles")) {
                 EventDetailContent(
                     event = event, offline = true, onRetryEvent = { eventRetries++ },
                     attachments = listOf(detailFile()), attachmentsLoading = false,
-                    comments = listOf(comment), calendarName = "Family calendar",
+                    comments = listOf(comment, ownComment, unnamedComment), calendarName = "Family calendar",
                     currentUserId = "alex", attendees = attendees, manageablePeople = setOf("person-1"),
+                    commentAuthorNames = authorNames.value,
                     onRespond = { personId, status -> response = personId to status },
-                    commentReactions = mapOf(comment.id to ReactionsRepository.State(aggregates = aggregates)),
+                    commentReactions = mapOf(
+                        comment.id to ReactionsRepository.State(
+                            aggregates = listOf("👍", "❤️", "😂", "😮", "😢", "🎉", "🙏", "🔥")
+                                .mapIndexed { index, emoji ->
+                                    ReactionsRepository.Aggregate(emoji, if (index == 0) 2 else 1, index == 0, listOf("sam"))
+                                },
+                        ),
+                        ownComment.id to ReactionsRepository.State(),
+                    ),
                     onToggleCommentReaction = { commentId, emoji -> reaction = commentId to emoji },
                     onShowReactionPeople = { commentId, emoji -> people = commentId to emoji },
                     onOpenCollaboration = { participation++ }, onOpenReminders = { reminders++ },
@@ -1992,9 +2270,25 @@ class DesignRenderingTest {
         val name = compose.onNodeWithTag("attendee_name_person-1", useUnmergedTree = true)
         val nameBounds = name.fetchSemanticsNode().boundsInRoot
         val responseBounds = editableResponse.fetchSemanticsNode().boundsInRoot
-        assertTrue("Name and response stay side by side", nameBounds.right <= responseBounds.left && nameBounds.top < responseBounds.bottom)
+        val responseLabel = compose.onNodeWithTag("attendee_response_label_person-1", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Response stays aligned directly below the name at every width", responseLabel.top >= nameBounds.bottom)
+        assertTrue("Editable response is the whole participant row", responseBounds.left <= nameBounds.left)
         assertTrue("Response remains within the viewport", responseBounds.right <= width)
+        val avatar = detailNode(hasTestTag("attendee_avatar_person-1")).fetchSemanticsNode().boundsInRoot
+        assertTrue("Participant initials are compact", avatar.width <= 28f)
         name.assert(hasText(attendees.first().displayName!!))
+        listOf(
+            R.string.event_rsvp_pending,
+            R.string.event_rsvp_accepted,
+            R.string.event_status_tentative,
+            R.string.event_rsvp_declined,
+        ).forEachIndexed { index, label ->
+            detailNode(hasTestTag("attendee_person-${index + 1}"))
+            compose.onNodeWithTag("attendee_response_label_person-${index + 1}", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assert(hasText(compose.activity.getString(label)))
+        }
         compose.onNodeWithTag("attendee_response_person-2").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
         compose.onNodeWithText(compose.activity.getString(R.string.event_optional)).assertIsDisplayed()
         assertDetailTextFits(width)
@@ -2030,8 +2324,9 @@ class DesignRenderingTest {
         detailNode(hasText(compose.activity.getString(R.string.event_detail_section_reactions))).assertIsDisplayed()
         detailNode(hasTestTag("reaction_chip_👍")).assertIsSelected().performClick()
         compose.runOnIdle { assertEquals(null to "👍", reaction) }
-        detailNode(hasTestTag("reaction_people_👍")).performClick()
-        compose.runOnIdle { assertEquals(null to "👍", people) }
+        compose.onNodeWithTag("reaction_count_👍", useUnmergedTree = true)
+            .performTouchInput { click(Offset(visibleSize.width - 1f, visibleSize.height / 2f)) }
+        compose.runOnIdle { assertEquals(null to "👍", reaction); assertEquals(null, people) }
         assertReactionTargetsAndLongPress("", width)
         compose.runOnIdle {
             assertEquals(null to "👍", people)
@@ -2045,11 +2340,36 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(null to "🎉", reaction) }
         detailNode(hasText(compose.activity.getString(R.string.event_detail_section_comments))).assertIsDisplayed()
         detailNode(hasText(comment.body)).assertIsDisplayed()
+        detailNode(hasTestTag("comment_avatar_comment_initial")).assert(hasText("S"))
+        detailNode(hasTestTag("comment_avatar_own-comment_initial")).assert(hasText("L"))
+        detailNode(hasTestTag("comment_avatar_unnamed-comment_fallback")).assertExists()
+        compose.runOnIdle { authorNames.value = authorNames.value + ("unknown-user" to "Jordan") }
+        detailNode(hasTestTag("comment_avatar_unnamed-comment_initial")).assert(hasText("J"))
+        compose.onNodeWithTag("comment_avatar_unnamed-comment_fallback").assertDoesNotExist()
+        val foreignBubble = detailNode(hasTestTag("comment_bubble_comment")).fetchSemanticsNode().boundsInRoot
+        val foreignReactions = detailNode(hasTestTag("comment_comment_reactions_bar")).fetchSemanticsNode().boundsInRoot
+        assertTrue("Foreign comment reactions align with the message start",
+            kotlin.math.abs(foreignBubble.left - foreignReactions.left) <= 1f)
+        val foreignTimestamp = detailNode(hasTestTag("comment_timestamp_comment")).fetchSemanticsNode().boundsInRoot
+        assertTrue("Comment timestamp remains inside the bubble",
+            foreignTimestamp.top >= foreignBubble.top && foreignTimestamp.bottom <= foreignBubble.bottom)
+        assertTrue("Crowded comment reactions remain within the viewport", foreignReactions.right <= width)
+        detailNode(hasTestTag("comment_comment_reaction_chip_🔥")).assertIsDisplayed()
+        val ownBubble = detailNode(hasTestTag("comment_bubble_own-comment")).fetchSemanticsNode().boundsInRoot
+        val ownReactions = detailNode(hasTestTag("comment_own-comment_reactions_bar")).fetchSemanticsNode().boundsInRoot
+        detailNode(hasText(ownComment.body)).assertIsDisplayed()
+        detailNode(hasText(compose.activity.getString(R.string.comment_edited_marker), substring = true)).assertIsDisplayed()
+        val ownActions = detailNode(hasTestTag("comment_overflow_own-comment")).fetchSemanticsNode().boundsInRoot
+        assertTrue("Combined own-comment action row aligns with the message end",
+            kotlin.math.abs(ownBubble.right - ownActions.right) <= 1f)
+        assertTrue("Owner menu and reactions share one action row",
+            ownActions.top < ownReactions.bottom && ownActions.bottom > ownReactions.top)
         compose.onNodeWithTag("event_detail_list").performTouchInput { swipeUp() }
         detailNode(hasTestTag("comment_comment_reaction_chip_👍")).assertIsSelected().performClick()
         compose.runOnIdle { assertEquals("comment" to "👍", reaction) }
-        detailNode(hasTestTag("comment_comment_reaction_people_👍")).performClick()
-        compose.runOnIdle { assertEquals("comment" to "👍", people) }
+        compose.onNodeWithTag("comment_comment_reaction_count_👍", useUnmergedTree = true)
+            .performTouchInput { click(Offset(visibleSize.width - 1f, visibleSize.height / 2f)) }
+        compose.runOnIdle { assertEquals("comment" to "👍", reaction); assertEquals(null, people) }
         assertReactionTargetsAndLongPress("comment_comment_", width)
         compose.runOnIdle {
             assertEquals("comment" to "👍", people)
@@ -2070,14 +2390,79 @@ class DesignRenderingTest {
         val count = compose.onNodeWithTag("${prefix}reaction_count_👍", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("Visible emoji/count gap must be 4–8dp", count.left - emoji.right in 4f..8f)
         assertTrue("Reaction text stays within viewport", emoji.left >= 0f && count.right <= width)
-        for (tag in listOf("${prefix}reaction_chip_👍", "${prefix}reaction_people_👍")) {
-            val target = compose.onNodeWithTag(tag)
-            val bounds = target.fetchSemanticsNode().boundsInRoot
-            assertTrue("Separate reaction targets stay 48dp", bounds.width >= 48f && bounds.height >= 48f)
-            target.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
-                .performTouchInput { longClick() }
-            target.performSemanticsAction(SemanticsActions.OnLongClick) { it() }
+        val target = compose.onNodeWithTag("${prefix}reaction_chip_👍")
+        val node = target.fetchSemanticsNode()
+        val bounds = node.boundsInRoot
+        assertTrue("Reaction chip target stays at least 48dp", bounds.width >= 48f && bounds.height >= 48f)
+        target.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+            .performTouchInput { longClick() }
+        val peopleAction = node.config[SemanticsActions.CustomActions]
+            .single { it.label == compose.activity.getString(R.string.reaction_people_title) }
+        assertTrue("Screen-reader action opens the people list", peopleAction.action())
+    }
+
+    @Test
+    fun reactionPeopleBottomSheetCompactLight() = reactionPeopleBottomSheet(false, 360, 800, 1f)
+
+    @Test
+    fun reactionPeopleBottomSheetCompactLightLargeText() = reactionPeopleBottomSheet(false, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun reactionPeopleBottomSheetCompactDark() = reactionPeopleBottomSheet(true, 360, 800, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
+    fun reactionPeopleBottomSheetCompactDarkLargeText() = reactionPeopleBottomSheet(true, 360, 800, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun reactionPeopleBottomSheetLargeLight() = reactionPeopleBottomSheet(false, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-mdpi")
+    fun reactionPeopleBottomSheetLargeLightLargeText() = reactionPeopleBottomSheet(false, 480, 900, 1.3f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun reactionPeopleBottomSheetLargeDark() = reactionPeopleBottomSheet(true, 480, 900, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun reactionPeopleBottomSheetLargeDarkLargeText() = reactionPeopleBottomSheet(true, 480, 900, 1.3f)
+
+    private fun reactionPeopleBottomSheet(dark: Boolean, width: Int, height: Int, fontScale: Float) {
+        var state by mutableStateOf(EventDetailViewModel.ReactionPeopleState("🎉", null, loading = true))
+        var loadRequests = 0
+        content(dark, fontScale) {
+            ReactionPeopleSheet(state, onDismiss = {}, onLoadMore = { loadRequests++ })
         }
+        compose.onNodeWithTag("reaction_people_sheet").assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_detail_section_reactions)).assertIsDisplayed()
+        compose.onNodeWithText("🎉").assertIsDisplayed()
+        compose.onNodeWithTag("reaction_people_loading").assertIsDisplayed()
+        val sheetBounds = compose.onNodeWithTag("reaction_people_sheet").fetchSemanticsNode().boundsInRoot
+        assertTrue("Reaction sheet remains within the viewport", sheetBounds.left >= 0f && sheetBounds.right <= width)
+
+        compose.runOnIdle {
+            state = state.copy(
+                loading = false,
+                people = listOf(ReactionPersonDto("alex", "Alexandra with a very long synthetic name")),
+                cursor = "next",
+            )
+        }
+        compose.onNodeWithText("Alexandra with a very long synthetic name").assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.reaction_people_more)).performClick()
+        compose.runOnIdle { assertEquals(1, loadRequests) }
+        assertDetailTextFits(width)
+        screenshot("event-reaction-people", dark, width, height, fontScale)
+
+        compose.runOnIdle { state = state.copy(people = emptyList(), cursor = null) }
+        compose.onNodeWithText(compose.activity.getString(R.string.reaction_people_empty)).assertIsDisplayed()
+        compose.runOnIdle { state = state.copy(error = true) }
+        compose.onNodeWithText(compose.activity.getString(R.string.reaction_error)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.event_file_retry)).performClick()
+        compose.runOnIdle { assertEquals(2, loadRequests) }
     }
 
     @Test
@@ -2159,22 +2544,56 @@ class DesignRenderingTest {
         compose.onNodeWithTag("event_private_note").assertDoesNotExist()
         compose.onNodeWithText("Never in this dialog").assertDoesNotExist()
         compose.onAllNodesWithText(compose.activity.getString(R.string.event_required)).assertCountEquals(0)
+        val collaborationResponseNode = compose.onNodeWithTag("attendee_response_alex")
+        val collaborationResponse = collaborationResponseNode.fetchSemanticsNode().boundsInRoot
+        assertTrue("Collaboration response keeps its 48dp target", collaborationResponse.height >= 48f)
+        val collaborationName = compose.onNodeWithText(attendees.first().displayName!!).fetchSemanticsNode().boundsInRoot
+        if (width < 400) {
+            assertTrue("Narrow collaboration rows place response below the full name",
+                collaborationResponse.top >= collaborationName.bottom)
+        } else {
+            assertTrue("Wide collaboration rows keep name and response side by side",
+                collaborationName.right <= collaborationResponse.left)
+        }
+        compose.onNodeWithTag("attendee_response_label_alex", useUnmergedTree = true)
+            .assert(hasText(compose.activity.getString(R.string.event_rsvp_pending)))
         screenshot("event-collaboration-participants", dark, width, height, fontScale)
         compose.onNodeWithText(compose.activity.getString(R.string.event_privacy)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.event_read_only)).performScrollTo().assertIsDisplayed()
         screenshot("event-collaboration-access", dark, width, height, fontScale)
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.event_close)).performClick()
+        compose.onNodeWithTag("event_detail_list").performScrollToNode(hasTestTag("event_detail_description"))
+        val descriptionBounds = compose.onNodeWithTag("event_detail_description").fetchSemanticsNode().boundsInRoot
+        val noteBounds = compose.onNodeWithTag("event_private_note").fetchSemanticsNode().boundsInRoot
+        assertTrue("Private note follows a present description", descriptionBounds.bottom <= noteBounds.top)
+        compose.runOnIdle { displayed.value = displayed.value.copy(description = null) }
+        detailNode(hasTestTag("event_private_note_input")).assert(hasText("Personal reminder"))
+        compose.onNodeWithTag("event_private_note_save").assertDoesNotExist()
+        compose.onNodeWithTag("event_private_note_reset").assertDoesNotExist()
+        compose.runOnIdle { note.value = note.value.copy(note = "") }
+        detailNode(hasTestTag("event_private_note_input")).assert(hasText(""))
+        compose.runOnIdle { note.value = note.value.copy(note = "Personal reminder") }
         detailNode(hasTestTag("event_private_note_input")).performTextReplacement("x".repeat(4000))
         compose.onNodeWithTag("event_private_note_input").performTextInput("y")
         compose.onNodeWithTag("event_private_note_input").assert(hasText("x".repeat(4000)))
+        compose.onNodeWithTag("event_private_note_save").assertIsDisplayed()
+        compose.onNodeWithTag("event_private_note_reset").assertIsDisplayed().performClick()
+        detailNode(hasTestTag("event_private_note_input")).assert(hasText("Personal reminder"))
+        compose.onNodeWithTag("event_private_note_save").assertDoesNotExist()
+        compose.onNodeWithTag("event_private_note_reset").assertDoesNotExist()
         compose.onNodeWithTag("event_private_note_input").performTextReplacement("Bring a notebook")
         detailNode(hasTestTag("event_private_note_save")).performClick()
         compose.runOnIdle { assertEquals("Bring a notebook", saved) }
         screenshot("event-private-note", dark, width, height, fontScale)
         compose.runOnIdle { note.value = note.value.copy(saving = true) }
         compose.onNodeWithTag("event_private_note_save").assertIsNotEnabled()
+        compose.onNodeWithTag("event_private_note_reset").assertIsNotEnabled()
+        compose.onNodeWithTag("event_private_note_input").assertIsNotEnabled()
         compose.runOnIdle { note.value = note.value.copy(saving = false, error = true) }
+        detailNode(hasTestTag("event_private_note_input")).assert(hasText("Bring a notebook"))
         detailNode(hasText(compose.activity.getString(R.string.event_collaboration_error))).assertIsDisplayed()
+        compose.runOnIdle { note.value = note.value.copy(note = "Bring a notebook", error = false) }
+        compose.onNodeWithTag("event_private_note_save").assertDoesNotExist()
         detailNode(hasTestTag("reaction_chip_👍"))
         assertReactionTargetsAndLongPress("", width)
         for (visibility in listOf("busy", "title", "none")) {
@@ -2278,7 +2697,7 @@ class DesignRenderingTest {
                 commentReactions = reactions.value,
                 currentUserId = "alex",
                 onToggleCommentReaction = { commentId, _ ->
-                    reactions.value += commentId to reactions.value.getValue(commentId).copy(mutating = true)
+                    reactions.value += commentId to reactions.value.getValue(commentId).copy(pending = true)
                 },
                 eventActions = {
                     ReactionsBar(
@@ -2328,7 +2747,7 @@ class DesignRenderingTest {
         )
 
         compose.runOnIdle {
-            reactions.value += first.id to reactions.value.getValue(first.id).copy(mutating = false)
+            reactions.value += first.id to reactions.value.getValue(first.id).copy(pending = false)
         }
         detailNode(hasTestTag("comment_comment-first_reaction_add")).performClick()
         compose.onNodeWithTag("reaction_sheet_🎉").performClick()
@@ -2697,16 +3116,62 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals("holiday-4", clicked?.id) }
     }
 
+    @Test
+    fun weekViewLoadsEventsFromEveryDayOfTheWeek() {
+        val monday = LocalDate.of(2026, 10, 19)
+        val zone = ZoneId.systemDefault()
+        val events = (0..6).map { offset ->
+            val day = monday.plusDays(offset.toLong())
+            Event(
+                id = "week-day-$offset",
+                calendarId = "family",
+                createdBy = "alex",
+                title = "Day ${offset + 1}",
+                description = null,
+                startAt = day.atTime(1, 0).atZone(zone).toInstant(),
+                endAt = day.atTime(2, 0).atZone(zone).toInstant(),
+                allDay = false,
+                location = null,
+                recurrenceRule = null,
+                status = EventStatus.CONFIRMED,
+                version = 1,
+                syncedAt = null,
+                isDirty = false,
+            )
+        }
+
+        content(false, 1f) {
+            WeekView(
+                currentDate = monday.plusDays(2),
+                eventsLoader = { weekStart -> eventsOverlappingWeek(events, weekStart, zone) },
+                tasks = emptyList(),
+                calendarsById = emptyMap(),
+                fallbackColor = MaterialTheme.colorScheme.primary,
+                onWeekChanged = {},
+                onEventClick = {},
+                onTaskClick = {},
+                onCreateAt = { _, _ -> },
+            )
+        }
+
+        events.forEach { event ->
+            compose.onNodeWithTag("week-event-${event.id}", useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
     private fun spanningCalendars(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
         val firstDay = LocalDate.of(2026, 10, 16)
         val zone = ZoneId.systemDefault()
         val trip = Event("trip", "family", "alex", "Family trip", null,
             firstDay.atTime(18, 0).atZone(zone).toInstant(), firstDay.plusDays(5).atTime(10, 0).atZone(zone).toInstant(),
-            false, null, recurrenceRule = null, status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false)
+            false, null, labelColor = "#FF000080", recurrenceRule = null,
+            status = EventStatus.CONFIRMED, version = 1, syncedAt = null, isDirty = false)
         val events = listOf(trip, trip.copy(id = "second", title = "Overlapping holiday with a long title", pinned = true,
             startAt = firstDay.plusDays(1).atStartOfDay(zone).toInstant()),
             trip.copy(id = "single", title = "Coffee", startAt = firstDay.atTime(12, 0).atZone(zone).toInstant(),
                 endAt = firstDay.atTime(13, 0).atZone(zone).toInstant()))
+        val calendar = CalendarEntity("family", "alex", "Family", "#00FF00", null,
+            false, null, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)
         var week by mutableStateOf(false)
         var selected: LocalDate? = null
         var clicked: Event? = null
@@ -2714,15 +3179,19 @@ class DesignRenderingTest {
             Column {
                 TextButton(onClick = { week = !week }) { Text(if (week) "Month" else "Week") }
                 Box(modifier = Modifier.weight(1f)) {
-                    if (week) WeekView(firstDay, { events }, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                    if (week) WeekView(firstDay, { events }, emptyList(), mapOf("family" to calendar), MaterialTheme.colorScheme.primary,
                         {}, { clicked = it }, {}, { _, _ -> })
-                    else MonthView(YearMonth.from(firstDay), events, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
+                    else MonthView(YearMonth.from(firstDay), events, emptyList(), mapOf("family" to calendar), MaterialTheme.colorScheme.primary,
                         onDateClick = { selected = it })
                 }
             }
         }
         val monthBars = compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true)
         monthBars.assertCountEquals(2)
+        compose.onAllNodesWithTag("span-event-trip", useUnmergedTree = true).assertCountEquals(2)
+        compose.onAllNodesWithTag("span-calendar-marker-trip", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithTag("month-event-fill-single", useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithTag("month-calendar-marker-single", useUnmergedTree = true).assertCountEquals(0)
         fun assertCenteredTitle() {
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()
@@ -2756,6 +3225,8 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(firstDay.plusDays(1), selected) }
         screenshot("month-spanning", dark, width, height, fontScale)
         compose.onNodeWithText("Week", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("week-event-single", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("week-calendar-marker-single", useUnmergedTree = true).assertIsDisplayed()
         assertCenteredTitle()
         compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()
             .assertIsDisplayed().performClick()
@@ -2973,6 +3444,11 @@ class DesignRenderingTest {
         val events = (1..12).map { event.copy(id = "density-$it", title = "Density item $it with a long title") } +
             (1..2).map { event.copy(id = "trip-$it", title = "Density trip $it", startAt = start.minusSeconds(86400),
                 endAt = start.plusSeconds(2 * 86400), allDay = true) }
+        val holiday = GermanPublicHoliday(
+            date = day,
+            name = "A statutory holiday with a long name",
+            applicableStates = GermanFederalStates.codes,
+        )
         var density by mutableStateOf(MonthDensity.STANDARD)
         var selected: LocalDate? = null
         content(dark, fontScale) {
@@ -2981,7 +3457,7 @@ class DesignRenderingTest {
                     TextButton(onClick = { density = MonthDensity.COMPACT }) { Text("Compact density") }
                     Box(Modifier.weight(1f)) {
                         MonthView(YearMonth.from(day), events, emptyList(), emptyMap(), MaterialTheme.colorScheme.primary,
-                            onDateClick = { selected = it })
+                            onDateClick = { selected = it }, holidays = listOf(holiday))
                     }
                 }
             }
@@ -3003,6 +3479,13 @@ class DesignRenderingTest {
                 assertEquals(1, layouts.single().lineCount)
                 assertTrue("Text must fit vertically", layouts.single().getLineBottom(0) <= layouts.single().size.height + 1f)
             }
+            val holidayBounds = compose.onNodeWithTag(
+                "holiday-clip-${holiday.date}-${holiday.name}",
+                useUnmergedTree = true,
+            ).getUnclippedBoundsInRoot()
+            val eventBounds = compose.onNodeWithTag("month-event-fill-density-1", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertEquals(holidayBounds.height, eventBounds.height)
             screenshot("month-density-${density.name.lowercase()}", dark, width, height, fontScale)
             return visible
         }

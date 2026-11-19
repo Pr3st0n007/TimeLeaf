@@ -64,6 +64,25 @@ data class CalendarsUiState(
 /** A person or group that may own a new calendar; `null` id means the signed-in user. */
 data class CalendarOwnerOption(val id: String?, val label: String, val isGroup: Boolean)
 
+internal fun completeNotificationInvite(
+    invite: PendingInviteDto,
+    openInviteId: String?,
+    notificationCalendarId: String?,
+    onNotificationInviteAccepted: (() -> Unit)?,
+): Boolean {
+    if (invite.id != openInviteId || invite.calendarId != notificationCalendarId || onNotificationInviteAccepted == null) return false
+    onNotificationInviteAccepted()
+    return true
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun InvitationSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        content()
+    }
+}
+
 @HiltViewModel
 class CalendarsViewModel @Inject constructor(
     private val api: TimeLeafApi,
@@ -192,15 +211,56 @@ class CalendarsViewModel @Inject constructor(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarsScreen(navController: NavController) {
+fun CalendarsScreen(
+    navController: NavController,
+    openInviteId: String? = null,
+    notificationCalendarId: String? = null,
+    notificationId: String? = null,
+    notificationOwner: String? = null,
+    onNotificationOpened: (String, String) -> Unit = { _, _ -> },
+    onNotificationInviteAccepted: (() -> Unit)? = null,
+) {
     val vm: CalendarsViewModel = hiltViewModel()
     val state by vm.state.collectAsState()
     val context = LocalContext.current
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
     val currentUserId = remember(context) { SessionStore.userId(context) }
     var showInvites by remember { mutableStateOf(false) }
+    var notificationError by remember { mutableStateOf(false) }
+    var notificationOpened by remember(openInviteId, notificationCalendarId) { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var pendingDeleteCalendar by remember { mutableStateOf<CalendarDto?>(null) }
+
+    LaunchedEffect(openInviteId, notificationCalendarId, notificationId, notificationOwner, currentUserId, state.pendingInvites, state.calendars, state.loading) {
+        if (notificationId == null || notificationOwner == null) return@LaunchedEffect
+        if (notificationOpened) return@LaunchedEffect
+        if (notificationOwner != currentUserId) {
+            notificationError = true
+            return@LaunchedEffect
+        }
+        if (openInviteId != null) {
+            if (state.loading) return@LaunchedEffect
+            if (state.pendingInvites.any { it.id == openInviteId && it.calendarId == notificationCalendarId }) {
+                showInvites = true
+            } else {
+                notificationError = true
+            }
+        } else if (notificationCalendarId != null && !state.loading) {
+            if (state.pendingInvites.any { it.calendarId == notificationCalendarId }) {
+                showInvites = true
+            } else {
+                notificationError = true
+            }
+        }
+    }
+
+    LaunchedEffect(showInvites, openInviteId, notificationId, notificationOwner, state.pendingInvites) {
+        if (!showInvites || openInviteId == null || notificationId == null || notificationOwner == null ||
+            notificationOpened || currentUserId != notificationOwner ||
+            state.pendingInvites.none { it.id == openInviteId }) return@LaunchedEffect
+        notificationOpened = true
+        onNotificationOpened(notificationId, notificationOwner)
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -262,6 +322,13 @@ fun CalendarsScreen(navController: NavController) {
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (notificationError) item {
+                        Text(
+                            stringResource(R.string.notification_target_unavailable),
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -328,14 +395,14 @@ fun CalendarsScreen(navController: NavController) {
             }
 
             if (showInvites) {
-                ModalBottomSheet(
-                    onDismissRequest = { showInvites = false },
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ) {
+                InvitationSheet(onDismiss = { showInvites = false }) {
                     InvitesScreen(
                         onDone = {
                             showInvites = false
                             vm.refresh()
+                        },
+                        onAccepted = { invite ->
+                            completeNotificationInvite(invite, openInviteId, notificationCalendarId, onNotificationInviteAccepted)
                         },
                     )
                 }
@@ -469,11 +536,13 @@ private fun CreateCalendarDialog(
     var visibility by remember { mutableStateOf("full") }
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
+    val isDirty = name.isNotBlank() || description.isNotBlank() || color != CALENDAR_COLOR_PRESETS.first() || owner != null || visibility != "full"
+    val guardSaving = submitting
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     SideEffect {
         unsavedChangesGuard.register(
-            isDirty = name.isNotBlank() || description.isNotBlank() || color != CALENDAR_COLOR_PRESETS.first() || owner != null || visibility != "full",
-            saving = submitting,
+            isDirty = isDirty,
+            saving = guardSaving,
             discard = {
                 name = ""
                 description = ""

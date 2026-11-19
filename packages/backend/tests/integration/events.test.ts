@@ -182,6 +182,56 @@ describe('Events', () => {
     expect(column).toMatchObject({ is_nullable: 'YES', column_default: null });
   });
 
+  it('migration assigns the original slot to a uniquely identifiable moved legacy override', async () => {
+    const sql = getTestDb();
+    const user = await createTestUser();
+    const [calendar] = await sql<{ id: string }[]>`
+      SELECT default_event_calendar_id AS id FROM users WHERE id = ${user.id}
+    `;
+    const originalStart = '2026-08-10T10:00:00Z';
+    const [master] = await sql<{ id: string }[]>`
+      INSERT INTO events (
+        calendar_id, created_by, title, start_at, end_at,
+        recurrence_rule, recurrence_exceptions, recurrence_series_id
+      )
+      VALUES (
+        ${calendar.id}, ${user.id}, 'Legacy moved series',
+        '2026-08-03T10:00:00Z', '2026-08-03T11:00:00Z',
+        'FREQ=WEEKLY', ARRAY[${originalStart}::timestamptz], NULL
+      )
+      RETURNING id
+    `;
+    const [override] = await sql<{ id: string }[]>`
+      INSERT INTO events (
+        calendar_id, created_by, parent_event_id, title, start_at, end_at
+      )
+      VALUES (
+        ${calendar.id}, ${user.id}, ${master.id}, 'Moved occurrence',
+        '2026-08-11T10:00:00Z', '2026-08-11T11:00:00Z'
+      )
+      RETURNING id
+    `;
+
+    const migration = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/db/migrations/023_event_occurrence_identity.sql'),
+      'utf8',
+    );
+    await sql.unsafe(migration.split('-- down:')[0].replace('-- up:', ''));
+
+    const [migratedMaster] = await sql<{ recurrence_series_id: string }[]>`
+      SELECT recurrence_series_id FROM events WHERE id = ${master.id}
+    `;
+    const [migratedOverride] = await sql<{
+      recurrence_series_id: string;
+      occurrence_start: Date;
+    }[]>`
+      SELECT recurrence_series_id, occurrence_start FROM events WHERE id = ${override.id}
+    `;
+    expect(migratedMaster.recurrence_series_id).toBe(master.id);
+    expect(migratedOverride.recurrence_series_id).toBe(master.id);
+    expect(migratedOverride.occurrence_start.toISOString()).toBe('2026-08-10T10:00:00.000Z');
+  });
+
   it.each(['example.com/meeting', '  example.com/family gathering  ', 'htps://example.com', 'https://'])
   ('stores event URL text without format validation: %s', async (url) => {
     const user = await createTestUser();
@@ -764,5 +814,309 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
       payload: { title: "Stale change", version: event.version },
     });
     expect(stale.statusCode).toBe(409);
+  });
+
+  it("acknowledges a repeated scope=this write without creating a second override", async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: ["Bearer", token].join(" ") };
+    const calId = await createCalendar(token, "Scoped retry");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers,
+      payload: {
+        calendar_id: calId,
+        title: "Daily standup",
+        start_at: "2026-08-03T10:00:00Z",
+        end_at: "2026-08-03T11:00:00Z",
+        recurrence_rule: "FREQ=DAILY",
+      },
+    });
+    const master = created.json().data;
+    const occurrence = "2026-08-04T10:00:00Z";
+    const url = `/api/v1/events/${master.id}?scope=this&occurrence_start=${encodeURIComponent(occurrence)}`;
+    const payload = { title: "One occurrence", version: master.version };
+
+    const first = await app.inject({ method: "PATCH", url, headers, payload });
+    const retry = await app.inject({ method: "PATCH", url, headers, payload });
+
+    expect(first.statusCode).toBe(200);
+    expect(first.json().data).toMatchObject({
+      parent_event_id: master.id,
+      occurrence_start: "2026-08-04T10:00:00.000Z",
+      recurrence_series_id: master.id,
+      version: 1,
+      series_version: master.version + 1,
+    });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json().data.id).toBe(first.json().data.id);
+    const [count] = await getTestDb()< { count: string }[]>`
+      SELECT count(*)::text AS count
+      FROM events
+      WHERE recurrence_series_id = ${master.id}
+        AND occurrence_start = ${occurrence}
+        AND deleted_at IS NULL
+    `;
+    expect(count.count).toBe("1");
+
+    const nextOccurrence = await app.inject({
+      method: "GET",
+      url: `/api/v1/events?calendar_id=${calId}&start=2026-08-05T00%3A00%3A00Z&end=2026-08-06T00%3A00%3A00Z`,
+      headers,
+    });
+    expect(nextOccurrence.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: master.id,
+        start_at: "2026-08-05T10:00:00.000Z",
+        occurrence_start: "2026-08-05T10:00:00.000Z",
+      }),
+    ]));
+  });
+
+  it("merges independent stale event fields and preserves same-field conflicts", async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: ["Bearer", token].join(" ") };
+    const calId = await createCalendar(token, "Field merge");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers,
+      payload: {
+        calendar_id: calId,
+        title: "Original title",
+        location: "Original room",
+        start_at: "2026-08-05T10:00:00Z",
+        end_at: "2026-08-05T11:00:00Z",
+      },
+    });
+    const original = created.json().data;
+    const serverChange = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${original.id}`,
+      headers,
+      payload: { location: "Server room", version: original.version },
+    });
+    expect(serverChange.statusCode).toBe(200);
+
+    const merged = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${original.id}`,
+      headers,
+      payload: {
+        title: "Local title",
+        version: original.version,
+        base_values: { title: original.title },
+      },
+    });
+    expect(merged.statusCode).toBe(200);
+    expect(merged.json().data).toMatchObject({ title: "Local title", location: "Server room" });
+
+    const conflicting = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${original.id}`,
+      headers,
+      payload: {
+        title: "Another local title",
+        version: original.version,
+        base_values: { title: original.title },
+      },
+    });
+    expect(conflicting.statusCode).toBe(409);
+    expect(conflicting.json().error.details).toMatchObject({
+      reason: "field_conflict",
+      conflicting_fields: ["title"],
+    });
+  });
+
+  it("follows a moved occurrence and retains its original identity", async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: ["Bearer", token].join(" ") };
+    const calId = await createCalendar(token, "Moved occurrence");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers,
+      payload: {
+        calendar_id: calId,
+        title: "Original title",
+        start_at: "2026-08-10T10:00:00Z",
+        end_at: "2026-08-10T11:00:00Z",
+        recurrence_rule: "FREQ=DAILY",
+      },
+    });
+    const master = created.json().data;
+    const occurrence = "2026-08-11T10:00:00Z";
+    const url = `/api/v1/events/${master.id}?scope=this&occurrence_start=${encodeURIComponent(occurrence)}`;
+    const moved = await app.inject({
+      method: "PATCH",
+      url,
+      headers,
+      payload: {
+        start_at: "2026-08-12T10:00:00Z",
+        end_at: "2026-08-12T11:00:00Z",
+        version: master.version,
+      },
+    });
+    expect(moved.statusCode).toBe(200);
+
+    const titleEdit = await app.inject({
+      method: "PATCH",
+      url,
+      headers,
+      payload: {
+        title: "Title follows the occurrence",
+        version: master.version,
+        base_values: { title: master.title },
+      },
+    });
+    expect(titleEdit.statusCode).toBe(200);
+    expect(titleEdit.json().data).toMatchObject({
+      id: moved.json().data.id,
+      start_at: "2026-08-12T10:00:00.000Z",
+      occurrence_start: "2026-08-11T10:00:00.000Z",
+      title: "Title follows the occurrence",
+    });
+
+    const listed = await app.inject({
+      method: "GET",
+      url: `/api/v1/events?calendar_id=${calId}&start=2026-08-11T00%3A00%3A00Z&end=2026-08-13T00%3A00%3A00Z`,
+      headers,
+    });
+    expect(listed.statusCode).toBe(200);
+    const family = listed.json().data.filter((event: { recurrence_series_id: string }) =>
+      event.recurrence_series_id === master.id);
+    expect(family.filter((event: { id: string }) => event.id === moved.json().data.id)).toHaveLength(1);
+    expect(family.some((event: { start_at: string }) =>
+      new Date(event.start_at).getTime() === new Date(occurrence).getTime())).toBe(false);
+
+    const oldSlot = await app.inject({
+      method: "GET",
+      url: `/api/v1/events?calendar_id=${calId}&start=2026-08-11T00%3A00%3A00Z&end=2026-08-12T00%3A00%3A00Z`,
+      headers,
+    });
+    expect(oldSlot.statusCode).toBe(200);
+    expect(oldSlot.json().data.filter((event: { recurrence_series_id: string }) =>
+      event.recurrence_series_id === master.id)).toEqual([]);
+
+    const movedSlot = await app.inject({
+      method: "GET",
+      url: `/api/v1/events?calendar_id=${calId}&start=2026-08-12T00%3A00%3A00Z&end=2026-08-13T00%3A00%3A00Z`,
+      headers,
+    });
+    expect(movedSlot.json().data).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: moved.json().data.id,
+        occurrence_start: "2026-08-11T10:00:00.000Z",
+      }),
+    ]));
+
+    const deleteMoved = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/events/${master.id}?scope=this&occurrence_start=${encodeURIComponent(occurrence)}&version=${moved.json().data.series_version}`,
+      headers,
+    });
+    expect(deleteMoved.statusCode).toBe(200);
+    const afterDelete = await app.inject({
+      method: "GET",
+      url: `/api/v1/events?calendar_id=${calId}&start=2026-08-12T00%3A00%3A00Z&end=2026-08-13T00%3A00%3A00Z`,
+      headers,
+    });
+    expect(afterDelete.json().data.filter((event: { id: string }) =>
+      event.id === moved.json().data.id)).toEqual([]);
+  });
+
+  it("reports a deleted occurrence instead of recreating it from a stale edit", async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: ["Bearer", token].join(" ") };
+    const calId = await createCalendar(token, "Deleted occurrence");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers,
+      payload: {
+        calendar_id: calId,
+        title: "Disposable occurrence",
+        start_at: "2026-08-20T10:00:00Z",
+        end_at: "2026-08-20T11:00:00Z",
+        recurrence_rule: "FREQ=DAILY",
+      },
+    });
+    const master = created.json().data;
+    const occurrence = "2026-08-21T10:00:00Z";
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/events/${master.id}?scope=this&occurrence_start=${encodeURIComponent(occurrence)}&version=${master.version}`,
+      headers,
+    });
+    expect(deleted.statusCode).toBe(200);
+
+    const staleEdit = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${master.id}?scope=this&occurrence_start=${encodeURIComponent(occurrence)}`,
+      headers,
+      payload: {
+        title: "Do not restore",
+        version: master.version,
+        base_values: { title: master.title },
+      },
+    });
+    expect(staleEdit.statusCode).toBe(409);
+    expect(staleEdit.json().error.details).toMatchObject({
+      reason: "target_deleted",
+      occurrence_start: "2026-08-21T10:00:00.000Z",
+    });
+  });
+
+  it("merges an occurrence title after an independent recurrence-rule change", async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: ["Bearer", token].join(" ") };
+    const calId = await createCalendar(token, "Rule merge");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers,
+      payload: {
+        calendar_id: calId,
+        title: "Rule target",
+        start_at: "2026-09-01T10:00:00Z",
+        end_at: "2026-09-01T11:00:00Z",
+        recurrence_rule: "FREQ=DAILY",
+      },
+    });
+    const master = created.json().data;
+    const ruleChange = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${master.id}?scope=all`,
+      headers,
+      payload: { recurrence_rule: "FREQ=WEEKLY", version: master.version },
+    });
+    expect(ruleChange.statusCode).toBe(200);
+
+    const titleEdit = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${master.id}?scope=this&occurrence_start=${encodeURIComponent(master.start_at)}`,
+      headers,
+      payload: {
+        title: "Merged title",
+        version: master.version,
+        base_values: { title: master.title },
+      },
+    });
+    expect(titleEdit.statusCode).toBe(200);
+    expect(titleEdit.json().data).toMatchObject({
+      title: "Merged title",
+      series_version: ruleChange.json().data.version + 1,
+    });
+    const reloaded = await app.inject({
+      method: "GET",
+      url: `/api/v1/events/${master.id}`,
+      headers,
+    });
+    expect(reloaded.json().data.recurrence_rule).toBe("FREQ=WEEKLY");
   });
 });

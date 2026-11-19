@@ -101,6 +101,12 @@ export async function addCalendarMember(params: {
       VALUES (${params.calendar_id}, ${params.user_id}, ${params.role}, ${params.accepted_at ?? null})
       RETURNING *
     `;
+    if (rows[0] && !params.accepted_at) {
+      await tx`
+        INSERT INTO calendar_invitation_outcomes (invitation_id, calendar_id, user_id, outcome)
+        VALUES (${rows[0].id}, ${rows[0].calendar_id}, ${rows[0].user_id}, 'pending')
+      `;
+    }
     if (params.accepted_at) {
       await tx`DELETE FROM calendar_access_revocations
         WHERE calendar_id = ${params.calendar_id} AND user_id = ${params.user_id}`;
@@ -151,6 +157,18 @@ export async function softDeleteCalendar(id: string): Promise<void> {
         AND (u.default_event_calendar_id = ${id} OR u.default_task_calendar_id = ${id} OR u.default_memo_calendar_id = ${id})
     `;
     await tx`UPDATE calendars SET deleted_at = now(), updated_at = now() WHERE id = ${id}`;
+    await tx`
+      UPDATE calendar_invitation_outcomes
+      SET outcome = 'deleted_calendar', updated_at = now()
+      WHERE calendar_id = ${id} AND outcome = 'pending'
+    `;
+    await tx`
+      UPDATE notifications
+      SET updated_at = now()
+      WHERE reference_type = 'calendar'
+        AND reference_id = ${id}
+        AND type IN ('invite', 'calendar_invite')
+    `;
   });
 }
 
@@ -184,6 +202,27 @@ export async function updateMemberAcceptedAt(memberId: string, accepted: boolean
       WHERE id = ${memberId}
       RETURNING *
     `;
+    if (rows[0]) {
+      await tx`
+        INSERT INTO calendar_invitation_outcomes (
+          invitation_id, calendar_id, user_id, outcome
+        )
+        VALUES (
+          ${rows[0].id}, ${rows[0].calendar_id}, ${rows[0].user_id},
+          ${accepted ? 'accepted' : 'declined'}
+        )
+        ON CONFLICT (invitation_id) DO UPDATE SET
+          outcome = EXCLUDED.outcome,
+          updated_at = now()
+      `;
+      await tx`
+        UPDATE notifications
+        SET updated_at = now()
+        WHERE reference_type = 'calendar'
+          AND type IN ('invite', 'calendar_invite')
+          AND payload ->> 'member_id' = ${memberId}
+      `;
+    }
     if (accepted && rows[0]) {
       await tx`DELETE FROM calendar_access_revocations
         WHERE calendar_id = ${rows[0].calendar_id} AND user_id = ${rows[0].user_id}`;
@@ -255,8 +294,8 @@ export async function updateMemberRole(memberId: string, role: 'owner' | 'member
 export async function removeMember(memberId: string): Promise<void> {
   const sql = getDb();
   await sql.begin(async (tx) => {
-    const [member] = await tx<{ id: string; calendar_id: string; user_id: string; personal_calendar_id: string | null }[]>`
-      SELECT cm.id, cm.calendar_id, cm.user_id, personal.id AS personal_calendar_id
+    const [member] = await tx<{ id: string; calendar_id: string; user_id: string; accepted_at: Date | null; personal_calendar_id: string | null }[]>`
+      SELECT cm.id, cm.calendar_id, cm.user_id, cm.accepted_at, personal.id AS personal_calendar_id
       FROM calendar_members cm
       LEFT JOIN calendars personal ON personal.personal_user_id = cm.user_id AND personal.deleted_at IS NULL
       WHERE cm.id = ${memberId}
@@ -267,6 +306,28 @@ export async function removeMember(memberId: string): Promise<void> {
       INSERT INTO calendar_access_revocations (calendar_id, user_id, revoked_at)
       VALUES (${member.calendar_id}, ${member.user_id}, now())
       ON CONFLICT (calendar_id, user_id) DO UPDATE SET revoked_at = now()
+    `;
+    await tx`
+      INSERT INTO calendar_invitation_outcomes (
+        invitation_id, calendar_id, user_id, outcome
+      )
+      VALUES (
+        ${member.id}, ${member.calendar_id}, ${member.user_id},
+        ${member.accepted_at ? 'accepted' : 'withdrawn'}
+      )
+      ON CONFLICT (invitation_id) DO UPDATE SET
+        outcome = CASE
+          WHEN calendar_invitation_outcomes.outcome = 'pending' THEN 'withdrawn'
+          ELSE calendar_invitation_outcomes.outcome
+        END,
+        updated_at = now()
+    `;
+    await tx`
+      UPDATE notifications
+      SET updated_at = now()
+      WHERE reference_type = 'calendar'
+        AND type IN ('invite', 'calendar_invite')
+        AND payload ->> 'member_id' = ${memberId}
     `;
     await tx`DELETE FROM calendar_members WHERE id = ${memberId}`;
     if (member.personal_calendar_id) {
@@ -284,15 +345,6 @@ export async function removeMember(memberId: string): Promise<void> {
       WHERE user_id = ${member.user_id}
         AND event_id IN (SELECT id FROM events WHERE calendar_id = ${member.calendar_id})
     `;
-    await tx`
-      DELETE FROM notifications n
-      WHERE n.user_id = ${member.user_id}
-        AND (
-          (n.reference_type = 'calendar' AND n.reference_id = ${member.calendar_id})
-          OR (n.reference_type = 'event' AND n.reference_id IN (SELECT id FROM events WHERE calendar_id = ${member.calendar_id}))
-          OR (n.reference_type = 'task' AND n.reference_id IN (SELECT id FROM tasks WHERE calendar_id = ${member.calendar_id}))
-        )
-    `;
   });
 }
 
@@ -304,7 +356,25 @@ export async function listPendingInvitesForUser(userId: string): Promise<(DbCale
     FROM calendar_members cm
     JOIN users u ON u.id = cm.user_id
     JOIN calendars c ON c.id = cm.calendar_id
+    LEFT JOIN calendar_invitation_outcomes cio ON cio.invitation_id = cm.id
     WHERE cm.user_id = ${userId} AND cm.accepted_at IS NULL AND c.deleted_at IS NULL
+      AND COALESCE(cio.outcome, 'pending') = 'pending'
     ORDER BY cm.invited_at DESC
   `;
+}
+
+export async function isPendingInvitation(invitationId: string, calendarId: string, userId: string): Promise<boolean> {
+  const sql = getDb();
+  const [row] = await sql<{ pending: boolean }[]>`
+    SELECT TRUE AS pending
+    FROM calendar_members cm
+    JOIN calendars c ON c.id = cm.calendar_id AND c.deleted_at IS NULL
+    LEFT JOIN calendar_invitation_outcomes cio ON cio.invitation_id = cm.id
+    WHERE cm.id = ${invitationId}
+      AND cm.calendar_id = ${calendarId}
+      AND cm.user_id = ${userId}
+      AND cm.accepted_at IS NULL
+      AND COALESCE(cio.outcome, 'pending') = 'pending'
+  `;
+  return row?.pending ?? false;
 }

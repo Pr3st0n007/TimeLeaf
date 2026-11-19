@@ -51,14 +51,16 @@ export async function listCommentReactions(commentId: string): Promise<DbReactio
   `;
 }
 
-export async function addCommentReaction(commentId: string, userId: string, emoji: string): Promise<void> {
+export async function addCommentReaction(commentId: string, userId: string, emoji: string): Promise<boolean> {
   const sql = getDb();
-  await sql`
+  const rows = await sql<{ id: string }[]>`
     INSERT INTO event_comment_reactions (comment_id, user_id, emoji)
     SELECT id, ${userId}, ${emoji} FROM event_comments
     WHERE id = ${commentId} AND deleted_at IS NULL
     ON CONFLICT (comment_id, user_id, emoji) DO NOTHING
+    RETURNING comment_id AS id
   `;
+  return rows.length > 0;
 }
 
 export async function removeCommentReaction(commentId: string, userId: string, emoji: string): Promise<void> {

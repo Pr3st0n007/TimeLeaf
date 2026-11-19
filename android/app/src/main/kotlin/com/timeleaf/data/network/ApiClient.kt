@@ -1,6 +1,8 @@
 package com.timeleaf.data.network
 
 import com.google.gson.annotations.SerializedName
+import com.timeleaf.domain.model.GermanFederalStates
+import com.timeleaf.data.auth.AvatarUploadSessionTag
 import okhttp3.OkHttpClient
 import okhttp3.MultipartBody
 import okhttp3.logging.HttpLoggingInterceptor
@@ -92,6 +94,9 @@ data class UserDto(
     @field:SerializedName("date_format") val dateFormat: String = "auto",
     @field:SerializedName("time_format") val timeFormat: String = "auto",
     @field:SerializedName("week_start") val weekStart: Int = 1,
+    @field:SerializedName("german_states") val germanStates: List<String>? = null,
+    @field:SerializedName("german_state") val germanState: String? = null,
+    @field:SerializedName("public_holidays_enabled") val publicHolidaysEnabled: Boolean = true,
     @field:SerializedName("default_event_calendar_id") val defaultEventCalendarId: String? = null,
     @field:SerializedName("default_task_calendar_id") val defaultTaskCalendarId: String? = null,
     @field:SerializedName("default_memo_calendar_id") val defaultMemoCalendarId: String? = null,
@@ -101,16 +106,32 @@ data class UserDto(
 
 data class UpdateUserRequest(
     @field:SerializedName("display_name") val displayName: String? = null,
-    @field:SerializedName("avatar_url") val avatarUrl: String? = null,
     val timezone: String? = null,
     @field:SerializedName("use_browser_timezone") val useBrowserTimezone: Boolean? = null,
     val language: String? = null,
     @field:SerializedName("date_format") val dateFormat: String? = null,
     @field:SerializedName("time_format") val timeFormat: String? = null,
     @field:SerializedName("week_start") val weekStart: Int? = null,
+    @field:SerializedName("german_states") val germanStates: List<String>? = null,
+    @field:SerializedName("german_state") val germanState: String? = null,
+    @field:SerializedName("public_holidays_enabled") val publicHolidaysEnabled: Boolean? = null,
     @field:SerializedName("default_event_calendar_id") val defaultEventCalendarId: String? = null,
     @field:SerializedName("default_task_calendar_id") val defaultTaskCalendarId: String? = null,
     @field:SerializedName("default_memo_calendar_id") val defaultMemoCalendarId: String? = null,
+)
+
+fun UserDto.germanStatesForProfile(): Set<String> {
+    val normalized = germanStates
+        ?.map { it.trim().uppercase() }
+        ?.filter { it in GermanFederalStates.codes }
+        ?.toSortedSet()
+    if (normalized != null) return normalized
+    val legacy = germanState?.trim()?.uppercase()
+    return if (legacy != null && legacy in GermanFederalStates.codes) setOf(legacy) else emptySet()
+}
+
+data class UserAvatarUploadDto(
+    @field:SerializedName("avatar_url") val avatarUrl: String,
 )
 
 // ---- First-run setup / bootstrap -------------------------------------------
@@ -190,6 +211,9 @@ data class EventDto(
     @field:SerializedName("recurrence_rule") val recurrenceRule: String?,
     @field:SerializedName("recurrence_until") val recurrenceUntil: String?,
     @field:SerializedName("parent_event_id") val parentEventId: String? = null,
+    @field:SerializedName("recurrence_series_id") val recurrenceSeriesId: String? = null,
+    @field:SerializedName("occurrence_start") val occurrenceStart: String? = null,
+    @field:SerializedName("series_version") val seriesVersion: Int? = null,
     @field:SerializedName("reminder_offsets") val reminderOffsets: List<Int>?,
     val pinned: Boolean = false,
     val status: String,
@@ -344,7 +368,27 @@ data class NotificationDto(
     @field:SerializedName("read_at") val readAt: String?,
     @field:SerializedName("created_at") val createdAt: String,
     @field:SerializedName("updated_at") val updatedAt: String?,
+    @field:SerializedName("occurrence_start") val occurrenceStart: String? = null,
+    @field:SerializedName("target_unavailable") val targetUnavailable: Boolean = false,
+    @field:SerializedName("invitation_outcome") val invitationOutcome: String? = null,
 )
+
+data class NotificationPageDto(
+    val items: List<NotificationDto>,
+    @field:SerializedName("next_cursor") val nextCursor: String?,
+)
+
+data class NotificationPushPreferencesDto(
+    @field:SerializedName("new_event") val newEvent: Boolean = true,
+    @field:SerializedName("event_update") val eventUpdate: Boolean = true,
+    @field:SerializedName("calendar_invite") val calendarInvite: Boolean = true,
+    val reminder: Boolean = true,
+    @field:SerializedName("task_assignment") val taskAssignment: Boolean = true,
+    @field:SerializedName("event_activity") val eventActivity: Boolean = true,
+    @field:SerializedName("calendar_membership") val calendarMembership: Boolean = true,
+)
+
+data class NotificationPreferencesDto(val push: NotificationPushPreferencesDto)
 
 data class UnreadCountDto(val count: Int)
 
@@ -481,6 +525,15 @@ interface TimeLeafApi {
 
     @GET("api/v1/users/me")
     suspend fun getUsersMe(): ApiResponse<UserDto>
+
+    @Multipart
+    @PUT
+    suspend fun uploadUserAvatar(
+        @Url url: String,
+        @Header("Authorization") authorization: String,
+        @Tag sessionTag: AvatarUploadSessionTag,
+        @Part file: MultipartBody.Part,
+    ): ApiResponse<UserAvatarUploadDto>
 
     @PATCH("api/v1/users/me")
     suspend fun updateMe(@Body changes: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<UserDto>
@@ -775,7 +828,16 @@ interface TimeLeafApi {
     ): ApiResponse<CalendarMemberDto>
 
     @GET("api/v1/notifications")
-    suspend fun getNotifications(): ApiResponse<List<NotificationDto>>
+    suspend fun getNotifications(
+        @Query("cursor") cursor: String? = null,
+        @Query("limit") limit: Int = 50,
+    ): ApiResponse<NotificationPageDto>
+
+    @GET("api/v1/notifications/preferences")
+    suspend fun getNotificationPreferences(): ApiResponse<NotificationPreferencesDto>
+
+    @PUT("api/v1/notifications/preferences")
+    suspend fun saveNotificationPreferences(@Body preferences: NotificationPreferencesDto): ApiResponse<NotificationPreferencesDto>
 
     @GET("api/v1/calendars/{id}/reminders")
     suspend fun getCalendarReminders(@Path("id") id: String): ApiResponse<CalendarReminderSettingsDto>

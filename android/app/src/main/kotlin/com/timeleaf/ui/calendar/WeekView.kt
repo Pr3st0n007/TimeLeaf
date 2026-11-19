@@ -38,8 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Event
+import com.timeleaf.domain.model.GermanPublicHoliday
 import com.timeleaf.domain.model.Task
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.DayOfWeek
@@ -98,9 +101,11 @@ internal fun layoutDayEvents(
     events: List<Event>,
     day: LocalDate,
     zone: ZoneId,
+    locale: Locale = Locale.getDefault(),
 ): List<TimedEventLayout> {
     val dayStart = day.atStartOfDay(zone).toInstant()
     val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant()
+    val tieComparator = calendarEventTieComparator(locale)
 
     data class Interval(val event: Event, val start: Int, val end: Int)
 
@@ -118,7 +123,13 @@ internal fun layoutDayEvents(
             val end = max(start + 1, rawEnd.coerceIn(0, MINUTES_PER_DAY))
             Interval(ev, start, end)
         }
-        .sortedWith(compareBy({ it.start }, { it.end }))
+        .sortedWith(
+            compareBy<Interval> { it.start }
+                .thenBy { it.end }
+                .thenComparator { first, second ->
+                    tieComparator.compare(first.event, second.event)
+                },
+        )
         .toList()
 
     val result = mutableListOf<TimedEventLayout>()
@@ -182,6 +193,12 @@ internal fun weekIndexSinceEpoch(
     return java.time.temporal.ChronoUnit.WEEKS.between(anchor, monday)
 }
 
+internal fun weekStartDayOfWeek(preference: Int): DayOfWeek = when (preference) {
+    0 -> DayOfWeek.SUNDAY
+    6 -> DayOfWeek.SATURDAY
+    else -> DayOfWeek.MONDAY
+}
+
 private fun dateFromWeekIndex(
     index: Long,
     weekStart: DayOfWeek = DayOfWeek.MONDAY,
@@ -207,12 +224,14 @@ fun WeekView(
     onEventClick: (Event) -> Unit,
     onTaskClick: (Task) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
+    weekStart: DayOfWeek = DayOfWeek.MONDAY,
+    holidays: List<GermanPublicHoliday> = emptyList(),
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     // Anchored bidirectional pager from zero through Int.MAX_VALUE, with the center page
     // representing the week containing [currentDate].
     val basePage = remember { Int.MAX_VALUE / 2 }
-    val initialIndex = remember(currentDate) { weekIndexSinceEpoch(currentDate) }
+    val anchorIndex = remember(weekStart) { weekIndexSinceEpoch(currentDate, weekStart) }
     val pagerState = rememberPagerState(
         initialPage = basePage,
         pageCount = { Int.MAX_VALUE },
@@ -220,8 +239,8 @@ fun WeekView(
 
     // When the parent changes [currentDate] (e.g. via header navigation), jump
     // the pager to the corresponding week if it doesn't already match.
-    LaunchedEffect(currentDate) {
-        val targetOffset = (weekIndexSinceEpoch(currentDate) - initialIndex).toInt()
+    LaunchedEffect(currentDate, weekStart, anchorIndex) {
+        val targetOffset = (weekIndexSinceEpoch(currentDate, weekStart) - anchorIndex).toInt()
         val targetPage = basePage + targetOffset
         if (pagerState.currentPage != targetPage) {
             pagerState.scrollToPage(targetPage)
@@ -235,8 +254,8 @@ fun WeekView(
             .distinctUntilChanged()
             .collect { page ->
                 val weekOffset = page - basePage
-                val monday = dateFromWeekIndex(initialIndex + weekOffset)
-                onWeekChanged(monday)
+                val pageWeekStart = dateFromWeekIndex(anchorIndex + weekOffset, weekStart)
+                onWeekChanged(pageWeekStart)
             }
     }
 
@@ -245,26 +264,27 @@ fun WeekView(
         modifier = Modifier.fillMaxSize(),
     ) { page ->
         val weekOffset = page - basePage
-        val monday = remember(initialIndex, weekOffset) {
-            dateFromWeekIndex(initialIndex + weekOffset)
+        val pageWeekStart = remember(anchorIndex, weekOffset, weekStart) {
+            dateFromWeekIndex(anchorIndex + weekOffset, weekStart)
         }
         WeekPage(
-            monday = monday,
+            weekStart = pageWeekStart,
             zone = zone,
-            events = eventsLoader(monday),
+            events = eventsLoader(pageWeekStart),
             tasks = tasks,
             calendarsById = calendarsById,
             fallbackColor = fallbackColor,
             onEventClick = onEventClick,
             onTaskClick = onTaskClick,
             onCreateAt = onCreateAt,
+            holidays = holidays,
         )
     }
 }
 
 @Composable
 private fun WeekPage(
-    monday: LocalDate,
+    weekStart: LocalDate,
     zone: ZoneId,
     events: List<Event>,
     tasks: List<Task>,
@@ -273,8 +293,9 @@ private fun WeekPage(
     onEventClick: (Event) -> Unit,
     onTaskClick: (Task) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
+    holidays: List<GermanPublicHoliday>,
 ) {
-    val days = remember(monday) { (0..6).map { monday.plusDays(it.toLong()) } }
+    val days = remember(weekStart) { (0..6).map { weekStart.plusDays(it.toLong()) } }
     val today = remember { LocalDate.now() }
     val configuration = LocalConfiguration.current
     val locale = remember(configuration) { configuration.locales.get(0) ?: Locale.getDefault() }
@@ -337,6 +358,7 @@ private fun WeekPage(
             fallbackColor = fallbackColor,
             onEventClick = onEventClick,
             onTaskClick = onTaskClick,
+            holidays = holidays,
         )
 
         // Hourly grid + positioned event blocks.
@@ -365,17 +387,25 @@ private fun AllDayStrip(
     fallbackColor: Color,
     onEventClick: (Event) -> Unit,
     onTaskClick: (Task) -> Unit,
+    holidays: List<GermanPublicHoliday>,
 ) {
-    val spans = remember(days, events, zone) {
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val spans = remember(days, events, zone, locale) {
         layoutCalendarSpans(events.filter { it.allDay || eventSpansDays(it.startAt, it.endAt, zone) },
-            days.first(), 7, zone, Event::startAt, Event::endAt, Event::pinned, allDay = Event::allDay)
+            days.first(), 7, zone, Event::startAt, Event::endAt, Event::pinned, allDay = Event::allDay,
+            tieBreaker = calendarEventTieComparator(locale),
+        )
     }
     var overflowDay by remember { mutableStateOf<LocalDate?>(null) }
     val tasksByDay = remember(days, tasks) {
         days.associateWith { day -> tasks.filter { it.dueDate == day } }
     }
+    val holidaysByDay = remember(days, holidays) {
+        days.associateWith { day -> holidays.filter { it.date == day } }
+    }
     val maxCount = days.maxOfOrNull { day ->
-        spans.count { days.indexOf(day) in it.startDay until it.endDayExclusive } + tasksByDay[day].orEmpty().size
+        spans.count { days.indexOf(day) in it.startDay until it.endDayExclusive } +
+            tasksByDay[day].orEmpty().size + holidaysByDay[day].orEmpty().size
     } ?: 0
     if (maxCount == 0) {
         Spacer(modifier = Modifier.height(4.dp))
@@ -388,7 +418,10 @@ private fun AllDayStrip(
             Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
             CalendarSpanBars(
                 spans.filter { it.lane < visibleRows }, visibleRows, calendarsById, fallbackColor,
-                onClick = { event, _ -> onEventClick(event) }, rowHeight = 24.dp,
+                onClick = { event, _ -> onEventClick(event) },
+                rowHeight = ALL_DAY_ROW_HEIGHT_DP,
+                metrics = MonthChipMetrics(11f, 16f, 0f, 0f),
+                compact = true,
             )
         }
         Row(
@@ -397,13 +430,18 @@ private fun AllDayStrip(
             Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
             days.forEachIndexed { dayIndex, day ->
                 val dayTasks = tasksByDay[day].orEmpty()
+                val dayHolidays = holidaysByDay[day].orEmpty()
                 val hiddenEvents = spans.count { it.lane >= visibleRows && dayIndex in it.startDay until it.endDayExclusive }
+                val visibleHolidays = dayHolidays.take(ALL_DAY_MAX_ROWS)
+                val visibleTasks = dayTasks.take((ALL_DAY_MAX_ROWS - visibleHolidays.size).coerceAtLeast(0))
                 Column(
                     modifier = Modifier.weight(1f).padding(horizontal = 1.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    val visibleTasks = dayTasks.take(ALL_DAY_MAX_ROWS)
-                    val overflow = hiddenEvents + dayTasks.size - visibleTasks.size
+                    val overflow = hiddenEvents + dayTasks.size - visibleTasks.size + dayHolidays.size - visibleHolidays.size
+                    visibleHolidays.forEach { holiday ->
+                        PublicHolidayLabel(holiday = holiday, clipHeight = ALL_DAY_ROW_HEIGHT_DP)
+                    }
                     visibleTasks.forEach { task ->
                         Box(
                             modifier = Modifier
@@ -411,6 +449,7 @@ private fun AllDayStrip(
                                 .height(ALL_DAY_ROW_HEIGHT_DP)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .testTag("week-task-chip-${task.id}")
                                 .clickable { onTaskClick(task) }
                                 .semantics { contentDescription = task.title }
                                 .padding(horizontal = 4.dp),
@@ -446,6 +485,7 @@ private fun AllDayStrip(
                     spans.filter { days.indexOf(day) in it.startDay until it.endDayExclusive }.forEach { span ->
                         TextButton(onClick = { overflowDay = null; onEventClick(span.item) }) { Text(span.item.title) }
                     }
+                    holidaysByDay[day].orEmpty().forEach { holiday -> Text(holiday.name) }
                     tasksByDay[day].orEmpty().forEach { task ->
                         TextButton(onClick = { overflowDay = null; onTaskClick(task) }) { Text(task.title) }
                     }
@@ -535,7 +575,8 @@ private fun DayColumn(
     onEventClick: (Event) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
 ) {
-    val laid = remember(day, events) { layoutDayEvents(events, day, zone) }
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val laid = remember(day, events, zone, locale) { layoutDayEvents(events, day, zone, locale) }
     val hourHeight = HOUR_HEIGHT_DP
 
     Box(
@@ -589,27 +630,59 @@ private fun DayColumn(
             modifier = Modifier.fillMaxSize(),
             content = {
                 laid.forEach { item ->
-                    val color = parseHexColor(
-                        calendarsById[item.event.calendarId]?.color,
-                        fallbackColor,
-                    )
+                    val calendar = calendarsById[item.event.calendarId]?.takeUnless { it.isDeleted }
+                    val calendarColor = parseHexColor(calendar?.color, fallbackColor)
+                    val labelColor = item.event.labelColor.takeIf { item.event.visibility == "full" }
+                    val hasLabelColor = labelColor != null
+                    val color = parseHexColor(labelColor, calendarColor)
+                    val effectiveColor = if (hasLabelColor) color.compositeOver(MaterialTheme.colorScheme.surface)
+                        else color.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surface)
+                    val eventTextColor = if (hasLabelColor) {
+                        if (effectiveColor.luminance() > 0.55f) Color(0xFF111827) else Color.White
+                    } else MaterialTheme.colorScheme.onSurface
+                    val shape = RoundedCornerShape(6.dp)
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(color.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surface))
-                            .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                            .clip(shape)
+                            .background(effectiveColor)
+                            .border(
+                                1.dp,
+                                if (hasLabelColor) calendarColor else color.copy(alpha = 0.55f),
+                                shape,
+                            )
                             .clickable { onEventClick(item.event) }
-                            .semantics { contentDescription = item.event.title }
+                            .testTag("week-event-${item.event.id}")
+                            .semantics {
+                                contentDescription = listOfNotNull(
+                                    item.event.title,
+                                    calendar?.name?.takeIf(String::isNotBlank),
+                                ).joinToString(", ")
+                            }
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (hasLabelColor) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .width(3.dp)
+                                    .fillMaxHeight()
+                                    .testTag("week-calendar-marker-${item.event.id}")
+                                    .background(calendarColor),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(
+                                start = if (hasLabelColor) 5.dp else 0.dp,
+                            ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             Text(
                                 item.event.title.ifBlank { "(no title)" },
                                 modifier = Modifier.fillMaxWidth(),
                                 textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = eventTextColor,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 softWrap = false,
@@ -621,7 +694,8 @@ private fun DayColumn(
                                 Text(
                                     start.format(DateTimeFormatter.ofPattern("HH:mm")),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (hasLabelColor) eventTextColor.copy(alpha = 0.8f)
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                 )
                             }

@@ -71,9 +71,61 @@ interface EventDao {
     }
 
     @Transaction
+    suspend fun deleteRemoteIfClean(id: String): Boolean {
+        if (getEventByIdIncludingDeleted(id)?.isDirty == true) return false
+        delete(id)
+        return true
+    }
+
+    @Transaction
+    suspend fun applySyncedCreate(expected: EventEntity, saved: EventEntity): Boolean {
+        if (getEventByIdIncludingDeleted(expected.id) != expected) return false
+        if (saved.id != expected.id && getEventByIdIncludingDeleted(saved.id)?.isDirty == true) return false
+        delete(expected.id)
+        upsert(saved)
+        return true
+    }
+
+    @Transaction
     suspend fun replaceIfUnchanged(expected: EventEntity, replacement: EventEntity): Boolean {
         if (getEventByIdIncludingDeleted(expected.id) != expected) return false
         upsert(replacement)
+        return true
+    }
+
+    @Transaction
+    suspend fun applySyncedOccurrenceUpdate(
+        expected: EventEntity,
+        master: EventEntity,
+        override: EventEntity,
+    ): Boolean {
+        if (getEventByIdIncludingDeleted(expected.id) != expected) return false
+        val existingOverride = getEventByIdIncludingDeleted(override.id)
+        if (existingOverride?.isDirty == true && existingOverride != expected) return false
+        upsert(master)
+        upsert(override)
+        return true
+    }
+
+    @Transaction
+    suspend fun applySyncedSeriesSplit(
+        expected: EventEntity,
+        previous: EventEntity,
+        future: EventEntity,
+    ): Boolean {
+        if (getEventByIdIncludingDeleted(expected.id) != expected) return false
+        val existingFuture = getEventByIdIncludingDeleted(future.id)
+        if (existingFuture?.isDirty == true && existingFuture != expected) return false
+        upsert(previous)
+        upsert(future)
+        return true
+    }
+
+    @Transaction
+    suspend fun applySyncedOverrideDelete(expected: EventEntity, master: EventEntity): Boolean {
+        if (getEventByIdIncludingDeleted(expected.id) != expected) return false
+        delete(expected.id)
+        upsert(master)
         return true
     }
 

@@ -81,12 +81,14 @@ fun PeopleGroupsScreen(navController: NavController) {
     LaunchedEffect(Unit) { load() }
 
     val createDraftDirty = createTarget != null && createName.isNotBlank()
+    val guardSaving = runner.busy && loaded
+    val guardFailed = runner.lastFailed
     SideEffect {
         guard.register(
             isDirty = createDraftDirty,
-            saving = runner.busy && loaded,
+            saving = guardSaving,
             discard = { createName = ""; createTarget = null },
-            failed = runner.lastFailed,
+            failed = guardFailed,
             leaveWhenDone = true,
         )
     }

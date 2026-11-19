@@ -1,0 +1,48 @@
+import { describe, expect, it } from '@jest/globals';
+import { notificationPushTags } from '../../src/notifications/notification-target.js';
+
+describe('notificationPushTags', () => {
+  it('includes scoped target and known event occurrence metadata', () => {
+    const tags = notificationPushTags({
+      id: '5c3a5da4-a877-4702-bb31-08dc02facf3a',
+      user_id: 'a849ee81-5bc6-4f90-b60f-cdfbd452a1e2',
+      reference_type: 'event',
+      reference_id: '1cbd137c-0056-462f-8fdb-9d8d13796e67',
+      type: 'reminder',
+      occurrence_start: new Date('2026-11-17T09:30:00.000Z'),
+    });
+
+    expect(tags).toEqual([
+      'notification:5c3a5da4-a877-4702-bb31-08dc02facf3a',
+      'account:a849ee81-5bc6-4f90-b60f-cdfbd452a1e2',
+      'type:reminder',
+      'target:event',
+      'event:1cbd137c-0056-462f-8fdb-9d8d13796e67',
+      'occurrence:2026-11-17T09:30:00.000Z',
+    ]);
+  });
+
+  it('includes the invite identity without fabricating a target for incomplete notifications', () => {
+    expect(notificationPushTags({
+      user_id: 'a849ee81-5bc6-4f90-b60f-cdfbd452a1e2',
+      reference_type: 'calendar',
+      reference_id: '1cbd137c-0056-462f-8fdb-9d8d13796e67',
+      type: 'invite',
+      payload: { member_id: '5c3a5da4-a877-4702-bb31-08dc02facf3a' },
+    })).toEqual([
+      'account:a849ee81-5bc6-4f90-b60f-cdfbd452a1e2',
+      'type:invite',
+      'target:calendar',
+      'calendar:1cbd137c-0056-462f-8fdb-9d8d13796e67',
+      'invite:5c3a5da4-a877-4702-bb31-08dc02facf3a',
+    ]);
+
+    expect(notificationPushTags({
+      user_id: 'invalid',
+      reference_type: 'event',
+      reference_id: '../secret',
+      type: 'push',
+      payload: { occurrence_start: 'not-a-date' },
+    })).toEqual(['type:push']);
+  });
+});

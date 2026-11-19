@@ -8,7 +8,7 @@ import luxon3Plugin from '@fullcalendar/luxon3';
 import type { DateSelectArg, EventClickArg, EventDropArg } from "@fullcalendar/core";
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
-import { taskOccurrenceKey, type ConflictDetails, type Event, type Task, type Person } from "@timeleaf/shared";
+import { getGermanPublicHolidays, germanStatesForProfile, taskOccurrenceKey, type ConflictDetails, type Event, type Task, type Person } from "@timeleaf/shared";
 import { useAuthStore } from '@/store/auth.store';
 import { EventEditorDialog } from './calendar/EventEditorDialog';
 import { EventDetailDialog } from './calendar/EventDetailDialog';
@@ -31,6 +31,14 @@ import { usePreferences } from '@/lib/usePreferences';
 import { useCalendarVisibilityStore } from "@/store/calendar-visibility.store";
 import { useI18n } from '@/lib/useI18n';
 import { colorForDisplay } from '@/lib/colors';
+import { isNotificationUuid, NOTIFICATION_OPENED_EVENT } from '@/lib/notification-navigation';
+import {
+  changedEventValues,
+  conflictRetryBaseValues,
+  eventMutationPath,
+  eventMutationTarget,
+  type EventMutationTarget,
+} from '@/lib/event-mutation';
 
 interface CalendarFC {
   id: string;
@@ -52,11 +60,12 @@ interface CalendarEvent {
   borderColor: string;
   textColor: string;
   extendedProps: {
-    raw: Event;
-    calendarColor: string;
-    pinnedSort: number;
-    spanSort: number;
-    promotedSpan: boolean;
+    raw?: Event;
+    calendarColor?: string;
+    pinnedSort?: number;
+    spanSort?: number;
+    promotedSpan?: boolean;
+    publicHoliday?: boolean;
   };
   classNames?: string[];
   startEditable?: boolean;
@@ -70,8 +79,9 @@ interface PendingCreate {
 }
 
 interface PendingEventMutation {
-  id: string;
+  target: EventMutationTarget;
   changes: Record<string, unknown>;
+  baseValues: Record<string, unknown>;
 }
 
 function getReadableTextColor(color: string): string {
@@ -85,9 +95,10 @@ function getReadableTextColor(color: string): string {
     : hex;
 
   const rgb = normalized.length === 8 ? normalized.slice(0, 6) : normalized;
-  const r = parseInt(rgb.slice(0, 2), 16);
-  const g = parseInt(rgb.slice(2, 4), 16);
-  const b = parseInt(rgb.slice(4, 6), 16);
+  const alpha = normalized.length === 8 ? parseInt(normalized.slice(6, 8), 16) / 255 : 1;
+  const r = parseInt(rgb.slice(0, 2), 16) * alpha + 255 * (1 - alpha);
+  const g = parseInt(rgb.slice(2, 4), 16) * alpha + 255 * (1 - alpha);
+  const b = parseInt(rgb.slice(4, 6), 16) * alpha + 255 * (1 - alpha);
   const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
 
   return luminance > 160 ? '#111827' : '#ffffff';
@@ -103,19 +114,132 @@ export function CalendarClient() {
   const fcFormats = getFullCalendarFormats(prefs.timeFormat, prefs.dateFormat);
   const [viewTzOverride, setViewTzOverrideState] = useState<string | null>(null);
   const [activeView, setActiveView] = useState('dayGridMonth');
+  const [detailEvent, setDetailEvent] = useState<Event | null>(null);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
+  const [seriesFallback, setSeriesFallback] = useState(false);
+  const [notificationContext, setNotificationContext] = useState<{
+    notificationId: string;
+    ownerUserId: string;
+    eventId: string;
+    seriesFallback: boolean;
+  } | null>(null);
+  const openedNotifications = useRef(new Set<string>());
   // Hydrate from LocalStorage on the client only, to avoid SSR/CSR mismatches.
   useEffect(() => {
     setViewTzOverrideState(getViewTimezoneOverride());
   }, []);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('notificationStatus') === 'accountMismatch') {
+      setNotificationError(tr('notifications.accountMismatch'));
+      window.history.replaceState(null, '', '/calendar');
+      return;
+    }
+
+    const eventId = params.get('notificationEvent');
+    const notificationId = params.get('notificationId');
+    const ownerUserId = params.get('notificationUser');
+    if (!eventId || !notificationId || !ownerUserId || !user?.id) return;
+    let cancelled = false;
+    const clearTargetQuery = () => window.history.replaceState(null, '', '/calendar');
+    const fail = () => {
+      if (cancelled) return;
+      setNotificationError(tr('notifications.targetUnavailable'));
+      setNotificationContext(null);
+      if (useAuthStore.getState().user?.id === ownerUserId) {
+        try {
+          sessionStorage.removeItem('timeleaf.pending-notification-navigation');
+        } catch {
+          // Ignore unavailable browser storage.
+        }
+      }
+      clearTargetQuery();
+    };
+
+    if (ownerUserId !== user.id) {
+      setNotificationError(tr('notifications.accountMismatch'));
+      clearTargetQuery();
+      return;
+    }
+    if (!isNotificationUuid(eventId) || !isNotificationUuid(notificationId) || !isNotificationUuid(ownerUserId)) {
+      fail();
+      return;
+    }
+
+    const rawOccurrence = params.get('occurrenceStart');
+    const occurrenceStart = rawOccurrence ? new Date(rawOccurrence) : null;
+    if (rawOccurrence && (!occurrenceStart || Number.isNaN(occurrenceStart.getTime()))) {
+      fail();
+      return;
+    }
+
+    (async () => {
+      try {
+        const eventResponse = await getApiClient().get<Event>(`/api/v1/events/${eventId}`);
+        if (eventResponse.error || !eventResponse.data || eventResponse.data.id !== eventId) throw new Error('Event unavailable');
+        let target = eventResponse.data;
+        let usedSeriesFallback = params.get('seriesFallback') === '1';
+        if (occurrenceStart) {
+          const start = occurrenceStart.toISOString();
+          const end = new Date(occurrenceStart.getTime() + 24 * 60 * 60_000).toISOString();
+          const range = new URLSearchParams({ calendar_id: target.calendar_id, start, end });
+          const occurrenceResponse = await getApiClient().get<Event[]>(`/api/v1/events?${range.toString()}`);
+          if (occurrenceResponse.error || !occurrenceResponse.data) throw new Error('Occurrence unavailable');
+          const exact = occurrenceResponse.data.find((item) =>
+            item.id === eventId && new Date(item.start_at).toISOString() === start);
+          if (exact) {
+            target = exact;
+            usedSeriesFallback = false;
+          } else if (target.recurrence_rule || target.parent_event_id) {
+            usedSeriesFallback = true;
+          } else {
+            throw new Error('Occurrence unavailable');
+          }
+        }
+        if (cancelled || useAuthStore.getState().user?.id !== ownerUserId) return;
+        setNotificationError(null);
+        setSeriesFallback(usedSeriesFallback);
+        setNotificationContext({ notificationId, ownerUserId, eventId, seriesFallback: usedSeriesFallback });
+        setDetailEvent(target);
+        calendarRef.current?.getApi().gotoDate(target.start_at);
+      } catch {
+        fail();
+      } finally {
+        clearTargetQuery();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tr, user?.id]);
+
+  useEffect(() => {
+    if (!notificationContext || !detailEvent || detailEvent.id !== notificationContext.eventId ||
+        useAuthStore.getState().user?.id !== notificationContext.ownerUserId ||
+        (notificationContext.seriesFallback && !seriesFallback)) return;
+    if (openedNotifications.current.has(notificationContext.notificationId)) return;
+    openedNotifications.current.add(notificationContext.notificationId);
+    window.dispatchEvent(new CustomEvent(NOTIFICATION_OPENED_EVENT, {
+      detail: {
+        notificationId: notificationContext.notificationId,
+        ownerUserId: notificationContext.ownerUserId,
+      },
+    }));
+    setNotificationContext(null);
+  }, [detailEvent, notificationContext, seriesFallback]);
   const displayTz = getEffectiveDisplayTz(user, viewTzOverride);
   const updateViewTz = useCallback((tz: string | null) => {
     setViewTimezoneOverride(tz);
     setViewTzOverrideState(tz);
   }, []);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(null);
-  const [detailEvent, setDetailEvent] = useState<Event | null>(null);
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
-  const [conflictData, setConflictData] = useState<{ yourChanges: Record<string, unknown>; serverState: Record<string, unknown> } | null>(null);
+  const [conflictData, setConflictData] = useState<{
+    yourChanges: Record<string, unknown>;
+    serverState: Record<string, unknown>;
+    baseValues: Record<string, unknown>;
+  } | null>(null);
   const pendingEventMutation = useRef<PendingEventMutation | null>(null);
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -144,6 +268,7 @@ export function CalendarClient() {
 
   const calendars = calendarsRes?.data ?? [];
   const calendarColorMap = Object.fromEntries(calendars.map((c) => [c.id, colorForDisplay(c.color)]));
+  const calendarNameMap = Object.fromEntries(calendars.map((c) => [c.id, c.name]));
   const isCalendarVisible = useCallback((calendarId: string) => visibility[calendarId] !== false, [visibility]);
   const defaultCalendar = calendars.find((calendar) => calendar.id === user?.default_event_calendar_id);
   const preferredCalendar = defaultCalendar?.role !== 'reader' && defaultCalendar
@@ -217,11 +342,41 @@ export function CalendarClient() {
       durationEditable: false,
     }));
 
+  const rangeStart = dateRange.start.slice(0, 10);
+  const rangeEnd = dateRange.end.slice(0, 10);
+  const publicHolidayEvents: CalendarEvent[] = user?.public_holidays_enabled === false
+    ? []
+    : Array.from(
+      { length: Number(rangeEnd.slice(0, 4)) - Number(rangeStart.slice(0, 4)) + 1 },
+      (_, index) => Number(rangeStart.slice(0, 4)) + index,
+    ).flatMap((year) => getGermanPublicHolidays(year, germanStatesForProfile(user ?? {})))
+      .filter(({ date }) => date >= rangeStart && date < rangeEnd)
+      .map(({ date, name }) => ({
+        id: `public-holiday-${date}-${encodeURIComponent(name)}`,
+        title: name,
+        start: date,
+        end: new Date(new Date(`${date}T00:00:00Z`).getTime() + 24 * 60 * 60_000).toISOString().slice(0, 10),
+        allDay: true,
+        backgroundColor: '#fef3c7',
+        borderColor: '#d97706',
+        textColor: '#78350f',
+        classNames: ['public-holiday'],
+        extendedProps: { publicHoliday: true },
+        pinnedSort: 1,
+        spanSort: 1,
+        startEditable: false,
+        durationEditable: false,
+      }));
+
   const events: CalendarEvent[] = (eventsRes ?? [])
     .filter((event) => selectedPeople.length > 0 || isCalendarVisible(event.calendar_id))
     .map((e) => {
-    const color = calendarColorMap[(e as Event & { _calendarId: string })._calendarId ?? e.calendar_id] ?? '#2E6F40';
-    const eventColor = colorForDisplay(e.label_color, color);
+    const calendarId = (e as Event & { _calendarId: string })._calendarId ?? e.calendar_id;
+    const color = calendarColorMap[calendarId] ?? '#2E6F40';
+    const calendarName = calendarNameMap[calendarId];
+    const labelColor = e.visibility === 'full' ? e.label_color : null;
+    const eventColor = colorForDisplay(labelColor, color);
+    const hasEventLabelColor = labelColor != null;
     const startStr = typeof e.start_at === 'string' ? e.start_at : (e.start_at as Date).toISOString();
     const endStr = typeof e.end_at === 'string' ? e.end_at : (e.end_at as Date).toISOString();
     const span = calendarDateSpan(startStr, endStr, e.all_day ? 'UTC' : displayTz);
@@ -238,15 +393,18 @@ export function CalendarClient() {
       start: e.all_day || promotedSpan ? span.startDate : startStr,
       end: e.all_day || promotedSpan ? span.endDateExclusive : endStr,
       allDay: e.all_day || promotedSpan,
-      classNames: span.multiDay ? ['calendar-span'] : [],
+      classNames: [
+        ...(span.multiDay ? ['calendar-span'] : []),
+        ...(hasEventLabelColor ? ['has-event-label-color'] : []),
+      ],
       backgroundColor: eventColor,
-      borderColor: eventColor,
+      borderColor: hasEventLabelColor ? color : eventColor,
       textColor: getReadableTextColor(eventColor),
       // pinnedSort feeds FullCalendar's eventOrder so pinned events sort
       // first within their day (0 = pinned, 1 = not pinned).
-      extendedProps: { raw: e, calendarColor: color, pinnedSort: e.pinned ? 0 : 1, spanSort: span.multiDay ? 0 : 1, promotedSpan },
-      startEditable: !promotedSpan && e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
-      durationEditable: !promotedSpan && e.can_edit === true && !e.recurrence_rule && !e.parent_event_id,
+      extendedProps: { raw: e, calendarColor: color, calendarName, pinnedSort: e.pinned ? 0 : 1, spanSort: span.multiDay ? 0 : 1, promotedSpan },
+      startEditable: !promotedSpan && e.can_edit === true,
+      durationEditable: !promotedSpan && e.can_edit === true,
     };
   });
 
@@ -276,6 +434,7 @@ export function CalendarClient() {
   );
 
   const handleEventClick = useCallback((arg: EventClickArg) => {
+    if (arg.event.extendedProps.publicHoliday) return;
     if (arg.event.extendedProps.isTask) {
       setEditingTask(arg.event.extendedProps.rawTask as Task);
       return;
@@ -303,7 +462,7 @@ export function CalendarClient() {
 
   const buildPlacementChanges = useCallback((arg: EventDropArg | EventResizeDoneArg) => {
     const raw = arg.event.extendedProps.raw as Event | undefined;
-    if (!raw || arg.event.extendedProps.promotedSpan || arg.event.extendedProps.isTask || raw.recurrence_rule || raw.parent_event_id) {
+    if (!raw || arg.event.extendedProps.promotedSpan || arg.event.extendedProps.isTask) {
       return null;
     }
     const start = arg.event.start;
@@ -316,7 +475,6 @@ export function CalendarClient() {
         start_at: wallDateToUtc(startDate, 0, 0, 'UTC'),
         end_at: wallDateToUtc(endDate, 0, 0, 'UTC'),
         all_day: true,
-        version: raw.version,
       };
     }
 
@@ -326,7 +484,6 @@ export function CalendarClient() {
       start_at: start.toISOString(),
       end_at: end.toISOString(),
       all_day: false,
-      version: raw.version,
     };
   }, []);
 
@@ -336,6 +493,7 @@ export function CalendarClient() {
       setConflictData({
         yourChanges: conflict.your_changes,
         serverState: conflict.current_server_state,
+        baseValues: (conflict.base_values as Record<string, unknown> | undefined) ?? {},
       });
       return true;
     }
@@ -353,11 +511,35 @@ export function CalendarClient() {
 
     setCalendarError(null);
     try {
-      const response = await getApiClient().patch<Event>(`/api/v1/events/${raw.id}`, changes);
+      const target = eventMutationTarget(
+        raw,
+        raw.recurrence_rule || raw.parent_event_id ? 'this' : undefined,
+      );
+      const { changes: scopedChanges, baseValues } = changedEventValues(changes, {
+        start_at: raw.start_at,
+        end_at: raw.end_at,
+        all_day: raw.all_day,
+      });
+      const response = await getApiClient().patch<Event>(eventMutationPath(target), {
+        ...scopedChanges,
+        ...(Object.keys(baseValues).length > 0 && { base_values: baseValues }),
+        version: target.version,
+      });
       if (response.error) {
         arg.revert();
         if (response.error.code === "CONFLICT") {
-          pendingEventMutation.current = { id: raw.id, changes };
+          const details = response.error.details as Partial<ConflictDetails> | undefined;
+          if (details?.reason === "target_deleted") {
+            pendingEventMutation.current = null;
+            setCalendarError(tr('eventEditor.targetDeleted'));
+            invalidateEventRanges();
+            return;
+          }
+          pendingEventMutation.current = {
+            target,
+            changes: scopedChanges,
+            baseValues,
+          };
           showEventConflict(response.error.details);
           return;
         }
@@ -374,20 +556,40 @@ export function CalendarClient() {
   const handleKeepEventPlacement = useCallback(async () => {
     const pending = pendingEventMutation.current;
     const serverVersion = conflictData?.serverState.version;
-    if (!pending || typeof serverVersion !== "number") {
+    const serverId = conflictData?.serverState.id;
+    if (!pending || !conflictData || typeof serverVersion !== "number" || typeof serverId !== "string") {
       setConflictData(null);
       return;
     }
 
     setCalendarError(null);
     try {
-      const response = await getApiClient().patch<Event>(`/api/v1/events/${pending.id}`, {
+      const response = await getApiClient().patch<Event>(eventMutationPath({
+        ...pending.target,
+        id: serverId,
+        version: serverVersion,
+      }), {
         ...pending.changes,
+        base_values: conflictRetryBaseValues(
+          pending.changes,
+          pending.baseValues,
+          conflictData.serverState,
+        ),
         version: serverVersion,
       });
       if (response.error) {
-        if (response.error.code === "CONFLICT" && showEventConflict(response.error.details)) {
-          return;
+        if (response.error.code === "CONFLICT") {
+          const details = response.error.details as Partial<ConflictDetails> | undefined;
+          if (details?.reason === "target_deleted") {
+            pendingEventMutation.current = null;
+            setConflictData(null);
+            setCalendarError(tr('eventEditor.targetDeleted'));
+            invalidateEventRanges();
+            return;
+          }
+          if (showEventConflict(response.error.details)) {
+            return;
+          }
         }
         pendingEventMutation.current = null;
         setConflictData(null);
@@ -406,6 +608,8 @@ export function CalendarClient() {
 
   return (
     <div className="timetree-calendar bg-white rounded-lg shadow p-4">
+      {notificationError && <p role="alert" className="mb-3 text-sm text-amber-800">{notificationError}</p>}
+      {seriesFallback && <p role="status" className="mb-3 rounded bg-amber-50 p-2 text-sm text-amber-900">{tr('notifications.seriesFallback')}</p>}
       <fieldset className="mb-4 border-b border-gray-200 pb-3">
         <legend className="mb-2 text-sm font-semibold text-gray-800">People</legend>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -509,16 +713,20 @@ export function CalendarClient() {
             buttonText: tr('calendarClient.threeDays'),
           },
         }}
-        events={[...events, ...taskChips]}
+        events={[...events, ...taskChips, ...publicHolidayEvents]}
         eventOrder="spanSort,pinnedSort,start,-duration,allDay,title"
         eventOrderStrict
         eventDisplay="block"
         nextDayThreshold="00:00:00"
         eventDidMount={({ event, el }) => {
           const raw = event.extendedProps.raw as Event | undefined;
-          if (!raw) return;
+          if (!raw) {
+            if (event.extendedProps.publicHoliday) el.setAttribute('aria-label', event.title);
+            return;
+          }
           const formatter = new Intl.DateTimeFormat(prefs.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: displayTz });
-          const label = `${event.title}: ${formatter.format(new Date(raw.start_at))} - ${formatter.format(new Date(raw.end_at))}`;
+          const calendarName = event.extendedProps.calendarName as string | undefined;
+          const label = `${event.title}: ${calendarName ? `${calendarName}, ` : ''}${formatter.format(new Date(raw.start_at))} - ${formatter.format(new Date(raw.end_at))}`;
           el.title = label;
           el.setAttribute('aria-label', label);
         }}

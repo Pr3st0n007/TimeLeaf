@@ -111,4 +111,14 @@ class InvitesRepositoryTest {
         val r = repository.respond("c1", "m1", accept = true)
         assertEquals(InviteRespondResult.Success, r)
     }
+
+    @Test
+    fun `respond reports an error even when response also contains data`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"data":{"id":"m1","calendar_id":"c1","user_id":"u1","role":"member","invited_at":"2026-01-01T00:00:00Z","accepted_at":null,"display_name":null,"email":null,"avatar_url":null},"error":{"code":"FORBIDDEN","message":"Denied"}}"""
+            )
+        )
+        assertEquals(InviteRespondResult.Failure("FORBIDDEN"), repository.respond("c1", "m1", accept = true))
+    }
 }

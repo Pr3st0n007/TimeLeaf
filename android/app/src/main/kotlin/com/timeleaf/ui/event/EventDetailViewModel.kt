@@ -66,12 +66,17 @@ class EventDetailViewModel @Inject constructor(
 
     private val _currentUserId = MutableStateFlow<String?>(null)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
+    private val _currentUserDisplayName = MutableStateFlow<String?>(null)
+    val currentUserDisplayName = _currentUserDisplayName.asStateFlow()
+    private val _commentAuthorNames = MutableStateFlow<Map<String, String>>(emptyMap())
+    val commentAuthorNames = _commentAuthorNames.asStateFlow()
 
     data class PrivateNoteState(
         val ownerId: String,
         val note: String,
         val saving: Boolean = false,
         val error: Boolean = false,
+        val saveRevision: Int = 0,
     )
     private val _privateNote = MutableStateFlow<PrivateNoteState?>(null)
     val privateNote = _privateNote.asStateFlow()
@@ -88,6 +93,7 @@ class EventDetailViewModel @Inject constructor(
 
     private val _commentReactions = MutableStateFlow<Map<String, ReactionsRepository.State>>(emptyMap())
     val commentReactions = _commentReactions.asStateFlow()
+    private val commentReactionMutations = mutableSetOf<String>()
     data class ReactionPeopleState(
         val emoji: String,
         val commentId: String?,
@@ -135,10 +141,7 @@ class EventDetailViewModel @Inject constructor(
                 if (_event.value?.visibility == "full" && _event.value?.syncedAt != null) {
                     loadAttendees()
                     loadAttachments()
-                    runCatching { api.getCalendarMembers(_event.value!!.calendarId).data?.members }
-                        .getOrNull()?.let { members ->
-                            _attachmentOwners.value = members.filter { it.role == "owner" && it.acceptedAt != null }.map { it.userId }.toSet()
-                        }
+                    _event.value?.calendarId?.let { loadCalendarMembers(it) }
                     commentsRepository.loadInitial(eventId)
                     reactionsRepository.loadInitial(eventId)
                 }
@@ -149,6 +152,9 @@ class EventDetailViewModel @Inject constructor(
                         noteGeneration++
                         _privateNote.value = null
                     }
+                    if (entity == null || entity.isDeleted || entity.visibility != "full") {
+                        _commentAuthorNames.value = emptyMap()
+                    }
                     _event.value = entity?.toDomain()
                     _permissionBlocked.value = entity?.permissionBlocked == true
                 }
@@ -158,7 +164,7 @@ class EventDetailViewModel @Inject constructor(
 
     private suspend fun loadEvent() {
         val generation = ++noteGeneration
-        _privateNote.value = null
+        _commentAuthorNames.value = emptyMap()
         _eventLoading.value = true
         try {
             loadMe()
@@ -178,6 +184,7 @@ class EventDetailViewModel @Inject constructor(
                 _savedAttachmentIds.value = emptySet()
                 eventDao.delete(eventId)
                 _event.value = null
+                _privateNote.value = null
                 _permissionBlocked.value = false
                 return
             }
@@ -185,6 +192,7 @@ class EventDetailViewModel @Inject constructor(
             response.data?.let {
                 eventDao.upsert(it.toEntity())
                 if ((it.visibility ?: "full") != "full") {
+                    _privateNote.value = null
                     attachmentRepository.removeEventCopies(eventId)
                     _attachments.value = emptyList()
                     _savedAttachmentIds.value = emptySet()
@@ -210,11 +218,13 @@ class EventDetailViewModel @Inject constructor(
                 } else {
                     eventDao.delete(eventId)
                     _event.value = null
+                    _privateNote.value = null
                     _permissionBlocked.value = false
                 }
                 return
             }
         } catch (_: java.io.IOException) {
+            _privateNote.value = null
             _offline.value = true
         } finally {
             _eventLoading.value = false
@@ -226,19 +236,33 @@ class EventDetailViewModel @Inject constructor(
     }
 
     private suspend fun loadMe() {
-        _currentUserId.value = null
-        runCatching { api.getMe().data }.getOrNull()?.let { user ->
-            _currentUserId.value = user.id
+        val profile = runCatching { api.getMe().data }
+        if (profile.isSuccess) {
+            val user = profile.getOrNull()
+            _currentUserId.value = user?.id
+            _currentUserDisplayName.value = user?.displayName?.takeIf { it.isNotBlank() }
         }
     }
 
-    fun savePrivateNote(note: String) {
-        val snapshot = _privateNote.value ?: return
+    private suspend fun loadCalendarMembers(calendarId: String) {
+        runCatching { api.getCalendarMembers(calendarId).data?.members }
+            .getOrNull()?.let { members ->
+                _attachmentOwners.value = members.filter { it.role == "owner" && it.acceptedAt != null }
+                    .map { it.userId }.toSet()
+                _commentAuthorNames.value = members.mapNotNull { member ->
+                    member.displayName?.takeIf { it.isNotBlank() }?.let { member.userId to it }
+                }.toMap()
+            }
+    }
+
+    fun savePrivateNote(note: String): Boolean {
+        val snapshot = _privateNote.value ?: return false
         if (note.length > 4000 || snapshot.saving || _eventLoading.value ||
             _offline.value || _event.value?.visibility != "full" ||
-            snapshot.ownerId != _currentUserId.value) return
+            snapshot.ownerId != _currentUserId.value) return false
         val generation = noteGeneration
-        _privateNote.value = snapshot.copy(saving = true)
+        val saveRevision = snapshot.saveRevision + 1
+        _privateNote.value = snapshot.copy(saving = true, error = false, saveRevision = saveRevision)
         viewModelScope.launch {
             try {
                 val owner = api.getMe().requiredData().id
@@ -252,19 +276,23 @@ class EventDetailViewModel @Inject constructor(
                 }
                 if (generation != noteGeneration || _event.value?.visibility != "full") return@launch
                 api.setEventNote(eventId, mapOf("private_note" to note)).requiredData()
-                if (generation == noteGeneration) _privateNote.value = snapshot.copy(note = note)
+                if (generation == noteGeneration) _privateNote.value = snapshot.copy(
+                    note = note,
+                    saving = false,
+                    error = false,
+                    saveRevision = saveRevision,
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 if (generation == noteGeneration) {
-                    if (failure is java.io.IOException ||
-                        failure is HttpException && failure.code() in setOf(401, 403, 404)) {
+                    if (failure is HttpException && failure.code() in setOf(401, 403, 404)) {
                         _privateNote.value = null
-                        _offline.value = failure is java.io.IOException
-                    } else _privateNote.value = snapshot.copy(error = true)
+                    } else _privateNote.value = snapshot.copy(error = true, saveRevision = saveRevision)
                 }
             }
         }
+        return true
     }
 
     private suspend fun loadAttendees() {
@@ -402,13 +430,14 @@ class EventDetailViewModel @Inject constructor(
     }
 
     fun reload() {
+        if (_privateNote.value?.saving == true) return
         noteGeneration++
-        _privateNote.value = null
         viewModelScope.launch {
             loadEvent()
             if (_event.value?.visibility == "full" && _event.value?.syncedAt != null) {
                 loadAttendees()
                 loadAttachments()
+                _event.value?.calendarId?.let { loadCalendarMembers(it) }
                 commentsRepository.loadInitial(eventId)
                 reactionsRepository.loadInitial(eventId)
             }
@@ -483,13 +512,21 @@ class EventDetailViewModel @Inject constructor(
     }
 
     fun toggleCommentReaction(commentId: String, emoji: String) {
-        if (_event.value?.visibility != "full" || _currentUserId.value == null || emoji.isBlank() || emoji.length > 16) return
+        val viewer = _currentUserId.value ?: return
+        if (_event.value?.visibility != "full" || emoji.isBlank() || emoji.length > 16 ||
+            commentId in commentReactionMutations) return
         val snapshot = _commentReactions.value[commentId] ?: return
-        if (snapshot.loading || snapshot.mutating) return
-        _commentReactions.value += (commentId to snapshot.copy(mutating = true, error = null))
+        if (snapshot.loading) return
+        val willAdd = snapshot.aggregates.none { it.emoji == emoji && it.reactedByMe }
+        commentReactionMutations += commentId
+        _commentReactions.value += (commentId to snapshot.copy(
+            aggregates = ReactionsRepository.applyOptimistic(snapshot.aggregates, emoji, viewer, willAdd),
+            pending = true,
+            error = null,
+        ))
         viewModelScope.launch {
             try {
-                val data = if (snapshot.aggregates.any { it.emoji == emoji && it.reactedByMe }) {
+                val data = if (!willAdd) {
                     api.removeCommentReaction(eventId, commentId, emoji).requiredData()
                 } else api.addCommentReaction(eventId, commentId, AddReactionRequest(emoji)).requiredData()
                 _commentReactions.value += (commentId to ReactionsRepository.State(
@@ -497,7 +534,9 @@ class EventDetailViewModel @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                _commentReactions.value += (commentId to snapshot.copy(mutating = false, error = "toggle_failed"))
+                _commentReactions.value += (commentId to snapshot.copy(error = "toggle_failed"))
+            } finally {
+                commentReactionMutations -= commentId
             }
         }
     }
@@ -571,13 +610,15 @@ private fun com.timeleaf.data.db.entity.EventEntity.toDomain(): Event = Event(
     recurrenceRule = recurrenceRule,
     recurrenceUntil = recurrenceUntil,
     parentEventId = parentEventId,
+    recurrenceSeriesId = recurrenceSeriesId,
+    seriesVersion = seriesVersion,
     reminderOffsets = reminderOffsets,
     status = runCatching { EventStatus.valueOf(status.uppercase()) }.getOrDefault(EventStatus.CONFIRMED),
     version = version,
     syncedAt = syncedAt,
     isDirty = isDirty,
     pinned = pinned,
-    occurrenceStartAt = null,
+    occurrenceStartAt = occurrenceStart,
     canEdit = canEdit,
     visibility = visibility,
 )

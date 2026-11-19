@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -19,21 +20,30 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.updateAll
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
+import com.timeleaf.domain.model.GermanFederalStates
+import coil.request.ImageRequest
 import coil.compose.AsyncImage
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.CalendarDto
+import com.timeleaf.data.network.germanStatesForProfile
+import com.timeleaf.data.preferences.GermanPublicHolidayPreferences
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.ui.auth.BiometricAvailability
 import com.timeleaf.ui.shared.DateTimeFormats
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.ui.widgets.AgendaWidget
+import com.timeleaf.ui.widgets.MonthCalendarWidget
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.util.apiErrorMessageResource
 import com.timeleaf.ui.util.userFacingErrorMessage
@@ -88,6 +98,8 @@ private data class ProfileDraftValues(
     val timeFormat: String,
     val weekStart: Int,
     val language: String,
+    val germanStates: Set<String>,
+    val publicHolidaysEnabled: Boolean,
     val defaultEventCalendarId: String,
     val defaultTaskCalendarId: String,
     val defaultMemoCalendarId: String,
@@ -119,6 +131,7 @@ fun ProfileScreen(navController: NavController) {
             ProfileDraftValues(
                 displayName = SessionStore.displayName(context), timezone = "UTC", useDeviceTimezone = false,
                 dateFormat = "auto", timeFormat = "auto", weekStart = 1, language = AppLanguage.current(context),
+                germanStates = emptySet(), publicHolidaysEnabled = true,
                 defaultEventCalendarId = "", defaultTaskCalendarId = "", defaultMemoCalendarId = "", biometricEnabled = false,
             ),
         )
@@ -147,16 +160,25 @@ fun ProfileScreen(navController: NavController) {
     suspend fun loadProfile() {
         loading = true
         status = null
+        val avatarScope = viewModel.currentAvatarScope()
         try {
             calendars = withContext(Dispatchers.IO) { context.uiDeps().api().getCalendars().requiredData() }
             val user = withContext(Dispatchers.IO) { context.uiDeps().api().getMe().requiredData() }
             preferencesRepository.setTimezone(user.timezone, user.useBrowserTimezone)
+            preferencesRepository.setPublicHolidayPreferences(user.germanStatesForProfile(), user.publicHolidaysEnabled)
+            if (avatarScope != null && avatarScope == viewModel.currentAvatarScope()) {
+                preferencesRepository.setAvatarUrl(user.avatarUrl, avatarScope)
+            }
             SessionStore.setIsAdmin(context, user.isAdmin)
             SessionStore.setDefaultCalendarIds(context, user.defaultEventCalendarId, user.defaultTaskCalendarId)
             username = user.username
             email = user.email.orEmpty()
             val fallbackId = calendars.firstOrNull { calendar -> calendar.personalUserId == user.id }?.id
                 ?: calendars.firstOrNull { calendar -> calendar.isDefault }?.id.orEmpty()
+            val migratedStates = GermanPublicHolidayPreferences.accountPreferences(
+                context,
+                GermanPublicHolidayPreferences.activeAccountKey(context),
+            ).selectedStates
             val loadedValues = ProfileDraftValues(
                 displayName = user.displayName,
                 timezone = user.timezone,
@@ -164,6 +186,8 @@ fun ProfileScreen(navController: NavController) {
                 dateFormat = user.dateFormat,
                 timeFormat = user.timeFormat,
                 weekStart = user.weekStart,
+                germanStates = migratedStates,
+                publicHolidaysEnabled = user.publicHolidaysEnabled,
                 // A local override wins until the user explicitly saves a different language.
                 language = AppLanguage.current(context).takeIf { it != AppLanguage.SYSTEM } ?: AppLanguage.fromServer(user.language),
                 defaultEventCalendarId = user.defaultEventCalendarId ?: fallbackId,
@@ -205,6 +229,8 @@ fun ProfileScreen(navController: NavController) {
                         "date_format" to values.dateFormat,
                         "time_format" to values.timeFormat,
                         "week_start" to values.weekStart,
+                        "german_states" to values.germanStates.toList().sorted(),
+                        "public_holidays_enabled" to values.publicHolidaysEnabled,
                     )
                     if (values.language != AppLanguage.SYSTEM) changes["language"] = values.language
                     if (values.defaultEventCalendarId.isNotBlank()) changes["default_event_calendar_id"] = values.defaultEventCalendarId
@@ -220,7 +246,18 @@ fun ProfileScreen(navController: NavController) {
                     preferencesRepository.setDateFormat(saved.dateFormat)
                     preferencesRepository.setTimeFormat(saved.timeFormat)
                     preferencesRepository.setWeekStart(saved.weekStart)
+                    preferencesRepository.setPublicHolidayPreferences(saved.germanStatesForProfile(), saved.publicHolidaysEnabled)
                     preferencesRepository.setDisplayName(saved.displayName)
+                    try {
+                        withContext(Dispatchers.IO) {
+                            MonthCalendarWidget.refreshAll(context, fetch = false)
+                        }
+                        AgendaWidget().updateAll(context)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // The saved account settings remain authoritative; the next widget update reads them.
+                    }
                     if (values.biometricEnabled != current.biometricEnabled) viewModel.setBiometricEnabled(values.biometricEnabled)
                     baseline = values
                     status = FormStatus.Success(resources.getString(R.string.profile_updated))
@@ -245,13 +282,15 @@ fun ProfileScreen(navController: NavController) {
         return true
     }
 
+    val guardSaving = saving
+    val guardFailed = saveFailed
     SideEffect {
         unsavedChangesGuard.register(
             isDirty = isDirty,
-            saving = saving,
+            saving = guardSaving,
             discard = ::discard,
             save = ::save,
-            failed = saveFailed,
+            failed = guardFailed,
             leaveWhenDone = true,
         )
     }
@@ -306,9 +345,21 @@ fun ProfileScreen(navController: NavController) {
                 Box(contentAlignment = Alignment.BottomEnd) {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                         Box(Modifier.size(72.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
+                            val avatarScope = viewModel.currentAvatarScope()
                             val avatarUrl = localPrefs.avatarUrl
-                            if (avatarUrl != null) {
-                                AsyncImage(model = avatarUrl, contentDescription = avatarLabel,
+                                ?.takeIf { localPrefs.avatarScope == avatarScope }
+                                ?.let(viewModel::avatarImageUrl)
+                            val avatarRequest = remember(avatarUrl, avatarScope) {
+                                avatarUrl?.let {
+                                    ImageRequest.Builder(context)
+                                        .data(it)
+                                        .memoryCacheKey("$avatarScope|$it")
+                                        .diskCacheKey("$avatarScope|$it")
+                                        .build()
+                                }
+                            }
+                            if (avatarRequest != null) {
+                                AsyncImage(model = avatarRequest, contentDescription = avatarLabel,
                                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             } else {
                                 Text(
@@ -335,7 +386,12 @@ fun ProfileScreen(navController: NavController) {
                     }
                     when (avatarStatus) {
                         AvatarStatus.Uploading -> Text(stringResource(R.string.profile_avatar_uploading), style = MaterialTheme.typography.bodySmall)
-                        is AvatarStatus.Failed -> Text(stringResource(R.string.common_error_generic), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        is AvatarStatus.Failed -> {
+                            Text(stringResource(R.string.profile_avatar_upload_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = viewModel::retryAvatarUpload) {
+                                Text(stringResource(R.string.profile_avatar_retry))
+                            }
+                        }
                         AvatarStatus.Idle -> Unit
                     }
                 }
@@ -448,6 +504,23 @@ fun ProfileScreen(navController: NavController) {
                 }
             }
 
+            SettingsSection(title = stringResource(R.string.profile_section_holidays)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.profile_show_public_holidays),
+                        description = stringResource(R.string.profile_show_public_holidays_hint),
+                        checked = draft.publicHolidaysEnabled,
+                        enabled = fieldsEnabled,
+                        onCheckedChange = { draft = draft.copy(publicHolidaysEnabled = it) },
+                    )
+                    PublicHolidayStateSelector(
+                        selectedStates = draft.germanStates,
+                        enabled = fieldsEnabled && draft.publicHolidaysEnabled,
+                        onSelectedStatesChange = { draft = draft.copy(germanStates = it) },
+                    )
+                }
+            }
+
             SettingsSection(title = stringResource(R.string.profile_section_default_calendars)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     DefaultCalendarPicker(
@@ -472,6 +545,7 @@ fun ProfileScreen(navController: NavController) {
                         onSelected = { draft = draft.copy(defaultMemoCalendarId = it) },
                     )
                 }
+
             }
 
             DeviceCalendarSection()
@@ -493,6 +567,7 @@ fun ProfileScreen(navController: NavController) {
                             BiometricAvailability.Availability.NoneEnrolled -> biometricNotice = noneEnrolled
                             else -> biometricNotice = unsupported
                         }
+
                     },
                 )
                 biometricNotice?.let {
@@ -506,6 +581,80 @@ fun ProfileScreen(navController: NavController) {
             }
         }
     }
+}
+
+@Composable
+private fun PublicHolidayStateSelector(
+    selectedStates: Set<String>,
+    enabled: Boolean,
+    onSelectedStatesChange: (Set<String>) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val selectedLabel = if (selectedStates.isEmpty()) {
+        stringResource(R.string.calendar_holidays_nationwide)
+    } else {
+        pluralStringResource(
+            R.plurals.calendar_holidays_states_selected,
+            selectedStates.size,
+            selectedStates.size,
+        )
+    }
+    OutlinedButton(
+        onClick = { open = true },
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    ) {
+        Text(selectedLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (!open) return
+    var draft by remember(selectedStates) { mutableStateOf(selectedStates) }
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(stringResource(R.string.calendar_holidays_select_states)) },
+        text = {
+            Column {
+                Text(
+                    stringResource(R.string.calendar_holidays_nationwide_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    GermanFederalStates.all.forEach { state ->
+                        val checked = state.code in draft
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                                value = checked,
+                                role = Role.Checkbox,
+                                onValueChange = { selected ->
+                                    draft = if (selected) draft + state.code else draft - state.code
+                                },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = checked, onCheckedChange = null)
+                            Text(state.name, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSelectedStatesChange(draft)
+                open = false
+            }) { Text(stringResource(R.string.tasks_field_save)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { draft = emptySet() }) {
+                    Text(stringResource(R.string.calendar_holidays_nationwide))
+                }
+                TextButton(onClick = { open = false }) {
+                    Text(stringResource(R.string.tasks_field_cancel))
+                }
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

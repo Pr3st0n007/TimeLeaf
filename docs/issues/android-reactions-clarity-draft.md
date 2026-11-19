@@ -1,86 +1,83 @@
-# Android: Reaktions-Chips vereinheitlichen und Personenansicht verbessern
+# Android: Kurzzeitige Layoutverschiebung beim Auswählen einer Reaktion verhindern
 
-## Originalnotiz
+## Originalnotizen
+
+### Frühere Originalnotiz
 
 > Beim reagieren flackert es kurz an der reaktion, als wenn kurz ein menü aufgehen würde. Außerdem finde ich es verwirrend, dass man links und rechts klicken kann. Man soll nur durch einen langen klick sehen könen, wer wie reagiert hat. Außerdem ist das ansichtsmenü wer wie reagiert hat häßlich
 
-Zur Notiz wurden zwei Screenshots der Android-Terminansicht bereitgestellt. Sie zeigen den Reaktionsbereich und die derzeitige Personenansicht. Die Screenshots sind diesem Entwurf nicht beigefügt; sie enthalten sichtbare Teilnehmernamen.
+Zur früheren Notiz wurden zwei Screenshots der Android-Terminansicht bereitgestellt. Sie sind diesem Entwurf nicht beigefügt; laut früherer Beschreibung zeigen sie den Reaktionsbereich und die Personenansicht mit sichtbaren Teilnehmernamen.
+
+### Ergänzende Originalnotiz
+
+> Wenn reaktion ausgewählt alles vercshiebt sich kurz nach unten und dann wieder nach oben (kurzes flackern, was bisher schon häufiger berichtet wurde in issues)
 
 ## Problem und Ziel
 
-Beim Reagieren wird laut Nutzer kurz ein Flackern mit Menü-Anmutung sichtbar. Außerdem gibt es zwei normale Tippbereiche auf einem Reaktions-Chip: Das Emoji schaltet die eigene Reaktion um, die Anzahl öffnet die Personenliste. Diese unterschiedliche Bedienung ist verwirrend. Die Personenliste wird als unpassend gestalteter Dialog wahrgenommen.
+In der Android-App tritt beim Auswählen einer Reaktion nach Nutzerbeobachtung immer ein kurzes Flackern auf: Es wirkt, als öffne sich etwas, und die übrigen Boxen bewegen sich kurz nach unten und danach wieder nach oben. Der genaue Auslöser und der betroffene Bereich sind noch nicht eingegrenzt. Es ist nicht bekannt, ob die Reaktion aus der Emoji-Auswahl hinzugefügt oder ein vorhandener Chip angetippt wird oder ob Termin- und Kommentarreaktionen gleichermaßen betroffen sind.
 
-Ziel ist eine einheitliche und vorhersehbare Bedienung sowie eine besser passende Personenansicht, ohne die Reaktionsfunktion oder ihre Berechtigungen zu ändern.
+Ziel ist, die kurzzeitige vertikale Bewegung des übrigen Inhalts beim Auswählen einer Reaktion zu verhindern. Die Reaktion selbst darf sichtbar aktualisiert werden; eine notwendige dauerhafte Änderung der Reaktionszeile ist in Ordnung. Eine technische Ursache wird nicht aus dem visuellen Eindruck abgeleitet.
 
 ### Reproduktion und Verhalten
 
-- **Berichtete Aktion:** Beim Reagieren auf einen Chip flackert kurz etwas an der Reaktion, als würde ein Menü geöffnet.
-- **Ist:** Der Nutzer kann das Flackern derzeit nicht genauer beschreiben oder erneut auslösen. Der genaue Chipbereich, der Kontext (Termin oder Kommentar), der Zeitpunkt und die technische Ursache sind unbekannt. Die Ursache wird nicht aus dem Symptom abgeleitet.
-- **Soll:** Ein normaler Tipp auf den Chip schaltet die eigene Reaktion unmittelbar um. Dabei öffnet sich keine Personenansicht oder ein Menü. Die Personenliste ist nur über langen Druck erreichbar (zusätzlich über eine separate Screenreader-Aktion).
+- **Berichtete Aktion und Häufigkeit:** Das Verhalten tritt laut Nutzer immer beim Auswählen einer Reaktion auf. Der genaue Tipp-/Auswahlvorgang und der betroffene Kontext sind noch nicht eingegrenzt. [Ergänzung, Runde 1/A1–A2; Runde 2/A1]
+- **Plattform:** Android. [Ergänzung, Runde 2/A2]
+- **Ist:** Es wirkt, als öffne sich etwas; die übrigen Boxen verschieben sich kurz nach unten und wieder nach oben. Das sieht wie ein Flackern aus. Gerät, Android-Version und Verbindungszustand sind nicht bekannt. [Ergänzung, unterbrochene Rückfrage/A1; Runde 3/A1]
+- **Soll:** Die übrigen Boxen bleiben beim Auswählen an ihrer Position. Nur die Reaktionszeile darf sich dauerhaft ändern, wenn sich die ausgewählte Reaktion oder ihre Anzahl ändert. Eine kurzzeitige vertikale Verschiebung oder ein unerwartetes Öffnen soll nicht auftreten. [Ergänzung, Runde 1/A3]
 
-## Bestätigtes Konzept
+## Frühere bestätigte Entscheidungen und aktueller Stand
 
-- Ein normaler Tipp an beliebiger Stelle eines Reaktions-Chips fügt die eigene Reaktion hinzu oder entfernt sie; Anzahl und ausgewählter Zustand bleiben sichtbar. [Q3/A3, Q6/A6]
-- Ein langer Druck auf den Chip öffnet die Personenliste für genau dieses Emoji. Ein normaler Tipp auf die Anzahl öffnet die Personenliste nicht mehr. [Q3/A3]
-- Eine beschriftete Barrierefreiheitsaktion ermöglicht Screenreadern, die Personenliste ohne langen Druck zu öffnen. [Q3/A3]
-- Das Verhalten gilt in der Android-Terminansicht sowohl für Terminreaktionen als auch für Kommentarreaktionen. [Q2/A2]
-- Die Personenansicht wird vom bisherigen `AlertDialog` in ein Material-3-Bottom-Sheet geändert: Emoji und „Reaktionen“ als Kopf, gut gegliederte Namenszeilen sowie die vorhandenen Lade-, Leer-, Fehler/Wiederholen- und Mehr-laden-Zustände bleiben erhalten. Die API liefert Namen, keine Profilbilder. [Q4/A4]
-- Die eigene Reaktion wird weiterhin unmittelbar aktualisiert. Bestehende Fehler- und Rücksetzlogik bleibt erhalten. Der unerwünschte kurze Menüeffekt soll nicht auftreten. [Q6/A6]
-- Der gemeldete Flacker-Effekt ist derzeit nicht genauer reproduzierbar; der Entwurf behauptet keine technische Ursache. [Q1/A1, Q5/A5]
+Das frühere Interview in diesem Entwurf bestätigte für Android einheitliches Tippen zum Umschalten der eigenen Reaktion, Langdruck und eine beschriftete Barrierefreiheitsaktion zum Anzeigen der reagierenden Personen sowie eine Personenansicht als Material-3-Bottom-Sheet. Diese Anforderungen bleiben als Historie und Kontext erhalten, sind aber nicht die offenen Abnahmekriterien dieses Flackerfehlers.
+
+Im aktuell untersuchten lokalen Code sind die früheren Gesten und das Bottom-Sheet bereits vorhanden: `ReactionChip` verwendet einen einzelnen Tipp zum Umschalten und Langdruck sowie eine Barrierefreiheitsaktion für die Personenansicht; `ReactionPeopleSheet` verwendet `ModalBottomSheet`. Die vorhandenen Compose-Tests prüfen diese Interaktionen und die Personenansicht. Dieser Befund bezieht sich auf den lokalen Branch `create-first-release`, nicht auf eine verifizierte Prüfung des Default-Branches. [Ergänzung, Runde 3/A1]
 
 ## Umfang und Ausschlüsse
 
-Nur die Android-Terminansicht, einschließlich Reaktionen auf Termine und Kommentare. Web, Backend, Datenverträge und sonstige Reaktionsregeln bleiben unverändert. [Q2/A2, Q3/A3]
+- Android. Termin- und Kommentarreaktionen werden bei der Reproduktion geprüft, weil beide dieselbe Reaktionsleiste verwenden; damit ist nicht behauptet, dass das Symptom in beiden Kontexten auftritt. [Ergänzung, Runde 2/A2; Runde 3/A1]
+- Beheben der kurzzeitigen vertikalen Layoutverschiebung beim Auswählen einer Reaktion, nachdem der konkrete Auslöser nachvollzogen wurde.
+- Keine Änderung an Reaktionsregeln, Berechtigungen, Datenverträgen, Backend oder Web. Die bereits vorhandene Tipp-/Langdruckbedienung und Personenansicht sind nicht erneut als offene Arbeit vorgesehen.
+- Die frühere bestätigte Gesten-/Personenansicht-Entscheidung und ihr Interview bleiben im Entwurf als erledigter Kontext erhalten. [Ergänzung, Runde 3/A1]
 
-Keine Änderung daran, dass ein Nutzer eigene Reaktionen hinzufügt oder entfernt, an der Anzahl, den Sichtbarkeitsregeln oder daran, welche Personen für eine Reaktion angezeigt werden. Die Reaktionsauswahl zum Hinzufügen bleibt unverändert.
-
-Keine Umsetzung wurde beauftragt. Die Bestätigung dieses Entwurfs ist weder Veröffentlichungs-, Implementierungs- noch Abschlussfreigabe.
+Die Bestätigung dieses Entwurfs ist keine Veröffentlichungs-, Implementierungs- oder Abschlussfreigabe.
 
 ## Lokale Codebefunde
 
-Stand: lokaler Arbeitsstand untersucht; nicht als gegen den veröffentlichten Hauptbranch verifiziert auszugeben.
+Stand: lokaler Branch `create-first-release`; nicht als gegen den veröffentlichten Default-Branch verifiziert auszugeben.
 
-- `android/app/src/main/kotlin/com/timeleaf/ui/event/EventDetailScreen.kt`: `ReactionsBar` wird sowohl für Terminreaktionen als auch für Kommentarreaktionen verwendet.
-- In derselben Datei hat der Emoji-Bereich des Chips derzeit `onToggle`; der getrennte Zählerbereich öffnet die Personenliste sowohl bei normalem Tipp als auch bei langem Druck. Der Emoji-Bereich unterstützt ebenfalls langen Druck.
-- Dieselbe Datei stellt `reactionPeople` als `AlertDialog` mit Emoji-Titel, Namensliste, Ladeindikator, Leerzustand, Fehler/Wiederholen und „Weitere laden“ dar.
-- `android/app/src/main/kotlin/com/timeleaf/ui/event/EventDetailViewModel.kt` lädt die Personenliste sowohl für Termin- als auch für Kommentarreaktionen und unterstützt weitere Seiten.
-- `android/app/src/main/kotlin/com/timeleaf/data/repository/ReactionsRepository.kt`: Terminreaktionen werden zunächst optimistisch aktualisiert und anschließend durch die Serverantwort ersetzt oder bei Fehler zurückgesetzt. Das ist ein relevantes bestehendes Verhalten, aber keine bestätigte Erklärung für das gemeldete Flackern. Kommentarreaktionen haben einen eigenen Ladezustand.
-- `android/app/src/main/kotlin/com/timeleaf/data/network/ApiClient.kt`: `ReactionPersonDto` enthält ID und Anzeigenamen, aber keine Profilbilddaten.
-- `android/app/src/test/kotlin/com/timeleaf/ui/design/DesignRenderingTest.kt`: Bestehende Tests prüfen derzeit sowohl den Tipp auf das Emoji als auch den separaten Tipp auf die Anzahl sowie langen Druck. Sie müssen die bestätigte Gestenänderung abdecken.
-- `GLOSSARY.md` enthält den ergänzten Begriff „Reaction (Reaktion)“. Die Datei enthält bereits andere unversionierte Änderungen; diese müssen bei jeder weiteren Bearbeitung erhalten bleiben.
+- `android/app/src/main/kotlin/com/timeleaf/ui/event/EventDetailScreen.kt`: `ReactionsBar` wird sowohl bei Terminreaktionen als auch bei Kommentarreaktionen verwendet.
+- In derselben Datei schaltet `ReactionChip` mit einem normalen Tipp um und öffnet die Personenansicht über Langdruck oder eine beschriftete Barrierefreiheitsaktion. Die Personenansicht ist `ReactionPeopleSheet` mit `ModalBottomSheet`.
+- `android/app/src/main/kotlin/com/timeleaf/data/repository/ReactionsRepository.kt`: Terminreaktionen werden optimistisch aktualisiert und danach durch die Serverantwort ersetzt oder bei Fehler zurückgesetzt. Das ist ein relevanter zeitlicher Ablauf, aber keine bestätigte Erklärung für die Layoutverschiebung. Kommentarreaktionen laufen über einen separaten Zustand im `EventDetailViewModel`.
+- `android/app/src/test/kotlin/com/timeleaf/ui/design/DesignRenderingTest.kt`: Bestehende Tests prüfen Reaktionstipp, Langdruck, Barrierefreiheitsaktion und Personenansicht. In den geprüften Reaktionsinteraktionstests ist keine Prüfung der kurzzeitigen vertikalen Position der übrigen Boxen enthalten.
+- `GLOSSARY.md` enthält lokal den Begriff „Reaction (Reaktion)“. Der Eintrag bleibt fachlicher Kontext; an der Definition ist keine Änderung erforderlich.
 
 ## Abwägungen und offene Punkte
 
-- Der bisherige separate Tippbereich auf der Anzahl wird entfernt. Ein einzelner Chip-Tipp ist dadurch konsistent, während langer Druck und Screenreader-Aktion den Zugriff auf die Personenliste erhalten.
-- Ein Bottom-Sheet passt besser zur mobilen, scrollbaren Personenliste als der derzeitige Dialog. Die bestehenden Lade-, Leer-, Fehler- und Pagination-Zustände bleiben erhalten.
-- Es gibt keine offenen Produktentscheidungen. Die genaue Reproduktion und Ursache des Flackerns sind weiterhin unbekannt und müssen bei einer Umsetzung als unbestätigt behandelt werden.
-- Ein ADR ist nicht erforderlich: Es handelt sich um eine leicht rückgängig zu machende UI-Änderung ohne langfristig bindende Architekturentscheidung.
+- Das Erscheinungsbild „als würde sich etwas öffnen“ beschreibt die Wahrnehmung, nicht den Nachweis eines Menüs, Sheets oder einer Animation.
+- Das bestehende Repository aktualisiert Terminreaktionen optimistisch. Das kann bei der technischen Untersuchung relevant sein, beweist aber keine Ursache.
+- Noch offen für die Implementierung: genauer Auslöser (Auswahl im Picker oder Tipp auf einen bestehenden Chip), betroffener Kontext (Termin oder Kommentar) und technische Ursache. Gerät, Android-Version und Verbindungszustand sind ebenfalls nicht bekannt. [Ergänzung, Runde 2/A1]
+- Der Nutzer berichtet, der Effekt sei bereits häufiger in Issues erwähnt worden, hat aber keine Nummern genannt und darum gebeten, danach zu suchen. Vor Erstellung dieses Issues erfolgt keine Duplikat- oder Issue-Suche. Mögliche technische oder funktionale Verbindungen können im unabhängigen Review nach Veröffentlichung geprüft werden. [Ergänzung, Runde 3/A2]
+- Ein ADR ist nicht erforderlich: Es ist ein begrenzter UI-Fehler ohne langfristig bindende Architekturentscheidung.
 
 ## Verifizierbare Abnahmekriterien
 
-- [ ] Ein normaler Tipp auf Emoji **oder Anzahl** eines Reaktions-Chips schaltet ausschließlich die eigene Reaktion um; kein Teil des normalen Tippbereichs öffnet die Personenliste. [Q3/A3]
-- [ ] Langer Druck auf den Chip öffnet die Personenliste für das zugehörige Emoji, sowohl bei Termin- als auch bei Kommentarreaktionen. [Q2/A2, Q3/A3]
-- [ ] Die Personenliste lässt sich zusätzlich über eine verständlich beschriftete Screenreader-Aktion öffnen. [Q3/A3]
-- [ ] Die Personenliste erscheint als Material-3-Bottom-Sheet mit Emoji-/Reaktionstitel und gut lesbaren Namenszeilen. Profilbilder werden nicht vorausgesetzt. [Q4/A4]
-- [ ] Ladezustand, leerer Zustand, Fehler mit Wiederholen und Laden weiterer Personen funktionieren im Bottom-Sheet weiterhin. [Q4/A4]
-- [ ] Die Reaktions-Chips aktualisieren die eigene Auswahl unmittelbar. Ein fehlgeschlagener Speichervorgang erhält das bestehende Fehler-/Rücksetzverhalten. Ein normaler Tipp öffnet keine kurzzeitige Personenansicht oder ein Menü. [Q6/A6]
-- [ ] Der Reaktionseinstieg, die Emoji-Auswahl, Anzahl, eigene Reaktionen, Berechtigungen und Sichtbarkeitsregeln bleiben unverändert.
-- [ ] Geänderte Interaktionen und das Bottom-Sheet sind in den bestehenden Android-Design-/Compose-Tests abgedeckt; die Darstellung bleibt bei schmalen Breiten, vergrößerter Schrift sowie hellem und dunklem Design nutzbar.
-- [ ] Die gemeldete Flacker-Ursache wird nicht als behoben oder diagnostiziert ausgegeben, solange sie nicht reproduziert und verifiziert werden kann. [Q1/A1, Q5/A5]
-- [ ] Web, Backend und sonstige Plattformen bleiben unverändert. [Q2/A2, Q3/A3]
+- [ ] Beim Auswählen einer Reaktion verschieben sich die übrigen Boxen nicht kurz nach unten und wieder nach oben. Eine notwendige dauerhafte Änderung der Reaktionszeile bleibt möglich. [Ergänzung, Runde 1/A3; Verständigungsbestätigung/A1]
+- [ ] Für den reproduzierenden Ablauf ist dokumentiert, ob die Reaktion im Picker ausgewählt oder ein vorhandener Chip angetippt wird und ob Termin-, Kommentar- oder beide Kontexte betroffen sind. [Ergänzung, Runde 2/A1]
+- [ ] Die Reaktion und ihr ausgewählter Zustand bzw. Zähler werden weiterhin korrekt aktualisiert; bestehende Bedienung und Berechtigungen bleiben unverändert.
+- [ ] Es erscheint beim Reagieren keine unbeabsichtigte Personenansicht oder andere kurzzeitige Oberfläche. Eine tatsächliche Ursache wird erst nach Reproduktion und Verifikation als behoben oder diagnostiziert bezeichnet.
+- [ ] Web, Backend und Datenverträge bleiben unverändert.
 
 ## Prüfplan
 
-1. `DesignRenderingTest` gezielt aktualisieren: normaler Tipp auf Emoji und Anzahl toggelt jeweils; weder öffnet Personen. Langer Druck auf beide sichtbaren Chipbereiche öffnet Personen für das richtige Emoji.
-2. Dieselben Interaktionen für Termin- und Kommentarreaktionen prüfen.
-3. Screenreader-Aktion und zugängliche Bezeichnung prüfen.
-4. Bottom-Sheet mit Namen, Ladezustand, leerem Zustand, Fehler/Wiederholen und weiterer Seite rendern und bedienen.
-5. Bestehende Darstellungsmatrix für Breite, Schriftgröße und helles/dunkles Design verwenden; prüfen, dass Chip und Personenliste nicht abgeschnitten oder überlagert werden.
-6. Die betroffenen Android-Unit-/Compose-Tests und Kotlin-Kompilierung ausführen. Ein Gerätelauf zur Flacker-Reproduktion ist derzeit nicht planbar, weil der Effekt nicht erneut ausgelöst werden kann; wenn er später reproduziert wird, konkrete Schritte und Gerätedaten ergänzen.
+1. Den Reaktionsvorgang in der Android-Terminansicht mit einer neu ausgewählten Reaktion und einem vorhandenen Reaktions-Chip nachvollziehen; genaue Schritte und Gerätedaten festhalten, falls verfügbar.
+2. Termin- und Kommentarreaktionen getrennt prüfen, um den betroffenen Bereich zu lokalisieren. Nicht betroffene Bereiche als solche dokumentieren.
+3. Während des reproduzierenden Vorgangs die Position der übrigen Boxen vor, während und nach der Auswahl vergleichen; verifizieren, dass keine kurzfristige vertikale Verschiebung oder unbeabsichtigte Oberfläche erscheint.
+4. Sicherstellen, dass der ausgewählte Zustand und Zähler weiterhin stimmen und die bestehende Gesten-/Personenansicht unverändert funktionieren.
+5. Einen fokussierten Android-Compose-Test für den reproduzierten Layoutfall ergänzen, sofern das Flackern im Test deterministisch abbildbar ist; andernfalls die UI-Position zusätzlich auf einem Gerät prüfen.
+6. Die betroffenen Android-Unit-/Compose-Tests und Kotlin-Kompilierung ausführen.
 
 ## Begriffe: Glossar-Snapshot
 
-Quelle: `GLOSSARY.md`, lokaler, nicht versionierter Arbeitsstand. Zum Veröffentlichungszeitpunkt wurde kein veröffentlichter Repository-Link verifiziert.
+Quelle: lokales `GLOSSARY.md`. Ein passender Eintrag auf dem Default-Branch wurde nicht verifiziert; daher wird kein veröffentlichter Glossar-Link behauptet. Keine Glossaränderung vorgeschlagen.
 
 > **Reaction (Reaktion)**:
 > An emoji signal that a person adds to an event or comment. The person can remove their own reaction, and multiple people may use the same emoji.
@@ -90,7 +87,7 @@ Quelle: `GLOSSARY.md`, lokaler, nicht versionierter Arbeitsstand. Zum Veröffent
 Die sichtbaren Fragen und Antworten sind nachstehend vollständig und in Reihenfolge wiedergegeben. Der Nutzer antwortete über die jeweiligen strukturierten Felder; die Feldnamen sind zur eindeutigen Zuordnung ergänzt. Die ursprüngliche Notiz steht oben.
 
 <details>
-<summary>Interview: Q1–Q7 und Verständigungsbestätigung</summary>
+<summary>Früheres Interview Q1–Q7 und Ergänzungsinterview in dieser Session</summary>
 
 ### Assistent: Runde 1
 
@@ -169,5 +166,138 @@ Ist das die gemeinsame Verständigung?
 ### Nutzer: A3
 
 „Ja, das ist korrekt“
+
+### Assistent: Ergänzung in dieser Session – Rückfrage (Formular unterbrochen)
+
+## Runde 1 – noch offene Fragen
+
+❓ **Q1 – Wo tritt die Verschiebung auf?** Passiert sie beim Reagieren auf einen Termin, auf einen Kommentar oder bei beidem? Und was meinst du mit „alles“: den ganzen Inhalt der Terminansicht, den Kommentarbereich oder nur die Reaktionszeile?
+
+➡️ **Meine Empfehlung:** Den beobachteten Bereich so konkret wie möglich benennen; falls du es nicht weiter eingrenzen kannst, halte ich genau das als unbekannt fest.
+
+---
+
+❓ **Q2 – Reproduktionsschritte und Kontext:** Welche Aktion löst es aus: ein vorhandenes Emoji antippen, eine Reaktion über die Emoji-Auswahl hinzufügen oder eine eigene Reaktion entfernen? Tritt es jedes Mal auf? Falls bekannt: Gerät/Android-Version und ob online oder offline.
+
+➡️ **Meine Empfehlung:** Nur sichere Beobachtungen als Reproduktionsschritte festhalten und Unbekanntes offen markieren, statt eine Ursache zu vermuten.
+
+---
+
+❓ **Q3 – Erwartetes Verhalten:** Soll beim Auswählen nur der Reaktions-Chip (z. B. Markierung/Zähler) aktualisiert werden, während der übrige sichtbare Inhalt an seiner Position bleibt? Oder ist eine bestimmte Layoutänderung bei neu hinzukommenden/verschwindenden Reaktionen in Ordnung?
+
+➡️ **Meine Empfehlung:** Keine kurzzeitige Verschiebung des übrigen Inhalts; notwendige dauerhafte Änderungen an der Reaktionszeile dürfen bestehen bleiben.
+
+---
+
+❓ **Q4 – Abgrenzung zum lokalen Entwurf:** Soll ich diese Notiz als eigenständigen Android-Fehler zu vertikalem Layout-Flackern dokumentieren, getrennt vom vorhandenen lokalen Entwurf zu Tipp-/Langdruck und Personenansicht? Der aktuelle Code enthält bereits wesentliche Teile jener früheren UI-Änderungen.
+
+➡️ **Meine Empfehlung:** Ja, separat und eng auf die beobachtete Verschiebung begrenzt; frühere Issue-Nummern kannst du nennen, falls du sie zur Einordnung hast, ich suche aber jetzt nicht nach Duplikaten.
+
+### Nutzer: freie Antwort
+
+„Es sieht so aus, als wenn sich irgendwas öffnet, die restlichen boxen kurz nach unten verschiebt und dann wieder nach oben. das sieht aus wie ein flkimmern“
+
+Das Formular wurde unterbrochen; die Antwort präzisiert die visuelle Beobachtung. Die übrigen Felder wurden anschließend in den folgenden Runden geklärt.
+
+### Assistent: Ergänzung in dieser Session – Runde 1
+
+Danke, das präzisiert das Symptom: Es wirkt, als öffne sich kurz etwas; die übrigen Boxen bewegen sich nach unten und dann wieder nach oben. Ich halte deine Formulierung genau so als Beobachtung fest, ohne daraus eine technische Ursache abzuleiten.
+
+## Runde 1 – noch offene Fragen
+
+❓ **Q1 – Auslösende Aktion und Ort:** Passiert das, wenn du ein Emoji im Auswahlfenster auswählst, eine bereits angezeigte Reaktion antippst oder beides? Tritt es bei Reaktionen am Termin, bei Kommentarreaktionen oder an beiden Stellen auf?
+
+➡️ **Meine Empfehlung:** Nur den tatsächlich beobachteten Ablauf angeben; Unbekanntes als nicht eingegrenzt notieren.
+
+---
+
+❓ **Q2 – Häufigkeit und Umgebung:** Tritt es bei jedem Versuch oder nur gelegentlich auf? Falls bekannt: Android-Gerät/-Version und online/offline?
+
+➡️ **Meine Empfehlung:** Geräte- oder Verbindungsangaben nur aufnehmen, wenn du sie sicher weißt.
+
+---
+
+❓ **Q3 – Erwartetes Verhalten:** Soll beim Auswählen die Reaktionszeile aktualisiert werden, während die übrigen Boxen an ihrer Position bleiben? Darf sich die Ansicht dauerhaft ändern, wenn eine neue Reaktionszeile entsteht oder verschwindet?
+
+➡️ **Meine Empfehlung:** Keine kurzzeitige Verschiebung des übrigen Inhalts; notwendige dauerhafte Änderungen an der Reaktionszeile sind in Ordnung.
+
+---
+
+❓ **Q4 – Zielplattform und Abgrenzung:** Bezieht sich die Notiz auf Android? Und soll sie als eigener, eng gefasster Fehler zu dieser Layout-Verschiebung dokumentiert werden, getrennt vom vorhandenen lokalen Entwurf über Reaktionsgesten und Personenansicht?
+
+➡️ **Meine Empfehlung:** Android-only und ein separater Fehlerentwurf; der vorhandene Entwurf betrifft andere bestätigte UI-Änderungen. Ich suche vor Erstellung nicht nach ähnlichen Issues.
+
+### Nutzer: A1 zu Runde 1
+
+- Q1: „immer“
+- Q2: „immer“
+- Q3: „deine Empfehlung“
+- Q4: „nein“
+
+### Assistent: Ergänzung in dieser Session – Runde 2
+
+Danke. Ich notiere „immer“ zur Häufigkeit und „deine Empfehlung“ zum Sollverhalten. Zwei Antworten sind noch mehrdeutig, daher frage ich nur diese Punkte nach.
+
+## Runde 2 – Abgrenzung
+
+❓ **Q1 – Was heißt „immer“ beim Auslöser?** Meinst du, dass es bei jeder Reaktionsauswahl passiert? Welche Auswahl meinst du genau: ein Emoji aus der Reaktionsauswahl hinzufügen, eine vorhandene Reaktion antippen oder beides? Und tritt es am Termin, bei Kommentaren oder an beiden Stellen auf?
+
+➡️ **Meine Empfehlung:** Falls du die Stelle nicht sicher weißt, festhalten: „tritt nach Nutzerbeobachtung immer beim Auswählen einer Reaktion auf; genauer Auslöser und betroffener Bereich noch nicht eingegrenzt“.
+
+---
+
+❓ **Q2 – Plattform:** Bezieht sich die Notiz auf die Android-App?
+
+➡️ **Meine Empfehlung:** Ja, da der bisherige Gesprächskontext und der geprüfte Reaktionscode Android betreffen.
+
+---
+
+❓ **Q3 – Verhältnis zum vorhandenen lokalen Entwurf:** Soll ich den Layout-Flacker-Effekt in den vorhandenen Entwurf zu Reaktionsgesten/Personenansicht aufnehmen, statt ihn als separaten Issue-Entwurf zu behandeln?
+
+➡️ **Meine Empfehlung:** Nein, getrennt halten: Die frühere bestätigte Änderung betrifft Gesten und Personenansicht; die neue Notiz beschreibt die kurzzeitige vertikale Verschiebung. Der frühere Entwurf ist lokal und noch kein veröffentlichter Issue.
+
+### Nutzer: A2 zu Runde 2
+
+- Q1: „tritt nach Nutzerbeobachtung immer beim Auswählen einer Reaktion auf; genauer Auslöser und betroffener Bereich noch nicht eingegrenzt“
+- Q2: „Android“
+- Q3: „Ja, in den vorhandenen lokalen Entwurf aufnehmen“
+
+### Assistent: Ergänzung in dieser Session – Runde 3
+
+Danke. Du möchtest den neuen Effekt in den vorhandenen lokalen Entwurf aufnehmen. Dabei ist mir beim Abgleich mit dem aktuellen Code eine wichtige Abweichung aufgefallen: Die dort vorgeschlagenen Gesten (ein Tippen schaltet die Reaktion, langer Druck zeigt Personen) und das Personen-Bottom-Sheet sind im aktuellen Android-Code bereits vorhanden; die Compose-Tests prüfen diese Interaktionen ebenfalls. Der Entwurf beschreibt diese Punkte noch als künftige Arbeit.
+
+## Runde 3 – Inhalt des gemeinsamen Entwurfs
+
+❓ **Q1 – Bereits vorhandene Änderungen:** Soll ich den vorhandenen Entwurf so aktualisieren, dass die früheren Gesten-/Personenansicht-Entscheidungen und ihr vollständiges Interview als erledigter Kontext erhalten bleiben, die offenen Abnahmekriterien aber auf den jetzt noch beobachteten vertikalen Flacker-/Layoutverschiebungsfehler fokussieren?
+
+➡️ **Meine Empfehlung:** Ja. So bleiben die früheren Entscheidungen nachvollziehbar, ohne im neuen Issue bereits im Code vorhandenes Verhalten fälschlich als noch ausstehend zu beschreiben.
+
+---
+
+❓ **Q2 – Frühere Issue-Verweise:** Du schreibst, der Effekt sei bereits häufiger in Issues berichtet worden. Hast du konkrete Issue-Nummern oder Links, die ich als deine Hinweise in den Entwurf aufnehmen soll? Ich suche selbst nicht nach Duplikaten.
+
+➡️ **Meine Empfehlung:** Bekannte Verweise nennen; andernfalls nur deine Aussage als nicht weiter belegten Hinweis aufnehmen und keine Nummer erfinden.
+
+### Nutzer: A3 zu Runde 3
+
+- Q1: „Ja, erledigten Kontext bewahren und offene Kriterien auf den Flackerfehler fokussieren“
+- Q2: „suche selbst danach“
+
+### Assistent: Ergänzung in dieser Session – Verständigungsbestätigung
+
+## Gemeinsames Verständnis – bitte bestätigen
+
+- **Originalnotiz:** „Wenn reaktion ausgewählt alles vercshiebt sich kurz nach unten und dann wieder nach oben (kurzes flackern, was bisher schon häufiger berichtet wurde in issues)“
+- **Beobachtung:** In der Android-App tritt es nach deiner Beobachtung immer beim Auswählen einer Reaktion auf. Es wirkt, als öffne sich etwas; die übrigen Boxen bewegen sich kurz nach unten und wieder nach oben. Der genaue Auslöser (Auswahl im Picker oder Tipp auf einen vorhandenen Chip) sowie die betroffene Stelle (Termin oder Kommentar) sind noch nicht eingegrenzt. Gerät, Android-Version und Verbindungszustand sind nicht bekannt.
+- **Sollverhalten:** Die Reaktion darf sich sichtbar aktualisieren und die Reaktionszeile darf sich dauerhaft ändern, falls nötig; die übrigen Boxen sollen nicht kurzzeitig nach unten und wieder nach oben springen. Eine Ursache wird nicht behauptet.
+- **Dokument:** Den Effekt in den vorhandenen lokalen Entwurf aufnehmen. Das frühere Interview und seine Entscheidungen bleiben erhalten. Die früheren Gesten-/Personenansicht-Punkte werden als bereits im aktuellen Code vorhanden behandelt; neue offene Kriterien fokussieren den Layout-Flackerfehler.
+- **Codebefund:** Android verwendet dieselbe Reaktionsleiste bei Termin- und Kommentarreaktionen. Der Entwurf soll beide Kontexte prüfen, ohne zu behaupten, dass das Symptom bereits in beiden lokalisiert wurde.
+- **Issue-Verweise:** Du möchtest, dass ich nach früheren Meldungen suche. Vor der Issue-Erstellung suche ich nicht nach Duplikaten; ich kann mögliche Verbindungen im unabhängigen Review nach Veröffentlichung prüfen. Bis dahin nenne ich keine unbelegten Issue-Nummern.
+
+Ich habe weder den Entwurf geändert noch ein Issue veröffentlicht oder Code implementiert. Ist das die gemeinsame Verständigung?
+
+### Nutzer: A4
+
+`confirm_understanding=true`
 
 </details>

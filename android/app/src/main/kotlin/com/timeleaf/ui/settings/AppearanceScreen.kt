@@ -43,8 +43,21 @@ import com.timeleaf.data.preferences.MonthDensity
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.widgets.MonthCalendarWidget
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+
+// Leave time for the guard's Compose update to surface the result within the five-second UX bound.
+private const val APPEARANCE_OPERATION_TIMEOUT_MS = 4_500L
+
+private class AppearanceOperationTimeoutException(
+    val densityPersisted: Boolean,
+    cause: Throwable,
+) : RuntimeException(cause)
+
+private class AppearanceWidgetRefreshException(cause: Throwable) : RuntimeException(cause)
 
 internal fun ThemeMode.labelRes(): Int = when (this) {
     ThemeMode.SYSTEM -> R.string.settings_theme_system
@@ -72,7 +85,16 @@ fun AppearanceScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val guard = LocalUnsavedChangesGuard.current
-    val runner = rememberOperationRunner()
+    val runner = rememberOperationRunner { failure ->
+        when (failure) {
+            is AppearanceOperationTimeoutException -> resources.getString(
+                if (failure.densityPersisted) R.string.settings_appearance_widget_refresh_failed
+                else R.string.settings_appearance_save_timeout,
+            )
+            is AppearanceWidgetRefreshException -> resources.getString(R.string.settings_appearance_widget_refresh_failed)
+            else -> null
+        }
+    }
     val persistedDensity = LocalUserPreferences.current.monthDensity
 
     var savedTheme by remember { mutableStateOf(SessionStore.themeMode(context)) }
@@ -90,23 +112,61 @@ fun AppearanceScreen(
         densityDraft = densityBaseline
     }
 
+    fun refreshWidgets() {
+        runner.run(
+            successMessage = resources.getString(R.string.settings_saved),
+            retry = ::refreshWidgets,
+            tag = OperationRunner.SAVE_TAG,
+        ) {
+            try {
+                withTimeout(APPEARANCE_OPERATION_TIMEOUT_MS) {
+                    withContext(Dispatchers.IO) { MonthCalendarWidget.refreshAll(context, fetch = false) }
+                }
+            } catch (timeout: TimeoutCancellationException) {
+                throw AppearanceWidgetRefreshException(timeout)
+            }
+        }
+    }
+
     fun save(): Boolean {
         if (!isDirty) return false
         val density = densityDraft
-        runner.run(resources.getString(R.string.settings_saved), tag = OperationRunner.SAVE_TAG) {
-            SessionStore.setThemeMode(context, themeMode)
-            savedTheme = themeMode
-            if (density != densityBaseline) {
-                preferences.setMonthDensity(density)
-                densityBaseline = density
-                withContext(Dispatchers.IO) { MonthCalendarWidget.refreshAll(context, fetch = false) }
+        var widgetRefreshStarted = false
+        fun retry() {
+            if (widgetRefreshStarted) refreshWidgets() else save()
+        }
+        runner.run(
+            successMessage = resources.getString(R.string.settings_saved),
+            retry = ::retry,
+            tag = OperationRunner.SAVE_TAG,
+        ) {
+            try {
+                withTimeout(APPEARANCE_OPERATION_TIMEOUT_MS) {
+                    SessionStore.setThemeMode(context, themeMode)
+                    savedTheme = themeMode
+                    if (density != densityBaseline) {
+                        preferences.setMonthDensity(density)
+                        densityBaseline = density
+                        widgetRefreshStarted = true
+                        withContext(Dispatchers.IO) { MonthCalendarWidget.refreshAll(context, fetch = false) }
+                    }
+                }
+            } catch (timeout: TimeoutCancellationException) {
+                throw AppearanceOperationTimeoutException(widgetRefreshStarted, timeout)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (widgetRefreshStarted) throw AppearanceWidgetRefreshException(failure)
+                throw failure
             }
         }
         return true
     }
 
+    val guardSaving = runner.busy
+    val guardFailed = runner.lastFailed
     SideEffect {
-        guard.register(isDirty = isDirty, saving = runner.busy, discard = ::discard, save = ::save, failed = runner.lastFailed, leaveWhenDone = true)
+        guard.register(isDirty = isDirty, saving = guardSaving, discard = ::discard, save = ::save, failed = guardFailed, leaveWhenDone = true)
     }
     // Leaving without saving must not keep an unsaved theme preview active.
     DisposableEffect(guard) {

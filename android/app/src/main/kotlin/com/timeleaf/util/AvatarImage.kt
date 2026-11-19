@@ -5,11 +5,14 @@ import android.graphics.BitmapFactory
 import androidx.core.graphics.scale
 import kotlin.math.roundToInt
 import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
 import java.io.InputStream
 
 object AvatarImage {
     const val MAX_DIM = 512
+    const val MAX_BYTES = 1024 * 1024
     const val DEFAULT_QUALITY = 85
+    private const val MIN_QUALITY = 45
 
     /**
      * Computes target dimensions for an avatar image, preserving aspect ratio
@@ -51,34 +54,58 @@ object AvatarImage {
         opener: () -> InputStream?,
         maxDim: Int = MAX_DIM,
         quality: Int = DEFAULT_QUALITY,
+        maxBytes: Int = MAX_BYTES,
     ): ByteArray? {
-        // 1) Read bounds without decoding pixels.
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        opener()?.use { BitmapFactory.decodeStream(it, null, boundsOpts) } ?: return null
-        val srcW = boundsOpts.outWidth
-        val srcH = boundsOpts.outHeight
-        if (srcW <= 0 || srcH <= 0) return null
-
-        // 2) Decode with subsampling toward the target.
-        val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize(srcW, srcH, maxDim)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+        val source = try {
+            opener()?.use { input -> input.readBytes() } ?: return null
+        } catch (_: Exception) {
+            return null
         }
-        val decoded = opener()?.use { BitmapFactory.decodeStream(it, null, decodeOpts) } ?: return null
 
-        // 3) Final scale to clamp the longer edge.
-        val (tw, th) = targetDimensions(decoded.width, decoded.height, maxDim)
-        val scaled = if (tw == decoded.width && th == decoded.height) {
-            decoded
-        } else {
-            decoded.scale(tw, th, filter = true).also {
-                if (it !== decoded) decoded.recycle()
+        return try {
+            // 1) Read bounds without decoding pixels.
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ByteArrayInputStream(source).use { BitmapFactory.decodeStream(it, null, boundsOpts) }
+            val srcW = boundsOpts.outWidth
+            val srcH = boundsOpts.outHeight
+            if (srcW <= 0 || srcH <= 0) return null
+
+            // 2) Decode with subsampling toward the target.
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize(srcW, srcH, maxDim)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-        }
+            val decoded = ByteArrayInputStream(source).use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: return null
 
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-        scaled.recycle()
-        return out.toByteArray()
+            // 3) Final scale to clamp the longer edge.
+            val (tw, th) = targetDimensions(decoded.width, decoded.height, maxDim)
+            val scaled = if (tw == decoded.width && th == decoded.height) {
+                decoded
+            } else {
+                decoded.scale(tw, th, filter = true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            }
+
+            try {
+                var currentQuality = quality.coerceIn(1, 100)
+                while (true) {
+                    val out = ByteArrayOutputStream()
+                    if (!scaled.compress(Bitmap.CompressFormat.JPEG, currentQuality, out)) return null
+                    val jpeg = out.toByteArray()
+                    if (jpeg.size <= maxBytes || currentQuality <= MIN_QUALITY) {
+                        return jpeg.takeIf { it.size <= maxBytes }
+                    }
+                    currentQuality = maxOf(MIN_QUALITY, currentQuality - 10)
+                }
+            } finally {
+                scaled.recycle()
+            }
+            return null
+        } catch (_: Exception) {
+            null
+        }
     }
 }

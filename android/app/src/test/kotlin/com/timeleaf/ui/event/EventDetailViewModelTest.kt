@@ -9,6 +9,9 @@ import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.EventDto
+import com.timeleaf.data.network.EventReactionAggregateDto
+import com.timeleaf.data.network.CalendarMemberDto
+import com.timeleaf.data.network.MembersResponse
 import com.timeleaf.data.network.UserDto
 import com.timeleaf.data.repository.CommentsRepository
 import com.timeleaf.data.repository.ReactionsRepository
@@ -99,15 +102,68 @@ class EventDetailViewModelTest {
         assertEquals("Personal reminder", viewModel.privateNote.value?.note)
         assertEquals("viewer", viewModel.privateNote.value?.ownerId)
 
-        viewModel.savePrivateNote("x".repeat(4001))
+        assertFalse(viewModel.savePrivateNote("x".repeat(4001)))
         runCurrent()
         coVerify(exactly = 0) { api.setEventNote(any(), any()) }
         val note = "x".repeat(4000)
-        viewModel.savePrivateNote(note)
+        assertTrue(viewModel.savePrivateNote(note))
         runCurrent()
         coVerify(exactly = 1) { api.setEventNote("event", mapOf("private_note" to note)) }
         assertEquals(note, viewModel.privateNote.value?.note)
         assertFalse(viewModel.privateNote.value!!.saving)
+    }
+
+    @Test
+    fun `comment reaction optimistically updates without entering a loading presentation`() = runTest {
+        val (viewModel, _) = noteFixture()
+        runCurrent()
+        coEvery { api.getCommentReactions("event", "comment") } returns ApiResponse(emptyList(), null)
+        viewModel.loadCommentReactions("comment")
+        runCurrent()
+        val pending = CompletableDeferred<ApiResponse<List<EventReactionAggregateDto>>>()
+        coEvery { api.addCommentReaction("event", "comment", any()) } coAnswers { pending.await() }
+
+        viewModel.toggleCommentReaction("comment", "👍")
+        runCurrent()
+
+        val optimistic = viewModel.commentReactions.value.getValue("comment")
+        assertFalse(optimistic.loading)
+        assertTrue(optimistic.pending)
+        assertNull(optimistic.error)
+        assertEquals(1, optimistic.aggregates.single().count)
+        assertTrue(optimistic.aggregates.single().reactedByMe)
+
+        pending.complete(ApiResponse(listOf(EventReactionAggregateDto("👍", 1, true, listOf("viewer"))), null))
+        runCurrent()
+        assertEquals(1, viewModel.commentReactions.value.getValue("comment").aggregates.single().count)
+    }
+
+    @Test
+    fun `comment author names come from calendar members and the current profile`() = runTest {
+        val (viewModel, _) = noteFixture()
+        coEvery { api.getCalendarMembers("calendar") } returns ApiResponse(
+            MembersResponse(
+                mockk(relaxed = true),
+                listOf(
+                    CalendarMemberDto(
+                        id = "member",
+                        calendarId = "calendar",
+                        userId = "comment-author",
+                        role = "member",
+                        invitedAt = instant.toString(),
+                        acceptedAt = instant.toString(),
+                        displayName = "Mina Lee",
+                        email = null,
+                        avatarUrl = null,
+                    ),
+                ),
+            ),
+            null,
+        )
+        runCurrent()
+
+        assertEquals("Viewer", viewModel.currentUserDisplayName.value)
+        assertEquals(mapOf("comment-author" to "Mina Lee"), viewModel.commentAuthorNames.value)
     }
 
     @Test
@@ -116,7 +172,7 @@ class EventDetailViewModelTest {
         runCurrent()
         coEvery { api.getEvent("event") } throws java.io.IOException()
         viewModel.reload()
-        assertNull(viewModel.privateNote.value)
+        assertEquals("Personal reminder", viewModel.privateNote.value?.note)
         runCurrent()
         assertNull(viewModel.privateNote.value)
         assertTrue(viewModel.offline.value)
@@ -164,13 +220,27 @@ class EventDetailViewModelTest {
     }
 
     @Test
-    fun `save errors keep the draft retryable but offline and forbidden clear it`() = runTest {
+    fun `save errors keep the draft retryable while forbidden access clears it`() = runTest {
         val (viewModel, _) = noteFixture()
         runCurrent()
+        coEvery { api.setEventNote(any(), any()) } throws java.io.IOException()
+        viewModel.savePrivateNote("Retry offline")
+        runCurrent()
+        assertEquals("Personal reminder", viewModel.privateNote.value!!.note)
+        assertTrue(viewModel.privateNote.value!!.error)
+        assertFalse(viewModel.privateNote.value!!.saving)
+
         coEvery { api.setEventNote(any(), any()) } throws IllegalStateException()
         viewModel.savePrivateNote("Retry")
         runCurrent()
         assertTrue(viewModel.privateNote.value!!.error)
+        assertFalse(viewModel.privateNote.value!!.saving)
+
+        coEvery { api.setEventNote(any(), any()) } returns ApiResponse(emptyMap(), null)
+        viewModel.savePrivateNote("Retry")
+        runCurrent()
+        assertEquals("Retry", viewModel.privateNote.value!!.note)
+        assertFalse(viewModel.privateNote.value!!.error)
         assertFalse(viewModel.privateNote.value!!.saving)
 
         val forbidden = mockk<HttpException>()
@@ -258,6 +328,7 @@ class EventDetailViewModelTest {
         coEvery { eventDao.upsert(any()) } coAnswers { local.value = firstArg() }
         val user = mockk<UserDto>()
         every { user.id } returns "viewer"
+        every { user.displayName } returns "Viewer"
         coEvery { api.getMe() } returns ApiResponse(user, null)
         coEvery { api.getEvent("event") } returns ApiResponse(EventDto(
             id = "event", calendarId = "calendar", createdBy = "organizer", title = "Synthetic event",

@@ -24,6 +24,12 @@ data class EventEntity(
     val recurrenceUntil: Instant? = null,
     /** Set for single-occurrence overrides spawned from a recurring series. */
     val parentEventId: String? = null,
+    /** Stable identity shared by every series segment and occurrence override. */
+    val recurrenceSeriesId: String? = null,
+    /** Immutable recurrence slot for an override, distinct from a moved startAt. */
+    val occurrenceStart: Instant? = null,
+    /** Current master version for override rows. */
+    val seriesVersion: Int? = null,
     /** Minute offsets at which a reminder should fire before [startAt]. */
     val reminderOffsets: List<Int> = emptyList(),
     /** Pinned events sort first in day cells and the day sheet (T-E1). */
@@ -42,6 +48,8 @@ data class EventEntity(
     val pendingScope: String = "this",
     /** Original occurrence date used for recurring partial-scope edits/deletes. */
     val pendingOccurrenceStart: Instant? = null,
+    /** JSON object containing the pre-edit values used for field-level merging. */
+    val pendingEventBaseValues: String? = null,
     val createdAt: Instant,
     val updatedAt: Instant,
     val canEdit: Boolean = false,

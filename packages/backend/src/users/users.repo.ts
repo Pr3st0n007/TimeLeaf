@@ -1,5 +1,5 @@
 import { getDb } from '../db/index.js';
-import type { DateFormat, Language, TimeFormat, WeekStart } from '@timeleaf/shared';
+import type { DateFormat, GermanState, Language, TimeFormat, WeekStart } from '@timeleaf/shared';
 
 export type DeleteUserStatus = 'deleted' | 'not_found' | 'last_admin';
 
@@ -16,6 +16,9 @@ export interface DbUserPublic {
   date_format: DateFormat;
   time_format: TimeFormat;
   week_start: WeekStart;
+  german_state: GermanState | null;
+  german_states: GermanState[];
+  public_holidays_enabled: boolean;
   default_event_calendar_id: string;
   default_task_calendar_id: string;
   default_memo_calendar_id: string;
@@ -28,7 +31,8 @@ export async function findUserById(id: string): Promise<DbUserPublic | null> {
   const rows = await sql<DbUserPublic[]>`
     SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
           language, date_format, time_format, week_start, default_event_calendar_id,
-          default_task_calendar_id, default_memo_calendar_id, created_at, updated_at
+          german_state, german_states, public_holidays_enabled, default_task_calendar_id, default_memo_calendar_id,
+          created_at, updated_at
     FROM users WHERE id = ${id} LIMIT 1
   `;
   return rows[0] ?? null;
@@ -38,25 +42,28 @@ export async function updateUser(
   id: string,
   params: {
     display_name?: string;
-    avatar_url?: string | null;
     timezone?: string;
     use_browser_timezone?: boolean;
     language?: Language;
     date_format?: DateFormat;
     time_format?: TimeFormat;
     week_start?: WeekStart;
+    german_states?: GermanState[];
+    public_holidays_enabled?: boolean;
     default_event_calendar_id?: string;
     default_task_calendar_id?: string;
     default_memo_calendar_id?: string;
   },
 ): Promise<DbUserPublic | null> {
   const sql = getDb();
+  // The legacy german_state column is always derived from the canonical set (first sorted code or NULL).
+  const statesProvided = params.german_states !== undefined;
+  const states = params.german_states ?? [];
+  const legacyState = states[0] ?? null;
+  const statesArray = sql.array(states, 1043);
   const rows = await sql<DbUserPublic[]>`
     UPDATE users SET
       display_name = COALESCE(${params.display_name ?? null}, display_name),
-      avatar_url   = CASE WHEN ${params.avatar_url !== undefined}::boolean
-                      THEN ${params.avatar_url ?? null}
-                      ELSE avatar_url END,
       timezone     = COALESCE(${params.timezone ?? null}, timezone),
       use_browser_timezone = CASE WHEN ${params.use_browser_timezone !== undefined}::boolean
                               THEN ${params.use_browser_timezone ?? false}
@@ -67,6 +74,15 @@ export async function updateUser(
       week_start   = CASE WHEN ${params.week_start !== undefined}::boolean
                       THEN ${params.week_start ?? 1}
                       ELSE week_start END,
+      german_states = CASE WHEN ${statesProvided}::boolean
+                        THEN ${statesArray}::VARCHAR(2)[]
+                        ELSE german_states END,
+      german_state = CASE WHEN ${statesProvided}::boolean
+                      THEN ${legacyState}::VARCHAR(2)
+                      ELSE german_state END,
+      public_holidays_enabled = CASE WHEN ${params.public_holidays_enabled !== undefined}::boolean
+                                 THEN ${params.public_holidays_enabled ?? true}
+                                 ELSE public_holidays_enabled END,
               default_event_calendar_id = COALESCE(${params.default_event_calendar_id ?? null}, default_event_calendar_id),
               default_task_calendar_id = COALESCE(${params.default_task_calendar_id ?? null}, default_task_calendar_id),
               default_memo_calendar_id = COALESCE(${params.default_memo_calendar_id ?? null}, default_memo_calendar_id),
@@ -74,9 +90,35 @@ export async function updateUser(
     WHERE id = ${id}
     RETURNING id, username, email, display_name, avatar_url, timezone, use_browser_timezone,
               language, date_format, time_format, week_start, default_event_calendar_id,
-              default_task_calendar_id, default_memo_calendar_id, created_at, updated_at, is_admin
+              german_state, german_states, public_holidays_enabled, default_task_calendar_id, default_memo_calendar_id,
+              created_at, updated_at, is_admin
   `;
   return rows[0] ?? null;
+}
+
+export async function updateUserAvatar(id: string, data: Buffer, avatarUrl: string): Promise<DbUserPublic | null> {
+  const sql = getDb();
+  const rows = await sql<DbUserPublic[]>`
+    UPDATE users
+    SET avatar_data = ${data}, avatar_url = ${avatarUrl}, updated_at = now()
+    WHERE id = ${id}
+    RETURNING id, username, email, display_name, avatar_url, timezone, use_browser_timezone,
+              language, date_format, time_format, week_start, default_event_calendar_id,
+              german_state, german_states, public_holidays_enabled, default_task_calendar_id, default_memo_calendar_id,
+              created_at, updated_at, is_admin
+  `;
+  return rows[0] ?? null;
+}
+
+export async function findUserAvatar(userId: string): Promise<Buffer | null> {
+  const sql = getDb();
+  const rows = await sql<{ avatar_data: Buffer | null }[]>`
+    SELECT avatar_data
+    FROM users
+    WHERE id = ${userId}
+    LIMIT 1
+  `;
+  return rows[0]?.avatar_data ?? null;
 }
 
 export async function searchUsers(query: string, visibleIds: string[], limit = 10): Promise<DbUserPublic[]> {
@@ -85,7 +127,8 @@ export async function searchUsers(query: string, visibleIds: string[], limit = 1
   return sql<DbUserPublic[]>`
     SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
       language, date_format, time_format, week_start, default_event_calendar_id,
-      default_task_calendar_id, default_memo_calendar_id, created_at, updated_at
+      german_state, german_states, public_holidays_enabled, default_task_calendar_id, default_memo_calendar_id,
+      created_at, updated_at
     FROM users
     WHERE (id = ANY(${visibleIds}::uuid[]) OR lower(username) = ${needle}) AND (
       strpos(lower(display_name), ${needle}) > 0
@@ -101,7 +144,8 @@ export async function listUsersForAdmin(limit = 100): Promise<DbUserPublic[]> {
   return sql<DbUserPublic[]>`
     SELECT id, username, email, display_name, is_admin, avatar_url, timezone, use_browser_timezone,
       language, date_format, time_format, week_start, default_event_calendar_id,
-      default_task_calendar_id, default_memo_calendar_id, created_at, updated_at
+      german_state, german_states, public_holidays_enabled, default_task_calendar_id, default_memo_calendar_id,
+      created_at, updated_at
     FROM users
     ORDER BY created_at DESC
     LIMIT ${limit}

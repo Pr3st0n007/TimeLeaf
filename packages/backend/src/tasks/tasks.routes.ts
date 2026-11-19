@@ -16,6 +16,7 @@ import * as commentsService from './comments.service.js';
 import { AppError, ConflictError } from '@timeleaf/shared';
 import { broadcastToUser } from '../sync/sse.js';
 import { listCalendarMembers } from '../calendars/calendars.repo.js';
+import { notifyTaskAssignmentChanges } from '../notifications/notification-activity.service.js';
 
 async function broadcastTaskUpdate(calendarId: string | null | undefined, createdBy: string, assignedTo: string | null | undefined, payload: unknown) {
   try {
@@ -59,6 +60,7 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
     }
     try {
       const task = await service.createTask(request.user.sub, parsed.data);
+      await notifyTaskAssignmentChanges(task, request.user.sub).catch(() => undefined);
       void broadcastTaskUpdate(task.calendar_id, task.created_by, task.assigned_to, { action: 'created', task });
       return reply.status(201).send({ data: task, error: null });
     } catch (err) {
@@ -86,6 +88,7 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
     if (!query.success) return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Invalid occurrence date' } });
     const { version, scope, occurrence_due_date, ...rest } = parsed.data;
     try {
+      const before = await service.getTask(request.params.id, request.user.sub).catch(() => null);
       const updated = await service.updateTask(
         request.params.id,
         request.user.sub,
@@ -94,6 +97,9 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
         scope ?? 'all',
         occurrence_due_date ?? query.data.occurrence_due_date,
       );
+      if (before) {
+        await notifyTaskAssignmentChanges(updated, request.user.sub, before.assignee_ids).catch(() => undefined);
+      }
       void broadcastTaskUpdate(updated.calendar_id, updated.created_by, updated.assigned_to, { action: updated.recurrence_series_id ? 'invalidate' : 'updated', task: updated });
       if (updated.next_task && !updated.recurrence_series_id) {
         const next = updated.next_task;

@@ -8,6 +8,34 @@ Domain terms for calendars, dates, people, and participation in calendar events.
 A color associated with a calendar that visually identifies that calendar and
 its events. An event's individual label color does not change this association.
 
+**Task Calendar Filter (Aufgaben-Kalenderfilter)**:
+A task-list filter that includes tasks belonging to one or more selected calendars.
+“All calendars” includes calendars added later; selecting every currently available
+calendar remains an explicit selection.
+
+**Monats-Termindichte**:
+The number of event rows that fit per day in the month view and month widgets.
+_Avoid_: Termindichte im Monat.
+
+**Notification (Benachrichtigung)**:
+A user-specific message about an activity or an upcoming event, independent of
+how it is delivered.
+
+**Push Notification Preference (Push-Benachrichtigungspräferenz)**:
+A category-specific, user-specific decision about whether a notification may be
+delivered as a push notification. It does not remove the notification from the
+in-app notification history.
+
+**Notification Inbox (Benachrichtigungs-Posteingang)**:
+The in-app collection of a user's notifications, where each notification can be
+reviewed and marked read or unread.
+
+**Unavailable Calendar Invitation (Nicht mehr verfügbare Kalendereinladung)**:
+A calendar invitation that is no longer pending because it has been accepted,
+declined, withdrawn, or is otherwise no longer reachable.
+_Avoid_: expired calendar invitation (abgelaufene Kalendereinladung), unless a
+time-based expiry is explicitly defined.
+
 **Calendar Memo (Kalendernotiz)**:
 An unscheduled note associated with a calendar and visible to its accepted members.
 
@@ -31,6 +59,10 @@ A person assigned to an event, independently of whether their response is pendin
 **Private Event Note (Private Terminnotiz)**:
 A note associated with one event and visible only to the individual user for whom it is stored. It is distinct from a calendar memo.
 
+**Event Comment (Termin-Kommentar)**:
+An entry in an event's discussion, distinct from a calendar memo or a private event note.
+_Avoid_: message (ambiguous)
+
 **Offline Attachment Copy (Offline-Kopie eines Anhangs)**:
 A separately saved copy of an event attachment on a device for access without a server connection. Removing the offline copy does not remove the event attachment from the server.
 
@@ -53,6 +85,20 @@ _Avoid_: Serientermin when the series and an individual occurrence need to be di
 **Event Occurrence (Termin-Vorkommen)**:
 A single dated instance in a recurring event series.
 
+**Event Edit Scope (Bearbeitungsumfang)**:
+The selection of which occurrence or occurrences in a recurring event series an edit applies to: one occurrence, that occurrence and later ones, or the entire series.
+
+**Event Conflict (Terminkonflikt)**:
+Concurrent changes to an event conflict when they cannot be combined without losing or contradicting an intended change. Changes to independent fields can be combined.
+
 **Public Holiday (Gesetzlicher Feiertag)**:
 A date designated by law as a public holiday in a jurisdiction. Its applicability may vary by jurisdiction.
 _Avoid_: Holiday (ambiguous), school holiday
+
+**Public Holiday Calendar (Feiertagskalender)**:
+An integrated, non-editable collection of public holidays shown alongside calendar events. It is not a shared or user-managed calendar.
+
+**Public Holiday State Selection (Feiertags-Bundeslandauswahl)**:
+A set of German federal states whose state-specific public holidays should be
+included in a user's public holiday calendar. An empty selection means
+nationwide public holidays only; it does not mean all states.

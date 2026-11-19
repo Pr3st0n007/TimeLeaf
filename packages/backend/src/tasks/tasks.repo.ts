@@ -146,7 +146,7 @@ export async function listTasks(params: {
   `;
 }
 
-export async function findTaskById(id: string): Promise<DbTask | null> {
+export async function findTaskById(id: string, includeDeleted = false): Promise<DbTask | null> {
   const sql = taskDb();
   const rows = await sql<DbTask[]>`
     SELECT
@@ -162,12 +162,13 @@ export async function findTaskById(id: string): Promise<DbTask | null> {
         ) assignments ORDER BY assignments.person_id
       ) AS assignee_ids
     FROM tasks t
-    WHERE t.id = ${id} AND t.deleted_at IS NULL LIMIT 1
+    WHERE t.id = ${id} AND (${includeDeleted}::boolean OR t.deleted_at IS NULL) LIMIT 1
   `;
   return rows[0] ?? null;
 }
 
 async function insertTask(params: {
+  client_request_id?: string;
   calendar_id?: string | null;
   assignee_group_id?: string | null;
   created_by: string;
@@ -192,13 +193,13 @@ async function insertTask(params: {
   const id = randomUUID();
   const rows = await sql<DbTask[]>`
     INSERT INTO tasks (
-      id, calendar_id, assignee_group_id, created_by, assigned_to, title, description, priority,
+      id, client_request_id, calendar_id, assignee_group_id, created_by, assigned_to, title, description, priority,
       due_date, due_time, status, linked_event_id,
       recurrence_rule, recurrence_until, recurrence_exceptions,
       parent_task_id, recurrence_series_id, occurrence_due_date, reminder_offsets
     )
     VALUES (
-      ${id}, ${params.calendar_id ?? null}, ${params.assignee_group_id ?? null}, ${params.created_by},
+      ${id}, ${params.client_request_id ?? null}, ${params.calendar_id ?? null}, ${params.assignee_group_id ?? null}, ${params.created_by},
       (SELECT user_id FROM persons WHERE id = ${assigneeIds[0] ?? null}::uuid),
       ${params.title}, ${params.description ?? null}, ${params.priority ?? 'medium'},
       ${params.due_date ?? null}, ${params.due_time ?? null}, ${params.status ?? 'open'},
@@ -209,9 +210,37 @@ async function insertTask(params: {
       ${params.parent_task_id ?? null}, ${params.recurrence_series_id ?? (params.recurrence_rule ? id : null)}, ${params.occurrence_due_date ?? null},
       ${sql.unsafe(intArraySql(params.reminder_offsets ?? []))}
     )
-    RETURNING *, to_char(due_date, 'YYYY-MM-DD') AS due_date,
-      to_char(occurrence_due_date, 'YYYY-MM-DD') AS occurrence_due_date
+    ON CONFLICT (created_by, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
+    RETURNING id, calendar_id, assignee_group_id, created_by, assigned_to, title, description,
+      priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, due_time, status, linked_event_id,
+      recurrence_rule, recurrence_until, recurrence_exceptions, parent_task_id, recurrence_series_id,
+      to_char(occurrence_due_date, 'YYYY-MM-DD') AS occurrence_due_date, reminder_offsets, version,
+      created_at, updated_at, deleted_at
   `;
+  if (!rows[0]) {
+    if (!params.client_request_id) throw new Error('Task insert returned no row');
+    const [existing] = await sql<DbTask[]>`
+      SELECT t.id, t.calendar_id, t.assignee_group_id, t.created_by, t.assigned_to,
+        t.title, t.description, t.priority, to_char(t.due_date, 'YYYY-MM-DD') AS due_date,
+        t.due_time, t.status, t.linked_event_id, t.recurrence_rule, t.recurrence_until,
+        t.recurrence_exceptions, t.parent_task_id, t.recurrence_series_id,
+        to_char(t.occurrence_due_date, 'YYYY-MM-DD') AS occurrence_due_date,
+        t.reminder_offsets, t.version, t.created_at, t.updated_at, t.deleted_at,
+        ARRAY(
+          SELECT DISTINCT assignments.person_id FROM (
+            SELECT ta.person_id FROM task_assignees ta WHERE ta.task_id = t.id
+            UNION ALL
+            SELECT gm.person_id FROM group_members gm
+            WHERE gm.group_id = t.assignee_group_id AND gm.accepted_at IS NOT NULL
+          ) assignments ORDER BY assignments.person_id
+        ) AS assignee_ids
+      FROM tasks t
+      WHERE t.created_by = ${params.created_by} AND t.client_request_id = ${params.client_request_id}
+      LIMIT 1
+    `;
+    if (!existing) throw new Error('Idempotent task insert could not find the existing task');
+    return existing;
+  }
   for (const personId of assigneeIds) {
     await sql`
       INSERT INTO task_assignees (task_id, person_id)
@@ -228,6 +257,7 @@ async function insertTask(params: {
 }
 
 export async function createTask(params: {
+  client_request_id?: string;
   calendar_id?: string | null;
   assignee_group_id?: string | null;
   created_by: string;
