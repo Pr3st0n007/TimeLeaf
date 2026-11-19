@@ -24,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -692,11 +693,28 @@ fun BottomNavigationBar(
                 BadgedBox(
                     badge = {
                         if (unreadInbox) {
-                            Badge(modifier = Modifier.size(8.dp))
+                            Badge(
+                                modifier = Modifier
+                                    .offset(x = 4.dp, y = (-4).dp)
+                                    .size(8.dp)
+                                    .testTag("inbox-unread-badge"),
+                            )
                         }
                     },
                 ) {
-                    Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .then(
+                                if (screen == Screen.Notifications) {
+                                    Modifier.testTag("inbox-navigation-icon")
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
                 }
             },
             label = {

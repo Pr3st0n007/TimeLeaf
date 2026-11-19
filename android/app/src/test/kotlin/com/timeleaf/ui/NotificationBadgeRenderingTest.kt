@@ -1,28 +1,43 @@
 package com.timeleaf.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.core.graphics.createBitmap
 import androidx.navigation.compose.rememberNavController
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuard
+import com.timeleaf.ui.theme.TimeLeafTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -52,9 +67,69 @@ class NotificationBadgeRenderingTest {
 
         val unreadState = hasStateDescription("Notifications inbox has unread notifications")
         compose.onNode(unreadState).assertDoesNotExist()
+        compose.onNodeWithTag("inbox-unread-badge", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Add unread").performClick()
         compose.onNode(unreadState).assertExists()
+        compose.onNodeWithTag("inbox-unread-badge", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Open inbox").performClick()
         compose.onNode(unreadState).assertDoesNotExist()
+        compose.onNodeWithTag("inbox-unread-badge", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-mdpi")
+    fun unread badge sits outside the inbox icon upper right edge() {
+        compose.setContent {
+            CompositionLocalProvider(LocalUnsavedChangesGuard provides remember { UnsavedChangesGuard() }) {
+                TimeLeafTheme {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        BottomNavigationBar(
+                            navController = rememberNavController(),
+                            currentRoute = Screen.Calendar.route,
+                            hasUnreadNotifications = true,
+                        )
+                    }
+                }
+            }
+        }
+
+        val iconBounds = compose.onNodeWithTag("inbox-navigation-icon", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val badgeBounds = compose.onNodeWithTag("inbox-unread-badge", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+
+        assertTrue(
+            "Unread badge must not overlap the icon from the right",
+            badgeBounds.left >= iconBounds.right,
+        )
+        assertTrue(
+            "Unread badge must sit above the icon's top edge",
+            badgeBounds.bottom <= iconBounds.top,
+        )
+        assertEquals(8f, (badgeBounds.right - badgeBounds.left).value, 0.25f)
+        assertEquals(8f, (badgeBounds.bottom - badgeBounds.top).value, 0.25f)
+        screenshot("notification-badge")
+    }
+
+    private fun screenshot(surface: String) {
+        compose.waitForIdle()
+        lateinit var bitmap: Bitmap
+        compose.runOnIdle {
+            val view = compose.activity.findViewById<View>(android.R.id.content)
+            bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+        }
+        assertEquals(360, bitmap.width)
+        assertEquals(800, bitmap.height)
+        val output = File("build/reports/design/$surface-360x800-light-font1.0.png")
+        assertTrue("Create screenshot directory", output.parentFile!!.let { it.isDirectory || it.mkdirs() })
+        output.outputStream().use { stream ->
+            assertTrue("Encode screenshot PNG", bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+        }
     }
 }
