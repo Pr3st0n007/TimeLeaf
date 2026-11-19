@@ -496,7 +496,7 @@ class EventDetailViewModel @Inject constructor(
     fun loadCommentReactions(commentId: String, retry: Boolean = false) {
         if (_event.value?.visibility != "full") return
         val current = _commentReactions.value[commentId]
-        if (current?.loading == true || (current != null && !retry)) return
+        if (current?.loading == true || current?.mutating == true || (current != null && !retry)) return
         _commentReactions.value += (commentId to (current ?: ReactionsRepository.State()).copy(loading = true, error = null))
         viewModelScope.launch {
             try {
