@@ -46,7 +46,7 @@ class NotificationBadgeRenderingTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun inbox shows a nonnumeric unread state only when unread notifications exist() {
+    fun `inbox shows a nonnumeric unread state only when unread notifications exist`() {
         compose.setContent {
             var unread by remember { mutableStateOf(false) }
             var currentRoute by remember { mutableStateOf(Screen.Calendar.route) }
@@ -78,7 +78,7 @@ class NotificationBadgeRenderingTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp-mdpi")
-    fun unread badge sits outside the inbox icon upper right edge() {
+    fun `unread badge sits outside the inbox icon upper right edge`() {
         compose.setContent {
             CompositionLocalProvider(LocalUnsavedChangesGuard provides remember { UnsavedChangesGuard() }) {
                 TimeLeafTheme {
