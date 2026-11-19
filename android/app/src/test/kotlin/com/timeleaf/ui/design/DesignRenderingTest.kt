@@ -237,6 +237,7 @@ import java.time.LocalTime
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -3117,6 +3118,13 @@ class DesignRenderingTest {
     }
 
     @Test
+    fun compactLightWeekHolidayAlignment() = weekHolidayAlignment(false, 360, 800)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h900dp-night-mdpi")
+    fun largeDarkWeekHolidayAlignmentWithLargeText() = weekHolidayAlignment(true, 480, 900, 1.3f)
+
+    @Test
     fun weekViewLoadsEventsFromEveryDayOfTheWeek() {
         val monday = LocalDate.of(2026, 10, 19)
         val zone = ZoneId.systemDefault()
@@ -3157,6 +3165,77 @@ class DesignRenderingTest {
         events.forEach { event ->
             compose.onNodeWithTag("week-event-${event.id}", useUnmergedTree = true).assertIsDisplayed()
         }
+    }
+
+    private fun weekHolidayAlignment(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
+        val monday = LocalDate.of(2026, 10, 19)
+        val eventDay = monday.plusDays(1)
+        val freeHolidayDay = monday.plusDays(3)
+        val event = Event(
+            id = "week-holiday-event",
+            calendarId = "family",
+            createdBy = "alex",
+            title = "All-day team session",
+            description = null,
+            startAt = eventDay.atStartOfDay(ZoneOffset.UTC).toInstant(),
+            endAt = eventDay.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant(),
+            allDay = true,
+            location = null,
+            recurrenceRule = null,
+            status = EventStatus.CONFIRMED,
+            version = 1,
+            syncedAt = null,
+            isDirty = false,
+        )
+        val collidingHoliday = GermanPublicHoliday(eventDay, "Collision holiday", GermanFederalStates.codes)
+        val freeHoliday = GermanPublicHoliday(freeHolidayDay, "A very long regional holiday name", setOf("BE"))
+        val task = Task(
+            id = "week-holiday-task",
+            calendarId = "family",
+            createdBy = "alex",
+            assignedTo = null,
+            title = "Task below collision",
+            description = null,
+            priority = TaskPriority.MEDIUM,
+            dueDate = eventDay,
+            status = TaskStatus.OPEN,
+            version = 1,
+        )
+        content(dark, fontScale) {
+            WeekView(
+                currentDate = monday.plusDays(2),
+                eventsLoader = { listOf(event) },
+                tasks = listOf(task),
+                calendarsById = emptyMap(),
+                fallbackColor = MaterialTheme.colorScheme.primary,
+                onWeekChanged = {},
+                onEventClick = {},
+                onTaskClick = {},
+                onCreateAt = { _, _ -> },
+                holidays = listOf(collidingHoliday, freeHoliday),
+            )
+        }
+
+        val eventBounds = compose.onNodeWithTag(
+            "span-event-${event.id}",
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
+        val collidingBounds = compose.onNodeWithTag(
+            "holiday-clip-${collidingHoliday.date}-${collidingHoliday.name}",
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
+        val freeBounds = compose.onNodeWithTag(
+            "holiday-clip-${freeHoliday.date}-${freeHoliday.name}",
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
+        val taskBounds = compose.onNodeWithTag(
+            "week-task-chip-${task.id}",
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
+        assertEquals(eventBounds.top, freeBounds.top)
+        assertTrue(collidingBounds.top >= eventBounds.bottom)
+        assertTrue(taskBounds.top >= collidingBounds.bottom)
+        screenshot("week-holiday-alignment", dark, width, height, fontScale)
     }
 
     private fun spanningCalendars(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
