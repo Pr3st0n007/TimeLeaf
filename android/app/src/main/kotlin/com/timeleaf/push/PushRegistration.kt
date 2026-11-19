@@ -36,7 +36,14 @@ class PushRegistration @Inject constructor(
     fun ensureRegistered() {
         if (_status.value is Status.Registered) return
 
-        val currentDistributor = bridge.getDistributor(context)
+        var currentDistributor = bridge.getDistributor(context)
+        if (currentDistributor.isEmpty()) {
+            val distributors = bridge.getDistributors(context).distinct()
+            if (distributors.size == 1) {
+                currentDistributor = distributors.single()
+                bridge.saveDistributor(context, currentDistributor)
+            }
+        }
         if (currentDistributor.isEmpty()) {
             _status.value = Status.NoDistributor
             return
@@ -64,6 +71,10 @@ class PushRegistration @Inject constructor(
      */
     fun onEndpointRegistered(endpoint: String) {
         _status.value = Status.Registered(endpoint)
+    }
+
+    fun onEndpointRegistrationFailed() {
+        _status.value = Status.Idle
     }
 
     /**

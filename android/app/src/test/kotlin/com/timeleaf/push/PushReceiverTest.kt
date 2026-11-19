@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.entity.NotificationEntity
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.PushDeviceDto
 import com.timeleaf.data.network.PushDeviceUpsertRequest
@@ -25,6 +26,13 @@ class PushReceiverTest {
     @Test
     fun `onMessage upserts notification into repository`() {
         val ctx: Context = ApplicationProvider.getApplicationContext()
+        SessionStore.saveSession(
+            context = ctx,
+            accessToken = "token",
+            displayName = "Test",
+            email = "test@example.invalid",
+            userId = "10000000-0000-4000-8000-000000000002",
+        )
         val fakeDao = FakeNotificationDao()
         val fakeApi = FakeApi()
         val receiver = PushReceiver().apply {
@@ -67,6 +75,89 @@ class PushReceiverTest {
         assertNotNull(stored.payloadJson)
         assertTrue(stored.payloadJson.contains("10000000-0000-4000-8000-000000000003"))
     }
+
+    @Test
+    fun `onMessage ignores a push for another account`() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        SessionStore.saveSession(
+            context = ctx,
+            accessToken = "token",
+            displayName = "Test",
+            email = "test@example.invalid",
+            userId = "10000000-0000-4000-8000-000000000099",
+        )
+        val fakeDao = FakeNotificationDao()
+        val receiver = PushReceiver().apply {
+            notificationDao = fakeDao
+            api = FakeApi()
+            pushRegistration = PushRegistration(ctx).apply { bridge = NoopBridge() }
+        }
+        val payload = """
+            {"id":"msg-8","title":"Termin","message":"Andere Person",
+             "tags":["account:10000000-0000-4000-8000-000000000002",
+             "notification:10000000-0000-4000-8000-000000000001"]}
+        """.trimIndent().toByteArray()
+
+        receiver.onMessage(
+            ctx,
+            org.unifiedpush.android.connector.data.PushMessage(payload, decrypted = true),
+            instance = "inst-x",
+        )
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        runBlocking {
+            for (i in 0 until 20) {
+                if (fakeDao.upserts.isNotEmpty()) break
+                Thread.sleep(10)
+            }
+        }
+
+        assertTrue(fakeDao.upserts.isEmpty())
+    }
+
+    @Test
+    fun `repeated delivery does not replace the existing inbox entry`() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        SessionStore.saveSession(
+            context = ctx,
+            accessToken = "token",
+            displayName = "Test",
+            email = "test@example.invalid",
+            userId = "10000000-0000-4000-8000-000000000002",
+        )
+        val fakeDao = FakeNotificationDao()
+        val receiver = PushReceiver().apply {
+            notificationDao = fakeDao
+            api = FakeApi()
+            pushRegistration = PushRegistration(ctx).apply { bridge = NoopBridge() }
+        }
+        val payload = """
+            {"id":"msg-9","title":"Termin","message":"Aktualisiert",
+             "tags":["account:10000000-0000-4000-8000-000000000002",
+             "notification:10000000-0000-4000-8000-000000000001"]}
+        """.trimIndent().toByteArray()
+        val message = org.unifiedpush.android.connector.data.PushMessage(payload, decrypted = true)
+
+        receiver.onMessage(ctx, message, instance = "inst-x")
+        receiver.onMessage(ctx, message, instance = "inst-x")
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        runBlocking {
+            for (i in 0 until 50) {
+                if (fakeDao.upserts.isNotEmpty()) break
+                Thread.sleep(20)
+            }
+        }
+
+        assertEquals(1, fakeDao.upserts.size)
+    }
+
+    @Test
+    fun `system notification requires runtime permission on Android 13 and newer`() {
+        assertTrue(canPostSystemNotification(32, permissionGranted = false))
+        assertTrue(canPostSystemNotification(33, permissionGranted = true))
+        org.junit.Assert.assertFalse(
+            canPostSystemNotification(33, permissionGranted = false),
+        )
+    }
 }
 
 private class FakeNotificationDao : NotificationDao {
@@ -78,6 +169,13 @@ private class FakeNotificationDao : NotificationDao {
     override suspend fun getDirty(ownerUserId: String): List<NotificationEntity> = emptyList()
     override suspend fun upsertAll(items: List<NotificationEntity>) { upserts += items }
     override suspend fun upsert(item: NotificationEntity) { upserts += item }
+    override suspend fun insertIfAbsent(item: NotificationEntity): Long = synchronized(upserts) {
+        if (upserts.any { it.id == item.id && it.ownerUserId == item.ownerUserId }) -1L
+        else {
+            upserts += item
+            1L
+        }
+    }
     override suspend fun markRead(id: String, ownerUserId: String, readAt: Long, dirty: Boolean): Int = 0
     override suspend fun markAllRead(ownerUserId: String, readAt: Long, dirty: Boolean): Int = 0
     override suspend fun clearDirty(id: String, ownerUserId: String) {}
