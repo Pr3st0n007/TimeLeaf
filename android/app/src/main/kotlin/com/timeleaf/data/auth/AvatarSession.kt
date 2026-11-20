@@ -34,6 +34,15 @@ interface AvatarSession {
     fun current(): AvatarSessionSnapshot?
 }
 
+internal fun resolveAvatarImageUrl(path: String?, serverBaseUrl: String?): String? {
+    if (path.isNullOrBlank() || serverBaseUrl.isNullOrBlank()) return null
+    val route = path.substringBefore('?')
+    if (!route.startsWith("/api/v1/users/") || !route.endsWith("/avatar")) return null
+    val userId = route.removePrefix("/api/v1/users/").removeSuffix("/avatar")
+    if (userId.isBlank() || '/' in userId) return null
+    return "${serverBaseUrl.trimEnd('/')}$path"
+}
+
 @Singleton
 class CurrentAvatarSession @Inject constructor(
     @ApplicationContext private val context: Context,

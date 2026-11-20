@@ -68,8 +68,12 @@ class EventDetailViewModel @Inject constructor(
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
     private val _currentUserDisplayName = MutableStateFlow<String?>(null)
     val currentUserDisplayName = _currentUserDisplayName.asStateFlow()
+    private val _currentUserAvatarUrl = MutableStateFlow<String?>(null)
+    val currentUserAvatarUrl = _currentUserAvatarUrl.asStateFlow()
     private val _commentAuthorNames = MutableStateFlow<Map<String, String>>(emptyMap())
     val commentAuthorNames = _commentAuthorNames.asStateFlow()
+    private val _commentAuthorAvatarUrls = MutableStateFlow<Map<String, String>>(emptyMap())
+    val commentAuthorAvatarUrls = _commentAuthorAvatarUrls.asStateFlow()
 
     data class PrivateNoteState(
         val ownerId: String,
@@ -154,6 +158,7 @@ class EventDetailViewModel @Inject constructor(
                     }
                     if (entity == null || entity.isDeleted || entity.visibility != "full") {
                         _commentAuthorNames.value = emptyMap()
+                        _commentAuthorAvatarUrls.value = emptyMap()
                     }
                     _event.value = entity?.toDomain()
                     _permissionBlocked.value = entity?.permissionBlocked == true
@@ -165,6 +170,7 @@ class EventDetailViewModel @Inject constructor(
     private suspend fun loadEvent() {
         val generation = ++noteGeneration
         _commentAuthorNames.value = emptyMap()
+        _commentAuthorAvatarUrls.value = emptyMap()
         _eventLoading.value = true
         try {
             loadMe()
@@ -241,6 +247,7 @@ class EventDetailViewModel @Inject constructor(
             val user = profile.getOrNull()
             _currentUserId.value = user?.id
             _currentUserDisplayName.value = user?.displayName?.takeIf { it.isNotBlank() }
+            _currentUserAvatarUrl.value = user?.avatarUrl
         }
     }
 
@@ -251,6 +258,9 @@ class EventDetailViewModel @Inject constructor(
                     .map { it.userId }.toSet()
                 _commentAuthorNames.value = members.mapNotNull { member ->
                     member.displayName?.takeIf { it.isNotBlank() }?.let { member.userId to it }
+                }.toMap()
+                _commentAuthorAvatarUrls.value = members.mapNotNull { member ->
+                    member.avatarUrl?.takeIf { it.isNotBlank() }?.let { member.userId to it }
                 }.toMap()
             }
     }

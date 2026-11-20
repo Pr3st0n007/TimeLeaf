@@ -13,6 +13,7 @@ import com.timeleaf.domain.model.EventEditScope
 import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.util.RecurrenceRule
+import com.google.gson.JsonNull
 import retrofit2.HttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -729,7 +730,7 @@ internal fun EventDraft.toApiPayload(
         "all_day" to allDay,
         "location" to location,
         "url" to url,
-        "label_color" to labelColor,
+        "label_color" to (labelColor ?: JsonNull.INSTANCE),
         "recurrence_rule" to recurrenceRule,
         "recurrence_until" to recurrenceUntil?.toString(),
         "reminder_offsets" to reminderOffsets,

@@ -145,6 +145,7 @@ import com.timeleaf.ui.calendar.EventComposerDetails
 import com.timeleaf.ui.calendar.eventComposerFieldColors
 import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.settings.SettingsScreen
+import com.timeleaf.ui.shared.AccountAvatarImage
 import com.timeleaf.data.auth.ThemeMode
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.runBlocking
@@ -1131,6 +1132,81 @@ class DesignRenderingTest {
         compose.onNodeWithText("Continue editing").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(false, dismissed) }
         compose.onNodeWithText("Unsaved task").assertIsDisplayed()
+    }
+
+    @Test
+    fun removingEventCustomColorKeepsTheUnsavedChangesGuardActive() {
+        val deps = mockEventEditorDependencies()
+        every { deps.subtaskRepository() } returns mockk(relaxed = true)
+        val guard = com.timeleaf.ui.shared.UnsavedChangesGuard()
+        val start = Instant.parse("2026-10-21T12:00:00Z")
+        val event = Event(
+            id = "colored-event",
+            calendarId = "family",
+            createdBy = "alex",
+            title = "Colored event",
+            description = null,
+            startAt = start,
+            endAt = start.plusSeconds(3600),
+            allDay = false,
+            location = null,
+            url = null,
+            labelColor = "#FF0000",
+            recurrenceRule = null,
+            pinned = false,
+            status = EventStatus.CONFIRMED,
+            version = 1,
+            syncedAt = start,
+            isDirty = false,
+        )
+        content {
+            CompositionLocalProvider(com.timeleaf.ui.shared.LocalUnsavedChangesGuard provides guard) {
+                EventEditorDialog(
+                    initialDate = LocalDate.of(2026, 10, 21),
+                    onDismiss = {},
+                    onSaved = {},
+                    existingEvent = event,
+                )
+                com.timeleaf.ui.shared.UnsavedChangesGuardDialog(guard)
+            }
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(compose.activity.getString(R.string.event_editor_custom_color))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription(
+            compose.activity.getString(R.string.event_editor_custom_color),
+        ).performScrollTo().performClick()
+
+        compose.runOnIdle { assertTrue(guard.hasUnsavedChanges) }
+        compose.onNodeWithContentDescription(
+            compose.activity.getString(R.string.event_editor_close),
+        ).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.unsaved_changes_continue))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun accountAvatarRendersImageAndRetainsFallbackForLoadFailure() {
+        val model = mutableStateOf<Any?>(createBitmap(4, 4, Bitmap.Config.ARGB_8888))
+        content {
+            AccountAvatarImage(
+                model = model.value,
+                displayName = "Sam Rivera",
+                size = 32.dp,
+                tag = "account_avatar_rendering",
+            )
+        }
+
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("account_avatar_rendering_image", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle { model.value = Any() }
+        compose.onNodeWithTag("account_avatar_rendering_initial", useUnmergedTree = true)
+            .assert(hasText("S"))
+        compose.onNodeWithTag("account_avatar_rendering_image", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test
@@ -2218,6 +2294,16 @@ class DesignRenderingTest {
         val unnamedComment = EventComment("unnamed-comment", "event", "unknown-user", "See you there.",
             Instant.parse("2026-10-18T09:02:00Z"), Instant.parse("2026-10-18T09:02:00Z"))
         val authorNames = mutableStateOf(mapOf("sam" to "Sam Rivera", "alex" to "Lee Parker"))
+        fun avatarFile(name: String, color: Int) = File(compose.activity.cacheDir, "$name.jpg").apply {
+            outputStream().use { stream ->
+                createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+                    .compress(Bitmap.CompressFormat.JPEG, 90, stream)
+            }
+        }
+        val authorAvatarUrls = mapOf(
+            "sam" to avatarFile("comment-sam", android.graphics.Color.BLUE).toURI().toString(),
+            "alex" to avatarFile("comment-alex", android.graphics.Color.GREEN).toURI().toString(),
+        )
         content(dark, fontScale) {
             CompositionLocalProvider(LocalUserPreferences provides UserFormatPrefs.DEFAULT.copy(
                 dateFormat = "iso", timeFormat = "h12", timezone = "America/Los_Angeles")) {
@@ -2227,6 +2313,7 @@ class DesignRenderingTest {
                     comments = listOf(comment, ownComment, unnamedComment), calendarName = "Family calendar",
                     currentUserId = "alex", attendees = attendees, manageablePeople = setOf("person-1"),
                     commentAuthorNames = authorNames.value,
+                    commentAuthorAvatarUrls = authorAvatarUrls,
                     onRespond = { personId, status -> response = personId to status },
                     commentReactions = mapOf(
                         comment.id to ReactionsRepository.State(
@@ -2363,8 +2450,8 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(null to "🎉", reaction) }
         detailNode(hasText(compose.activity.getString(R.string.event_detail_section_comments))).assertIsDisplayed()
         detailNode(hasText(comment.body)).assertIsDisplayed()
-        detailNode(hasTestTag("comment_avatar_comment_initial")).assert(hasText("S"))
-        detailNode(hasTestTag("comment_avatar_own-comment_initial")).assert(hasText("L"))
+        detailNode(hasTestTag("comment_avatar_comment_image")).assertIsDisplayed()
+        detailNode(hasTestTag("comment_avatar_own-comment_image")).assertIsDisplayed()
         detailNode(hasTestTag("comment_avatar_unnamed-comment_fallback")).assertExists()
         compose.runOnIdle { authorNames.value = authorNames.value + ("unknown-user" to "Jordan") }
         detailNode(hasTestTag("comment_avatar_unnamed-comment_initial")).assert(hasText("J"))

@@ -154,7 +154,7 @@ class EventDetailViewModelTest {
                         acceptedAt = instant.toString(),
                         displayName = "Mina Lee",
                         email = null,
-                        avatarUrl = null,
+                        avatarUrl = "/api/v1/users/comment-author/avatar?v=member",
                     ),
                 ),
             ),
@@ -164,6 +164,11 @@ class EventDetailViewModelTest {
 
         assertEquals("Viewer", viewModel.currentUserDisplayName.value)
         assertEquals(mapOf("comment-author" to "Mina Lee"), viewModel.commentAuthorNames.value)
+        assertEquals(
+            mapOf("comment-author" to "/api/v1/users/comment-author/avatar?v=member"),
+            viewModel.commentAuthorAvatarUrls.value,
+        )
+        assertEquals("/api/v1/users/viewer/avatar?v=own", viewModel.currentUserAvatarUrl.value)
     }
 
     @Test
@@ -329,6 +334,7 @@ class EventDetailViewModelTest {
         val user = mockk<UserDto>()
         every { user.id } returns "viewer"
         every { user.displayName } returns "Viewer"
+        every { user.avatarUrl } returns "/api/v1/users/viewer/avatar?v=own"
         coEvery { api.getMe() } returns ApiResponse(user, null)
         coEvery { api.getEvent("event") } returns ApiResponse(EventDto(
             id = "event", calendarId = "calendar", createdBy = "organizer", title = "Synthetic event",

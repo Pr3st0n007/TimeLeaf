@@ -114,6 +114,7 @@ import com.timeleaf.domain.model.EventComment
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.ui.settings.LocalUserPreferences
+import com.timeleaf.ui.shared.AccountAvatar
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.settings.CalendarRemindersDialog
 import com.timeleaf.ui.calendar.parseHexColor
@@ -233,7 +234,9 @@ fun EventDetailScreen(
     val reactionPeople by viewModel.reactionPeople.collectAsStateWithLifecycle()
     val currentUserId by viewModel.currentUserId.collectAsStateWithLifecycle()
     val currentUserDisplayName by viewModel.currentUserDisplayName.collectAsStateWithLifecycle()
+    val currentUserAvatarUrl by viewModel.currentUserAvatarUrl.collectAsStateWithLifecycle()
     val commentAuthorNames by viewModel.commentAuthorNames.collectAsStateWithLifecycle()
+    val commentAuthorAvatarUrls by viewModel.commentAuthorAvatarUrls.collectAsStateWithLifecycle()
     val attendees by viewModel.attendees.collectAsStateWithLifecycle()
     val manageablePeople by viewModel.manageablePeople.collectAsStateWithLifecycle()
     val attendeesLoading by viewModel.attendeesLoading.collectAsStateWithLifecycle()
@@ -561,6 +564,9 @@ fun EventDetailScreen(
             commentAuthorNames = commentAuthorNames + listOfNotNull(
                 currentUserId?.let { id -> currentUserDisplayName?.let { id to it } },
             ).toMap(),
+            commentAuthorAvatarUrls = commentAuthorAvatarUrls + listOfNotNull(
+                currentUserId?.let { id -> currentUserAvatarUrl?.let { id to it } },
+            ).toMap(),
             hasMore = state.hasMore,
             loading = state.loading,
             onLoadMore = viewModel::loadOlder,
@@ -636,6 +642,7 @@ internal fun EventDetailContent(
     onShowReactionPeople: (String?, String) -> Unit = { _, _ -> },
     currentUserId: String? = null,
     commentAuthorNames: Map<String, String> = emptyMap(),
+    commentAuthorAvatarUrls: Map<String, String> = emptyMap(),
     notificationNotice: String? = null,
     hasMore: Boolean = false,
     loading: Boolean = false,
@@ -757,6 +764,7 @@ internal fun EventDetailContent(
                     comment,
                     comment.authorId == currentUserId,
                     authorDisplayName = commentAuthorNames[comment.authorId],
+                    authorAvatarUrl = commentAuthorAvatarUrls[comment.authorId],
                     onEdit = { onEditComment(comment.id, it) },
                     onDelete = { onDeleteComment(comment.id) },
                 ) {
@@ -1417,6 +1425,7 @@ private fun CommentRow(
     comment: EventComment,
     isOwn: Boolean,
     authorDisplayName: String?,
+    authorAvatarUrl: String?,
     onEdit: (String) -> Unit,
     onDelete: () -> Unit,
     reactionContent: @Composable () -> Unit = {},
@@ -1435,7 +1444,7 @@ private fun CommentRow(
         verticalAlignment = Alignment.Top,
     ) {
         if (!isOwn) {
-            CommentAvatar(authorDisplayName, tag = "comment_avatar_${comment.id}")
+            CommentAvatar(authorDisplayName, authorAvatarUrl, tag = "comment_avatar_${comment.id}")
             Spacer(Modifier.width(8.dp))
         }
         Column(
@@ -1531,7 +1540,7 @@ private fun CommentRow(
         }
         if (isOwn) {
             Spacer(Modifier.width(8.dp))
-            CommentAvatar(authorDisplayName, color = TimeTreeGreen, tag = "comment_avatar_${comment.id}")
+            CommentAvatar(authorDisplayName, authorAvatarUrl, color = TimeTreeGreen, tag = "comment_avatar_${comment.id}")
         }
     }
 
@@ -1575,29 +1584,19 @@ private fun AvatarCircle(
 }
 
 @Composable
-private fun CommentAvatar(displayName: String?, color: Color = MaterialTheme.colorScheme.secondaryContainer, tag: String) {
-    val initial = displayName?.trim()?.firstOrNull()?.uppercaseChar()?.toString()
-    Box(
-        modifier = Modifier.size(32.dp).clip(CircleShape).background(color).testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (initial.isNullOrBlank()) {
-            Icon(
-                Icons.Default.Person,
-                contentDescription = null,
-                tint = if (color.luminance() > 0.5f) Color(0xFF18251D) else Color.White,
-                modifier = Modifier.size(18.dp).testTag("${tag}_fallback"),
-            )
-        } else {
-            Text(
-                text = initial,
-                color = if (color.luminance() > 0.5f) Color(0xFF18251D) else Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.testTag("${tag}_initial"),
-            )
-        }
-    }
+private fun CommentAvatar(
+    displayName: String?,
+    avatarUrl: String?,
+    color: Color = MaterialTheme.colorScheme.secondaryContainer,
+    tag: String,
+) {
+    AccountAvatar(
+        avatarUrl = avatarUrl,
+        displayName = displayName,
+        size = 32.dp,
+        color = color,
+        tag = tag,
+    )
 }
 
 @Composable

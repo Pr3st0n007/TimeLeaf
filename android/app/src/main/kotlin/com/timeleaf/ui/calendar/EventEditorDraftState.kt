@@ -221,3 +221,12 @@ internal fun createEventEditorDraftState(
         colorVisible.value = existingEvent?.labelColor != null
     }
 }
+
+internal fun effectiveEventLabelColor(useCustomColor: Boolean, labelColor: String): String? =
+    labelColor.takeIf { useCustomColor }
+
+internal fun isEventLabelColorDirty(
+    useCustomColor: Boolean,
+    labelColor: String,
+    existingLabelColor: String?,
+): Boolean = effectiveEventLabelColor(useCustomColor, labelColor) != existingLabelColor

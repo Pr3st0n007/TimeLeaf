@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -39,6 +40,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -718,6 +720,34 @@ class SettingsFlowsTest {
         compose.onNodeWithText("New events").assertDoesNotExist()
         coVerify(exactly = 0) { api.getNotificationPreferences() }
         screenshot("settings-home", 360, 800, 1.3f)
+    }
+
+    @Test
+    fun settingsHomeShowsCurrentProfileImage() {
+        val avatar = File(compose.activity.cacheDir, "settings-profile.jpg")
+        avatar.outputStream().use {
+            createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+                .compress(Bitmap.CompressFormat.JPEG, 90, it)
+        }
+        val prefs = UserFormatPrefs.DEFAULT.copy(
+            avatarUrl = avatar.toURI().toString(),
+            avatarScope = "https://example.invalid|user-alex",
+            displayName = "Alex",
+        )
+        content {
+            CompositionLocalProvider(LocalUserPreferences provides prefs) {
+                SettingsScreen(rememberNavController(), ThemeMode.SYSTEM)
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag(
+                "settings_account_avatar_image",
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("settings_account_avatar_initial", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test

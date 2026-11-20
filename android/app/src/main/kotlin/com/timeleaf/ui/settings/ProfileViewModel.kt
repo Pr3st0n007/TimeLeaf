@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.timeleaf.data.auth.AvatarSession
 import com.timeleaf.data.auth.AvatarSessionSnapshot
+import com.timeleaf.data.auth.resolveAvatarImageUrl
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.UpdateUserRequest
 import com.timeleaf.data.network.germanStatesForProfile
@@ -80,9 +81,7 @@ class ProfileViewModel @Inject constructor(
 
     fun avatarImageUrl(path: String): String? {
         val session = avatarSession.current() ?: return null
-        val route = path.substringBefore('?')
-        if (!route.startsWith("/api/v1/users/") || !route.endsWith("/avatar")) return null
-        return "${session.serverBaseUrl.trimEnd('/')}$path"
+        return resolveAvatarImageUrl(path, session.serverBaseUrl)
     }
 
     fun onAvatarPicked(uri: Uri) {

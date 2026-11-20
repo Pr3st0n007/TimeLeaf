@@ -104,6 +104,45 @@ describe('Events', () => {
     expect(updatedEvent.url).toBe('https://example.com/updated');
   });
 
+  it('removes label color for every recurring edit scope', async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const calendarId = await createCalendar(token, 'Recurring colors');
+    const headers = { authorization: `Bearer ${token}` };
+
+    for (const scope of ['this', 'this_and_future', 'all'] as const) {
+      const occurrenceStart = '2026-06-09T10:00:00.000Z';
+      const create = await app.inject({
+        method: 'POST',
+        url: '/api/v1/events',
+        headers,
+        payload: {
+          calendar_id: calendarId,
+          title: `Remove color ${scope}`,
+          start_at: '2026-06-02T10:00:00Z',
+          end_at: '2026-06-02T11:00:00Z',
+          recurrence_rule: 'FREQ=WEEKLY;COUNT=4',
+          label_color: '#FF0000',
+        },
+      });
+      expect(create.statusCode).toBe(201);
+      const created = create.json().data;
+
+      const update = await app.inject({
+        method: 'PATCH',
+        url: `/api/v1/events/${created.id}?scope=${scope}&occurrence_start=${encodeURIComponent(occurrenceStart)}`,
+        headers,
+        payload: {
+          label_color: null,
+          version: created.version,
+        },
+      });
+
+      expect(update.statusCode).toBe(200);
+      expect(update.json().data.label_color).toBeNull();
+    }
+  });
+
   it('inherits Editor write access unless an explicit event restriction overrides it', async () => {
     const owner = await createTestUser({ username: 'policy_owner' });
     const editor = await createTestUser({ username: 'policy_editor' });

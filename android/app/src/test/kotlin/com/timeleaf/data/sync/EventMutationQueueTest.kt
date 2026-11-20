@@ -145,6 +145,21 @@ class EventMutationQueueTest {
     }
 
     @Test
+    fun `offline update preserves an explicitly removed label color`() = runTest {
+        local = event(version = 2, isDirty = true).copy(labelColor = null)
+        val payload = io.mockk.slot<Map<String, Any?>>()
+        coEvery { api.updateEvent(any(), any(), any(), capture(payload)) } returns ApiResponse(
+            local.copy(version = 3).toDto(),
+            null,
+        )
+
+        queue.flushEvents()
+
+        assertThat(payload.captured["label_color"]).isInstanceOf(com.google.gson.JsonNull::class.java)
+        assertThat(com.google.gson.Gson().toJson(payload.captured)).contains("\"label_color\":null")
+    }
+
+    @Test
     fun `same field conflict remains pending`() = runTest {
         local = event(version = 2, title = "Local title", isDirty = true).copy(
             pendingEventBaseValues = """{"title":"Original title"}""",

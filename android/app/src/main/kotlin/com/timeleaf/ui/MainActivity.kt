@@ -38,6 +38,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.timeleaf.BuildConfig
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.auth.ThemeMode
@@ -249,7 +250,13 @@ class MainActivity : FragmentActivity() {
                 try {
                     val user = context.uiDeps().api().getMe().data
                     if (user != null) {
+                        val avatarScope = "${SessionStore.serverBaseUrl(
+                            context,
+                            BuildConfig.API_BASE_URL,
+                        ).trimEnd('/')}|${user.id}"
                         userPreferencesRepository.setTimezone(user.timezone, user.useBrowserTimezone)
+                        userPreferencesRepository.setAvatarUrl(user.avatarUrl, avatarScope)
+                        userPreferencesRepository.setDisplayName(user.displayName)
                         SessionStore.setIsAdmin(context, user.isAdmin)
                         SessionStore.setDefaultCalendarIds(context, user.defaultEventCalendarId, user.defaultTaskCalendarId)
                     }

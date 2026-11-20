@@ -1,6 +1,7 @@
 package com.timeleaf.data.sync
 
 import android.content.Context
+import com.google.gson.JsonNull
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.NotificationDao
@@ -317,7 +318,7 @@ class MutationQueue @Inject constructor(
                             "all_day" to event.allDay,
                             "location" to event.location,
                             "url" to event.url,
-                            "label_color" to event.labelColor,
+                            "label_color" to (event.labelColor ?: JsonNull.INSTANCE),
                             "recurrence_rule" to event.recurrenceRule,
                             "recurrence_until" to event.recurrenceUntil?.toString(),
                             "reminder_offsets" to event.reminderOffsets,
