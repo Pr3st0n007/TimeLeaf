@@ -199,6 +199,18 @@ class MonthWidgetRenderingTest {
                 val cell = grid.getChildAt(dayIndex / 7).findViewById<LinearLayout>(R.id.widget_week_row).getChildAt(dayIndex % 7)
                 // 12 events + 5 multi-day events: three dots, the rest counted.
                 assertEquals("+14", cell.findViewById<TextView>(R.id.widget_day_more).text.toString())
+                listOf(1, 2, 3).forEach { marker ->
+                    val ring = cell.findViewById<ImageView>(
+                        resourceIdForMarkerRing(marker),
+                    )
+                    val center = cell.findViewById<ImageView>(
+                        resourceIdForMarkerCenter(marker),
+                    )
+                    assertEquals(View.VISIBLE, ring.visibility)
+                    assertEquals(View.VISIBLE, center.visibility)
+                    assertTrue(ring.left >= 0 && ring.right <= cell.width)
+                    assertEquals(ring.left + ring.width / 2, center.left + center.width / 2)
+                }
                 val list = root.findViewById<ListView>(R.id.widget_month_events)
                 assertEquals(17, list.adapter.count)
                 val eventRow = list.adapter.getView(5, null, list)
@@ -272,7 +284,7 @@ class MonthWidgetRenderingTest {
     }
 
     @Test
-    fun `custom event color renders beside the calendar dot and on the selected agenda row`() {
+    fun `custom event color renders as one ringed calendar marker and on the selected agenda row`() {
         val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
         val customHex = "#E74C3C"
         val entry = MonthWidgetEntry("custom-color", "Custom color",
@@ -297,18 +309,26 @@ class MonthWidgetRenderingTest {
             .findViewById<LinearLayout>(R.id.widget_week_row)
             .getChildAt(dayIndex % 7)
         val dot = cell.findViewById<ImageView>(R.id.widget_day_dot_1)
+        val ring = cell.findViewById<ImageView>(R.id.widget_day_ring_1)
         val labelDot = cell.findViewById<ImageView>(R.id.widget_day_label_dot_1)
         val list = root.findViewById<ListView>(R.id.widget_month_events)
         val stripe = list.getChildAt(0).findViewById<ImageView>(R.id.widget_event_color)
         val labelMarker = list.getChildAt(0).findViewById<ImageView>(R.id.widget_event_label_color)
 
-        assertEquals(0xFF368F6A.toInt(), renderedPixel(dot, 1, dot.height / 2))
+        assertEquals(View.GONE, dot.visibility)
+        assertEquals(View.VISIBLE, ring.visibility)
+        assertEquals(View.VISIBLE, labelDot.visibility)
+        assertEquals(0xFF368F6A.toInt(), renderedPixel(ring, 1, ring.height / 2))
         assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelDot))
         assertEquals(0xFF368F6A.toInt(), renderedPixelAtCenter(stripe))
         assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelMarker))
-        assertEquals("Calendar dot is 4dp", 4, dot.width)
-        assertEquals("Event dot is 4dp", 4, labelDot.width)
-        assertEquals("The month markers are 2dp apart", 2, labelDot.left - dot.right)
+        assertEquals("Combined calendar ring is 6dp", 6, ring.width)
+        assertEquals("Combined event center is 2dp", 2, labelDot.width)
+        assertEquals(ring.left + ring.width / 2, labelDot.left + labelDot.width / 2)
+        assertEquals(ring.top + ring.height / 2, labelDot.top + labelDot.height / 2)
+        assertEquals(View.VISIBLE, cell.findViewById<View>(R.id.widget_day_dot_2).visibility)
+        assertEquals(View.GONE, cell.findViewById<View>(R.id.widget_day_ring_2).visibility)
+        assertEquals(View.GONE, cell.findViewById<View>(R.id.widget_day_label_dot_2).visibility)
         assertEquals("Agenda calendar bar remains 4dp wide", 4, stripe.width)
         assertTrue("Agenda event marker is at least 4dp", labelMarker.width >= 4)
         assertTrue("Agenda colors are spatially separated", labelMarker.left - stripe.right >= 2)
@@ -327,13 +347,13 @@ class MonthWidgetRenderingTest {
             .findViewById<LinearLayout>(R.id.widget_week_row)
             .getChildAt(dayIndex % 7)
         val narrowDots = narrowCell.findViewById<View>(R.id.widget_day_dots)
-        assertTrue("Separated dot pairs fit the minimum-width widget", narrowDots.width <= narrowCell.width)
+        assertTrue("Combined markers fit the minimum-width widget", narrowDots.width <= narrowCell.width)
     }
 
     @Test
-    fun `transparent custom event color leaves the separate calendar dot visible`() {
+    fun `partial and transparent custom event colors preserve calendar rings`() {
         val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
-        val entry = MonthWidgetEntry(
+        val transparentEntry = MonthWidgetEntry(
             "transparent-color",
             "Transparent color",
             day.atTime(6, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
@@ -345,26 +365,87 @@ class MonthWidgetRenderingTest {
             false,
             labelColor = "#E74C3C00",
         )
+        val partialEntry = transparentEntry.copy(
+            id = "partial-color",
+            title = "Partial color",
+            start = day.atTime(6, 30).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            end = day.atTime(7, 30).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            labelColor = "#E74C3C80",
+        )
         context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
             .edit(commit = true) {
-                putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + entry)))
+                putString(
+                    "snapshot_$widgetId",
+                    Gson().toJson(snapshot.copy(entries = snapshot.entries + transparentEntry + partialEntry)),
+                )
             }
 
         val model = model()
         val dayCell = model.dayCells.single { it.date == day }
-        assertEquals(0x00E74C3C, dayCell.labelDotColors.first())
+        assertEquals(0x00E74C3C, dayCell.labelDotColors[0])
+        assertEquals(0x80E74C3C.toInt(), dayCell.labelDotColors[1])
         val root = render(480, "month-transparent-event-color")
         val dayIndex = model.dayCells.indexOfFirst { it.date == day }
         val cell = root.findViewById<LinearLayout>(R.id.widget_month_grid)
             .getChildAt(dayIndex / 7)
             .findViewById<LinearLayout>(R.id.widget_week_row)
             .getChildAt(dayIndex % 7)
-        val calendarDot = cell.findViewById<ImageView>(R.id.widget_day_dot_1)
+        val calendarRing = cell.findViewById<ImageView>(R.id.widget_day_ring_1)
         val transparentDot = cell.findViewById<ImageView>(R.id.widget_day_label_dot_1)
-        assertEquals(0xFF368F6A.toInt(), renderedPixelAtCenter(calendarDot))
+        val partialDot = cell.findViewById<ImageView>(R.id.widget_day_label_dot_2)
+        assertEquals(View.VISIBLE, calendarRing.visibility)
+        assertEquals(0xFF368F6A.toInt(), renderedPixel(calendarRing, 1, calendarRing.height / 2))
         assertEquals(0, renderedPixelAtCenter(transparentDot))
+        assertEquals(0x80E74C3C.toInt(), renderedPixelAtCenter(partialDot))
         assertEquals(View.VISIBLE, transparentDot.visibility)
-        assertEquals(2, transparentDot.left - calendarDot.right)
+        assertEquals(View.VISIBLE, partialDot.visibility)
+    }
+
+    @Test
+    fun `pending custom event keeps a distinct outer calendar marker`() {
+        val snapshot = checkNotNull(MonthWidgetStore.read(context, widgetId, day.withDayOfMonth(1)))
+        val custom = MonthWidgetEntry(
+            "pending-custom-color",
+            "Pending custom color",
+            day.atTime(6, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            day.atTime(7, 0).atZone(ZoneId.systemDefault()).toInstant().toString(),
+            false,
+            "#368F6A",
+            false,
+            "",
+            true,
+            labelColor = "#E74C3C",
+        )
+        context.getSharedPreferences("month_widget_projection", Context.MODE_PRIVATE)
+            .edit(commit = true) {
+                putString("snapshot_$widgetId", Gson().toJson(snapshot.copy(entries = snapshot.entries + custom)))
+            }
+
+        val model = model()
+        val modelIndex = model.dayCells.indexOfFirst { it.date == day }
+        fun marker(renderModel: MonthWidgetModel): IntArray {
+            val root = render(480, "month-pending-custom-color", widgetModel = renderModel)
+            val ring = root.findViewById<LinearLayout>(R.id.widget_month_grid)
+                .getChildAt(modelIndex / 7)
+                .findViewById<LinearLayout>(R.id.widget_week_row)
+                .getChildAt(modelIndex % 7)
+                .findViewById<ImageView>(R.id.widget_day_ring_1)
+            val bitmap = createBitmap(ring.width, ring.height, Bitmap.Config.ARGB_8888)
+            ring.draw(Canvas(bitmap))
+            return IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) }
+        }
+
+        val confirmed = model.copy(
+            dayCells = model.dayCells.map {
+                if (it.date == day) it.copy(pendingDots = listOf(false) + it.pendingDots.drop(1)) else it
+            },
+        )
+        val pending = model.copy(
+            dayCells = model.dayCells.map {
+                if (it.date == day) it.copy(pendingDots = listOf(true) + it.pendingDots.drop(1)) else it
+            },
+        )
+        assertFalse(marker(confirmed).contentEquals(marker(pending)))
     }
 
     private fun renderedPixelAtCenter(view: View): Int {
@@ -377,6 +458,20 @@ class MonthWidgetRenderingTest {
         val bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
         return bitmap[x.coerceIn(0, bitmap.width - 1), y.coerceIn(0, bitmap.height - 1)]
+    }
+
+    private fun resourceIdForMarkerRing(position: Int): Int = when (position) {
+        1 -> R.id.widget_day_ring_1
+        2 -> R.id.widget_day_ring_2
+        3 -> R.id.widget_day_ring_3
+        else -> error("Unsupported marker position: $position")
+    }
+
+    private fun resourceIdForMarkerCenter(position: Int): Int = when (position) {
+        1 -> R.id.widget_day_label_dot_1
+        2 -> R.id.widget_day_label_dot_2
+        3 -> R.id.widget_day_label_dot_3
+        else -> error("Unsupported marker position: $position")
     }
 
     private fun render(height: Int, name: String, width: Int = 360, widgetModel: MonthWidgetModel = model()): View {
@@ -708,7 +803,7 @@ class MonthWidgetRenderingTest {
     }
 
     @Test
-    fun `holiday day selection updates the widget and opens explicit day details`() {
+    fun `holiday day selection updates the widget without opening the app`() {
         val manager = AppWidgetManager.getInstance(context)
         shadowOf(manager).addBoundWidget(widgetId, AppWidgetProviderInfo().apply {
             provider = ComponentName(context, MonthCalendarWidget::class.java)
@@ -716,30 +811,33 @@ class MonthWidgetRenderingTest {
         mockkObject(MonthCalendarWidget.Companion)
         coEvery { MonthCalendarWidget.refreshSingle(any(), any(), any()) } returns Unit
         MonthWidgetPrefs.setSelection(context, widgetId, 0, day.minusDays(1).toEpochDay())
+        val selection = daySelectionIntent(context, widgetId, day.toEpochDay())
+        assertEquals(MonthCalendarWidget.ACTION_SELECT_DATE, selection.action)
+        assertEquals(day.toEpochDay(), selection.getLongExtra(MonthCalendarWidget.EXTRA_SELECTED_EPOCH_DAY, -1))
+        assertFalse(selection.hasExtra("open_day_details"))
 
         MonthCalendarWidget().onReceive(
             context,
             Intent(MonthCalendarWidget.ACTION_SELECT_DATE).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                 putExtra(MonthCalendarWidget.EXTRA_SELECTED_EPOCH_DAY, day.toEpochDay())
-                putExtra(MonthCalendarWidget.EXTRA_OPEN_DAY_DETAILS, true)
             },
         )
 
         assertEquals(day.toEpochDay(), MonthWidgetPrefs.getSelectedEpochDay(context, widgetId))
-        val started = shadowOf(context as Application).nextStartedActivity
-        assertEquals(Intent.ACTION_VIEW, started.action)
-        assertEquals(holidayDayDeepLink(day), started.data)
+        assertNull(shadowOf(context as Application).nextStartedActivity)
 
+        MonthWidgetPrefs.setSelection(context, widgetId, 0, day.minusDays(1).toEpochDay())
         MonthCalendarWidget().onReceive(
             context,
             Intent(MonthCalendarWidget.ACTION_SELECT_DATE).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                 putExtra(MonthCalendarWidget.EXTRA_SELECTED_EPOCH_DAY, day.toEpochDay())
-                putExtra(MonthCalendarWidget.EXTRA_OPEN_DAY_DETAILS, true)
+                putExtra("open_day_details", true)
             },
         )
-        assertEquals(holidayDayDeepLink(day), shadowOf(context as Application).nextStartedActivity.data)
+        assertEquals(day.toEpochDay(), MonthWidgetPrefs.getSelectedEpochDay(context, widgetId))
+        assertNull(shadowOf(context as Application).nextStartedActivity)
 
         val adjacentMonth = day.withDayOfMonth(1).plusMonths(1)
         MonthCalendarWidget().onReceive(
@@ -747,12 +845,11 @@ class MonthWidgetRenderingTest {
             Intent(MonthCalendarWidget.ACTION_SELECT_DATE).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                 putExtra(MonthCalendarWidget.EXTRA_SELECTED_EPOCH_DAY, adjacentMonth.toEpochDay())
-                putExtra(MonthCalendarWidget.EXTRA_OPEN_DAY_DETAILS, true)
             },
         )
         assertEquals(1, MonthWidgetPrefs.getMonthOffset(context, widgetId))
         assertEquals(adjacentMonth.toEpochDay(), MonthWidgetPrefs.getSelectedEpochDay(context, widgetId))
-        assertEquals(holidayDayDeepLink(adjacentMonth), shadowOf(context as Application).nextStartedActivity.data)
+        assertNull(shadowOf(context as Application).nextStartedActivity)
     }
 
     @Test
