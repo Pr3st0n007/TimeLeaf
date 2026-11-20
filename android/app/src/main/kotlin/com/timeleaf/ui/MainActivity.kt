@@ -744,7 +744,7 @@ fun BottomNavigationBar(
                         if (unreadInbox) {
                             Badge(
                                 modifier = Modifier
-                                    .offset(x = 4.dp, y = (-4).dp)
+                                    .offset(x = 6.dp, y = (-6).dp)
                                     .size(8.dp)
                                     .testTag("inbox-unread-badge"),
                             )

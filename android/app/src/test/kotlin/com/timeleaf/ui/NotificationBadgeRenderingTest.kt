@@ -113,12 +113,12 @@ class NotificationBadgeRenderingTest {
         val badgeBounds = badge.fetchSemanticsNode().boundsInRoot
 
         assertTrue(
-            "Unread badge must not overlap the icon from the right",
-            badgeBounds.left >= iconBounds.right,
+            "Unread badge must be separated from the icon on the right",
+            badgeBounds.left >= iconBounds.right + 2f,
         )
         assertTrue(
-            "Unread badge must sit above the icon's top edge",
-            badgeBounds.bottom <= iconBounds.top,
+            "Unread badge must be separated from the icon above its top edge",
+            badgeBounds.bottom <= iconBounds.top - 2f,
         )
         assertEquals(8f, badgeBounds.right - badgeBounds.left, 0.25f)
         assertEquals(8f, badgeBounds.bottom - badgeBounds.top, 0.25f)
