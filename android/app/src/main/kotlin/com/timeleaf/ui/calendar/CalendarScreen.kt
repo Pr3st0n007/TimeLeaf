@@ -126,6 +126,9 @@ internal fun monthPrefetchRange(month: YearMonth): Pair<LocalDate, LocalDate> {
     return previousGrid.first to nextGrid.second
 }
 
+internal fun weekPrefetchRange(weekStart: LocalDate): Pair<LocalDate, LocalDate> =
+    weekStart.minusWeeks(1) to weekStart.plusWeeks(2)
+
 internal fun eventsOverlappingWeek(
     events: List<Event>,
     weekStart: LocalDate,
@@ -158,17 +161,19 @@ internal fun parseCalendarLinkTarget(
 }
 
 /**
- * Remembers which month grids were loaded since the last requested refresh. Swiping then only
- * loads months that are not prepared yet, and a prepared month is never shown as loading.
+ * Remembers which visible calendar ranges were loaded since the last requested refresh. Swiping
+ * then only loads ranges that are not prepared yet, and a prepared page is never shown as loading.
  */
-internal class MonthRefreshTracker(private val now: () -> Long = System::currentTimeMillis) {
+internal class CalendarRefreshTracker(private val now: () -> Long = System::currentTimeMillis) {
     private var trackedTick: Int? = null
     private var fullRefreshTick: Int? = null
-    private val loadedAt = mutableMapOf<YearMonth, Long>()
+    private val loadedMonthsAt = mutableMapOf<YearMonth, Long>()
+    private val loadedWeeksAt = mutableMapOf<LocalDate, Long>()
 
     private fun track(refreshTick: Int) {
         if (trackedTick != refreshTick) {
-            loadedAt.clear()
+            loadedMonthsAt.clear()
+            loadedWeeksAt.clear()
             trackedTick = refreshTick
         }
     }
@@ -178,7 +183,7 @@ internal class MonthRefreshTracker(private val now: () -> Long = System::current
 
     fun isPrepared(month: YearMonth, refreshTick: Int): Boolean {
         track(refreshTick)
-        return month in loadedAt
+        return month in loadedMonthsAt
     }
 
     /** Months to load for [month] and its neighbours, the visible month first. */
@@ -186,12 +191,30 @@ internal class MonthRefreshTracker(private val now: () -> Long = System::current
         track(refreshTick)
         val staleBefore = now() - MAX_AGE_MS
         return listOf(month, month.minusMonths(1), month.plusMonths(1))
-            .filter { candidate -> loadedAt[candidate]?.let { it < staleBefore } ?: true }
+            .filter { candidate -> loadedMonthsAt[candidate]?.let { it < staleBefore } ?: true }
     }
 
     fun markPrepared(month: YearMonth, refreshTick: Int) {
         track(refreshTick)
-        loadedAt[month] = now()
+        loadedMonthsAt[month] = now()
+    }
+
+    fun isWeekPrepared(weekStart: LocalDate, refreshTick: Int): Boolean {
+        track(refreshTick)
+        return weekStart in loadedWeeksAt
+    }
+
+    /** Weeks to load for [weekStart] and its neighbours, the visible week first. */
+    fun pendingWeeks(weekStart: LocalDate, refreshTick: Int): List<LocalDate> {
+        track(refreshTick)
+        val staleBefore = now() - MAX_AGE_MS
+        return listOf(weekStart, weekStart.minusWeeks(1), weekStart.plusWeeks(1))
+            .filter { candidate -> loadedWeeksAt[candidate]?.let { it < staleBefore } ?: true }
+    }
+
+    fun markWeekPrepared(weekStart: LocalDate, refreshTick: Int) {
+        track(refreshTick)
+        loadedWeeksAt[weekStart] = now()
     }
 
     fun markFullRefresh(refreshTick: Int) {
@@ -214,8 +237,24 @@ internal fun consecutiveMonthRuns(months: List<YearMonth>): List<List<YearMonth>
     return runs
 }
 
+/** Groups weeks into consecutive runs so neighbouring weeks are loaded with one request. */
+internal fun consecutiveWeekRuns(weeks: List<LocalDate>): List<List<LocalDate>> {
+    val runs = mutableListOf<MutableList<LocalDate>>()
+    for (week in weeks.distinct().sorted()) {
+        val current = runs.lastOrNull()
+        if (current != null && current.last().plusWeeks(1) == week) current += week
+        else runs += mutableListOf(week)
+    }
+    return runs
+}
+
 private const val CALENDAR_REFRESH_RETRY_INITIAL_MS = 5_000L
 private const val CALENDAR_REFRESH_RETRY_MAX_MS = 60_000L
+
+private sealed interface CalendarRefreshRange
+private data class MonthRange(val months: List<YearMonth>) : CalendarRefreshRange
+private data class WeekRange(val weeks: List<LocalDate>) : CalendarRefreshRange
+private data object SingleRange : CalendarRefreshRange
 
 @Composable
 fun CalendarScreen(
@@ -314,7 +353,7 @@ fun CalendarScreen(
     var showTasks by remember { mutableStateOf(CalendarFilterPrefs.getShowTasks(context)) }
 
     // Visible window depends on view mode + selected date. Recompute when either changes.
-    val window = remember(selectedDate, viewMode, zone) {
+    val window = remember(selectedDate, viewMode, zone, userPreferences.weekStart) {
         when (viewMode) {
             ViewMode.MONTH -> {
                 val first = selectedDate.withDayOfMonth(1)
@@ -336,11 +375,21 @@ fun CalendarScreen(
         }
     }
     val dataWindow = remember(selectedDate, viewMode, zone, window) {
-        if (viewMode != ViewMode.MONTH) {
-            window
-        } else {
-            val (from, to) = monthPrefetchRange(YearMonth.from(selectedDate))
-            from.atStartOfDay(zone).toInstant() to to.atStartOfDay(zone).toInstant()
+        when (viewMode) {
+            ViewMode.MONTH -> {
+                val (from, to) = monthPrefetchRange(YearMonth.from(selectedDate))
+                from.atStartOfDay(zone).toInstant() to to.atStartOfDay(zone).toInstant()
+            }
+            ViewMode.WEEK -> {
+                val weekStart = selectedDate.with(
+                    java.time.temporal.TemporalAdjusters.previousOrSame(
+                        weekStartDayOfWeek(userPreferences.weekStart),
+                    ),
+                )
+                val (from, to) = weekPrefetchRange(weekStart)
+                from.atStartOfDay(zone).toInstant() to to.atStartOfDay(zone).toInstant()
+            }
+            ViewMode.DAY -> window
         }
     }
 
@@ -348,7 +397,12 @@ fun CalendarScreen(
     val eventFlow = remember(deps, dataWindow) {
         deps.eventRepository().getEventsInRange(dataWindow.first, dataWindow.second)
     }
-    val allEvents by eventFlow.collectAsState(initial = emptyList())
+    val observedEvents by eventFlow.collectAsState(initial = emptyList())
+    var retainedWeekEvents by remember { mutableStateOf<List<Event>>(emptyList()) }
+    LaunchedEffect(viewMode, eventFlow) {
+        if (viewMode == ViewMode.WEEK) eventFlow.collect { retainedWeekEvents = it }
+    }
+    val allEvents = if (viewMode == ViewMode.WEEK) retainedWeekEvents else observedEvents
     val editingEvent = editingEventSnapshot ?: editingEventId?.let { id -> allEvents.firstOrNull { it.id == id } }
     val taskFlow = remember(deps) { deps.taskRepository().getAllTasks() }
     val allTasks by taskFlow.collectAsState(initial = emptyList())
@@ -430,6 +484,7 @@ fun CalendarScreen(
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
+            if (viewMode != ViewMode.WEEK) personEvents = emptyList()
             peopleError = context.userFacingErrorMessage(failure)
         }
     }
@@ -450,7 +505,6 @@ fun CalendarScreen(
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
-            personEvents = emptyList()
             peopleError = context.userFacingErrorMessage(failure)
         }
     }
@@ -460,10 +514,10 @@ fun CalendarScreen(
     }
 
     // Loads server data for the visible range and persists the calendar list for colors and names.
-    // In month view only months that are not prepared yet are requested, so swiping to a prepared
-    // month neither reloads it nor shows a loading state; its new neighbour loads in the background.
+    // In month and week views, only ranges that are not prepared yet are requested, so swiping to
+    // a prepared page neither reloads it nor shows a loading state.
     val lifecycleOwner = LocalLifecycleOwner.current
-    val monthRefreshTracker = remember { MonthRefreshTracker() }
+    val calendarRefreshTracker = remember { CalendarRefreshTracker() }
     val refreshGeneration = remember { intArrayOf(0) }
     var calendarOptionsCached by remember { mutableStateOf(false) }
     LaunchedEffect(deps) {
@@ -474,16 +528,31 @@ fun CalendarScreen(
     LaunchedEffect(dataWindow, refreshTick, lifecycleOwner) {
         val generation = ++refreshGeneration[0]
         val monthMode = viewMode == ViewMode.MONTH
+        val weekMode = viewMode == ViewMode.WEEK
         val visibleMonth = YearMonth.from(selectedDate)
+        val visibleWeekStart = selectedDate.with(
+            java.time.temporal.TemporalAdjusters.previousOrSame(
+                weekStartDayOfWeek(userPreferences.weekStart),
+            ),
+        )
         try {
             // Retries only run while the screen is visible; returning to it reloads stale months.
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 var retryDelay = CALENDAR_REFRESH_RETRY_INITIAL_MS
                 var firstAttempt = true
                 while (true) {
-                    val full = monthRefreshTracker.needsFullRefresh(refreshTick)
-                    val months = if (monthMode) monthRefreshTracker.pendingMonths(visibleMonth, refreshTick) else emptyList()
-                    if (monthMode && !full && months.isEmpty()) {
+                    val full = calendarRefreshTracker.needsFullRefresh(refreshTick)
+                    val months = if (monthMode) {
+                        calendarRefreshTracker.pendingMonths(visibleMonth, refreshTick)
+                    } else {
+                        emptyList()
+                    }
+                    val weeks = if (weekMode) {
+                        calendarRefreshTracker.pendingWeeks(visibleWeekStart, refreshTick)
+                    } else {
+                        emptyList()
+                    }
+                    if (!full && ((monthMode && months.isEmpty()) || (weekMode && weeks.isEmpty()))) {
                         calendarDataLoading = false
                         calendarDataMessage = if (calendarOptionsCached || peopleOptionsCached) {
                             resources.getString(R.string.widget_sync_cached)
@@ -491,8 +560,11 @@ fun CalendarScreen(
                         calendarDataRetryAvailable = false
                         break
                     }
-                    calendarDataLoading = firstAttempt &&
-                        (!monthMode || !monthRefreshTracker.isPrepared(visibleMonth, refreshTick))
+                    calendarDataLoading = firstAttempt && when {
+                        monthMode -> !calendarRefreshTracker.isPrepared(visibleMonth, refreshTick)
+                        weekMode -> !calendarRefreshTracker.isWeekPrepared(visibleWeekStart, refreshTick)
+                        else -> true
+                    }
                     if (calendarDataLoading) calendarDataRetryAvailable = false
                     firstAttempt = false
                     var failure: Exception? = null
@@ -510,26 +582,39 @@ fun CalendarScreen(
                             // The server is unreachable; asking for every calendar would only fail again.
                             incomplete = true
                         } else {
-                            val ranges = if (monthMode) {
-                                consecutiveMonthRuns(months).map { run ->
+                            val ranges = when {
+                                monthMode -> consecutiveMonthRuns(months).map { run ->
                                     val from = monthGridRange(run.first()).first
                                     val to = monthGridRange(run.last()).second
-                                    run to (from.atStartOfDay(zone).toInstant() to to.atStartOfDay(zone).toInstant())
+                                    MonthRange(run) to (from.atStartOfDay(zone).toInstant() to to.atStartOfDay(zone).toInstant())
                                 }
-                            } else {
-                                listOf(emptyList<YearMonth>() to dataWindow)
+                                weekMode -> consecutiveWeekRuns(weeks).map { run ->
+                                    WeekRange(run) to (
+                                        run.first().atStartOfDay(zone).toInstant() to
+                                            run.last().plusWeeks(1).atStartOfDay(zone).toInstant()
+                                    )
+                                }
+                                else -> listOf(SingleRange to dataWindow)
                             }
-                            for ((loadedMonths, range) in ranges) {
+                            for ((loadedRange, range) in ranges) {
                                 val result = withContext(Dispatchers.IO) {
                                     deps.eventRepository().refresh(calendarIds, range.first, range.second)
                                 }
                                 if (result.failedCalendarIds.isNotEmpty()) incomplete = true
-                                else loadedMonths.forEach { monthRefreshTracker.markPrepared(it, refreshTick) }
+                                else when (loadedRange) {
+                                    is MonthRange -> loadedRange.months.forEach {
+                                        calendarRefreshTracker.markPrepared(it, refreshTick)
+                                    }
+                                    is WeekRange -> loadedRange.weeks.forEach {
+                                        calendarRefreshTracker.markWeekPrepared(it, refreshTick)
+                                    }
+                                    SingleRange -> Unit
+                                }
                             }
                             if (full) {
                                 withContext(Dispatchers.IO) { deps.syncRepository().pullTasks(updatedAfter = null) }
                                 if (!incomplete) {
-                                    monthRefreshTracker.markFullRefresh(refreshTick)
+                                    calendarRefreshTracker.markFullRefresh(refreshTick)
                                     // Outlives a swipe so the editors can offer people offline later.
                                     scope.launch(Dispatchers.IO) {
                                         deps.calendarOptionsRepository().primeInvitees(calendarIds)
