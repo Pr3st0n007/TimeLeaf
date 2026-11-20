@@ -437,6 +437,33 @@ class EventRepositoryTest {
     }
 
     @Test
+    fun `updateEvent serializes removed label color for every recurrence scope`() = runTest {
+        api.update = { _, _, _, _ -> throw RuntimeException("network") }
+        listOf(
+            EventEditScope.THIS,
+            EventEditScope.THIS_AND_FUTURE,
+            EventEditScope.ALL,
+        ).forEachIndexed { index, scope ->
+            val id = "colored-$index"
+            dao.storage[id] = entity(id, recurrenceRule = "FREQ=WEEKLY;COUNT=4")
+                .copy(labelColor = "#FF0000")
+
+            repo.updateEvent(
+                eventId = id,
+                draft = draft(title = "Keep calendar color"),
+                scope = scope,
+                occurrenceStart = Instant.parse("2026-05-21T10:00:00Z"),
+            )
+
+            assertEquals(scope.apiValue, api.lastUpdateScope)
+            assertTrue(api.lastUpdatePayload?.get("label_color") is com.google.gson.JsonNull)
+            assertTrue(com.google.gson.Gson().toJson(api.lastUpdatePayload).contains("\"label_color\":null"))
+            assertNull(dao.storage[id]?.labelColor)
+            assertTrue(dao.storage[id]!!.isDirty)
+        }
+    }
+
+    @Test
     fun `online event update is not replayed concurrently by the mutation queue`() = runTest {
         com.timeleaf.data.sync.ConflictSessionBoundary.activate()
         dao.upsert(entity("e1", version = 3))

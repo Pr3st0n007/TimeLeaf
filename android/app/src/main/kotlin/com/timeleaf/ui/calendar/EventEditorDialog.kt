@@ -504,7 +504,7 @@ fun EventEditorDialog(
         schedule != initialSchedule ||
         pinned != (existingEvent?.pinned ?: false) ||
         reminderOffsets != existingEvent?.reminderOffsets?.toSet().orEmpty() ||
-        (useCustomColor && labelColor != existingEvent?.labelColor) ||
+        isEventLabelColorDirty(useCustomColor, labelColor, existingEvent?.labelColor) ||
         selectedCalendarId != null && existingEvent != null && selectedCalendarId != existingEvent.calendarId ||
         participantIds != existingEvent?.participantIds?.toSet().orEmpty() && (existingEvent != null || participantSelectionTouched) ||
         optionalParticipantIds != originalOptionalParticipantIds && (existingEvent != null || participantSelectionTouched) ||
@@ -676,7 +676,7 @@ fun EventEditorDialog(
                         allDay = allDay,
                         location = location.ifBlank { null },
                         url = normalizedUrl,
-                        labelColor = if (useCustomColor) labelColor else null,
+                        labelColor = effectiveEventLabelColor(useCustomColor, labelColor),
                         recurrenceRule = recurrenceRule,
                         reminderOffsets = reminderOffsets.sorted(),
                         pinned = pinned,
@@ -696,7 +696,7 @@ fun EventEditorDialog(
                 allDay = allDay,
                 location = location.ifBlank { null },
                 url = normalizedUrl,
-                labelColor = if (useCustomColor) labelColor else null,
+                labelColor = effectiveEventLabelColor(useCustomColor, labelColor),
                 recurrenceRule = recurrenceRule,
                 recurrenceUntil = RecurrenceRule.parseOrNull(recurrenceRule)?.until,
                 reminderOffsets = reminderOffsets.sorted(),

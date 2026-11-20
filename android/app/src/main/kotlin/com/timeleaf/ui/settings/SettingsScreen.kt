@@ -1,7 +1,6 @@
 package com.timeleaf.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,11 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -34,7 +31,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +56,7 @@ import com.timeleaf.data.network.LogoutRequest
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.ui.Screen
+import com.timeleaf.ui.shared.AccountAvatar
 import com.timeleaf.ui.shared.CompactTopAppBar
 import com.timeleaf.ui.shared.LocalLogoutNavigationGuard
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
@@ -104,19 +101,19 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showPendingLogoutDialog by remember { mutableStateOf(false) }
     var logoutInProgress by remember { mutableStateOf(false) }
-    val monthDensity = LocalUserPreferences.current.monthDensity
+    val userPrefs = LocalUserPreferences.current
+    val monthDensity = userPrefs.monthDensity
 
     val unknownUser = stringResource(R.string.settings_unknown_user)
-    val displayName = remember(unknownUser) { SessionStore.displayName(context).ifBlank { unknownUser } }
+    val displayName = userPrefs.displayName?.ifBlank { null }
+        ?: SessionStore.displayName(context).ifBlank { unknownUser }
     val userEmail = remember { SessionStore.email(context).ifBlank { "–" } }
     val isAdmin = remember { SessionStore.isAdmin(context) }
     val syncStartedMessage = stringResource(R.string.settings_sync_started)
     val logoutPendingErrorMessage = stringResource(R.string.settings_sign_out_pending_message)
     val logoutFailedMessage = stringResource(R.string.common_error_generic)
-    val initials = remember(displayName) {
-        displayName.trim().split(" ").filter { it.isNotBlank() }
-            .take(2).map { it.first().uppercaseChar() }
-            .joinToString("").ifBlank { "?" }
+    val avatarScope = SessionStore.userId(context)?.let {
+        "${SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL).trimEnd('/')}|$it"
     }
     fun setLogoutInProgress(inProgress: Boolean) {
         logoutInProgress = inProgress
@@ -168,11 +165,16 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
             ) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                    Box(modifier = Modifier.size(56.dp), contentAlignment = Alignment.Center) {
-                        Text(initials, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                }
+                AccountAvatar(
+                    avatarUrl = userPrefs.avatarUrl.takeIf { userPrefs.avatarScope == avatarScope },
+                    displayName = displayName,
+                    size = 56.dp,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentDescription = stringResource(R.string.profile_avatar_cd),
+                    tag = "settings_account_avatar",
+                    avatarScope = avatarScope,
+                    initialCount = 2,
+                )
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(displayName, style = MaterialTheme.typography.titleLarge)
