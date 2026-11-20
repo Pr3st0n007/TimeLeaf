@@ -144,15 +144,6 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     runOffMainThread { refreshSingle(context, appWidgetId) }
                     Log.d(WIDGET_ACTION_TAG, "SelectDateAction: widget refresh requested")
                 }
-
-                if (intent.getBooleanExtra(EXTRA_OPEN_DAY_DETAILS, false)) {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, holidayDayDeepLink(selected)).apply {
-                            setClass(context, MainActivity::class.java)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                        },
-                    )
-                }
             }
         }
     }
@@ -187,7 +178,6 @@ class MonthCalendarWidget : AppWidgetProvider() {
         internal const val ACTION_TOGGLE_TASKS = "com.timeleaf.widget.month.TOGGLE_TASKS"
 
         internal const val EXTRA_SELECTED_EPOCH_DAY = "selected_epoch_day"
-        internal const val EXTRA_OPEN_DAY_DETAILS = "open_day_details"
 
         private const val REQUEST_BASE_PREV = 0x4D10
         private const val REQUEST_BASE_NEXT = 0x4D20
@@ -490,13 +480,13 @@ class MonthCalendarWidget : AppWidgetProvider() {
                     cell.setTextColor(R.id.widget_day_number, textColor)
                     // Adjacent-month days keep their dots for orientation, but recede visually.
                     val dotAlpha = if (day.isCurrentMonth) 255 else 102
-                    setEventDot(cell, R.id.widget_day_dot_1, R.id.widget_day_label_dot_1,
+                    setEventDot(cell, R.id.widget_day_dot_1, R.id.widget_day_ring_1, R.id.widget_day_label_dot_1,
                         day.dotColors.getOrNull(0), day.labelDotColors.getOrNull(0),
                         day.pendingDots.getOrNull(0) == true, dotAlpha)
-                    setEventDot(cell, R.id.widget_day_dot_2, R.id.widget_day_label_dot_2,
+                    setEventDot(cell, R.id.widget_day_dot_2, R.id.widget_day_ring_2, R.id.widget_day_label_dot_2,
                         day.dotColors.getOrNull(1), day.labelDotColors.getOrNull(1),
                         day.pendingDots.getOrNull(1) == true, dotAlpha)
-                    setEventDot(cell, R.id.widget_day_dot_3, R.id.widget_day_label_dot_3,
+                    setEventDot(cell, R.id.widget_day_dot_3, R.id.widget_day_ring_3, R.id.widget_day_label_dot_3,
                         day.dotColors.getOrNull(2), day.labelDotColors.getOrNull(2),
                         day.pendingDots.getOrNull(2) == true, dotAlpha)
                     val totalCount = model.occurrences.count { it.overlaps(day.date, model.zone) }
@@ -521,16 +511,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
                             day.holidayNames.takeIf { it.isNotEmpty() }?.let { ", " + it.joinToString(", ") }.orEmpty())
 
                     val epochDay = day.date.toEpochDay()
-                    val openDayDetails = day.holidayNames.isNotEmpty()
-                    val selectIntent = Intent(context, MonthCalendarWidget::class.java).apply {
-                        action = ACTION_SELECT_DATE
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                        putExtra(EXTRA_SELECTED_EPOCH_DAY, epochDay)
-                        putExtra(EXTRA_OPEN_DAY_DETAILS, openDayDetails)
-                        // Unique data Uri per date so each cell's PendingIntent is distinct under
-                        // Intent.filterEquals() (which ignores extras).
-                        data = "timeleaf://widget/month/$appWidgetId/select/$epochDay".toUri()
-                    }
+                    val selectIntent = daySelectionIntent(context, appWidgetId, epochDay)
                     cell.setOnClickPendingIntent(
                         R.id.widget_day_click_target,
                         PendingIntent.getBroadcast(
@@ -644,6 +625,7 @@ class MonthCalendarWidget : AppWidgetProvider() {
         private fun setEventDot(
             views: RemoteViews,
             calendarDotId: Int,
+            calendarRingId: Int,
             labelDotId: Int,
             calendarColor: Int?,
             labelColor: Int?,
@@ -652,17 +634,24 @@ class MonthCalendarWidget : AppWidgetProvider() {
         ) {
             if (calendarColor == null) {
                 views.setViewVisibility(calendarDotId, android.view.View.GONE)
+                views.setViewVisibility(calendarRingId, android.view.View.GONE)
                 views.setViewVisibility(labelDotId, android.view.View.GONE)
                 return
             }
-            views.setViewVisibility(calendarDotId, android.view.View.VISIBLE)
+            if (labelColor == null) {
+                views.setViewVisibility(calendarRingId, android.view.View.GONE)
+                views.setViewVisibility(labelDotId, android.view.View.GONE)
+                setDot(views, calendarDotId, calendarColor, pending, alpha)
+                return
+            }
+            views.setViewVisibility(calendarDotId, android.view.View.GONE)
+            views.setViewVisibility(calendarRingId, android.view.View.VISIBLE)
             views.setImageViewResource(
-                calendarDotId,
-                if (pending) R.drawable.widget_dot_pending
-                else R.drawable.widget_dot,
+                calendarRingId,
+                if (pending) R.drawable.widget_dot_pending_combined else R.drawable.widget_dot_ring,
             )
-            views.setInt(calendarDotId, "setColorFilter", calendarColor)
-            views.setInt(calendarDotId, "setImageAlpha", alpha)
+            views.setInt(calendarRingId, "setColorFilter", calendarColor)
+            views.setInt(calendarRingId, "setImageAlpha", alpha)
             setDot(views, labelDotId, labelColor, false, alpha)
         }
 
@@ -1241,6 +1230,14 @@ internal fun WidgetDayEvent.deepLink(date: LocalDate): Uri = when {
 
 internal fun holidayDayDeepLink(date: LocalDate): Uri =
     "timeleaf://calendar?date=$date&openDay=true&monthView=true".toUri()
+
+internal fun daySelectionIntent(context: Context, appWidgetId: Int, epochDay: Long): Intent =
+    Intent(context, MonthCalendarWidget::class.java).apply {
+        action = MonthCalendarWidget.ACTION_SELECT_DATE
+        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+        putExtra(MonthCalendarWidget.EXTRA_SELECTED_EPOCH_DAY, epochDay)
+        data = "timeleaf://widget/month/$appWidgetId/select/$epochDay".toUri()
+    }
 
 private const val WIDGET_ACTION_TAG = "MonthCalendarWidgetAction"
 
