@@ -94,7 +94,7 @@ class EventRepository @Inject constructor(
         }.flowOn(Dispatchers.Default)
     }
 
-    /** Expands a stored row into its visible occurrences, honouring pending scoped deletions. */
+    /** Expands a stored row into its visible occurrences, accounting for pending scoped deletions. */
     private fun EventEntity.occurrencesIn(from: Instant, to: Instant): List<Event> {
         val master = toDomain()
         val rule = RecurrenceRule.parseOrNull(recurrenceRule) ?: return listOf(master)
@@ -404,7 +404,7 @@ class EventRepository @Inject constructor(
                 throw ApiFailureException("FORBIDDEN")
             }
             if (response.error?.details?.get("reason") == "target_deleted") {
-                discardDeletedTarget(staged, response.error.details, generation)
+                discardDeletedTarget(staged, generation)
                 throw EventTargetDeletedException()
             }
             val updatedId = response.data?.let { dto ->
@@ -432,7 +432,6 @@ class EventRepository @Inject constructor(
             if (details?.get("reason") == "target_deleted") {
                 discardDeletedTarget(
                     eventDao.getEventByIdIncludingDeleted(staged.id) ?: staged,
-                    details,
                     generation,
                 )
                 throw EventTargetDeletedException()
@@ -450,7 +449,6 @@ class EventRepository @Inject constructor(
 
     private suspend fun discardDeletedTarget(
         staged: EventEntity,
-        @Suppress("UNUSED_PARAMETER") details: Map<String, Any?>?,
         generation: Long,
     ) {
         if (!ConflictSessionBoundary.isCurrent(generation)) return

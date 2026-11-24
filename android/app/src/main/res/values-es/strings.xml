@@ -606,7 +606,7 @@
     <string name="reminder_notifications">Notificaciones</string>
     <string name="notification_preferences_title">Preferencias de notificaciones push</string>
     <string name="notification_preferences_categories">Categorías push</string>
-    <string name="notification_preferences_description">Elige qué categorías pueden enviar alertas push. El historial dentro de la aplicación siempre se conserva.</string>
+    <string name="notification_preferences_description">Elige de qué categorías quieres recibir notificaciones push. El historial de la aplicación siempre se conserva.</string>
     <string name="notification_preferences_error">No se pudieron cargar o guardar las preferencias de notificaciones.</string>
     <string name="notification_preferences_failed">No se pudieron guardar las preferencias de notificaciones.</string>
     <string name="notification_preferences_saved">Preferencias de notificaciones guardadas.</string>

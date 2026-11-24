@@ -113,6 +113,7 @@ android {
     }
 }
 
+@Suppress("UnstableApiUsage")
 androidComponents {
     beforeVariants(selector().withBuildType("release")) { variant ->
         // Compose Preview needs the unit-test resource APK even for release task discovery.

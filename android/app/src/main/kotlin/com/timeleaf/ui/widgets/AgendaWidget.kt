@@ -2,7 +2,6 @@ package com.timeleaf.ui.widgets
 
 import android.content.Context
 import android.content.Intent
-import android.appwidget.AppWidgetManager
 import androidx.core.net.toUri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
@@ -10,7 +9,6 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.*
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
@@ -45,7 +43,6 @@ class AgendaWidget : GlanceAppWidget() {
         val zone = UserPreferencesRepository(context).prefsFlow.first().displayZone()
         val now = Instant.now()
         val horizon = now.plus(Duration.ofDays(14))
-        val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         val accountKey = GermanPublicHolidayPreferences.activeAccountKey(context)
         val accountHolidayPreferences =
             GermanPublicHolidayPreferences.accountPreferences(context, accountKey)
@@ -107,7 +104,7 @@ class AgendaWidget : GlanceAppWidget() {
         val signedOut = !SessionStore.hasSession(context)
 
         provideContent {
-            AgendaContent(context, visibleEvents, signedOut, widgetId)
+            AgendaContent(context, visibleEvents, signedOut)
         }
     }
     
@@ -116,7 +113,6 @@ class AgendaWidget : GlanceAppWidget() {
         context: Context,
         events: List<AgendaEvent>,
         signedOut: Boolean = false,
-        widgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
     ) {
         val colorScheme = ColorScheme(
             primary = fixedWidgetColorProvider(androidx.compose.ui.graphics.Color(0xFF3B8752)),

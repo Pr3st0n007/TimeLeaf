@@ -167,9 +167,11 @@ class SseSyncClientTest {
 
     @Test
     fun `notification frames accept full DTOs and recover invalidations`() {
+        val notificationDtoJson =
+            """{"id":"notification-1","user_id":"u1","reference_type":"calendar","reference_id":"cal-1","type":"calendar_invite","channel":"push","payload":{"member_id":"member-1"},"trigger_at":"2026-05-01T09:00:00Z","sent_at":null,"read_at":null,"target_unavailable":true,"invitation_outcome":"declined","created_at":"2026-05-01T09:00:00Z","updated_at":"2026-05-01T09:00:00Z"}"""
         server.enqueue(sseResponse(
             "data: {\"type\":\"notification_created\",\"payload\":{\"action\":\"invalidate\"}}\n\n" +
-            "data: {\"type\":\"notification_created\",\"payload\":${notificationDtoJson()}}\n\n"
+            "data: {\"type\":\"notification_created\",\"payload\":$notificationDtoJson}\n\n"
         ))
 
         client = newClient { 0L }
@@ -212,9 +214,6 @@ class SseSyncClientTest {
 
     private fun calendarFrame(): String =
         "{\"type\":\"calendar_updated\",\"payload\":{\"calendar\":${calendarDtoJson()}}}"
-
-    private fun notificationDtoJson(): String =
-        """{"id":"notification-1","user_id":"u1","reference_type":"calendar","reference_id":"cal-1","type":"calendar_invite","channel":"push","payload":{"member_id":"member-1"},"trigger_at":"2026-05-01T09:00:00Z","sent_at":null,"read_at":null,"target_unavailable":true,"invitation_outcome":"declined","created_at":"2026-05-01T09:00:00Z","updated_at":"2026-05-01T09:00:00Z"}"""
 
     // Named fixture paired with eventDtoJson keeps frame construction readable.
     @Suppress("SameReturnValue")

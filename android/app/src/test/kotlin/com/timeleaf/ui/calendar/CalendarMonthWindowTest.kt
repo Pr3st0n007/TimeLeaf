@@ -34,7 +34,7 @@ class CalendarMonthWindowTest {
 
         assertThat(tracker.isPrepared(june, 0)).isTrue()
         assertThat(tracker.pendingMonths(june, 0)).containsExactly(june.plusMonths(1))
-        // Both neighbours of a prepared month are loaded separately, three open months together.
+        // Load both neighbors of a prepared month separately and three open months together.
         assertThat(consecutiveMonthRuns(listOf(may.minusMonths(1), june)))
             .containsExactly(listOf(may.minusMonths(1)), listOf(june))
         assertThat(consecutiveMonthRuns(listOf(may, may.minusMonths(1), june)))

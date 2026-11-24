@@ -42,7 +42,7 @@ internal class SessionPreferences private constructor(
         if (values.has(name)) values.getBoolean(name) else default
 
     @Synchronized
-    fun edit(block: Editor.() -> Unit) {
+    fun edit(@Suppress("unused") block: Editor.() -> Unit) {
         try {
             val updated = JSONObject(values.toString())
             Editor(updated).block()

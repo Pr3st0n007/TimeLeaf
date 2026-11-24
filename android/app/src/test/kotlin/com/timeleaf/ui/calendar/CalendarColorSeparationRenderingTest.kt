@@ -121,7 +121,7 @@ class CalendarColorSeparationRenderingTest {
         }
         compose.onNodeWithContentDescription("Long custom-colour planning event, Family calendar")
             .assertIsDisplayed()
-        screenshot("calendar-color-separation", dark, width, height, fontScale)
+        screenshot(dark, width, height, fontScale)
     }
 
     private fun assertSeparatedMarkers(eventId: String) {
@@ -154,7 +154,7 @@ class CalendarColorSeparationRenderingTest {
         }
     }
 
-    private fun screenshot(surface: String, dark: Boolean, width: Int, height: Int, fontScale: Float) {
+    private fun screenshot(dark: Boolean, width: Int, height: Int, fontScale: Float) {
         compose.waitForIdle()
         lateinit var bitmap: Bitmap
         compose.runOnIdle {
@@ -165,7 +165,7 @@ class CalendarColorSeparationRenderingTest {
         assertEquals(width, bitmap.width)
         assertEquals(height, bitmap.height)
         val theme = if (dark) "dark" else "light"
-        val output = File("build/reports/design/$surface-${width}x$height-$theme-font$fontScale.png")
+        val output = File("build/reports/design/calendar-color-separation-${width}x$height-$theme-font$fontScale.png")
         assertTrue(output.parentFile!!.let { it.isDirectory || it.mkdirs() })
         output.outputStream().use { stream ->
             assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))

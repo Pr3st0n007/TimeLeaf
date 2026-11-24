@@ -191,10 +191,10 @@ class NotificationRepository @Inject constructor(
         val eventId = when (refType) { "event" -> refId; else -> null }
         val calendarId = when (refType) { "calendar" -> refId; else -> null }
         val title = (payloadMap["title"] as? String)
-            ?: defaultTitleForType(type)
+            ?: ""
         val body = (payloadMap["body"] as? String)
             ?: (payloadMap["message"] as? String)
-            ?: defaultBodyForType(type)
+            ?: ""
         return NotificationEntity(
             id = id,
             type = type,
@@ -216,8 +216,4 @@ class NotificationRepository @Inject constructor(
 
     private fun parseInstantOrNull(value: String): Long? =
         runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
-
-    private fun defaultTitleForType(@Suppress("UNUSED_PARAMETER") type: String): String = ""
-
-    private fun defaultBodyForType(@Suppress("UNUSED_PARAMETER") type: String): String = ""
 }

@@ -186,7 +186,7 @@ internal class CalendarRefreshTracker(private val now: () -> Long = System::curr
         return month in loadedMonthsAt
     }
 
-    /** Months to load for [month] and its neighbours, the visible month first. */
+    /** Months to load for [month] and its neighbors, starting with the visible month. */
     fun pendingMonths(month: YearMonth, refreshTick: Int): List<YearMonth> {
         track(refreshTick)
         val staleBefore = now() - MAX_AGE_MS
@@ -204,7 +204,7 @@ internal class CalendarRefreshTracker(private val now: () -> Long = System::curr
         return weekStart in loadedWeeksAt
     }
 
-    /** Weeks to load for [weekStart] and its neighbours, the visible week first. */
+    /** Weeks to load for [weekStart] and its neighbors, starting with the visible week. */
     fun pendingWeeks(weekStart: LocalDate, refreshTick: Int): List<LocalDate> {
         track(refreshTick)
         val staleBefore = now() - MAX_AGE_MS
@@ -226,7 +226,7 @@ internal class CalendarRefreshTracker(private val now: () -> Long = System::curr
     }
 }
 
-/** Groups months into consecutive runs so neighbouring months are loaded with one request. */
+/** Groups consecutive months so each run can be loaded with one request. */
 internal fun consecutiveMonthRuns(months: List<YearMonth>): List<List<YearMonth>> {
     val runs = mutableListOf<MutableList<YearMonth>>()
     for (month in months.sorted()) {
@@ -237,7 +237,7 @@ internal fun consecutiveMonthRuns(months: List<YearMonth>): List<List<YearMonth>
     return runs
 }
 
-/** Groups weeks into consecutive runs so neighbouring weeks are loaded with one request. */
+/** Groups consecutive weeks so each run can be loaded with one request. */
 internal fun consecutiveWeekRuns(weeks: List<LocalDate>): List<List<LocalDate>> {
     val runs = mutableListOf<MutableList<LocalDate>>()
     for (week in weeks.distinct().sorted()) {
@@ -1332,7 +1332,7 @@ private fun monthOverflowHeight() = with(LocalDensity.current) {
 
 /**
  * TimeTree-style month pager: swipe horizontally between months. Every page shows its own month
- * out of [events] and [tasks], so a prepared neighbour is already filled while it is swiped in.
+ * out of [events] and [tasks], so a prepared neighboring month is filled before it is swiped in.
  */
 @Composable
 internal fun CalendarMonthPager(

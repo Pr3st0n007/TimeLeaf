@@ -75,7 +75,7 @@ class CalendarMonthPagerTest {
         }
 
         compose.onNodeWithText("October lunch", useUnmergedTree = true).assertIsDisplayed()
-        // The neighbour is already composed with its own month, just not on screen yet.
+        // The neighboring month is composed with its own entries but is not yet visible.
         compose.onNodeWithText("November lunch", useUnmergedTree = true).assertIsNotDisplayed()
 
         compose.onNodeWithTag("month-pager").performTouchInput {
