@@ -73,7 +73,7 @@ fun PushNotificationsScreen(navController: NavController) {
         if (!isDirty || runner.busy) return false
         runner.run(
             successMessage = resources.getString(R.string.notification_preferences_saved),
-            retry = { save(); Unit },
+            retry = { save() },
             tag = OperationRunner.SAVE_TAG,
         ) {
             val response = withTimeout(PUSH_PREFERENCES_TIMEOUT_MS) {

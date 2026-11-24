@@ -207,6 +207,11 @@ bash infrastructure/scripts/deploy.sh <git-sha>
 
 ### Android Gradle Task Discovery
 
+Native library stripping requires the Android NDK. Install the NDK version
+selected by the Android Gradle plugin (currently `28.2.13676358`) using Android
+Studio's SDK Manager or `sdkmanager "ndk;28.2.13676358"`. If stripping still
+fails, run the build with `--info` to see which ABI or strip tool is missing.
+
 ```bash
 cd android
 ./gradlew :app:tasks --all --console=plain
