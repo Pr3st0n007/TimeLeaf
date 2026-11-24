@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -274,7 +275,7 @@ class SettingsFlowsTest {
     @Test
     fun nestedDetailRoutesConsumeNavigationAndImeInsetsBeforeNestedInsets() {
         var route by mutableStateOf("settings/profile")
-        var bottomInset by mutableStateOf(24)
+        var bottomInset by mutableIntStateOf(24)
         val insetRoutes = listOf(
             "settings/profile",
             "settings/admin",
