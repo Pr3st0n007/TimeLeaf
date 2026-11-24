@@ -221,6 +221,15 @@ Release host unit tests are explicitly enabled because Compose Preview needs
 their resource APK when Gradle discovers preview tasks, including during VS Code
 project import. Task discovery does not require release signing credentials.
 
+Android session preferences are encrypted with an Android Keystore key. Existing
+encrypted and legacy session preferences are migrated on first access, then
+removed after the new data is saved. If secure storage is unavailable, TimeLeaf
+does not fall back to plaintext or delete the saved session. Session files are
+excluded from device and cloud backups because Keystore keys are not transferable;
+sign in again after restoring or transferring the app.
+When testing an upgrade on a device, confirm the existing session and settings
+survive the update and an app restart, then check token refresh and sign-out.
+
 ### Signed Android Release
 
 Create the TimeLeaf release key once and keep an encrypted backup. Every update for

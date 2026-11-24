@@ -4,6 +4,8 @@
 
     <!-- Common -->
     <string name="common_error_generic">Something went wrong</string>
+    <string name="session_storage_unavailable">Secure session storage is unavailable. Your saved session has not been deleted. Unlock the device and try again, or restart the app.</string>
+    <string name="session_storage_retry">Try again</string>
     <string name="common_back">Back</string>
     <string name="api_error_unauthorized">You are not signed in. Please sign in again.</string>
     <string name="api_error_forbidden">You do not have permission to do this.</string>

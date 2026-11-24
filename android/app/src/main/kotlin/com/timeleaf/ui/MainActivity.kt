@@ -41,6 +41,7 @@ import androidx.navigation.compose.rememberNavController
 import com.timeleaf.BuildConfig
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.SessionStorageException
 import com.timeleaf.data.auth.ThemeMode
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
@@ -154,6 +155,7 @@ internal fun Modifier.appContentModifier(
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
+    private var sessionStorageUnavailable = false
     private val deepLinkRequests = Channel<Intent>(Channel.BUFFERED)
     private val deepLinkRequestFlow = deepLinkRequests.receiveAsFlow()
 
@@ -170,13 +172,34 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val hasSession = try {
+            SessionStore.hasSession(this)
+        } catch (_: SessionStorageException) {
+            sessionStorageUnavailable = true
+            setContent {
+                TimeLeafTheme {
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(stringResource(R.string.session_storage_unavailable))
+                            Button(onClick = { recreate() }) {
+                                Text(stringResource(R.string.session_storage_retry))
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
         intent?.let {
             it.putExtra(EXTRA_COLD_START_NAVIGATION, savedInstanceState == null)
             deepLinkRequests.trySend(it)
         }
         
         // Ensure periodic sync is scheduled if the user is logged in.
-        if (SessionStore.hasSession(this)) {
+        if (hasSession) {
             syncRepository.schedulePeriodicSync()
         }
 
@@ -433,6 +456,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (sessionStorageUnavailable) return
 
         // UnifiedPush registration is idempotent; only attempt with a session.
         if (SessionStore.hasSession(this)) {

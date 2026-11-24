@@ -4,6 +4,8 @@
 
     <!-- Common -->
     <string name="common_error_generic">Etwas ist schiefgelaufen</string>
+    <string name="session_storage_unavailable">Der sichere Sitzungsspeicher ist nicht verfügbar. Deine gespeicherte Sitzung wurde nicht gelöscht. Entsperre das Gerät und versuche es erneut oder starte die App neu.</string>
+    <string name="session_storage_retry">Erneut versuchen</string>
     <string name="common_back">Zurück</string>
     <string name="api_error_unauthorized">Du bist nicht angemeldet. Bitte melde dich erneut an.</string>
     <string name="api_error_forbidden">Du hast keine Berechtigung für diese Aktion.</string>

@@ -11,6 +11,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.SessionStorageException
 import com.timeleaf.data.auth.TokenRefreshCoordinator
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.SubtaskRepository
@@ -100,8 +101,15 @@ class ForegroundSyncObserver @Inject constructor(
 
     private fun startIfVisible() {
         if (!visible || sessionSuspended || running) return
-        val token = SessionStore.accessToken(context)?.takeIf { it.isNotBlank() } ?: return
-        val baseUrl = SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)
+        val token: String
+        val baseUrl: String
+        try {
+            token = SessionStore.accessToken(context)?.takeIf { it.isNotBlank() } ?: return
+            baseUrl = SessionStore.serverBaseUrl(context, BuildConfig.API_BASE_URL)
+        } catch (e: SessionStorageException) {
+            Log.e("ForegroundSync", "Cannot start sync because session storage is unavailable", e)
+            return
+        }
         if (baseUrl.isBlank()) return
 
         if (!networkCallbackRegistered) {

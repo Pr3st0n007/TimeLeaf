@@ -4,6 +4,8 @@
 
     <!-- Common -->
     <string name="common_error_generic">Algo salió mal</string>
+    <string name="session_storage_unavailable">El almacenamiento seguro de la sesión no está disponible. Tu sesión guardada no se ha eliminado. Desbloquea el dispositivo y vuelve a intentarlo, o reinicia la aplicación.</string>
+    <string name="session_storage_retry">Reintentar</string>
     <string name="common_back">Atrás</string>
     <string name="api_error_unauthorized">No has iniciado sesión. Vuelve a iniciar sesión.</string>
     <string name="api_error_forbidden">No tienes permiso para realizar esta acción.</string>

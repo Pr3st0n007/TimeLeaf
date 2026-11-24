@@ -1,17 +1,9 @@
 package com.timeleaf.data.auth
 
 import android.content.Context
-import android.content.SharedPreferences
-import android.util.Log
-import androidx.core.content.edit
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.timeleaf.data.attachments.EventAttachmentStore
 import com.timeleaf.data.sync.ConflictSessionBoundary
 
-private const val TAG = "SessionStore"
-private const val LEGACY_PREFS_NAME = "timeleaf_session"
-private const val SECURE_PREFS_NAME = "timeleaf_session_secure"
 private const val KEY_ACCESS_TOKEN = "access_token"
 private const val KEY_REFRESH_TOKEN = "refresh_token"
 private const val KEY_USER_DISPLAY_NAME = "user_display_name"
@@ -28,58 +20,16 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 object SessionStore {
     @Volatile
-    private var cachedPrefs: SharedPreferences? = null
+    private var cachedPrefs: SessionPreferences? = null
 
-    private fun prefs(context: Context): SharedPreferences {
+    private fun prefs(context: Context): SessionPreferences {
         cachedPrefs?.let { return it }
         synchronized(this) {
             cachedPrefs?.let { return it }
-            val appContext = context.applicationContext
-            val secure = createEncryptedPrefs(appContext)
-            val resolved = if (secure != null) {
-                migrateLegacyPrefs(appContext, secure)
-                secure
-            } else {
-                // Keystore unavailable/corrupt: keep the app functional on plain prefs.
-                appContext.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
-            }
+            val resolved = SessionPreferences.open(context.applicationContext)
             cachedPrefs = resolved
             return resolved
         }
-    }
-
-    private fun createEncryptedPrefs(context: Context): SharedPreferences? {
-        repeat(2) { attempt ->
-            try {
-                val masterKey = MasterKey.Builder(context)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build()
-                return EncryptedSharedPreferences.create(
-                    context,
-                    SECURE_PREFS_NAME,
-                    masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "Encrypted prefs unavailable (attempt ${attempt + 1})", e)
-                // A corrupt keyset makes the file permanently unreadable; reset and retry once.
-                context.deleteSharedPreferences(SECURE_PREFS_NAME)
-            }
-        }
-        return null
-    }
-
-    private fun migrateLegacyPrefs(context: Context, secure: SharedPreferences) {
-        val legacy = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
-        val entries = legacy.all
-        if (entries.isEmpty()) return
-        secure.edit {
-            for ((key, value) in entries) {
-                if (value is String && !secure.contains(key)) putString(key, value)
-            }
-        }
-        legacy.edit { clear() }
     }
 
     @Synchronized
@@ -169,10 +119,14 @@ object SessionStore {
         if (serverChanged) EventAttachmentStore.clearAll(context)
     }
 
-    fun themeMode(context: Context): ThemeMode =
-        runCatching {
-            ThemeMode.valueOf(prefs(context).getString(KEY_THEME_MODE, null) ?: ThemeMode.SYSTEM.name)
-        }.getOrDefault(ThemeMode.SYSTEM)
+    fun themeMode(context: Context): ThemeMode {
+        val name = prefs(context).getString(KEY_THEME_MODE, null) ?: return ThemeMode.SYSTEM
+        return try {
+            ThemeMode.valueOf(name)
+        } catch (_: IllegalArgumentException) {
+            ThemeMode.SYSTEM
+        }
+    }
 
     fun setThemeMode(context: Context, mode: ThemeMode) {
         prefs(context).edit { putString(KEY_THEME_MODE, mode.name) }
