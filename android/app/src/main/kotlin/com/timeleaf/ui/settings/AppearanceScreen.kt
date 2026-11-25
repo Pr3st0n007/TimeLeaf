@@ -48,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.milliseconds
 
 // Leave time for the guard's Compose update to surface the result within the five-second UX bound.
 private const val APPEARANCE_OPERATION_TIMEOUT_MS = 4_500L
@@ -119,7 +120,7 @@ fun AppearanceScreen(
             tag = OperationRunner.SAVE_TAG,
         ) {
             try {
-                withTimeout(APPEARANCE_OPERATION_TIMEOUT_MS) {
+                withTimeout(APPEARANCE_OPERATION_TIMEOUT_MS.milliseconds) {
                     withContext(Dispatchers.IO) { MonthCalendarWidget.refreshAll(context, fetch = false) }
                 }
             } catch (timeout: TimeoutCancellationException) {
@@ -141,7 +142,7 @@ fun AppearanceScreen(
             tag = OperationRunner.SAVE_TAG,
         ) {
             try {
-                withTimeout(APPEARANCE_OPERATION_TIMEOUT_MS) {
+                withTimeout(APPEARANCE_OPERATION_TIMEOUT_MS.milliseconds) {
                     SessionStore.setThemeMode(context, themeMode)
                     savedTheme = themeMode
                     if (density != densityBaseline) {

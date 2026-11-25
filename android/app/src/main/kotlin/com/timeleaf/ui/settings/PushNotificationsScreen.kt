@@ -29,6 +29,7 @@ import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val PUSH_PREFERENCES_TIMEOUT_MS = 4_500L
 
@@ -46,7 +47,7 @@ fun PushNotificationsScreen(navController: NavController) {
     var draft by remember { mutableStateOf<NotificationPushPreferencesDto?>(null) }
 
     suspend fun readPreferences(): NotificationPushPreferencesDto {
-        val response = withTimeout(PUSH_PREFERENCES_TIMEOUT_MS) {
+        val response = withTimeout(PUSH_PREFERENCES_TIMEOUT_MS.milliseconds) {
             withContext(Dispatchers.IO) { api.getNotificationPreferences() }
         }
         return response.data?.push
@@ -76,7 +77,7 @@ fun PushNotificationsScreen(navController: NavController) {
             retry = { save() },
             tag = OperationRunner.SAVE_TAG,
         ) {
-            val response = withTimeout(PUSH_PREFERENCES_TIMEOUT_MS) {
+            val response = withTimeout(PUSH_PREFERENCES_TIMEOUT_MS.milliseconds) {
                 withContext(Dispatchers.IO) {
                     api.saveNotificationPreferences(NotificationPreferencesDto(current))
                 }

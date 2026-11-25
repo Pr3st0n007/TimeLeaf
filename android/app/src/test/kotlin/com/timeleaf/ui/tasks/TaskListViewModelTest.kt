@@ -334,6 +334,7 @@ class TaskListViewModelTest {
         assertThat(vm.uiState.value.hasActiveFilters).isFalse()
     }
 
+    @Suppress("UnusedFlow")
     @Test
     fun `applied combinations retain multiple statuses priorities calendars and custom date range`() = runTest(testDispatcher) {
         val today = LocalDate.now()
@@ -393,6 +394,7 @@ class TaskListViewModelTest {
         vm.viewModelScope.cancel()
     }
 
+    @Suppress("UnusedFlow")
     @Test
     fun `reset immediately clears even whitespace search without waiting for debounce`() = runTest(testDispatcher) {
         every { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())
@@ -408,6 +410,7 @@ class TaskListViewModelTest {
         vm.viewModelScope.cancel()
     }
 
+    @Suppress("UnusedFlow")
     @Test
     fun `widget status override still observes all statuses without discarding other filters`() = runTest(testDispatcher) {
         every { taskRepository.observeTasks(any(), any()) } returns flowOf(emptyList())

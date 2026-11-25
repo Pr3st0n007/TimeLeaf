@@ -91,19 +91,20 @@ object AvatarImage {
 
             try {
                 var currentQuality = quality.coerceIn(1, 100)
-                while (true) {
+                var jpeg: ByteArray
+                do {
                     val out = ByteArrayOutputStream()
                     if (!scaled.compress(Bitmap.CompressFormat.JPEG, currentQuality, out)) return null
-                    val jpeg = out.toByteArray()
+                    jpeg = out.toByteArray()
                     if (jpeg.size <= maxBytes || currentQuality <= MIN_QUALITY) {
-                        return jpeg.takeIf { it.size <= maxBytes }
+                        break
                     }
                     currentQuality = maxOf(MIN_QUALITY, currentQuality - 10)
-                }
+                } while (true)
+                jpeg.takeIf { it.size <= maxBytes }
             } finally {
                 scaled.recycle()
             }
-            return null
         } catch (_: Exception) {
             null
         }

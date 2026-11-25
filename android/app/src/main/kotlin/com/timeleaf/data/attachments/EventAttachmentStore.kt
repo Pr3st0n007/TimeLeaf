@@ -11,8 +11,8 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlin.coroutines.coroutineContext
 
 internal data class EventAttachmentIdentity(
     val serverBaseUrl: String,
@@ -67,7 +67,7 @@ internal class EventAttachmentStore(context: Context) {
         val temporaryMetadata = File(directory, ".${UUID.randomUUID()}.json")
         try {
             writeContent(temporaryFile)
-            coroutineContext.ensureActive()
+            currentCoroutineContext().ensureActive()
             if (!temporaryFile.isFile || temporaryFile.length() != attachment.sizeBytes) {
                 throw IOException("Downloaded attachment is incomplete")
             }
@@ -84,7 +84,7 @@ internal class EventAttachmentStore(context: Context) {
             val finalFile = File(versionDirectory, finalName)
             move(temporaryFile, finalFile)
             savedFile = finalFile
-            coroutineContext.ensureActive()
+            currentCoroutineContext().ensureActive()
 
             val stored = StoredAttachment(
                 identity = identity,
@@ -93,7 +93,7 @@ internal class EventAttachmentStore(context: Context) {
                 fileName = finalName,
             )
             temporaryMetadata.writeText(gson.toJson(stored))
-            coroutineContext.ensureActive()
+            currentCoroutineContext().ensureActive()
             if (!stillAuthorized()) throw IOException("The signed-in account changed during download")
             move(temporaryMetadata, metadataFile)
             oldEntry?.file?.takeIf { it != finalFile }?.let {

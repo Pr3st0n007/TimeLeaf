@@ -648,7 +648,7 @@ fun CalendarScreen(
                     }
                     calendarDataRetryAvailable = visibleIncomplete
                     if (!incomplete) break
-                    delay(retryDelay)
+                    delay(retryDelay.milliseconds)
                     retryDelay = (retryDelay * 2).coerceAtMost(CALENDAR_REFRESH_RETRY_MAX_MS)
                 }
             }
