@@ -61,8 +61,8 @@ object GermanPublicHolidays {
         require(year in 1..9999) { "year must be between 1 and 9999" }
         val grouped = linkedMapOf<Pair<LocalDate, String>, MutableSet<String>>()
         for (state in GermanFederalStates.codes) {
-            for (holiday in forState(year, state)) {
-                grouped.getOrPut(holiday.date to holiday.name) { linkedSetOf() } += state
+            for ((date, name) in forState(year, state)) {
+                grouped.getOrPut(date to name) { linkedSetOf() } += state
             }
         }
         return grouped.map { (key, states) ->

@@ -124,12 +124,12 @@ class NotificationRepository @Inject constructor(
     /** Re-sends any locally-marked-read notifications that failed to reach the server. */
     suspend fun flushPendingReads(): Boolean {
         val ownerUserId = SessionStore.userId(context) ?: return false
-        for (notification in dao.getDirty(ownerUserId)) {
+        for ((id) in dao.getDirty(ownerUserId)) {
             runCatching {
                 check(SessionStore.userId(context) == ownerUserId) { "Account changed" }
-                val response = api.markNotificationRead(notification.id)
+                val response = api.markNotificationRead(id)
                 check(response.error == null) { response.error?.message ?: "Read synchronization failed" }
-                if (SessionStore.userId(context) == ownerUserId) dao.clearDirty(notification.id, ownerUserId)
+                if (SessionStore.userId(context) == ownerUserId) dao.clearDirty(id, ownerUserId)
             }
         }
         return dao.getDirty(ownerUserId).isEmpty()

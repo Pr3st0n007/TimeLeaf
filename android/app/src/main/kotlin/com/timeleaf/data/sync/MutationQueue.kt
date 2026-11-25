@@ -595,19 +595,19 @@ class MutationQueue @Inject constructor(
         val current = rosterResponse.data ?: return false
         val desired = event.participantIds.toSet()
         val optional = event.optionalParticipantIds.toSet()
-        for (attendee in current) {
-            if (attendee.userId !in desired) {
-                val response = api.removeEventPerson(event.id, attendee.userId)
+        for ((_, _, userId, _, _, isOptional) in current) {
+            if (userId !in desired) {
+                val response = api.removeEventPerson(event.id, userId)
                 if (response.error?.code == "FORBIDDEN") {
                     rejectEventPermission(event, generation)
                     return false
                 }
                 if (response.error != null) return false
-            } else if (attendee.isOptional != (attendee.userId in optional)) {
+            } else if (isOptional != (userId in optional)) {
                 val response = api.respondEvent(
                     event.id,
-                    attendee.userId,
-                    mapOf("is_optional" to (attendee.userId in optional)),
+                    userId,
+                    mapOf("is_optional" to (userId in optional)),
                 )
                 if (response.error?.code == "FORBIDDEN") {
                     rejectEventPermission(event, generation)
