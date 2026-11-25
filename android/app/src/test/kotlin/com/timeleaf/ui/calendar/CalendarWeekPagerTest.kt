@@ -43,7 +43,7 @@ class CalendarWeekPagerTest {
             event("next-event", "Next week event", currentWeek.plusDays(8), zone),
             event("current-event", "Current week event", currentWeek.plusDays(1), zone),
         )
-        val tasks = listOf(task("next-task", "Next week task", currentWeek.plusDays(9)))
+        val tasks = listOf(task(currentWeek.plusDays(9)))
         val settledWeeks = mutableListOf<LocalDate>()
 
         compose.setContent {
@@ -108,12 +108,12 @@ class CalendarWeekPagerTest {
         )
     }
 
-    private fun task(id: String, title: String, date: LocalDate) = Task(
-        id = id,
+    private fun task(date: LocalDate) = Task(
+        id = "next-task",
         calendarId = "family",
         createdBy = "alex",
         assignedTo = "alex",
-        title = title,
+        title = "Next week task",
         description = null,
         priority = TaskPriority.MEDIUM,
         dueDate = date,

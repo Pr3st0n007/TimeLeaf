@@ -122,10 +122,10 @@ class NotificationBadgeRenderingTest {
         )
         assertEquals(8f, badgeBounds.right - badgeBounds.left, 0.25f)
         assertEquals(8f, badgeBounds.bottom - badgeBounds.top, 0.25f)
-        screenshot("notification-badge")
+        screenshot()
     }
 
-    private fun screenshot(surface: String) {
+    private fun screenshot() {
         compose.waitForIdle()
         lateinit var bitmap: Bitmap
         compose.runOnIdle {
@@ -135,7 +135,7 @@ class NotificationBadgeRenderingTest {
         }
         assertEquals(360, bitmap.width)
         assertEquals(800, bitmap.height)
-        val output = File("build/reports/design/$surface-360x800-light-font1.0.png")
+        val output = File("build/reports/design/notification-badge-360x800-light-font1.0.png")
         assertTrue("Create screenshot directory", output.parentFile!!.let { it.isDirectory || it.mkdirs() })
         output.outputStream().use { stream ->
             assertTrue("Encode screenshot PNG", bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))

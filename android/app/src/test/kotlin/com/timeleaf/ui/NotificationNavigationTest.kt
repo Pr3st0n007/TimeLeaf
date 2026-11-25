@@ -35,6 +35,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+private const val WIDGET_DATE = "2026-11-09"
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -192,29 +194,27 @@ class NotificationNavigationTest {
     @Test
     fun widgetEventAppBackReturnsToItsSelectedDayWhenWarmAndColdStarting() {
         showNavigationGraph()
-        val widgetDate = "2026-11-09"
-        val route = eventDetailRoute("event-1", widgetDate = widgetDate)
+        val route = eventDetailRoute("event-1", widgetDate = WIDGET_DATE)
 
         compose.runOnIdle {
             navigation.navigate(Screen.Settings.route)
             navigateExternalTarget(navigation, route, coldStart = false)
         }
         compose.onNodeWithText("Event app back").performClick()
-        assertWidgetCalendarReturn(widgetDate)
+        assertWidgetCalendarReturn()
 
         compose.runOnIdle {
             navigation.navigate(Screen.Tasks.route)
             navigateExternalTarget(navigation, route, coldStart = true)
         }
         compose.onNodeWithText("Event app back").performClick()
-        assertWidgetCalendarReturn(widgetDate)
+        assertWidgetCalendarReturn()
     }
 
     @Test
     fun widgetEventSystemBackReturnsToItsSelectedDayWhenWarmAndColdStarting() {
         showNavigationGraph()
-        val widgetDate = "2026-11-09"
-        val route = eventDetailRoute("event-1", widgetDate = widgetDate)
+        val route = eventDetailRoute("event-1", widgetDate = WIDGET_DATE)
 
         compose.runOnIdle {
             navigation.navigate(Screen.Settings.route)
@@ -222,7 +222,7 @@ class NotificationNavigationTest {
         }
         compose.onNodeWithText("Event target").assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        assertWidgetCalendarReturn(widgetDate)
+        assertWidgetCalendarReturn()
 
         compose.runOnIdle {
             navigation.navigate(Screen.Tasks.route)
@@ -230,15 +230,15 @@ class NotificationNavigationTest {
         }
         compose.onNodeWithText("Event target").assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        assertWidgetCalendarReturn(widgetDate)
+        assertWidgetCalendarReturn()
     }
 
-    private fun assertWidgetCalendarReturn(widgetDate: String) {
+    private fun assertWidgetCalendarReturn() {
         compose.onNodeWithText(
-            "Calendar date: $widgetDate month=true day=false",
+            "Calendar date: $WIDGET_DATE month=true day=false",
         ).assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(widgetDate, navigation.currentBackStackEntry?.arguments?.getString("date"))
+            assertEquals(WIDGET_DATE, navigation.currentBackStackEntry?.arguments?.getString("date"))
             assertEquals(true, navigation.currentBackStackEntry?.arguments?.getBoolean("monthView"))
             assertEquals(false, navigation.currentBackStackEntry?.arguments?.getBoolean("openDay"))
             assertFalse(navigation.popBackStack())

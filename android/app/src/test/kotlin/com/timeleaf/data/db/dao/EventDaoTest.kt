@@ -113,7 +113,7 @@ class EventDaoTest {
         )
         dao.upsert(existing)
         val api = Mockito.mock(TimeLeafApi::class.java)
-        val response = dto("override", title = "Changed", version = 1).copy(
+        val response = dto().copy(
             parentEventId = "event",
             recurrenceSeriesId = "event",
             occurrenceStart = "2026-05-15T10:00:00.000Z",
@@ -186,15 +186,11 @@ class EventDaoTest {
         )
     }
 
-    private fun dto(
-        id: String,
-        title: String,
-        version: Int,
-    ) = EventDto(
-        id = id,
+    private fun dto() = EventDto(
+        id = "override",
         calendarId = "calendar",
         createdBy = "user",
-        title = title,
+        title = "Changed",
         description = null,
         startAt = "2026-05-15T10:00:00Z",
         endAt = "2026-05-15T11:00:00Z",
@@ -207,7 +203,7 @@ class EventDaoTest {
         parentEventId = null,
         reminderOffsets = emptyList(),
         status = "confirmed",
-        version = version,
+        version = 1,
         createdAt = "2026-05-13T00:00:00Z",
         updatedAt = "2026-05-13T00:00:00Z",
         canEdit = true,

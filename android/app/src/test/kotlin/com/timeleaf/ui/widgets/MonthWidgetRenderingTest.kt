@@ -318,7 +318,7 @@ class MonthWidgetRenderingTest {
         assertEquals(View.GONE, dot.visibility)
         assertEquals(View.VISIBLE, ring.visibility)
         assertEquals(View.VISIBLE, labelDot.visibility)
-        assertEquals(0xFF368F6A.toInt(), renderedPixel(ring, 1, ring.height / 2))
+        assertEquals(0xFF368F6A.toInt(), renderedPixel(ring, ring.height / 2))
         assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelDot))
         assertEquals(0xFF368F6A.toInt(), renderedPixelAtCenter(stripe))
         assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelMarker))
@@ -394,7 +394,7 @@ class MonthWidgetRenderingTest {
         val transparentDot = cell.findViewById<ImageView>(R.id.widget_day_label_dot_1)
         val partialDot = cell.findViewById<ImageView>(R.id.widget_day_label_dot_2)
         assertEquals(View.VISIBLE, calendarRing.visibility)
-        assertEquals(0xFF368F6A.toInt(), renderedPixel(calendarRing, 1, calendarRing.height / 2))
+        assertEquals(0xFF368F6A.toInt(), renderedPixel(calendarRing, calendarRing.height / 2))
         assertEquals(0, renderedPixelAtCenter(transparentDot))
         assertEquals(0x80E74C3C.toInt(), renderedPixelAtCenter(partialDot))
         assertEquals(View.VISIBLE, transparentDot.visibility)
@@ -454,10 +454,10 @@ class MonthWidgetRenderingTest {
         return bitmap[bitmap.width / 2, bitmap.height / 2]
     }
 
-    private fun renderedPixel(view: View, x: Int, y: Int): Int {
+    private fun renderedPixel(view: View, y: Int): Int {
         val bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
-        return bitmap[x.coerceIn(0, bitmap.width - 1), y.coerceIn(0, bitmap.height - 1)]
+        return bitmap[1.coerceIn(0, bitmap.width - 1), y.coerceIn(0, bitmap.height - 1)]
     }
 
     private fun resourceIdForMarkerRing(position: Int): Int = when (position) {
