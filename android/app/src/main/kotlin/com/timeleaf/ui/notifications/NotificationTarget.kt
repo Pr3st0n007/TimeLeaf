@@ -49,15 +49,16 @@ internal fun notificationTargetRoute(notification: Notification, currentUserId: 
         }
         "task" -> "task/${Uri.encode(targetId)}?${params.joinToString("&")}"
         "calendar" -> {
-            if (notification.type == "invite" || notification.type == "calendar_invite") {
-                val inviteId = notification.inviteId?.takeIf(::isUuid) ?: return null
-                params += "notificationInvite=${Uri.encode(inviteId)}"
-                params += "notificationCalendar=${Uri.encode(targetId)}"
-                "settings/calendars?${params.joinToString("&")}"
-            } else if (notification.type == "update" || notification.type == "calendar_membership") {
-                "calendar_detail/${Uri.encode(targetId)}?${params.joinToString("&")}"
-            } else {
-                null
+            when (notification.type) {
+                "invite", "calendar_invite" -> {
+                    val inviteId = notification.inviteId?.takeIf(::isUuid) ?: return null
+                    params += "notificationInvite=${Uri.encode(inviteId)}"
+                    params += "notificationCalendar=${Uri.encode(targetId)}"
+                    "settings/calendars?${params.joinToString("&")}"
+                }
+                "update", "calendar_membership" ->
+                    "calendar_detail/${Uri.encode(targetId)}?${params.joinToString("&")}"
+                else -> null
             }
         }
         else -> null

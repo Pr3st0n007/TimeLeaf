@@ -1384,10 +1384,10 @@ internal fun CalendarMonthPager(
             events.filter { it.startAt < pageTo && it.endAt >= pageFrom }
         }
         val pageTasks = remember(tasks, month) {
-            tasks.filter { it.dueDate?.let { date -> date >= gridStart && date < gridEnd } == true }
+            tasks.filter { it.dueDate?.let { date -> date in gridStart..<gridEnd } == true }
         }
         val pageHolidays = remember(holidays, month) {
-            holidays.filter { it.date >= gridStart && it.date < gridEnd }
+            holidays.filter { it.date in gridStart..<gridEnd }
         }
         MonthView(
             month = month,

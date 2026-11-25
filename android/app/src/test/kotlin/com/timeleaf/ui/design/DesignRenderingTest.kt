@@ -2453,7 +2453,7 @@ class DesignRenderingTest {
         detailNode(hasTestTag("comment_avatar_comment_image")).assertIsDisplayed()
         detailNode(hasTestTag("comment_avatar_own-comment_image")).assertIsDisplayed()
         detailNode(hasTestTag("comment_avatar_unnamed-comment_fallback")).assertExists()
-        compose.runOnIdle { authorNames.value = authorNames.value + ("unknown-user" to "Jordan") }
+        compose.runOnIdle { authorNames.value += ("unknown-user" to "Jordan") }
         detailNode(hasTestTag("comment_avatar_unnamed-comment_initial")).assert(hasText("J"))
         compose.onNodeWithTag("comment_avatar_unnamed-comment_fallback").assertDoesNotExist()
         val foreignBubble = detailNode(hasTestTag("comment_bubble_comment")).fetchSemanticsNode().boundsInRoot

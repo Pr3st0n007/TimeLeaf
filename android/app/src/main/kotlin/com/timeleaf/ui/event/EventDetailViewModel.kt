@@ -402,7 +402,7 @@ class EventDetailViewModel @Inject constructor(
             _attachmentOperationId.value = attachment.id
             try {
                 attachmentRepository.saveOffline(attachment)
-                _savedAttachmentIds.value = _savedAttachmentIds.value + attachment.id
+                _savedAttachmentIds.value += attachment.id
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -420,7 +420,7 @@ class EventDetailViewModel @Inject constructor(
             _attachmentOperationId.value = attachment.id
             try {
                 attachmentRepository.removeLocalCopy(eventId, attachment.id)
-                _savedAttachmentIds.value = _savedAttachmentIds.value - attachment.id
+                _savedAttachmentIds.value -= attachment.id
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -596,7 +596,7 @@ class EventDetailViewModel @Inject constructor(
             response.error?.let { throw ApiFailureException(it.code) }
             _attachments.value = _attachments.value.filterNot { it.id == attachment.id }
             attachmentRepository.removeLocalCopy(eventId, attachment.id)
-            _savedAttachmentIds.value = _savedAttachmentIds.value - attachment.id
+            _savedAttachmentIds.value -= attachment.id
         } finally {
             _deletingAttachment.value = null
         }

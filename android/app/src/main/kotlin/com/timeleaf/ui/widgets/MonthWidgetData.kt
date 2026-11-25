@@ -182,7 +182,7 @@ internal object MonthWidgetStore {
         }
         val now = SystemClock.elapsedRealtime()
         val stored = prefs.getLong("offline_since", -1L)
-        val since = if (stored < 0 || stored > now) now else stored
+        val since = if (stored !in 0..now) now else stored
         if (since != stored) prefs.edit(commit = true) { putLong("offline_since", since) }
         return (MONTH_WIDGET_OFFLINE_DELAY_MS - (now - since)).coerceAtLeast(0)
     }
