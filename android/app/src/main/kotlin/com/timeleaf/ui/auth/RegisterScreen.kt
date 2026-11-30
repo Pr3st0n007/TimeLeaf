@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.timeleaf.ui.Screen
 import com.timeleaf.ui.uiDeps
 
 @Composable
@@ -78,8 +79,8 @@ fun RegisterScreen(
             syncRepository.schedulePeriodicSync()
             context.uiDeps().foregroundSync().sessionChanged()
 
-            navController.navigate("calendar") {
-                popUpTo("login") { inclusive = true }
+            navController.navigate(Screen.Calendar.route) {
+                popUpTo(Screen.Login.route) { inclusive = true }
             }
         }
     }
@@ -202,7 +203,7 @@ fun RegisterScreen(
         TextButton(
             onClick = {
                 if (!isLoading) {
-                    navController.popBackStack("login", inclusive = false)
+                    navController.popBackStack(Screen.Login.route, inclusive = false)
                 }
             },
             enabled = !isLoading,

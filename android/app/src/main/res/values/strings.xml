@@ -643,6 +643,7 @@
     <string name="reminder_read_all">Mark all read</string>
     <string name="reminder_empty">No notifications</string>
     <string name="notification_target_unavailable">This notification target is unavailable or no longer pending.</string>
+    <string name="notification_other_account">This notification belongs to another account.</string>
     <string name="notification_read_sync_failed">The notification opened, but its read status is still waiting to sync.</string>
     <string name="notification_retry">Retry</string>
     <string name="notification_series_fallback">This event occurrence is unavailable. Showing the event series instead.</string>

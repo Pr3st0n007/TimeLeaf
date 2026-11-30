@@ -48,7 +48,9 @@ fun TaskBoardScreen(
     openTaskId: String? = null,
     notificationId: String? = null,
     notificationOwner: String? = null,
+    fromNotification: Boolean = false,
     onNotificationOpened: (String, String) -> Unit = { _, _ -> },
+    onNotificationTargetMissing: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val pendingConflict by viewModel.pendingConflict.collectAsStateWithLifecycle()
@@ -73,8 +75,12 @@ fun TaskBoardScreen(
         }
     }
     LaunchedEffect(openTaskId, notificationId, notificationOwner, uiState.tasks, uiState.isLoading) {
+        val reportMissingTarget: suspend () -> Unit = {
+            if (onNotificationTargetMissing != null) onNotificationTargetMissing()
+            else snackbarHostState.showSnackbar(unavailableTarget)
+        }
         if (notificationId != null && SessionStore.userId(context) != notificationOwner) {
-            if (!uiState.isLoading) snackbarHostState.showSnackbar(unavailableTarget)
+            if (!uiState.isLoading) reportMissingTarget()
             return@LaunchedEffect
         }
         if (!openedTask && openTaskId != null) {
@@ -85,8 +91,8 @@ fun TaskBoardScreen(
                 showEditor = true
                 openedTask = true
                 }
-            } else if (notificationId != null && !uiState.isLoading) {
-                snackbarHostState.showSnackbar(unavailableTarget)
+            } else if ((notificationId != null || fromNotification) && !uiState.isLoading) {
+                reportMissingTarget()
             }
         }
     }

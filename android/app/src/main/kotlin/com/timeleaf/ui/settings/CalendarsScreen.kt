@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -218,6 +219,7 @@ fun CalendarsScreen(
     notificationId: String? = null,
     notificationOwner: String? = null,
     onNotificationOpened: (String, String) -> Unit = { _, _ -> },
+    onNotificationTargetMissing: (() -> Unit)? = null,
     onNotificationInviteAccepted: (() -> Unit)? = null,
 ) {
     val vm: CalendarsViewModel = hiltViewModel()
@@ -227,15 +229,19 @@ fun CalendarsScreen(
     val currentUserId = remember(context) { SessionStore.userId(context) }
     var showInvites by remember { mutableStateOf(false) }
     var notificationError by remember { mutableStateOf(false) }
-    var notificationOpened by remember(openInviteId, notificationCalendarId) { mutableStateOf(false) }
+    // Saved so returning to this entry after the invitation was answered does not report it missing.
+    var notificationOpened by rememberSaveable(openInviteId, notificationCalendarId) { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var pendingDeleteCalendar by remember { mutableStateOf<CalendarDto?>(null) }
 
     LaunchedEffect(openInviteId, notificationCalendarId, notificationId, notificationOwner, currentUserId, state.pendingInvites, state.calendars, state.loading) {
         if (notificationId == null || notificationOwner == null) return@LaunchedEffect
         if (notificationOpened) return@LaunchedEffect
+        val reportMissingTarget = {
+            if (onNotificationTargetMissing != null) onNotificationTargetMissing() else notificationError = true
+        }
         if (notificationOwner != currentUserId) {
-            notificationError = true
+            reportMissingTarget()
             return@LaunchedEffect
         }
         if (openInviteId != null) {
@@ -243,13 +249,13 @@ fun CalendarsScreen(
             if (state.pendingInvites.any { it.id == openInviteId && it.calendarId == notificationCalendarId }) {
                 showInvites = true
             } else {
-                notificationError = true
+                reportMissingTarget()
             }
         } else if (notificationCalendarId != null && !state.loading) {
             if (state.pendingInvites.any { it.calendarId == notificationCalendarId }) {
                 showInvites = true
             } else {
-                notificationError = true
+                reportMissingTarget()
             }
         }
     }
@@ -387,7 +393,7 @@ fun CalendarsScreen(
                             calendar = cal,
                             hasPendingInvite = hasPending,
                             canDelete = cal.personalUserId == null && currentUserId != null && (cal.role == "owner" || cal.ownerId == currentUserId),
-                            onClick = { navController.navigate("calendar_detail/${cal.id}") },
+                            onClick = { navController.navigate("calendar_detail/${cal.id}") { launchSingleTop = true } },
                             onDelete = { pendingDeleteCalendar = cal },
                         )
                     }

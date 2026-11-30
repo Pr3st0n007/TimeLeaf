@@ -39,7 +39,9 @@ class SystemNotifierTest {
 
     @Test
     fun `task reminder alarm is shown once and opens the task`() {
-        val shown = notifier.postLocalReminder("task", "task-1", "Buy milk", null, triggerAtMs = now, nowMs = now)
+        val shown = notifier.postLocalReminder(
+            "task", "task-1", "Buy milk", null, triggerAtMs = now, ownerUserId = "user-1", nowMs = now,
+        )
         val repeated = notifier.postLocalReminder("task", "task-1", "Buy milk", null, triggerAtMs = now, nowMs = now)
 
         assertTrue(shown)
@@ -52,6 +54,7 @@ class SystemNotifierTest {
         assertTrue(launch.getBooleanExtra(MainActivity.EXTRA_LOCAL_REMINDER, false))
         assertEquals("task", launch.getStringExtra(MainActivity.EXTRA_TARGET_TYPE))
         assertEquals("task-1", launch.getStringExtra(MainActivity.EXTRA_TARGET_ID))
+        assertEquals("user-1", launch.getStringExtra(MainActivity.EXTRA_NOTIFICATION_OWNER))
     }
 
     @Test

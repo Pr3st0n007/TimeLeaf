@@ -4,10 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -58,8 +56,10 @@ import com.timeleaf.ui.calendar.CalendarScreen
 import com.timeleaf.ui.event.EventDetailScreen
 import com.timeleaf.ui.keep.KeepScreen
 import com.timeleaf.ui.notifications.NotificationsScreen
-import com.timeleaf.ui.notifications.notificationIntentRoute
-import com.timeleaf.ui.notifications.notificationTargetRoute
+import com.timeleaf.ui.notifications.AppLink
+import com.timeleaf.ui.notifications.InboxNotice
+import com.timeleaf.ui.notifications.NotificationRouter
+import com.timeleaf.ui.notifications.RouteDecision
 import com.timeleaf.ui.settings.AdminScreen
 import com.timeleaf.ui.settings.AppearanceScreen
 import com.timeleaf.ui.settings.CalendarDetailScreen
@@ -78,7 +78,6 @@ import com.timeleaf.ui.shared.LogoutNavigationGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuard
 import com.timeleaf.ui.shared.UnsavedChangesGuardDialog
 import com.timeleaf.ui.theme.TimeLeafTheme
-import com.timeleaf.ui.widgets.QuickAddWidget
 import com.timeleaf.util.AppLanguage
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.channels.Channel
@@ -86,7 +85,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -119,14 +117,7 @@ internal fun eventDetailRoute(
     eventId: String,
     occurrenceStart: String? = null,
     widgetDate: String? = null,
-): String = buildString {
-    append("event_detail/").append(eventId)
-    val query = buildList {
-        if (occurrenceStart != null) add("occurrenceStart=${Uri.encode(occurrenceStart)}")
-        if (widgetDate != null) add("widgetDate=${Uri.encode(widgetDate)}")
-    }
-    if (query.isNotEmpty()) append("?").append(query.joinToString("&"))
-}
+): String = NotificationRouter.eventDetail(eventId, occurrenceStart, widgetDate)
 
 private val compactHeaderRoutes = setOf(
     Screen.Tasks.route,
@@ -156,6 +147,7 @@ internal fun Modifier.appContentModifier(
 class MainActivity : FragmentActivity() {
 
     private var sessionStorageUnavailable = false
+    private var launchIntentDispatched = false
     private val deepLinkRequests = Channel<Intent>(Channel.BUFFERED)
     private val deepLinkRequestFlow = deepLinkRequests.receiveAsFlow()
 
@@ -193,9 +185,15 @@ class MainActivity : FragmentActivity() {
             }
             return
         }
-        intent?.let {
-            it.putExtra(EXTRA_COLD_START_NAVIGATION, savedInstanceState == null)
-            deepLinkRequests.trySend(it)
+        // A recreated activity restores its back stack, and a relaunch from recents
+        // redelivers the old intent; neither may open the target a second time.
+        launchIntentDispatched = savedInstanceState?.getBoolean(STATE_LAUNCH_INTENT_DISPATCHED) == true
+        if (!launchIntentDispatched) {
+            launchIntentDispatched = true
+            intent?.takeUnless(::launchedFromHistory)?.let {
+                it.putExtra(EXTRA_COLD_START_NAVIGATION, true)
+                deepLinkRequests.trySend(it)
+            }
         }
         
         // Ensure periodic sync is scheduled if the user is logged in.
@@ -297,6 +295,9 @@ class MainActivity : FragmentActivity() {
                 }
             },
         ) { innerPadding ->
+            val onNotificationTargetMissing = {
+                showInbox(navController, InboxNotice.TARGET_UNAVAILABLE)
+            }
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
@@ -309,7 +310,16 @@ class MainActivity : FragmentActivity() {
                 composable(Screen.Calendar.route) { CalendarScreen(navController) }
                 composable(Screen.Tasks.route) { TaskBoardScreen() }
                 composable(Screen.Keep.route) { KeepScreen() }
-                composable(Screen.Notifications.route) { NotificationsScreen(navController) }
+                composable(Screen.Notifications.route) { entry ->
+                    val notice by remember(entry) {
+                        entry.savedStateHandle.getStateFlow<String?>(INBOX_NOTICE_KEY, null)
+                    }.collectAsState()
+                    NotificationsScreen(
+                        navController,
+                        routeNotice = notice?.let { runCatching { InboxNotice.valueOf(it) }.getOrNull() },
+                        onRouteNoticeShown = { entry.savedStateHandle[INBOX_NOTICE_KEY] = null },
+                    )
+                }
                 composable(Screen.Settings.route) {
                     SettingsScreen(navController = navController, themeMode = themeMode)
                 }
@@ -348,6 +358,7 @@ class MainActivity : FragmentActivity() {
                         notificationId = entry.arguments?.getString("notificationId"),
                         notificationOwner = entry.arguments?.getString("notificationOwner"),
                         onNotificationOpened = ::markNotificationOpened,
+                        onNotificationTargetMissing = onNotificationTargetMissing,
                         onNotificationInviteAccepted = if (entry.arguments?.getString("notificationInvite") != null) {
                             {
                                 finishNotificationInviteNavigation(
@@ -374,23 +385,27 @@ class MainActivity : FragmentActivity() {
                         notificationId = entry.arguments?.getString("notificationId"),
                         notificationOwner = entry.arguments?.getString("notificationOwner"),
                         onNotificationOpened = ::markNotificationOpened,
+                        onNotificationTargetMissing = onNotificationTargetMissing,
                     )
                 }
 
                 // Deep link routes
                 composable(
-                    "task/{taskId}?notificationId={notificationId}&notificationOwner={notificationOwner}",
+                    "task/{taskId}?notificationId={notificationId}&notificationOwner={notificationOwner}&fromNotification={fromNotification}",
                     arguments = listOf(
                         navArgument("taskId") { type = NavType.StringType },
                         navArgument("notificationId") { type = NavType.StringType; nullable = true; defaultValue = null },
                         navArgument("notificationOwner") { type = NavType.StringType; nullable = true; defaultValue = null },
+                        navArgument("fromNotification") { type = NavType.BoolType; defaultValue = false },
                     ),
                 ) { backStackEntry ->
                     TaskBoardScreen(
                         openTaskId = backStackEntry.arguments?.getString("taskId"),
                         notificationId = backStackEntry.arguments?.getString("notificationId"),
                         notificationOwner = backStackEntry.arguments?.getString("notificationOwner"),
+                        fromNotification = backStackEntry.arguments?.getBoolean("fromNotification") == true,
                         onNotificationOpened = ::markNotificationOpened,
+                        onNotificationTargetMissing = onNotificationTargetMissing,
                     )
                 }
                 composable(
@@ -420,13 +435,14 @@ class MainActivity : FragmentActivity() {
                 }
                 // Event detail (comments + reactions, T-D1 / T-D2)
                 composable(
-                    "event_detail/{eventId}?notificationId={notificationId}&notificationOwner={notificationOwner}&occurrenceStart={occurrenceStart}&widgetDate={widgetDate}",
+                    "event_detail/{eventId}?notificationId={notificationId}&notificationOwner={notificationOwner}&occurrenceStart={occurrenceStart}&widgetDate={widgetDate}&fromNotification={fromNotification}",
                     arguments = listOf(
                         navArgument("eventId") { type = NavType.StringType },
                         navArgument("notificationId") { type = NavType.StringType; nullable = true; defaultValue = null },
                         navArgument("notificationOwner") { type = NavType.StringType; nullable = true; defaultValue = null },
                         navArgument("occurrenceStart") { type = NavType.StringType; nullable = true; defaultValue = null },
                         navArgument("widgetDate") { type = NavType.StringType; nullable = true; defaultValue = null },
+                        navArgument("fromNotification") { type = NavType.BoolType; defaultValue = false },
                     ),
                 ) { backStackEntry ->
                     val eventId = backStackEntry.arguments?.getString("eventId").orEmpty()
@@ -438,13 +454,20 @@ class MainActivity : FragmentActivity() {
                         occurrenceStart = backStackEntry.arguments?.getString("occurrenceStart"),
                         widgetReturnDate = backStackEntry.arguments
                             ?.getString("widgetDate")
-                            ?.takeIf(::isIsoDate),
+                            ?.takeIf(NotificationRouter::isIsoDate),
+                        fromNotification = backStackEntry.arguments?.getBoolean("fromNotification") == true,
                         onNotificationOpened = ::markNotificationOpened,
+                        onNotificationTargetMissing = onNotificationTargetMissing,
                     )
                 }
             }
         }
         UnsavedChangesGuardDialog(unsavedChangesGuard)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LAUNCH_INTENT_DISPATCHED, launchIntentDispatched)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -473,80 +496,40 @@ class MainActivity : FragmentActivity() {
         navController ?: return
         intent ?: return
         if (!SessionStore.hasSession(this)) return
+        val coldStart = intent.getBooleanExtra(EXTRA_COLD_START_NAVIGATION, false)
 
-        fun navigate(route: String) = logoutGuard.requestNavigation {
-            guard.requestLeave {
-                navigateExternalTarget(
-                    navController,
-                    route,
-                    coldStart = intent.getBooleanExtra(EXTRA_COLD_START_NAVIGATION, false),
-                )
-            }
-        }
-        if (intent.getBooleanExtra(EXTRA_LOCAL_REMINDER, false)) {
-            val targetType = intent.getStringExtra(EXTRA_TARGET_TYPE)
-            val targetId = intent.getStringExtra(EXTRA_TARGET_ID)
-            val route = localReminderRoute(targetType, targetId, intent.getStringExtra(EXTRA_OCCURRENCE_START))
-            if (route != null && targetType != null && targetId != null) {
-                // A local reminder has no inbox id; opening its item reads the matching inbox entries.
-                lifecycleScope.launch { notificationRepository.markTargetRemindersRead(targetType, targetId) }
-                navigate(route)
-            }
-            return
-        }
-        if (intent.hasExtra(EXTRA_NOTIFICATION_ID)) {
-            val notificationType = intent.getStringExtra(EXTRA_NOTIFICATION_TYPE)
-            if (notificationType == "invite" || notificationType == "calendar_invite") {
-                val notificationId = intent.getStringExtra(EXTRA_NOTIFICATION_ID)
-                val ownerUserId = intent.getStringExtra(EXTRA_NOTIFICATION_OWNER)
-                val currentUserId = SessionStore.userId(this)
-                if (notificationId == null || ownerUserId == null || ownerUserId != currentUserId) {
-                    Toast.makeText(this, R.string.notification_target_unavailable, Toast.LENGTH_LONG).show()
-                    return
+        fun follow(decision: RouteDecision) {
+            when (decision) {
+                RouteDecision.None -> Unit
+                is RouteDecision.Lookup -> lifecycleScope.launch {
+                    val stored = if (decision.refresh) {
+                        notificationRepository.resolveForIntent(decision.notificationId, decision.ownerUserId)
+                    } else {
+                        notificationRepository.find(decision.notificationId, decision.ownerUserId)
+                    }
+                    val currentUserId = SessionStore.userId(this@MainActivity)
+                    follow(
+                        when {
+                            currentUserId != decision.ownerUserId -> RouteDecision.Inbox(InboxNotice.OTHER_ACCOUNT)
+                            stored != null -> NotificationRouter.forNotification(stored, currentUserId)
+                            else -> decision.fallback
+                        },
+                    )
                 }
-                lifecycleScope.launch {
-                    val notification = notificationRepository.resolveForIntent(notificationId, ownerUserId)
-                    val route = notification?.let { notificationTargetRoute(it, currentUserId) }
-                    if (route != null) navigate(route)
-                    else navigate(Screen.Notifications.route)
-                }
-                return
-            }
-            val route = notificationIntentRoute(
-                notificationId = intent.getStringExtra(EXTRA_NOTIFICATION_ID),
-                ownerUserId = intent.getStringExtra(EXTRA_NOTIFICATION_OWNER),
-                notificationType = notificationType,
-                targetType = intent.getStringExtra(EXTRA_TARGET_TYPE),
-                targetId = intent.getStringExtra(EXTRA_TARGET_ID),
-                inviteId = intent.getStringExtra(EXTRA_INVITE_ID),
-                occurrenceStart = intent.getStringExtra(EXTRA_OCCURRENCE_START),
-                currentUserId = SessionStore.userId(this),
-            )
-            if (route != null) navigate(route)
-            else Toast.makeText(this, R.string.notification_target_unavailable, Toast.LENGTH_LONG).show()
-            return
-        }
-        appIntentRoute(intent, LocalDate.now())?.let {
-            navigate(it)
-            return
-        }
-        val uri: Uri = intent.data ?: return
-        if (uri.scheme != "timeleaf") return
-
-        when (uri.host) {
-            "tasks" -> navigate(Screen.Tasks.route)
-            "calendar" -> {
-                navigate(calendarDeepLinkRoute(uri) ?: Screen.Calendar.route)
-            }
-            "task" -> {
-                uri.pathSegments.firstOrNull()?.takeIf(::isSafeEventId)?.let { taskId ->
-                    navigate("task/$taskId")
+                is RouteDecision.Open, is RouteDecision.Inbox -> {
+                    (decision as? RouteDecision.Open)?.reminderTarget?.let { target ->
+                        // A local reminder has no inbox id; opening its item reads the matching inbox entries.
+                        lifecycleScope.launch {
+                            notificationRepository.markTargetRemindersRead(target.targetType, target.targetId)
+                        }
+                    }
+                    logoutGuard.requestNavigation {
+                        guard.requestLeave { navigateRouteDecision(navController, decision, coldStart) }
+                    }
                 }
             }
-            "event" -> {
-                eventDeepLinkRoute(uri)?.let(::navigate)
-            }
         }
+        follow(NotificationRouter.resolve(intent.toAppLink(), SessionStore.userId(this), LocalDate.now()))
     }
 
     private fun markNotificationOpened(notificationId: String, ownerUserId: String) {
@@ -567,6 +550,7 @@ class MainActivity : FragmentActivity() {
         /** Marks an intent from a locally scheduled reminder, which targets an item without an inbox id. */
         const val EXTRA_LOCAL_REMINDER = "local_reminder"
         internal const val EXTRA_COLD_START_NAVIGATION = "com.timeleaf.extra.COLD_START_NAVIGATION"
+        private const val STATE_LAUNCH_INTENT_DISPATCHED = "launch_intent_dispatched"
     }
 }
 
@@ -583,7 +567,7 @@ internal fun navigateExternalTarget(
     coldStart: Boolean,
 ) {
     if (!coldStart) {
-        navController.navigate(route)
+        navController.navigate(route) { launchSingleTop = true }
         return
     }
 
@@ -594,6 +578,53 @@ internal fun navigateExternalTarget(
     }
     if (root != Screen.Calendar.route) navController.navigate(root)
     if (route != root) navController.navigate(route)
+}
+
+internal const val INBOX_NOTICE_KEY = "inbox_notice"
+
+/** Applies a router decision. Cold and warm starts differ only for non-notification targets. */
+internal fun navigateRouteDecision(
+    navController: NavController,
+    decision: RouteDecision,
+    coldStart: Boolean,
+) {
+    when (decision) {
+        is RouteDecision.Open ->
+            if (decision.viaInbox) navigateNotificationTarget(navController, decision.route)
+            else navigateExternalTarget(navController, decision.route, coldStart)
+        is RouteDecision.Inbox -> showInbox(navController, decision.notice)
+        is RouteDecision.Lookup, RouteDecision.None -> Unit
+    }
+}
+
+/** Opens a notification's target above the Inbox, so Back leads to the Inbox and then the start screen. */
+internal fun navigateNotificationTarget(navController: NavController, route: String) {
+    showInbox(navController)
+    navController.navigate(route) { launchSingleTop = true }
+}
+
+/** Brings the single Inbox entry to the top, directly above the start screen. */
+internal fun showInbox(navController: NavController, notice: InboxNotice? = null) {
+    val inbox = Screen.Notifications.route
+    val inboxOnStack = runCatching { navController.getBackStackEntry(inbox) }.isSuccess
+    if (inboxOnStack) {
+        navController.popBackStack(inbox, inclusive = false)
+    } else {
+        val startOnStack = runCatching { navController.getBackStackEntry(Screen.Calendar.route) }.isSuccess
+        if (!startOnStack) {
+            navController.navigate(Screen.Calendar.route) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+        navController.navigate(inbox) {
+            popUpTo(Screen.Calendar.route)
+            launchSingleTop = true
+        }
+    }
+    if (notice != null) {
+        navController.currentBackStackEntry?.savedStateHandle?.set(INBOX_NOTICE_KEY, notice.name)
+    }
 }
 
 internal fun finishNotificationInviteNavigation(
@@ -633,49 +664,29 @@ internal fun shouldHandleBottomNavigationClick(
         currentRoute?.startsWith("calendar_detail/") == true
 }
 
-internal fun appIntentRoute(intent: Intent, today: LocalDate): String? {
-    if (intent.action == QuickAddWidget.ACTION_QUICK_ADD) {
-        return "calendar?date=$today&create=true"
-    }
-    val eventId = intent.getStringExtra(MainActivity.EXTRA_EVENT_ID) ?: return null
-    if (!isSafeEventId(eventId)) {
-        android.util.Log.w("MainActivity", "Ignoring invalid event ID in app intent")
-        return null
-    }
-    return eventDetailRoute(eventId)
-}
+/** Collects what an incoming intent says about its destination; [NotificationRouter] decides the route. */
+internal fun Intent.toAppLink(): AppLink = AppLink(
+    action = action,
+    uri = dataString,
+    notificationId = getStringExtra(MainActivity.EXTRA_NOTIFICATION_ID),
+    notificationOwner = getStringExtra(MainActivity.EXTRA_NOTIFICATION_OWNER),
+    notificationType = getStringExtra(MainActivity.EXTRA_NOTIFICATION_TYPE),
+    targetType = getStringExtra(MainActivity.EXTRA_TARGET_TYPE),
+    targetId = getStringExtra(MainActivity.EXTRA_TARGET_ID),
+    inviteId = getStringExtra(MainActivity.EXTRA_INVITE_ID),
+    occurrenceStart = getStringExtra(MainActivity.EXTRA_OCCURRENCE_START),
+    localReminder = getBooleanExtra(MainActivity.EXTRA_LOCAL_REMINDER, false),
+    legacyEventId = getStringExtra(MainActivity.EXTRA_EVENT_ID),
+)
 
-internal fun localReminderRoute(targetType: String?, targetId: String?, occurrenceStart: String?): String? {
-    if (targetId == null || !isSafeEventId(targetId)) return null
-    return when (targetType) {
-        "event" -> eventDetailRoute(targetId, occurrenceStart?.takeIf(::isIsoInstant))
-        "task" -> "task/$targetId"
-        else -> null
-    }
-}
-
-internal fun calendarDeepLinkRoute(uri: Uri): String? {
-    val rawDate = uri.getQueryParameter("date") ?: return null
-    if (!isIsoDate(rawDate)) return null
-    val create = uri.getQueryParameter("create") == "true"
-    val openDay = uri.getQueryParameter("openDay") == "true"
-    val monthView = uri.getQueryParameter("monthView") == "true"
-    return "calendar?date=$rawDate&create=$create&openDay=$openDay&monthView=$monthView"
-}
-
-internal fun eventDeepLinkRoute(uri: Uri): String? {
-    val eventId = uri.pathSegments.firstOrNull()?.takeIf(::isSafeEventId) ?: return null
-    if (uri.getQueryParameter("details") != "true") return "event/$eventId"
-    val occurrenceStart = uri.getQueryParameter("occurrenceStart")?.takeIf(::isIsoInstant)
-    val widgetDate = uri.getQueryParameter("widgetDate")?.takeIf(::isIsoDate)
-    return eventDetailRoute(eventId, occurrenceStart, widgetDate)
-}
+internal fun launchedFromHistory(intent: Intent?): Boolean =
+    intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
 
 internal fun navigateBackFromEventDetail(
     navController: NavController,
     widgetReturnDate: String?,
 ) {
-    if (widgetReturnDate == null || !isIsoDate(widgetReturnDate)) {
+    if (widgetReturnDate == null || !NotificationRouter.isIsoDate(widgetReturnDate)) {
         navController.popBackStack()
         return
     }
@@ -686,21 +697,6 @@ internal fun navigateBackFromEventDetail(
         launchSingleTop = true
     }
 }
-
-/** ISO-8601 calendar date (`YYYY-MM-DD`), strictly validated. */
-private fun isIsoDate(value: String): Boolean = runCatching {
-    value.length == 10 && LocalDate.parse(value) != null
-}.getOrDefault(false)
-
-private fun isIsoInstant(value: String): Boolean = runCatching {
-    Instant.parse(value) != null
-}.getOrDefault(false)
-
-/** UUIDs or short slugs, maximum 64 characters. */
-private fun isSafeEventId(value: String): Boolean =
-    value.isNotEmpty() && value.length <= 64 && value.all { c ->
-        c.isLetterOrDigit() || c == '-' || c == '_'
-    }
 
 @Composable
 internal fun DeepLinkRequestEffect(

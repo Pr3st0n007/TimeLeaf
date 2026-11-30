@@ -29,19 +29,38 @@ import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.timeleaf.ui.navigateNotificationTarget
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 import java.time.Instant
 
 @Composable
-fun NotificationsScreen(navController: NavController) {
+fun NotificationsScreen(
+    navController: NavController,
+    routeNotice: InboxNotice? = null,
+    onRouteNoticeShown: () -> Unit = {},
+) {
     val viewModel: NotificationsViewModel = hiltViewModel()
     val notifications by viewModel.items.collectAsState()
     val state by viewModel.uiState.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     val currentUserId = SessionStore.userId(context)
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
-    var navigationError by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val routeNoticeText = when (routeNotice) {
+        InboxNotice.TARGET_UNAVAILABLE -> stringResource(R.string.notification_target_unavailable)
+        InboxNotice.OTHER_ACCOUNT -> stringResource(R.string.notification_other_account)
+        null -> null
+    }
+    LaunchedEffect(routeNotice) {
+        if (routeNoticeText != null) {
+            // Consumed first so a restored Inbox does not repeat it.
+            onRouteNoticeShown()
+            snackbarScope.launch { snackbarHostState.showSnackbar(routeNoticeText) }
+        }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -53,6 +72,7 @@ fun NotificationsScreen(navController: NavController) {
     }
     
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             CompactTopAppBar(
                 title = { Text(stringResource(R.string.nav_inbox)) },
@@ -123,13 +143,6 @@ fun NotificationsScreen(navController: NavController) {
                         }
                     }
                 }
-                if (navigationError) item {
-                    Text(
-                        stringResource(R.string.notification_target_unavailable),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
                 if (state.errorResource != null) item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                         state.errorResource?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
@@ -153,25 +166,16 @@ fun NotificationsScreen(navController: NavController) {
                     )
                 }
                 items(notifications.sortedBy { if (it.calendarReminder && it.confirmedAt == null) 0 else 1 }, key = { it.id }) { notification ->
-                    val targetRoute = notificationTargetRoute(notification, currentUserId)
-                    val invitationOutcome = resolvedInvitationOutcome(notification)
+                    val target = NotificationRouter.forNotification(notification, currentUserId) as? RouteDecision.Open
                     val openTarget = {
-                        if (targetRoute == null && invitationOutcome == null) {
-                            navigationError = true
-                        } else if (targetRoute != null) {
+                        if (target != null) {
                             unsavedChangesGuard.requestLeave {
-                                val route = if (notification.targetType == "calendar" &&
-                                    isCalendarInvitation(notification)) {
-                                    "$targetRoute&fromInbox=true"
-                                } else {
-                                    targetRoute
-                                }
-                                navController.navigate(route)
+                                navigateNotificationTarget(navController, target.route)
                             }
                         }
                     }
                     NotificationCard(notification, state.actionPending,
-                        canOpen = targetRoute != null,
+                        canOpen = target != null,
                         onConfirm = { viewModel.reminderAction(notification.id) },
                         onSnooze = { viewModel.reminderAction(notification.id, it) },
                         onOpen = openTarget,
