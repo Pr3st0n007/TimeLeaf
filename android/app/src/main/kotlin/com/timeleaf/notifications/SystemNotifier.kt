@@ -81,6 +81,7 @@ class SystemNotifier @Inject constructor(
         startsAtMs: Long?,
         triggerAtMs: Long,
         occurrenceStart: String? = null,
+        ownerUserId: String? = null,
         nowMs: Long = System.currentTimeMillis(),
     ): Boolean {
         if (!claimReminder(targetType, targetId, triggerAtMs, nowMs)) return false
@@ -95,7 +96,7 @@ class SystemNotifier @Inject constructor(
             type = NotificationType.REMINDER,
             title = title?.trim().orEmpty().ifEmpty { fallbackTitle },
             text = reminderText(context, targetType, startsAtMs, nowMs),
-            contentIntent = localReminderIntent(targetType, targetId, occurrenceStart),
+            contentIntent = localReminderIntent(targetType, targetId, occurrenceStart, ownerUserId),
         )
         return true
     }
@@ -221,6 +222,7 @@ class SystemNotifier @Inject constructor(
         targetType: String,
         targetId: String,
         occurrenceStart: String?,
+        ownerUserId: String?,
     ): PendingIntent {
         val launch = Intent(appContext, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -229,6 +231,7 @@ class SystemNotifier @Inject constructor(
             putExtra(MainActivity.EXTRA_TARGET_TYPE, targetType)
             putExtra(MainActivity.EXTRA_TARGET_ID, targetId)
             occurrenceStart?.let { putExtra(MainActivity.EXTRA_OCCURRENCE_START, it) }
+            ownerUserId?.let { putExtra(MainActivity.EXTRA_NOTIFICATION_OWNER, it) }
         }
         return PendingIntent.getActivity(
             appContext,

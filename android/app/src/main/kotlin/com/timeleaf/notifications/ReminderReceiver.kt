@@ -25,7 +25,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val targetId = intent.getStringExtra(
             if (isTask) ReminderScheduler.EXTRA_TASK_ID else ReminderScheduler.EXTRA_EVENT_ID,
         ) ?: return
-        if (!belongsToCurrentAccount(SessionStore.userId(context), intent.getStringExtra(ReminderScheduler.EXTRA_OWNER))) {
+        val currentUserId = SessionStore.userId(context)
+        if (!belongsToCurrentAccount(currentUserId, intent.getStringExtra(ReminderScheduler.EXTRA_OWNER))) {
             return
         }
         notifier.postLocalReminder(
@@ -35,6 +36,7 @@ class ReminderReceiver : BroadcastReceiver() {
             startsAtMs = intent.getLongExtra(ReminderScheduler.EXTRA_STARTS_AT, 0L).takeIf { it > 0L },
             triggerAtMs = intent.getLongExtra(ReminderScheduler.EXTRA_TRIGGER_AT, System.currentTimeMillis()),
             occurrenceStart = intent.getStringExtra(ReminderScheduler.EXTRA_OCCURRENCE_START),
+            ownerUserId = currentUserId,
         )
     }
 }

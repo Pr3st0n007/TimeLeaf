@@ -224,7 +224,9 @@ fun EventDetailScreen(
     notificationOwner: String? = null,
     occurrenceStart: String? = null,
     widgetReturnDate: String? = null,
+    fromNotification: Boolean = false,
     onNotificationOpened: (String, String) -> Unit = { _, _ -> },
+    onNotificationTargetMissing: (() -> Unit)? = null,
 ) {
     val loadedEvent = viewModel.event.collectAsStateWithLifecycle().value
     val comments by viewModel.comments.collectAsStateWithLifecycle()
@@ -298,6 +300,15 @@ fun EventDetailScreen(
             NotificationOccurrenceResolution.UNAVAILABLE -> occurrenceUnavailable = true
         }
         occurrenceVerified = true
+    }
+    var eventEverLoaded by remember { mutableStateOf(false) }
+    LaunchedEffect(loadedEvent, eventLoading) {
+        if (loadedEvent != null) {
+            eventEverLoaded = true
+        } else if (!eventLoading && !eventEverLoaded && (notificationId != null || fromNotification)) {
+            // Deleted, no longer accessible, or not in the offline cache.
+            onNotificationTargetMissing?.invoke()
+        }
     }
     val event = remember(loadedEvent, parsedOccurrence, occurrenceVerified, occurrenceUnavailable, seriesFallback) {
         if (loadedEvent != null && parsedOccurrence != null && occurrenceVerified &&
