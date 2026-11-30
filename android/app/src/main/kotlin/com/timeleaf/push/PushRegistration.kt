@@ -66,6 +66,9 @@ class PushRegistration @Inject constructor(
         _status.value = Status.Idle
     }
 
+    /** Identifies this installation's push registration on the backend. */
+    fun instanceId(): String = getOrCreateInstanceId()
+
     /**
      * Called by [PushReceiver] when the library confirms registration.
      */

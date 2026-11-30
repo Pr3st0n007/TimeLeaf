@@ -449,7 +449,7 @@ class ProfileViewModelTest {
         override suspend fun inviteUser(id: String, body: Map<String, String>) = unsupported()
         override suspend fun getPendingInvites() = unsupported()
         override suspend fun respondToInvite(id: String, inviteId: String, body: Map<String, String>) = unsupported()
-        override suspend fun getNotifications() = unsupported()
+        override suspend fun getNotifications(cursor: String?, limit: Int) = unsupported()
         override suspend fun markNotificationRead(id: String) = unsupported()
         override suspend fun markAllNotificationsRead() = unsupported()
         override suspend fun getUnreadNotificationCount() = unsupported()

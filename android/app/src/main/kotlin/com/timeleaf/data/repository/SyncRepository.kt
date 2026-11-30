@@ -83,6 +83,8 @@ class SyncRepository @Inject constructor(
         ConflictSessionBoundary.invalidate()
         localStateMutex.withLock {
             withContext(Dispatchers.IO) {
+                // Alarms and tray notifications of this account must not outlive its data.
+                runCatching { reminderScheduler.cancelAll() }
                 db.clearAllTables()
                 prefs.edit { clear() }
             }

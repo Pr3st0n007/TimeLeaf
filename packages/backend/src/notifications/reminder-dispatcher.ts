@@ -117,7 +117,9 @@ export async function dispatchDueNotifications(): Promise<void> {
               reference_type: 'event',
               reference_id: reminder.event_id,
               type: 'reminder',
+              payload: { offset_min: reminder.offset_min },
               occurrence_start: occurrence,
+              trigger_at: triggerAt,
             }),
           })) {
             throw new Error("Push delivery was not accepted by any registered device");

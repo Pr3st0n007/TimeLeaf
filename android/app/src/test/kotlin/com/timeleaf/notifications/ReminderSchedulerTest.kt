@@ -75,4 +75,45 @@ class ReminderSchedulerTest {
         val past = now.minus(Duration.ofHours(1))
         assertTrue(computeReminderTimes(past, listOf(0, 5, 15), now).isEmpty())
     }
+
+    @Test
+    fun `recurring series reminds for the next occurrence instead of the series start`() {
+        val seriesStart = Instant.parse("2026-01-05T09:00:00Z")
+        val skipped = "2026-05-30T09:00:00Z"
+
+        val targets = ReminderScheduler.computeEventReminderTargets(
+            startsAt = seriesStart,
+            recurrenceRule = "FREQ=DAILY",
+            recurrenceExceptions = listOf(skipped),
+            offsets = listOf(15),
+            now = now,
+            zoneId = java.time.ZoneOffset.UTC,
+        )
+
+        // 2026-05-29 09:00 has passed and 2026-05-30 is an exception.
+        val occurrence = Instant.parse("2026-05-31T09:00:00Z")
+        assertEquals(
+            listOf(ReminderScheduler.ReminderTarget(15, occurrence, occurrence.minus(Duration.ofMinutes(15)))),
+            targets,
+        )
+    }
+
+    @Test
+    fun `task reminders count back from midnight UTC of the due date like the backend`() {
+        val targets = ReminderScheduler.computeTaskReminderTimes("2026-05-30", listOf(0, 60), now)
+
+        assertEquals(
+            listOf(60 to Instant.parse("2026-05-29T23:00:00Z"), 0 to Instant.parse("2026-05-30T00:00:00Z")),
+            targets,
+        )
+        assertTrue(ReminderScheduler.computeTaskReminderTimes("not-a-date", listOf(0), now).isEmpty())
+    }
+
+    @Test
+    fun `reminders only surface for the account that scheduled them`() {
+        assertTrue(belongsToCurrentAccount(currentUserId = "u1", alarmOwnerId = "u1"))
+        assertTrue(belongsToCurrentAccount(currentUserId = "u1", alarmOwnerId = null))
+        assertTrue(!belongsToCurrentAccount(currentUserId = "u2", alarmOwnerId = "u1"))
+        assertTrue(!belongsToCurrentAccount(currentUserId = null, alarmOwnerId = "u1"))
+    }
 }

@@ -8,6 +8,7 @@ interface NotificationTargetMetadata {
   type?: string;
   payload?: Record<string, unknown>;
   occurrence_start?: Date | string | null;
+  trigger_at?: Date | string | null;
 }
 
 function isUuid(value: unknown): value is string {
@@ -41,5 +42,17 @@ export function notificationPushTags(notification: NotificationTargetMetadata): 
   const occurrence = occurrenceIso(notification.occurrence_start)
     ?? occurrenceIso(notification.payload?.occurrence_start);
   if (referenceType === 'event' && occurrence) tags.push(`occurrence:${occurrence}`);
+
+  // Per-item reminders are also scheduled on the device. The scheduled trigger
+  // instant lets a client match the push to its local alarm and show it once.
+  const trigger = occurrenceIso(notification.trigger_at);
+  if (
+    notification.type === 'reminder'
+    && (referenceType === 'event' || referenceType === 'task')
+    && typeof notification.payload?.offset_min === 'number'
+    && trigger
+  ) {
+    tags.push(`trigger:${trigger}`);
+  }
   return tags;
 }

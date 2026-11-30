@@ -1,6 +1,8 @@
 package com.timeleaf.push
 
 import com.timeleaf.data.db.entity.NotificationEntity
+import com.timeleaf.data.repository.Notification
+import com.timeleaf.notifications.NotificationType
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -37,6 +39,8 @@ object PushPayload {
         val ownerUserId: String?,
         val occurrenceStart: String?,
         val payloadJson: String,
+        /** Scheduled trigger of a per-item reminder; matches the local alarm for the same reminder. */
+        val reminderTriggerAt: Long? = null,
     )
 
     fun parse(bytes: ByteArray, nowMs: Long = System.currentTimeMillis()): Parsed {
@@ -45,12 +49,18 @@ object PushPayload {
         return if (json != null) fromJson(json, raw, nowMs) else fromPlainText(raw, nowMs)
     }
 
-    fun toEntity(parsed: Parsed, nowMs: Long = System.currentTimeMillis()): NotificationEntity =
-        NotificationEntity(
+    /**
+     * Inbox row for a push. TimeLeaf pushes only carry a generic, untranslated
+     * text, so known types are stored without it and rendered from their type
+     * until the next inbox sync fills in the item title.
+     */
+    fun toEntity(parsed: Parsed, nowMs: Long = System.currentTimeMillis()): NotificationEntity {
+        val known = NotificationType.fromWire(parsed.type) != NotificationType.OTHER
+        return NotificationEntity(
             id = parsed.id,
             type = parsed.type,
-            title = parsed.title,
-            body = parsed.body,
+            title = if (known) "" else parsed.title,
+            body = if (known) "" else parsed.body,
             payloadJson = parsed.payloadJson,
             readAt = null,
             createdAt = nowMs,
@@ -62,6 +72,26 @@ object PushPayload {
             inviteId = parsed.inviteId,
             occurrenceStart = parsed.occurrenceStart,
             isDirty = false,
+        )
+    }
+
+    /** Inbox view of a push that has not been synced yet. */
+    fun toNotification(entity: NotificationEntity): Notification =
+        Notification(
+            id = entity.id,
+            type = entity.type,
+            title = entity.title,
+            body = entity.body,
+            createdAt = entity.createdAt,
+            readAt = entity.readAt,
+            eventId = entity.eventId,
+            calendarId = entity.calendarId,
+            ownerUserId = entity.ownerUserId,
+            targetType = entity.targetType,
+            targetId = entity.targetId,
+            inviteId = entity.inviteId,
+            occurrenceStart = entity.occurrenceStart
+                ?.let { value -> runCatching { Instant.parse(value).toEpochMilli() }.getOrNull() },
         )
 
     private fun fromJson(obj: JSONObject, raw: String, nowMs: Long): Parsed {
@@ -98,6 +128,9 @@ object PushPayload {
             ownerUserId = ownerUserId,
             occurrenceStart = occurrenceStart?.takeIf { targetType == "event" },
             payloadJson = raw,
+            reminderTriggerAt = tagValue(tags, "trigger")
+                ?.let { value -> runCatching { Instant.parse(value).toEpochMilli() }.getOrNull() }
+                ?.takeIf { type == "reminder" && targetId != null },
         )
     }
 

@@ -38,3 +38,21 @@ included by `updated_at`.
 No client UI is changed by this backend-only track. Issues `#168` and `#176`
 remain open until that deferred client work is separately implemented and
 accepted.
+
+## Push tags and the Android notification model
+
+Push payloads stay generic (no titles); the client renders text from the
+notification `type`. Tags identify the inbox row and its target:
+`notification:<id>`, `account:<userId>`, `type:<type>`, `target:<event|task|calendar>`,
+`<target>:<id>`, `invite:<memberId>`, `occurrence:<ISO>` (events only), and
+`trigger:<ISO>`.
+
+`trigger` is sent only for per-item reminders (`type:reminder` with
+`payload.offset_min`) and holds the scheduled trigger instant. Android also
+schedules these reminders locally, and uses target + trigger to show a reminder
+once regardless of whether the alarm or the push arrives first. Clients must
+ignore unknown tags.
+
+On Android the inbox is the source of truth for read state. Reading an entry
+(in the app, on another device, or by opening its target) removes its system
+notification; dismissing a system notification does not mark the entry read.

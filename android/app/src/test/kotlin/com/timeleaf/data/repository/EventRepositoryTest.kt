@@ -973,7 +973,8 @@ private class FakeEventApi : com.timeleaf.data.network.TimeLeafApiStub() {
     override suspend fun inviteUser(id: String, body: Map<String, String>): ApiResponse<com.timeleaf.data.network.CalendarMemberDto> = unsupported()
     override suspend fun getPendingInvites(): ApiResponse<com.timeleaf.data.network.PendingInvitesResponse> = unsupported()
     override suspend fun respondToInvite(id: String, inviteId: String, body: Map<String, String>): ApiResponse<com.timeleaf.data.network.CalendarMemberDto> = unsupported()
-    override suspend fun getNotifications(): ApiResponse<List<NotificationDto>> = ApiResponse(emptyList(), null)
+    override suspend fun getNotifications(cursor: String?, limit: Int): ApiResponse<com.timeleaf.data.network.NotificationPageDto> =
+        ApiResponse(com.timeleaf.data.network.NotificationPageDto(emptyList(), null), null)
     override suspend fun markNotificationRead(id: String): ApiResponse<NotificationDto> = unsupported()
     override suspend fun markAllNotificationsRead(): ApiResponse<Map<String, Any?>> = unsupported()
     override suspend fun getUnreadNotificationCount(): ApiResponse<UnreadCountDto> = unsupported()

@@ -44,6 +44,13 @@ class DeepLinkRequestEffectTest {
         assertEquals("event_detail/event-123", appIntentRoute(reminder, today))
         assertEquals(null, appIntentRoute(malformed, today))
         assertEquals(null, appIntentRoute(Intent(), today))
+        assertEquals("task/task-9", localReminderRoute("task", "task-9", null))
+        assertEquals(
+            "event_detail/event-123?occurrenceStart=2026-11-09T08%3A00%3A00Z",
+            localReminderRoute("event", "event-123", "2026-11-09T08:00:00Z"),
+        )
+        assertEquals(null, localReminderRoute("task", "../task", null))
+        assertEquals(null, localReminderRoute("calendar", "cal-1", null))
         assertEquals(
             "calendar?date=2026-11-09&create=false&openDay=true&monthView=true",
             calendarDeepLinkRoute(

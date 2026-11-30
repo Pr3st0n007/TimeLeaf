@@ -20,6 +20,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.data.repository.Notification
+import com.timeleaf.notifications.NotificationType
+import com.timeleaf.ui.settings.LocalUserPreferences
+import com.timeleaf.ui.shared.DateTimeFormats
 import com.timeleaf.ui.shared.CompactTopAppBar
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
@@ -29,8 +32,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun NotificationsScreen(navController: NavController) {
@@ -54,7 +55,7 @@ fun NotificationsScreen(navController: NavController) {
     Scaffold(
         topBar = {
             CompactTopAppBar(
-                title = { Text(stringResource(R.string.reminder_notifications)) },
+                title = { Text(stringResource(R.string.nav_inbox)) },
                 actions = {
                     IconButton(
                         onClick = viewModel::refresh,
@@ -192,6 +193,13 @@ private fun NotificationCard(
     onMarkRead: () -> Unit,
 ) {
     var snoozeOpen by remember { mutableStateOf(false) }
+    val type = NotificationType.fromWire(notification.type)
+    val formatPrefs = LocalUserPreferences.current
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val formatDateTime: (Long) -> String = { millis ->
+        val moment = Instant.ofEpochMilli(millis).atZone(formatPrefs.displayZone())
+        "${moment.format(DateTimeFormats.date(formatPrefs, locale))} ${moment.format(DateTimeFormats.time(formatPrefs, locale))}"
+    }
     val readStateDescription = stringResource(
         if (notification.isUnread) R.string.notification_unread else R.string.notification_read,
     )
@@ -216,11 +224,14 @@ private fun NotificationCard(
             ) {
             Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
             Icon(
-                when (notification.type) {
-                    "event_invite" -> Icons.Default.Event
-                    "calendar_invite" -> Icons.Default.CalendarMonth
-                    "task_assigned" -> Icons.Default.CheckCircle
-                    else -> if (notification.calendarReminder) Icons.Default.NotificationsActive else Icons.Default.Info
+                when (type) {
+                    NotificationType.REMINDER -> Icons.Default.NotificationsActive
+                    NotificationType.CALENDAR_INVITE -> Icons.Default.CalendarMonth
+                    NotificationType.TASK_ASSIGNMENT -> Icons.Default.CheckCircle
+                    NotificationType.NEW_EVENT, NotificationType.EVENT_UPDATE -> Icons.Default.Event
+                    NotificationType.EVENT_ACTIVITY -> Icons.Default.ChatBubble
+                    NotificationType.CALENDAR_MEMBERSHIP -> Icons.Default.Group
+                    NotificationType.UNAVAILABLE, NotificationType.OTHER -> Icons.Default.Info
                 },
                 contentDescription = null,
                 tint = if (notification.isUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -234,7 +245,7 @@ private fun NotificationCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        notificationTypeTitle(notification.type),
+                        stringResource(type.labelRes),
                         maxLines = 3,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleSmall,
@@ -294,9 +305,7 @@ private fun NotificationCard(
                     }
                     Text(
                         (if (notification.isUnread) stringResource(R.string.notification_unread) + " · " else "") +
-                            Instant.ofEpochMilli(notification.occurrenceStart ?: notification.createdAt)
-                            .atZone(ZoneId.systemDefault())
-                            .format(DateTimeFormatter.ofPattern("MMM d, HH:mm")),
+                            formatDateTime(notification.occurrenceStart ?: notification.createdAt),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -334,7 +343,7 @@ private fun NotificationCard(
                         }
                         }
                         notification.nextReminderAt?.let {
-                            Text(stringResource(R.string.reminder_next, Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))), style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.reminder_next, formatDateTime(it)), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -365,18 +374,3 @@ internal fun invitationOutcomeMessage(notification: Notification): Int? =
         "unavailable" -> R.string.notification_invitation_unavailable
         else -> null
     }
-
-@Composable
-private fun notificationTypeTitle(type: String): String = stringResource(
-    when (type) {
-        "new_event" -> R.string.notification_type_new_event
-        "event_update", "update" -> R.string.notification_type_event_update
-        "invite", "calendar_invite" -> R.string.notification_type_calendar_invite
-        "reminder" -> R.string.notification_type_reminder
-        "task_assignment" -> R.string.notification_type_task_assignment
-        "event_activity", "comment", "reaction" -> R.string.notification_type_event_activity
-        "calendar_membership" -> R.string.notification_type_calendar_membership
-        "event_unavailable" -> R.string.notification_type_unavailable
-        else -> R.string.reminder_notifications
-    }
-)

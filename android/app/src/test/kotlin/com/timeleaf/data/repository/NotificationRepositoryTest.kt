@@ -7,10 +7,12 @@ import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.entity.NotificationEntity
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.NotificationDto
+import com.timeleaf.data.network.NotificationPageDto
 import com.timeleaf.data.network.PushDeviceDto
 import com.timeleaf.data.network.PushDeviceUpsertRequest
 import com.timeleaf.data.network.SyncChanges
 import com.timeleaf.data.network.UnreadCountDto
+import com.timeleaf.notifications.SystemNotifier
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -46,7 +48,7 @@ class NotificationRepositoryTest {
         SessionStore.saveSession(context, "token", "User", "", "u1")
         dao = FakeNotificationDao()
         api = FakeApi()
-        repo = NotificationRepository(dao, api, context)
+        repo = NotificationRepository(dao, api, context, SystemNotifier(context))
     }
 
     @Test
@@ -75,6 +77,55 @@ class NotificationRepositoryTest {
         // After successful api call, dirty is cleared
         assertEquals(false, dao.storage["n1"]?.isDirty)
         assertEquals(listOf("n1"), api.markReadCalls)
+    }
+
+    @Test
+    fun `reading an entry removes its system notification`() = runTest {
+        dao.storage["n1"] = entity("n1", readAt = null)
+        dao.storage["n2"] = entity("n2", readAt = null)
+        showInTray("n1")
+        showInTray("n2")
+
+        repo.markRead("n1")
+
+        assertEquals(listOf("inbox:n2"), trayTags())
+    }
+
+    @Test
+    fun `an entry read on another device is removed from the tray on sync`() = runTest {
+        dao.storage["n1"] = entity("n1", readAt = null)
+        showInTray("n1")
+        api.notificationsResponse = ApiResponse(
+            data = listOf(dto(id = "n1", type = "invite", title = null).copy(readAt = "2026-05-01T11:00:00Z")),
+            error = null,
+        )
+
+        repo.sync()
+
+        assertTrue(trayTags().isEmpty())
+    }
+
+    @Test
+    fun `opening an item from a local reminder reads its unread inbox reminders`() = runTest {
+        dao.storage["r1"] = entity("r1", readAt = null).copy(type = "reminder", targetType = "task", targetId = "t1")
+        dao.storage["r2"] = entity("r2", readAt = null).copy(type = "reminder", targetType = "task", targetId = "t2")
+
+        repo.markTargetRemindersRead("task", "t1")
+
+        assertNotNull(dao.storage["r1"]?.readAt)
+        assertNull(dao.storage["r2"]?.readAt)
+        assertEquals(listOf("r1"), api.markReadCalls)
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun showInTray(id: String) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        manager.notify("inbox:$id", 1, android.app.Notification())
+    }
+
+    private fun trayTags(): List<String?> {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        return manager.activeNotifications.map { it.tag }
     }
 
     @Test
@@ -329,7 +380,8 @@ private class FakeApi : com.timeleaf.data.network.TimeLeafApiStub() {
     override suspend fun getPendingInvites() = error("not used")
     override suspend fun respondToInvite(id: String, inviteId: String, body: Map<String, String>) = error("not used")
 
-    override suspend fun getNotifications(): ApiResponse<List<NotificationDto>> = notificationsResponse
+    override suspend fun getNotifications(cursor: String?, limit: Int): ApiResponse<NotificationPageDto> =
+        ApiResponse(notificationsResponse.data?.let { NotificationPageDto(it, null) }, notificationsResponse.error)
 
     override suspend fun markNotificationRead(id: String): ApiResponse<NotificationDto> {
         if (failMarkRead) throw RuntimeException("network down")
@@ -388,6 +440,11 @@ private class FakeNotificationDao : NotificationDao {
         storage[id]?.takeIf { it.ownerUserId == ownerUserId }
     override suspend fun getDirty(ownerUserId: String): List<NotificationEntity> =
         storage.values.filter { it.isDirty && it.ownerUserId == ownerUserId }
+    override suspend fun getUnreadReminders(ownerUserId: String, targetType: String, targetId: String): List<NotificationEntity> =
+        storage.values.filter {
+            it.ownerUserId == ownerUserId && it.type == "reminder" && it.readAt == null &&
+                it.targetType == targetType && it.targetId == targetId
+        }
 
     override suspend fun upsertAll(items: List<NotificationEntity>) {
         items.forEach { storage[it.id] = it }

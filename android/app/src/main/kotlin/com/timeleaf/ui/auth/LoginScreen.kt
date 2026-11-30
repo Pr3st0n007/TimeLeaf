@@ -254,6 +254,8 @@ fun LoginScreen(navController: NavController) {
                                     // Isolate both backend and account changes before hydration.
                                     syncRepository.cancelSync()
                                     syncRepository.resetLocalStateForEnvironmentSwitch()
+                                    // The next sign-in registers this device for the new account.
+                                    runCatching { context.uiDeps().pushRegistration().unregister() }
                                     SessionStore.clear(context)
                                     try {
                                         AgendaWidget().updateAll(context)
