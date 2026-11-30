@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
  * until the user next opens the app.
  *
  * We use [BroadcastReceiver.goAsync] together with a small application-
- * scoped supervisor to invoke [ReminderScheduler.rescheduleNext7Days] in
+ * scoped supervisor to re-plan event and task reminders in
  * the background; the system gives broadcast receivers ~10s of wall time,
  * which is comfortable for a bounded DB query plus alarm registration.
  */
@@ -34,6 +34,9 @@ class BootRescheduleReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 scheduler.rescheduleNext7Days()
+                scheduler.rescheduleTaskRemindersNext7Days()
+            } catch (_: Exception) {
+                // Nothing to re-arm, e.g. the database cannot be opened yet.
             } finally {
                 pendingResult.finish()
             }
@@ -43,9 +46,10 @@ class BootRescheduleReceiver : BroadcastReceiver() {
     companion object {
         private val HANDLED_ACTIONS: Set<String> = setOf(
             Intent.ACTION_BOOT_COMPLETED,
-            "android.intent.action.LOCKED_BOOT_COMPLETED",
             Intent.ACTION_MY_PACKAGE_REPLACED,
             "android.intent.action.QUICKBOOT_POWERON",
+            // Android 12+: re-arm so reminders switch between exact and inexact alarms.
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
         )
     }
 }

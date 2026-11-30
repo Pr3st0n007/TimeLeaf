@@ -48,6 +48,27 @@ describe('notificationPushTags', () => {
   });
 });
 
+describe('reminder trigger tag', () => {
+  const base = {
+    user_id: 'a849ee81-5bc6-4f90-b60f-cdfbd452a1e2',
+    reference_type: 'task',
+    reference_id: '1cbd137c-0056-462f-8fdb-9d8d13796e67',
+    trigger_at: new Date('2026-11-17T09:25:00.000Z'),
+  };
+
+  it('identifies a per-item reminder by its scheduled trigger instant', () => {
+    expect(notificationPushTags({ ...base, type: 'reminder', payload: { offset_min: 5 } }))
+      .toContain('trigger:2026-11-17T09:25:00.000Z');
+  });
+
+  it('is omitted for calendar reminders and non-reminder notifications', () => {
+    expect(notificationPushTags({ ...base, type: 'reminder', payload: {} })
+      .some((tag) => tag.startsWith('trigger:'))).toBe(false);
+    expect(notificationPushTags({ ...base, type: 'task_assignment', payload: { offset_min: 5 } })
+      .some((tag) => tag.startsWith('trigger:'))).toBe(false);
+  });
+});
+
 describe('notificationCategory', () => {
   it.each([
     ['new_event', 'new_event'],

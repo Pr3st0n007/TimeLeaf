@@ -71,6 +71,7 @@ import com.timeleaf.data.sync.ForegroundSyncObserver
 import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.ui.BottomNavigationBar
 import com.timeleaf.ui.Screen
+import com.timeleaf.push.PushRegistration
 import com.timeleaf.ui.UiEntryPoint
 import com.timeleaf.ui.appContentModifier
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
@@ -129,6 +130,7 @@ class SettingsFlowsTest {
         mockkStatic("com.timeleaf.ui.UiEntryPointKt")
         every { any<Context>().uiDeps() } returns deps
         every { deps.api() } returns api
+        every { deps.pushRegistration() } returns PushRegistration(compose.activity.applicationContext)
         compose.runOnUiThread {
             val window = compose.activity.window
             WindowCompat.setDecorFitsSystemWindows(window, false)

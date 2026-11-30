@@ -483,6 +483,17 @@ class MainActivity : FragmentActivity() {
                 )
             }
         }
+        if (intent.getBooleanExtra(EXTRA_LOCAL_REMINDER, false)) {
+            val targetType = intent.getStringExtra(EXTRA_TARGET_TYPE)
+            val targetId = intent.getStringExtra(EXTRA_TARGET_ID)
+            val route = localReminderRoute(targetType, targetId, intent.getStringExtra(EXTRA_OCCURRENCE_START))
+            if (route != null && targetType != null && targetId != null) {
+                // A local reminder has no inbox id; opening its item reads the matching inbox entries.
+                lifecycleScope.launch { notificationRepository.markTargetRemindersRead(targetType, targetId) }
+                navigate(route)
+            }
+            return
+        }
         if (intent.hasExtra(EXTRA_NOTIFICATION_ID)) {
             val notificationType = intent.getStringExtra(EXTRA_NOTIFICATION_TYPE)
             if (notificationType == "invite" || notificationType == "calendar_invite") {
@@ -553,6 +564,8 @@ class MainActivity : FragmentActivity() {
         const val EXTRA_TARGET_ID = "target_id"
         const val EXTRA_INVITE_ID = "invite_id"
         const val EXTRA_OCCURRENCE_START = "occurrence_start"
+        /** Marks an intent from a locally scheduled reminder, which targets an item without an inbox id. */
+        const val EXTRA_LOCAL_REMINDER = "local_reminder"
         internal const val EXTRA_COLD_START_NAVIGATION = "com.timeleaf.extra.COLD_START_NAVIGATION"
     }
 }
@@ -630,6 +643,15 @@ internal fun appIntentRoute(intent: Intent, today: LocalDate): String? {
         return null
     }
     return eventDetailRoute(eventId)
+}
+
+internal fun localReminderRoute(targetType: String?, targetId: String?, occurrenceStart: String?): String? {
+    if (targetId == null || !isSafeEventId(targetId)) return null
+    return when (targetType) {
+        "event" -> eventDetailRoute(targetId, occurrenceStart?.takeIf(::isIsoInstant))
+        "task" -> "task/$targetId"
+        else -> null
+    }
 }
 
 internal fun calendarDeepLinkRoute(uri: Uri): String? {

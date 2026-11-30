@@ -15,6 +15,7 @@ import com.timeleaf.data.sync.ConflictEventBus
 import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.data.sync.VisibleCalendarRefreshBus
 import com.timeleaf.domain.usecase.CreateEventUseCase
+import com.timeleaf.push.PushRegistration
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -41,6 +42,7 @@ interface UiEntryPoint {
     fun calendarDao(): CalendarDao
     fun calendarInviteeDao(): CalendarInviteeDao
     fun calendarOptionsRepository(): CalendarOptionsRepository
+    fun pushRegistration(): PushRegistration
 }
 
 internal fun Context.uiDeps(): UiEntryPoint =

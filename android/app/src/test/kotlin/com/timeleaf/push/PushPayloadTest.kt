@@ -65,7 +65,7 @@ class PushPayloadTest {
     }
 
     @Test
-    fun `toEntity copies parsed fields into NotificationEntity`() {
+    fun `toEntity keeps targeting fields and drops the generic push text of known types`() {
         val parsed = PushPayload.Parsed(
             id = "n-1",
             title = "T",
@@ -83,8 +83,8 @@ class PushPayloadTest {
         val entity = PushPayload.toEntity(parsed, nowMs = 1_700_000_000_000L)
         assertEquals("n-1", entity.id)
         assertEquals("reminder", entity.type)
-        assertEquals("T", entity.title)
-        assertEquals("B", entity.body)
+        assertEquals("", entity.title)
+        assertEquals("", entity.body)
         assertEquals("e-1", entity.eventId)
         assertEquals("c-1", entity.calendarId)
         assertEquals("event", entity.targetType)
@@ -94,5 +94,15 @@ class PushPayloadTest {
         assertEquals(1_700_000_000_000L, entity.createdAt)
         assertNull(entity.readAt)
         assertEquals(false, entity.isDirty)
+    }
+
+    @Test
+    fun `reminder trigger tag is parsed only for item reminders`() {
+        val tags = "target:task,task:10000000-0000-4000-8000-000000000001,trigger:2026-11-17T09:25:00.000Z"
+        val reminder = PushPayload.parse("""{"tags":"type:reminder,$tags"}""".toByteArray())
+        val assignment = PushPayload.parse("""{"tags":"type:task_assignment,$tags"}""".toByteArray())
+
+        assertEquals(java.time.Instant.parse("2026-11-17T09:25:00Z").toEpochMilli(), reminder.reminderTriggerAt)
+        assertNull(assignment.reminderTriggerAt)
     }
 }

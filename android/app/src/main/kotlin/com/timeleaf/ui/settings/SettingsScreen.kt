@@ -133,6 +133,16 @@ fun SettingsScreen(navController: NavController, themeMode: ThemeMode) {
         ConflictSessionBoundary.invalidate()
         context.uiDeps().foregroundSync().stop()
         context.uiDeps().syncRepository().cancelSync()
+        // Stop pushes for this account while the session can still authorize the request.
+        runCatching {
+            val pushRegistration = context.uiDeps().pushRegistration()
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.uiDeps().api().deletePushDevice(pushRegistration.instanceId())
+                }
+            }
+            pushRegistration.unregister()
+        }
         if (refreshToken != null) {
             runCatching {
                 withContext(Dispatchers.IO) {

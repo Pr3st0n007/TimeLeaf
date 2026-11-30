@@ -613,7 +613,7 @@
     <string name="notification_type_task_assignment">Aufgabenzuweisung geändert</string>
     <string name="notification_type_event_activity">Termin-Kommentar oder Reaktion</string>
     <string name="notification_type_calendar_membership">Kalendermitgliedschaft geändert</string>
-    <string name="notification_type_unavailable">Dieses Element ist nicht mehr verfügbar.</string>
+    <string name="notification_type_unavailable">Nicht mehr verfügbar</string>
     <string name="notification_series">Terminserie</string>
     <string name="notification_occurrence">Dieser Termin</string>
     <string name="notification_this_and_future">Dieser und zukünftige Termine</string>
@@ -967,8 +967,9 @@
 
     <!-- Reminder notifications -->
     <string name="reminder_channel_name">Erinnerungen</string>
-    <string name="reminder_channel_description">Erinnerungen für anstehende Termine</string>
+    <string name="reminder_channel_description">Erinnerungen für anstehende Termine und Aufgaben</string>
     <string name="reminder_default_title">Termin</string>
+    <string name="reminder_default_task_title">Aufgabe</string>
     <string name="reminder_body_now">Beginnt jetzt</string>
     <string name="reminder_body_in_minutes">Beginnt in %1$d Min</string>
     <string name="reminder_body_in_hours">Beginnt in %1$d Std</string>
@@ -980,8 +981,30 @@
 
     <!-- Push notifications via UnifiedPush / Ntfy -->
     <string name="push_channel_name">Push-Mitteilungen</string>
-    <string name="push_channel_description">Server-Benachrichtigungen für geteilte Kalender und Einladungen.</string>
-    <string name="push_default_title">TimeLeaf</string>
+    <string name="notification_channel_invitations">Einladungen und Zuweisungen</string>
+    <string name="notification_channel_invitations_description">Kalendereinladungen und dir zugewiesene Aufgaben.</string>
+    <string name="notification_channel_updates">Kalenderänderungen</string>
+    <string name="notification_channel_updates_description">Neue und geänderte Termine sowie Änderungen an deinem Kalenderzugriff.</string>
+    <string name="notification_channel_activity">Kommentare und Reaktionen</string>
+    <string name="notification_channel_activity_description">Kommentare und Reaktionen zu Terminen.</string>
+    <string name="notification_summary_reminder">Du hast eine Erinnerung.</string>
+    <string name="notification_summary_new_event">In einem deiner Kalender wurde ein neuer Termin angelegt.</string>
+    <string name="notification_summary_event_update">Ein Termin in einem deiner Kalender wurde geändert.</string>
+    <string name="notification_summary_calendar_invite">Du wurdest zu einem Kalender eingeladen.</string>
+    <string name="notification_summary_task_assignment">Deine Aufgabenzuweisungen wurden geändert.</string>
+    <string name="notification_summary_event_activity">Es gibt einen neuen Kommentar oder eine neue Reaktion zu einem Termin.</string>
+    <string name="notification_summary_calendar_membership">Dein Zugriff auf einen Kalender wurde geändert.</string>
+    <string name="notification_summary_unavailable">Ein Element, das du sehen konntest, ist nicht mehr verfügbar.</string>
+    <string name="notification_summary_other">Du hast eine neue Benachrichtigung.</string>
+    <string name="notification_body_task_reminder">Diese Aufgabe ist bald fällig.</string>
+    <string name="notification_device_section">Auf diesem Gerät</string>
+    <string name="notification_device_enabled">Benachrichtigungen sind für TimeLeaf eingeschaltet.</string>
+    <string name="notification_device_disabled">Benachrichtigungen sind für TimeLeaf ausgeschaltet. Erinnerungen und Push-Mitteilungen werden nicht angezeigt.</string>
+    <string name="notification_device_open_settings">Benachrichtigungseinstellungen öffnen</string>
+    <string name="notification_device_exact_alarm">Exakte Alarme sind nicht erlaubt, daher können Erinnerungen verspätet eintreffen.</string>
+    <string name="notification_device_allow_exact_alarm">Exakte Alarme erlauben</string>
+    <string name="notification_device_no_push_service">Es ist kein Push-Dienst (z. B. ntfy) verbunden. Push-Mitteilungen kommen nur an, solange die App geöffnet ist. Erinnerungen funktionieren weiterhin.</string>
+    <string name="notification_device_choose_push_service">Push-Dienst auswählen</string>
 
     <!-- Device-calendar overlay -->
     <string name="device_cal_toggle_label">Geräte-Kalender anzeigen</string>
