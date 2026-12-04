@@ -468,7 +468,10 @@ internal fun MemoDiscussionSheet(
 
     ModalBottomSheet(
         onDismissRequest = requestDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding(),

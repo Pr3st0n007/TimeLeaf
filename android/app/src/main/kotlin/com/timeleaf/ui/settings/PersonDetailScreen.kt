@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.timeleaf.R
@@ -46,6 +45,7 @@ import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.PersonManagerDto
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.ui.shared.PasswordOutlinedTextField
 import com.timeleaf.ui.uiDeps
 
 private val PROFILE_USERNAME_PATTERN = Regex("[a-zA-Z0-9._-]{3,40}")
@@ -220,7 +220,6 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                     managers.forEach { manager ->
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            headlineContent = { Text(if (manager.managerId == selfPersonId) stringResource(R.string.people_management_member_is_you, manager.displayName) else manager.displayName) },
                             supportingContent = { Text(stringResource(if (manager.canRevoke) R.string.people_management_manager else R.string.people_management_protected_manager)) },
                             trailingContent = {
                                 if (manager.canRevoke) IconButton(enabled = editable, onClick = {
@@ -236,7 +235,9 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                                     }
                                 }) { Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.people_management_revoke_cd, manager.displayName)) }
                             },
-                        )
+                        ) {
+                            Text(if (manager.managerId == selfPersonId) stringResource(R.string.people_management_member_is_you, manager.displayName) else manager.displayName)
+                        }
                     }
                     val candidates = availablePersonManagers(people, person.id, managers)
                     if (candidates.isNotEmpty()) {
@@ -267,10 +268,9 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
                             OutlinedTextField(value = username, onValueChange = { username = it.take(40) }, enabled = editable, singleLine = true,
                                 label = { Text(stringResource(R.string.people_management_profile_username)) },
                                 supportingText = { Text(stringResource(R.string.people_management_username_rules)) }, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = password, onValueChange = { password = it.take(128) }, enabled = editable, singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                label = { Text(stringResource(R.string.people_management_profile_password)) },
-                                supportingText = { Text(stringResource(R.string.setup_password_rules)) }, modifier = Modifier.fillMaxWidth())
+                            PasswordOutlinedTextField(value = password, onValueChange = { password = it.take(128) }, enabled = editable,
+                                label = stringResource(R.string.people_management_profile_password),
+                                supportingText = stringResource(R.string.setup_password_rules), modifier = Modifier.fillMaxWidth())
                             Button(
                                 enabled = editable && PROFILE_USERNAME_PATTERN.matches(username.trim()) && password.length in 12..128,
                                 modifier = Modifier.heightIn(min = 48.dp),

@@ -72,7 +72,8 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1199,7 +1200,7 @@ private fun PrivateNoteEditor(
 @Composable
 private fun EventSchedule(event: Event) {
     val prefs = LocalUserPreferences.current
-    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val dateFormat = detailDateFormatter(prefs.dateFormat, locale)
     val timeFormat = when (prefs.timeFormat) {
         "h24" -> DateTimeFormatter.ofPattern("HH:mm", locale)
@@ -1290,7 +1291,7 @@ internal fun recurrenceSummary(event: Event): String {
         normalized != "INTERVAL=1" && normalized !in canonicalParts
     }
     val prefs = LocalUserPreferences.current
-    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val zone = if (event.allDay) java.time.ZoneOffset.UTC else prefs.displayZone()
     val start = event.startAt.atZone(zone)
     val parts = mutableListOf<String>()
@@ -1683,7 +1684,7 @@ internal fun CommentInputBar(
 
 @Composable
 private fun formatTimestamp(at: Instant): String {
-    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val (timeFormatter, dateFormatter) = remember(locale) {
         DateTimeFormatter.ofPattern("HH:mm", locale) to DateTimeFormatter.ofPattern("dd.MM. HH:mm", locale)
     }
@@ -1856,7 +1857,10 @@ internal fun ReactionPeopleSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)
@@ -1912,7 +1916,10 @@ private fun ReactionPickerSheet(
     onDismiss: () -> Unit,
     onPick: (String) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     val scope = rememberCoroutineScope()
     var custom by remember { mutableStateOf("") }
     var showCustom by remember { mutableStateOf(false) }

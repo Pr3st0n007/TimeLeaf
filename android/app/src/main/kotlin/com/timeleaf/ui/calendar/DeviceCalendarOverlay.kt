@@ -169,7 +169,7 @@ fun DeviceEventPill(event: DeviceCalendarEvent) {
     val badgeCd = stringResource(R.string.device_cal_event_badge_cd)
     // CalendarContract all-day timestamps encode calendar dates at midnight UTC.
     val zone = if (event.allDay) ZoneOffset.UTC else LocalUserPreferences.current.displayZone()
-    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val start = event.startAt.atZone(zone)
     val end = event.endAt.atZone(zone)
     val date = start.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))

@@ -21,8 +21,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
@@ -31,6 +29,7 @@ import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.LoginRequest
 import com.timeleaf.data.network.createApiClient
 import com.timeleaf.ui.Screen
+import com.timeleaf.ui.shared.PasswordOutlinedTextField
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.util.apiErrorMessageResource
 import kotlinx.coroutines.launch
@@ -192,11 +191,11 @@ fun LoginScreen(navController: NavController) {
             )
             Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedTextField(
+            PasswordOutlinedTextField(
                 value = password,
                 onValueChange = { password = it; error = null },
-                label = { Text(stringResource(R.string.login_password)) },
-                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                label = stringResource(R.string.login_password),
+                visible = passwordVisible,
                 trailingIcon = {
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
                         Icon(
@@ -205,10 +204,8 @@ fun LoginScreen(navController: NavController) {
                         )
                     }
                 },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
             )
 
             if (error != null) {

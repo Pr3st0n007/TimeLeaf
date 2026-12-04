@@ -24,15 +24,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -115,6 +123,11 @@ internal fun ColorPickerDialog(
     val hueDescription = stringResource(R.string.color_picker_hue)
     val opacityDescription = stringResource(R.string.color_picker_opacity_value, (alpha / 255f * 100).roundToInt())
     val valid = parsePickerHex(hexText) != null
+    val hueSliderState = rememberSliderState(hue, 0, 0f..360f)
+    val alphaSliderState = rememberSliderState(alpha.toFloat(), 0, 0f..255f)
+    // Keep slider thumbs in sync when the color changes via the area, presets, or hex field.
+    if (hueSliderState.value != hue) hueSliderState.value = hue
+    if (alphaSliderState.value != alpha.toFloat()) alphaSliderState.value = alpha.toFloat()
 
     fun setColor(color: Color, formatted: Boolean = true) {
         selectedColor = color
@@ -129,6 +142,26 @@ internal fun ColorPickerDialog(
 
     fun setHsv(nextHue: Float = hue, nextSaturation: Float = saturation, nextBrightness: Float = brightness, nextAlpha: Int = alpha) {
         setColor(Color(AndroidColor.HSVToColor(nextAlpha, floatArrayOf(nextHue, nextSaturation, nextBrightness))))
+    }
+
+    val hexState = rememberTextFieldState(hexText)
+    val hexInputTransformation = remember {
+        InputTransformation {
+            val raw = asCharSequence().toString()
+            val cleaned = "#${raw.trim().removePrefix("#").filter { it.digitToIntOrNull(16) != null }.take(8)}"
+            if (cleaned != raw) replace(0, length, cleaned)
+        }
+    }
+    LaunchedEffect(hexState) {
+        snapshotFlow { hexState.text.toString() }.collect { raw ->
+            if (raw != hexText) {
+                hexText = raw
+                parsePickerHex(raw)?.let { setColor(it, formatted = false) }
+            }
+        }
+    }
+    LaunchedEffect(hexText) {
+        if (hexState.text.toString() != hexText) hexState.setTextAndPlaceCursorAtEnd(hexText)
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -191,17 +224,15 @@ internal fun ColorPickerDialog(
 
                     Text(stringResource(R.string.color_picker_hue))
                     Slider(
-                        value = hue,
+                        state = hueSliderState,
                         onValueChange = { setHsv(nextHue = it) },
-                        valueRange = 0f..360f,
                         modifier = Modifier.semantics { contentDescription = hueDescription },
                     )
 
                     Text(stringResource(R.string.color_picker_opacity, (alpha / 255f * 100).roundToInt()))
                     Slider(
-                        value = alpha.toFloat(),
+                        state = alphaSliderState,
                         onValueChange = { setHsv(nextAlpha = it.roundToInt()) },
-                        valueRange = 0f..255f,
                         modifier = Modifier.semantics { contentDescription = opacityDescription },
                     )
 
@@ -237,16 +268,13 @@ internal fun ColorPickerDialog(
                     ) {
                         Text(hexLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         BasicTextField(
-                            value = hexText,
-                            onValueChange = { raw ->
-                                val cleaned = "#${raw.trim().removePrefix("#").filter { it.digitToIntOrNull(16) != null }.take(8)}"
-                                hexText = cleaned
-                                parsePickerHex(cleaned)?.let { setColor(it, formatted = false) }
-                            },
-                            singleLine = true,
+                            state = hexState,
+                            inputTransformation = hexInputTransformation,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                             modifier = Modifier.fillMaxWidth().testTag("colorPickerHex").semantics { contentDescription = hexLabel },
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         )
                         if (!valid) Text(stringResource(R.string.calendar_color_invalid), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }

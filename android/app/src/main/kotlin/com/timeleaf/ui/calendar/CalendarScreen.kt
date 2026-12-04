@@ -1811,7 +1811,7 @@ internal fun DayEventsSheet(
     onTaskClick: (Task) -> Unit,
     onAddEvent: () -> Unit,
 ) {
-    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val orderedEvents = remember(events, locale) { orderCalendarEvents(events, locale) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
@@ -1959,7 +1959,7 @@ fun DayView(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
-    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val dayEvents = remember(events, currentDate, zone, locale) {
         orderCalendarEvents(events.filter { it.occursOn(currentDate, zone) }, locale)
     }

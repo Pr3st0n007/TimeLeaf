@@ -400,7 +400,7 @@ private fun AllDayStrip(
     onTaskClick: (Task) -> Unit,
     holidays: List<GermanPublicHoliday>,
 ) {
-    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val spans = remember(days, events, zone, locale) {
         layoutCalendarSpans(events.filter { it.allDay || eventSpansDays(it.startAt, it.endAt, zone) },
             days.first(), 7, zone, Event::startAt, Event::endAt, Event::pinned, allDay = Event::allDay,
@@ -628,7 +628,7 @@ private fun DayColumn(
     onEventClick: (Event) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
 ) {
-    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val laid = remember(day, events, zone, locale) { layoutDayEvents(events, day, zone, locale) }
     val hourHeight = HOUR_HEIGHT_DP
 

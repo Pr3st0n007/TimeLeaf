@@ -199,7 +199,7 @@ private fun NotificationCard(
     var snoozeOpen by remember { mutableStateOf(false) }
     val type = NotificationType.fromWire(notification.type)
     val formatPrefs = LocalUserPreferences.current
-    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val formatDateTime: (Long) -> String = { millis ->
         val moment = Instant.ofEpochMilli(millis).atZone(formatPrefs.displayZone())
         "${moment.format(DateTimeFormats.date(formatPrefs, locale))} ${moment.format(DateTimeFormats.time(formatPrefs, locale))}"

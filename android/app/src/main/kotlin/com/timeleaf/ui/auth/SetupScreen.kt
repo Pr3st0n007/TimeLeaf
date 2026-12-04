@@ -23,14 +23,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.timeleaf.BuildConfig
 import com.timeleaf.R
 import com.timeleaf.ui.shared.CALENDAR_COLOR_PRESETS
 import com.timeleaf.ui.shared.CalendarColorPicker
+import com.timeleaf.ui.shared.PasswordOutlinedTextField
 import com.timeleaf.ui.shared.isValidCalendarColor
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.BootstrapRequest
@@ -210,16 +209,15 @@ fun SetupScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
             )
             val toggleLabel = stringResource(if (showPassword) R.string.login_hide_password else R.string.login_show_password)
-            OutlinedTextField(
+            PasswordOutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text(stringResource(R.string.login_password)) },
-                supportingText = { Text(stringResource(R.string.setup_password_rules)) },
+                label = stringResource(R.string.login_password),
+                supportingText = stringResource(R.string.setup_password_rules),
                 isError = password.isNotEmpty() && !passwordValid,
-                singleLine = true,
                 enabled = !loading,
-                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                visible = showPassword,
+                imeAction = ImeAction.Next,
                 trailingIcon = {
                     IconButton(onClick = { showPassword = !showPassword }) {
                         Icon(if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = toggleLabel)
@@ -227,18 +225,17 @@ fun SetupScreen(navController: NavController) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            PasswordOutlinedTextField(
                 value = confirm,
                 onValueChange = { confirm = it },
-                label = { Text(stringResource(R.string.register_confirm_password)) },
+                label = stringResource(R.string.register_confirm_password),
                 isError = confirm.isNotEmpty() && !confirmValid,
                 supportingText = if (confirm.isNotEmpty() && !confirmValid) {
-                    { Text(stringResource(R.string.register_error_password_mismatch)) }
+                    stringResource(R.string.register_error_password_mismatch)
                 } else null,
-                singleLine = true,
                 enabled = !loading,
-                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                visible = showPassword,
+                imeAction = ImeAction.Done,
                 modifier = Modifier.fillMaxWidth(),
             )
 

@@ -22,7 +22,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -33,6 +32,7 @@ import com.timeleaf.data.network.AdminResetPasswordRequest
 import com.timeleaf.data.network.AdminSettingsRequest
 import com.timeleaf.data.network.AdminUserDto
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
+import com.timeleaf.ui.shared.PasswordOutlinedTextField
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -309,14 +309,13 @@ private fun AdminCreateUserDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                PasswordOutlinedTextField(
                     value = password, onValueChange = { password = it },
-                    label = { Text(stringResource(R.string.admin_initial_password)) },
-                    supportingText = { Text(stringResource(R.string.setup_password_rules)) },
+                    label = stringResource(R.string.admin_initial_password),
+                    supportingText = stringResource(R.string.setup_password_rules),
                     isError = password.isNotEmpty() && !passwordValid,
-                    singleLine = true, enabled = !busy,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    enabled = !busy,
+                    imeAction = ImeAction.Done,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(
@@ -385,23 +384,21 @@ private fun AdminResetPasswordDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.admin_reset_password_body, user.displayName))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                OutlinedTextField(
+                PasswordOutlinedTextField(
                     value = password, onValueChange = { password = it },
-                    label = { Text(stringResource(R.string.admin_new_password)) },
-                    supportingText = { Text(stringResource(R.string.setup_password_rules)) },
+                    label = stringResource(R.string.admin_new_password),
+                    supportingText = stringResource(R.string.setup_password_rules),
                     isError = password.isNotEmpty() && !passwordValid,
-                    singleLine = true, enabled = !busy,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                    enabled = !busy,
+                    imeAction = ImeAction.Next,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                PasswordOutlinedTextField(
                     value = confirm, onValueChange = { confirm = it },
-                    label = { Text(stringResource(R.string.register_confirm_password)) },
+                    label = stringResource(R.string.register_confirm_password),
                     isError = confirm.isNotEmpty() && !matches,
-                    singleLine = true, enabled = !busy,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    enabled = !busy,
+                    imeAction = ImeAction.Done,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

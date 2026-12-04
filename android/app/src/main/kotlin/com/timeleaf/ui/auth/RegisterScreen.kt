@@ -41,7 +41,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -54,6 +53,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.timeleaf.ui.Screen
+import com.timeleaf.ui.shared.PasswordOutlinedTextField
 import com.timeleaf.ui.uiDeps
 
 @Composable
@@ -230,28 +230,38 @@ private fun AuthOutlinedTextField(
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text(label) },
-            singleLine = true,
-            enabled = enabled,
-            isError = error != null,
-            shape = MaterialTheme.shapes.small,
-            visualTransformation = if (isPassword && !passwordVisible) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-            keyboardOptions = if (isPassword) KeyboardOptions(keyboardType = KeyboardType.Password) else keyboardOptions,
-            trailingIcon = if (isPassword) {
-                {
+        if (isPassword) {
+            PasswordOutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                label = label,
+                enabled = enabled,
+                isError = error != null,
+                shape = MaterialTheme.shapes.small,
+                visible = passwordVisible,
+                trailingIcon = {
                     IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = enabled) {
                         Icon(
                             if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                             contentDescription = if (passwordVisible) "Passwort verbergen" else "Passwort anzeigen",
                         )
                     }
-                }
-            } else null,
-            modifier = Modifier.fillMaxWidth(),
-        )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                label = { Text(label) },
+                singleLine = true,
+                enabled = enabled,
+                isError = error != null,
+                shape = MaterialTheme.shapes.small,
+                keyboardOptions = keyboardOptions,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         if (error != null) {
             Text(
                 text = error,
