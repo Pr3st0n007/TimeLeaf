@@ -30,6 +30,10 @@ abstract class TimeLeafApiStub : TimeLeafApi {
     override suspend fun saveEventCalendarReminder(id: String, body: Map<String, Any?>): ApiResponse<EventReminderPreferenceDto> = error("Unexpected event reminder update")
     override suspend fun confirmReminder(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected reminder confirmation")
     override suspend fun snoozeReminder(id: String, body: Map<String, String>): ApiResponse<Map<String, Boolean>> = error("Unexpected reminder snooze")
+    override suspend fun getNotificationPreferences(): ApiResponse<NotificationPreferencesDto> =
+        error("Unexpected notification preferences request")
+    override suspend fun saveNotificationPreferences(preferences: NotificationPreferencesDto): ApiResponse<NotificationPreferencesDto> =
+        error("Unexpected notification preferences update")
     override suspend fun releasePerson(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected profile release")
     override suspend fun renamePerson(id: String, body: Map<String, String>): ApiResponse<PersonDto> = error("Unexpected profile rename")
     override suspend fun deletePerson(id: String): ApiResponse<Map<String, Boolean>> = error("Unexpected profile deletion")

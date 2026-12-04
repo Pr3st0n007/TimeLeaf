@@ -49,6 +49,13 @@ class SessionRefreshTest {
         server.shutdown()
     }
 
+    private fun api() = NetworkModule.provideTimeLeafApi(
+        NetworkModule.provideAuthenticatedHttpClient(
+            context,
+            com.timeleaf.data.auth.TokenRefreshCoordinator(context),
+        ),
+    )
+
     @Test
     fun `transient refresh failure retries and replays request with rotated tokens`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(401))
@@ -60,8 +67,7 @@ class SessionRefreshTest {
         )
         server.enqueue(MockResponse().setBody("""{"data":[],"error":null}"""))
 
-        val response = NetworkModule.provideTimeLeafApi(context, com.timeleaf.data.auth.TokenRefreshCoordinator(context))
-            .getPeople()
+        val response = api().getPeople()
 
         assertTrue(response.data?.isEmpty() == true)
         assertEquals("fresh-access", SessionStore.accessToken(context))
@@ -85,8 +91,7 @@ class SessionRefreshTest {
         repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
 
         val failure = runCatching {
-            NetworkModule.provideTimeLeafApi(context, com.timeleaf.data.auth.TokenRefreshCoordinator(context))
-                .getPeople()
+            api().getPeople()
         }.exceptionOrNull()
 
         assertTrue(failure is IOException)
@@ -101,8 +106,7 @@ class SessionRefreshTest {
         server.enqueue(MockResponse().setResponseCode(401))
 
         val failure = runCatching {
-            NetworkModule.provideTimeLeafApi(context, com.timeleaf.data.auth.TokenRefreshCoordinator(context))
-                .getPeople()
+            api().getPeople()
         }.exceptionOrNull()
 
         assertTrue(failure is IOException)

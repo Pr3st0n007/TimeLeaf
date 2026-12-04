@@ -36,7 +36,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import java.time.Instant
 
 @Composable
-fun NotificationsScreen(
+internal fun NotificationsScreen(
     navController: NavController,
     routeNotice: InboxNotice? = null,
     onRouteNoticeShown: () -> Unit = {},

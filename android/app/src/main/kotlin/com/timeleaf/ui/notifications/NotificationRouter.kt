@@ -36,6 +36,17 @@ internal data class AppLink(
     val legacyEventId: String? = null,
 )
 
+internal fun resolvedInvitationOutcome(notification: Notification): String? {
+    if (NotificationType.fromWire(notification.type) != NotificationType.CALENDAR_INVITE) return null
+    return when (val outcome = notification.invitationOutcome) {
+        null -> INVITATION_UNAVAILABLE
+        INVITATION_PENDING ->
+            INVITATION_UNAVAILABLE.takeIf { notification.targetUnavailable }
+        "accepted", "declined", "withdrawn", "deleted_calendar", "unknown" -> outcome
+        else -> "unknown"
+    }
+}
+
 internal sealed interface RouteDecision {
     /** Navigate to [route]. Notification targets open above the Inbox ([viaInbox]). */
     data class Open(
@@ -253,3 +264,6 @@ internal object NotificationRouter {
     private const val TARGET_TASK = "task"
     private const val TARGET_CALENDAR = "calendar"
 }
+
+private const val INVITATION_PENDING = "pending"
+private const val INVITATION_UNAVAILABLE = "unavailable"

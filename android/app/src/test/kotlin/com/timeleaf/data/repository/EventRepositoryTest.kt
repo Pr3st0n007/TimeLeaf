@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -509,7 +510,7 @@ class EventRepositoryTest {
         val directUpdate = async { concurrentRepository.updateEvent("e1", draft(title = "Final title")) }
         requestStarted.await()
         val backgroundSync = async { queue.flushEvents() }
-        kotlinx.coroutines.test.runCurrent()
+        runCurrent()
         releaseRequest.complete(Unit)
         directUpdate.await()
         backgroundSync.await()

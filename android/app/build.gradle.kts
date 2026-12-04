@@ -45,6 +45,7 @@ if (releaseTaskRequested && releaseSigningValues.any { it == null }) {
 android {
     namespace = "com.timeleaf"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.timeleaf"

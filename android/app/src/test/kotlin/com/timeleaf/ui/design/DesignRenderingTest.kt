@@ -3805,9 +3805,9 @@ class DesignRenderingTest {
             val holidayBounds = compose.onNodeWithTag(
                 "holiday-clip-${holiday.date}-${holiday.name}",
                 useUnmergedTree = true,
-            ).getUnclippedBoundsInRoot()
+            ).fetchSemanticsNode().boundsInRoot
             val eventBounds = compose.onNodeWithTag("month-event-fill-density-1", useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
+                .fetchSemanticsNode().boundsInRoot
             assertEquals(holidayBounds.height, eventBounds.height)
             screenshot("month-density-${density.name.lowercase()}", dark, width, height, fontScale)
             return visible
@@ -4104,7 +4104,7 @@ class DesignRenderingTest {
         commentsCount = 2,
     )
 
-    private fun content(dark: Boolean, fontScale: Float, body: @Composable () -> Unit) {
+    private fun content(dark: Boolean = false, fontScale: Float = 1f, body: @Composable () -> Unit) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                 TimeLeafTheme(darkTheme = dark) {
