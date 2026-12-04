@@ -81,14 +81,16 @@ fun TaskEditorDialog(
     embeddedInDialog: Boolean = false,
     sharedDraft: CreationDraftState? = null,
     onSwitchToEvent: ((LocalDate?) -> Unit)? = null,
+    commentsViewModelOverride: TaskCommentsViewModel? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val isEdit = existingTask != null
+    val commentsViewModel = commentsViewModelOverride
+        ?: if (isEdit) hiltViewModel() else null
     val noCalendarsWarning = stringResource(R.string.tasks_no_calendars_warning)
     
-    val commentsViewModel: TaskCommentsViewModel? = if (isEdit) hiltViewModel() else null
     val subtaskRepository = context.uiDeps().subtaskRepository()
 
     var calendars by remember { mutableStateOf<List<CalendarDto>>(emptyList()) }

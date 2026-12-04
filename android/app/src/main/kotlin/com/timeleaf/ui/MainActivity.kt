@@ -406,6 +406,14 @@ class MainActivity : FragmentActivity() {
                         fromNotification = backStackEntry.arguments?.getBoolean("fromNotification") == true,
                         onNotificationOpened = ::markNotificationOpened,
                         onNotificationTargetMissing = onNotificationTargetMissing,
+                        onNotificationTaskFinished = if (
+                            backStackEntry.arguments?.getString("notificationId") != null ||
+                            backStackEntry.arguments?.getBoolean("fromNotification") == true
+                        ) {
+                            { finishNotificationTaskNavigation(navController) }
+                        } else {
+                            null
+                        },
                     )
                 }
                 composable(
@@ -637,11 +645,19 @@ internal fun finishNotificationInviteNavigation(
     } else {
         navController.popBackStack()
     }
+
     if (!returned) {
         navController.navigate(destination) {
             popUpTo(0) { inclusive = true }
         }
     }
+}
+
+/** Leaves a task target opened from Inbox (or a system notification) without showing the task board. */
+internal fun finishNotificationTaskNavigation(navController: NavController) {
+    if (navController.currentDestination?.route == Screen.Notifications.route) return
+    if (navController.popBackStack(Screen.Notifications.route, inclusive = false)) return
+    showInbox(navController)
 }
 
 internal fun selectedBottomNavigationRoute(currentRoute: String?): String? = when {
