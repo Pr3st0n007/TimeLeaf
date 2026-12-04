@@ -8,6 +8,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.sync.ForegroundSyncObserver
+import com.timeleaf.notifications.SystemNotifier
 import com.timeleaf.ui.auth.BiometricLockController
 import com.timeleaf.ui.auth.BiometricLockLifecycleObserver
 import com.timeleaf.ui.widgets.MonthCalendarWidget
@@ -29,6 +30,7 @@ class TimeLeafApplication : Application(), Configuration.Provider, ImageLoaderFa
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
     @Inject lateinit var foregroundSyncObserver: ForegroundSyncObserver
     @Inject lateinit var authenticatedImageClient: OkHttpClient
+    @Inject lateinit var systemNotifier: SystemNotifier
 
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)
@@ -70,6 +72,8 @@ class TimeLeafApplication : Application(), Configuration.Provider, ImageLoaderFa
         biometricLockLifecycleObserver.attach()
         foregroundSyncObserver.attach()
         monthWidgetConnectivityMonitor.start()
+        // Channels exist (in the current app language) before the first notification arrives.
+        systemNotifier.ensureChannels()
         // Restore the persisted "biometric enabled" setting before the first
         // composition runs so the lock screen is visible at cold start.
         appScope.launch {

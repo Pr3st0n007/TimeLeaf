@@ -1,5 +1,12 @@
 package com.timeleaf.ui.settings
 
+import android.app.Activity
+import android.app.AlarmManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -7,10 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,10 +31,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.data.network.NotificationPreferencesDto
 import com.timeleaf.data.network.NotificationPushPreferencesDto
+import com.timeleaf.push.PushRegistration
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.uiDeps
 import kotlinx.coroutines.Dispatchers
@@ -120,6 +137,8 @@ fun PushNotificationsScreen(navController: NavController) {
             LeavePendingBanner(guard, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
             SettingsStatusBanner(runner.status, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
 
+            DeviceNotificationSection()
+
             draft?.let { preferences ->
                 SettingsSection(
                     title = stringResource(R.string.notification_preferences_categories),
@@ -172,6 +191,105 @@ fun PushNotificationsScreen(navController: NavController) {
         }
     }
 }
+
+/**
+ * Explains why notifications may not arrive on this device and links to the
+ * system setting that fixes it. Refreshes when the user returns from Settings.
+ */
+@Composable
+private fun DeviceNotificationSection() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val pushRegistration = remember(context) { context.uiDeps().pushRegistration() }
+    val pushStatus by pushRegistration.statusFlow.collectAsState()
+    var notificationsEnabled by remember { mutableStateOf(areNotificationsEnabled(context)) }
+    var exactAlarmsAllowed by remember { mutableStateOf(areExactAlarmsAllowed(context)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsEnabled = areNotificationsEnabled(context)
+                exactAlarmsAllowed = areExactAlarmsAllowed(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    SettingsSection(title = stringResource(R.string.notification_device_section)) {
+        DeviceStatusText(
+            text = stringResource(
+                if (notificationsEnabled) R.string.notification_device_enabled
+                else R.string.notification_device_disabled,
+            ),
+            warning = !notificationsEnabled,
+        )
+        TextButton(
+            onClick = {
+                openSystemSettings(
+                    context,
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                )
+            },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) { Text(stringResource(R.string.notification_device_open_settings)) }
+
+        if (!exactAlarmsAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            DeviceStatusText(stringResource(R.string.notification_device_exact_alarm), warning = true)
+            TextButton(
+                onClick = {
+                    openSystemSettings(
+                        context,
+                        Intent(
+                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            "package:${context.packageName}".toUri(),
+                        ),
+                    )
+                },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            ) { Text(stringResource(R.string.notification_device_allow_exact_alarm)) }
+        }
+
+        if (pushStatus == PushRegistration.Status.NoDistributor) {
+            DeviceStatusText(stringResource(R.string.notification_device_no_push_service), warning = true)
+            val activity = remember(context) { context.findActivity() }
+            if (activity != null) {
+                TextButton(
+                    onClick = { runCatching { pushRegistration.pickDistributor(activity) } },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                ) { Text(stringResource(R.string.notification_device_choose_push_service)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceStatusText(text: String, warning: Boolean) {
+    Text(
+        text,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+private fun areNotificationsEnabled(context: Context): Boolean =
+    NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+private fun areExactAlarmsAllowed(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    return alarmManager.canScheduleExactAlarms()
+}
+
+private fun openSystemSettings(context: Context, intent: Intent) {
+    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+private fun Context.findActivity(): Activity? =
+    generateSequence(this) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>()
+        .firstOrNull()
 
 @Composable
 private fun PushPreferenceSwitch(

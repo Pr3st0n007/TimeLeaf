@@ -144,7 +144,8 @@ val syncRequest = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
 // Add ntfy Android client library
 // Each user assigned a unique ntfy topic: "timeleaf-user-{userId}"
 // On app start: register UnifiedPush distributor (ntfy preferred, falls back to polling)
-// Notification channels: "reminders" (high), "invites" (default)
+// Notification channels (NotificationChannelSpec): "reminders" (high), "invitations" (default),
+//   "updates" (default), "activity" (low). All posting/cancelling goes through SystemNotifier.
 // No Google Play Services or FCM dependency
 // Fallback: in-app notification center always populated from GET /notifications
 ```

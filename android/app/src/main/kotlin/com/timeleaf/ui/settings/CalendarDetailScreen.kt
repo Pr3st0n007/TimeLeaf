@@ -251,6 +251,7 @@ fun CalendarDetailScreen(
     notificationId: String? = null,
     notificationOwner: String? = null,
     onNotificationOpened: (String, String) -> Unit = { _, _ -> },
+    onNotificationTargetMissing: (() -> Unit)? = null,
 ) {
     val vm: CalendarDetailViewModel = hiltViewModel()
     val resources = LocalResources.current
@@ -266,6 +267,7 @@ fun CalendarDetailScreen(
             notificationOpened = true
             onNotificationOpened(notificationId, notificationOwner)
         }
+        if (notificationId != null && !state.loading && cal == null) onNotificationTargetMissing?.invoke()
     }
     val isOwner = state.currentUserRole == "owner"
     val isPersonal = cal?.personalUserId != null

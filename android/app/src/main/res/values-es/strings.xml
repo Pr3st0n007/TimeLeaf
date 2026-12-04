@@ -624,7 +624,7 @@
     <string name="notification_type_task_assignment">Cambio en la asignación de tareas</string>
     <string name="notification_type_event_activity">Comentario o reacción al evento</string>
     <string name="notification_type_calendar_membership">Cambio en la membresía del calendario</string>
-    <string name="notification_type_unavailable">Este elemento ya no está disponible.</string>
+    <string name="notification_type_unavailable">Ya no disponible</string>
     <string name="notification_series">Serie del evento</string>
     <string name="notification_occurrence">Esta ocurrencia</string>
     <string name="notification_this_and_future">Esta y futuras ocurrencias</string>
@@ -655,6 +655,7 @@
     <string name="reminder_read_all">Marcar todo como leído</string>
     <string name="reminder_empty">Sin notificaciones</string>
     <string name="notification_target_unavailable">El destino de esta notificación no está disponible o ya no está pendiente.</string>
+    <string name="notification_other_account">Esta notificación pertenece a otra cuenta.</string>
     <string name="notification_read_sync_failed">La notificación se abrió, pero el estado de lectura aún espera sincronizarse.</string>
     <string name="notification_retry">Reintentar</string>
     <string name="notification_series_fallback">Esta ocurrencia no está disponible. Se muestra la serie del evento.</string>
@@ -993,8 +994,9 @@
 
     <!-- Reminder notifications -->
     <string name="reminder_channel_name">Recordatorios</string>
-    <string name="reminder_channel_description">Recordatorios de próximos eventos</string>
+    <string name="reminder_channel_description">Recordatorios de próximos eventos y tareas</string>
     <string name="reminder_default_title">Evento</string>
+    <string name="reminder_default_task_title">Tarea</string>
     <string name="reminder_body_now">Empieza ahora</string>
     <string name="reminder_body_in_minutes">Empieza en %1$d min</string>
     <string name="reminder_body_in_hours">Empieza en %1$d h</string>
@@ -1007,8 +1009,30 @@
 
     <!-- Push notifications via UnifiedPush / Ntfy -->
     <string name="push_channel_name">Notificaciones push</string>
-    <string name="push_channel_description">Notificaciones del servidor para calendarios compartidos e invitaciones.</string>
-    <string name="push_default_title">TimeLeaf</string>
+    <string name="notification_channel_invitations">Invitaciones y asignaciones</string>
+    <string name="notification_channel_invitations_description">Invitaciones a calendarios y tareas que se te asignan.</string>
+    <string name="notification_channel_updates">Cambios en calendarios</string>
+    <string name="notification_channel_updates_description">Eventos nuevos y modificados y cambios en tu acceso a calendarios.</string>
+    <string name="notification_channel_activity">Comentarios y reacciones</string>
+    <string name="notification_channel_activity_description">Comentarios y reacciones en eventos.</string>
+    <string name="notification_summary_reminder">Tienes un recordatorio.</string>
+    <string name="notification_summary_new_event">Se añadió un evento nuevo a uno de tus calendarios.</string>
+    <string name="notification_summary_event_update">Se modificó un evento en uno de tus calendarios.</string>
+    <string name="notification_summary_calendar_invite">Te invitaron a un calendario.</string>
+    <string name="notification_summary_task_assignment">Se modificaron tus asignaciones de tareas.</string>
+    <string name="notification_summary_event_activity">Hay un comentario o una reacción nuevos en un evento.</string>
+    <string name="notification_summary_calendar_membership">Se modificó tu acceso a un calendario.</string>
+    <string name="notification_summary_unavailable">Un elemento que podías ver ya no está disponible.</string>
+    <string name="notification_summary_other">Tienes una notificación nueva.</string>
+    <string name="notification_body_task_reminder">Esta tarea vence pronto.</string>
+    <string name="notification_device_section">En este dispositivo</string>
+    <string name="notification_device_enabled">Las notificaciones están activadas para TimeLeaf.</string>
+    <string name="notification_device_disabled">Las notificaciones están desactivadas para TimeLeaf. No se mostrarán recordatorios ni avisos push.</string>
+    <string name="notification_device_open_settings">Abrir ajustes de notificaciones</string>
+    <string name="notification_device_exact_alarm">Las alarmas exactas no están permitidas, por lo que los recordatorios pueden llegar tarde.</string>
+    <string name="notification_device_allow_exact_alarm">Permitir alarmas exactas</string>
+    <string name="notification_device_no_push_service">No hay ningún servicio push (como ntfy) conectado. Los avisos push solo llegan mientras la app está abierta. Los recordatorios siguen funcionando.</string>
+    <string name="notification_device_choose_push_service">Elegir servicio push</string>
 
     <!-- Device-calendar overlay -->
     <string name="device_cal_toggle_label">Mostrar calendarios del dispositivo</string>

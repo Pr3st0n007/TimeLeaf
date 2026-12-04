@@ -613,7 +613,7 @@
     <string name="notification_type_task_assignment">Task assignment changed</string>
     <string name="notification_type_event_activity">Event comment or reaction</string>
     <string name="notification_type_calendar_membership">Calendar membership changed</string>
-    <string name="notification_type_unavailable">This item is no longer available.</string>
+    <string name="notification_type_unavailable">No longer available</string>
     <string name="notification_series">Event series</string>
     <string name="notification_occurrence">This occurrence</string>
     <string name="notification_this_and_future">This and future occurrences</string>
@@ -643,6 +643,7 @@
     <string name="reminder_read_all">Mark all read</string>
     <string name="reminder_empty">No notifications</string>
     <string name="notification_target_unavailable">This notification target is unavailable or no longer pending.</string>
+    <string name="notification_other_account">This notification belongs to another account.</string>
     <string name="notification_read_sync_failed">The notification opened, but its read status is still waiting to sync.</string>
     <string name="notification_retry">Retry</string>
     <string name="notification_series_fallback">This event occurrence is unavailable. Showing the event series instead.</string>
@@ -967,8 +968,9 @@
 
     <!-- Reminder notifications -->
     <string name="reminder_channel_name">Reminders</string>
-    <string name="reminder_channel_description">Reminders for upcoming events</string>
+    <string name="reminder_channel_description">Reminders for upcoming events and tasks</string>
     <string name="reminder_default_title">Event</string>
+    <string name="reminder_default_task_title">Task</string>
     <string name="reminder_body_now">Starts now</string>
     <string name="reminder_body_in_minutes">Starts in %1$d min</string>
     <string name="reminder_body_in_hours">Starts in %1$d hr</string>
@@ -980,8 +982,30 @@
 
     <!-- Push notifications via UnifiedPush / Ntfy -->
     <string name="push_channel_name">Push notifications</string>
-    <string name="push_channel_description">Server notifications for shared calendars and invitations.</string>
-    <string name="push_default_title">TimeLeaf</string>
+    <string name="notification_channel_invitations">Invitations and assignments</string>
+    <string name="notification_channel_invitations_description">Calendar invitations and tasks assigned to you.</string>
+    <string name="notification_channel_updates">Calendar updates</string>
+    <string name="notification_channel_updates_description">New and changed events and changes to your calendar access.</string>
+    <string name="notification_channel_activity">Comments and reactions</string>
+    <string name="notification_channel_activity_description">Comments and reactions on events.</string>
+    <string name="notification_summary_reminder">You have a reminder.</string>
+    <string name="notification_summary_new_event">A new event was added to one of your calendars.</string>
+    <string name="notification_summary_event_update">An event in one of your calendars was changed.</string>
+    <string name="notification_summary_calendar_invite">You were invited to a calendar.</string>
+    <string name="notification_summary_task_assignment">Your task assignments were changed.</string>
+    <string name="notification_summary_event_activity">There is a new comment or reaction on an event.</string>
+    <string name="notification_summary_calendar_membership">Your access to a calendar was changed.</string>
+    <string name="notification_summary_unavailable">An item you could see is no longer available.</string>
+    <string name="notification_summary_other">You have a new notification.</string>
+    <string name="notification_body_task_reminder">This task is due soon.</string>
+    <string name="notification_device_section">On this device</string>
+    <string name="notification_device_enabled">Notifications are turned on for TimeLeaf.</string>
+    <string name="notification_device_disabled">Notifications are turned off for TimeLeaf. Reminders and push alerts will not be shown.</string>
+    <string name="notification_device_open_settings">Open notification settings</string>
+    <string name="notification_device_exact_alarm">Exact alarms are not allowed, so reminders may arrive late.</string>
+    <string name="notification_device_allow_exact_alarm">Allow exact alarms</string>
+    <string name="notification_device_no_push_service">No push service (such as ntfy) is connected. Push alerts only arrive while the app is open. Reminders still work.</string>
+    <string name="notification_device_choose_push_service">Choose push service</string>
 
     <!-- Device-calendar overlay -->
     <string name="device_cal_toggle_label">Show device calendars</string>

@@ -24,6 +24,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.timeleaf.R
 import com.timeleaf.ui.event.EventDetailSystemBackHandler
+import com.timeleaf.ui.notifications.InboxNotice
+import com.timeleaf.ui.notifications.RouteDecision
 import com.timeleaf.ui.theme.TimeLeafTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -241,6 +243,72 @@ class NotificationNavigationTest {
             assertEquals(WIDGET_DATE, navigation.currentBackStackEntry?.arguments?.getString("date"))
             assertEquals(true, navigation.currentBackStackEntry?.arguments?.getBoolean("monthView"))
             assertEquals(false, navigation.currentBackStackEntry?.arguments?.getBoolean("openDay"))
+            assertFalse(navigation.popBackStack())
+        }
+    }
+
+    @Test
+    fun notificationTargetsOpenAboveTheInboxIdenticallyWhenWarmAndColdStarting() {
+        showNavigationGraph()
+        val open = RouteDecision.Open("task/task-1", viaInbox = true)
+
+        listOf(false, true).forEach { coldStart ->
+            compose.runOnIdle {
+                if (!coldStart) {
+                    navigation.navigate(Screen.Settings.route)
+                    navigation.navigate(Screen.Profile.route)
+                }
+                navigateRouteDecision(navigation, open, coldStart)
+                // A repeated tap must not stack a second copy of the target.
+                navigateRouteDecision(navigation, open, coldStart)
+            }
+            compose.onNodeWithText("Task target").assertIsDisplayed()
+            compose.runOnIdle {
+                assertTrue(navigation.popBackStack())
+                assertEquals(Screen.Notifications.route, navigation.currentDestination?.route)
+                assertTrue(navigation.popBackStack())
+                assertEquals(Screen.Calendar.route, navigation.currentDestination?.route)
+                assertFalse(navigation.popBackStack())
+            }
+        }
+    }
+
+    @Test
+    fun inboxTapKeepsTheExistingInboxEntryBeneathTheTarget() {
+        showNavigationGraph()
+        compose.runOnIdle {
+            navigation.navigate(Screen.Notifications.route)
+            val inbox = navigation.currentBackStackEntry
+            navigateNotificationTarget(navigation, "event_detail/event-1")
+            assertTrue(navigation.popBackStack())
+            assertEquals(inbox, navigation.currentBackStackEntry)
+        }
+    }
+
+    @Test
+    fun unavailableOrForeignNotificationsOpenTheInboxWithANotice() {
+        showNavigationGraph()
+        compose.runOnIdle {
+            navigation.navigate(Screen.Tasks.route)
+            navigateRouteDecision(navigation, RouteDecision.Inbox(InboxNotice.OTHER_ACCOUNT), coldStart = false)
+        }
+        compose.onNodeWithText("Inbox root").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(
+                InboxNotice.OTHER_ACCOUNT.name,
+                navigation.currentBackStackEntry?.savedStateHandle?.get<String>(INBOX_NOTICE_KEY),
+            )
+            // A target that turns out to be missing returns to the same Inbox entry.
+            val inbox = navigation.currentBackStackEntry
+            navigateNotificationTarget(navigation, "task/task-1")
+            showInbox(navigation, InboxNotice.TARGET_UNAVAILABLE)
+            assertEquals(inbox, navigation.currentBackStackEntry)
+            assertEquals(
+                InboxNotice.TARGET_UNAVAILABLE.name,
+                inbox?.savedStateHandle?.get<String>(INBOX_NOTICE_KEY),
+            )
+            assertTrue(navigation.popBackStack())
+            assertEquals(Screen.Calendar.route, navigation.currentDestination?.route)
             assertFalse(navigation.popBackStack())
         }
     }

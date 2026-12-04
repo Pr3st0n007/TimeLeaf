@@ -21,6 +21,12 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications WHERE id = :id AND ownerUserId = :ownerUserId")
     suspend fun getById(id: String, ownerUserId: String): NotificationEntity?
 
+    @Query(
+        "SELECT * FROM notifications WHERE ownerUserId = :ownerUserId AND type = 'reminder' " +
+            "AND targetType = :targetType AND targetId = :targetId AND readAt IS NULL",
+    )
+    suspend fun getUnreadReminders(ownerUserId: String, targetType: String, targetId: String): List<NotificationEntity>
+
     @Query("SELECT * FROM notifications WHERE isDirty = 1 AND ownerUserId = :ownerUserId")
     suspend fun getDirty(ownerUserId: String): List<NotificationEntity>
 

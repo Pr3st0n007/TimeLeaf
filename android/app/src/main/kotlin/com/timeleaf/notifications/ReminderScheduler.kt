@@ -1,21 +1,17 @@
 package com.timeleaf.notifications
 
 import android.app.AlarmManager
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.net.toUri
-import androidx.core.app.NotificationManagerCompat
-import com.timeleaf.R
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.db.entity.TaskEntity
-import com.timeleaf.util.AppLanguage
+import com.timeleaf.util.RecurrenceRule
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Duration
 import java.time.Instant
@@ -25,7 +21,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Schedules and cancels exact alarms for per-event reminders.
+ * Schedules and cancels exact alarms for per-event and per-task reminders.
  *
  * The scheduler is the single source of truth for which `AlarmManager`
  * intents are currently registered:
@@ -33,188 +29,155 @@ import javax.inject.Singleton
  *    offsets) and re-creates one [PendingIntent] per future offset.
  *  - [cancel] removes the alarms for an event when it is deleted or its
  *    reminders are cleared.
- *  - [rescheduleNext7Days] is invoked from sync and boot to re-arm the
- *    upcoming window after a process restart.
+ *  - [rescheduleNext7Days] and [rescheduleTaskRemindersNext7Days] are invoked
+ *    from sync and boot to re-arm the upcoming window after a process restart.
+ *  - [cancelAll] removes everything when the account's local data is cleared.
  *
- * Public helpers [computeReminderTimes] and [requestCode] are kept pure so
- * they can be unit-tested without an `AlarmManager` instance.
+ * Public helpers in the companion are kept pure so they can be unit-tested
+ * without an `AlarmManager` instance.
  */
 @Singleton
 class ReminderScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
+    private val notifier: SystemNotifier,
 ) {
     private val alarmManager: AlarmManager =
         context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-    private val notificationManager: NotificationManager =
-        context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-
-    @Volatile private var channelCreated: Boolean = false
-
-    /**
-     * Ensures the "reminders" channel exists. Lazy so we only touch the
-     * system service on the path that actually surfaces a notification.
-     */
-    fun ensureChannel() {
-        if (channelCreated) return
-        val localized = AppLanguage.wrap(context)
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            localized.getString(R.string.reminder_channel_name),
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
-            description = localized.getString(R.string.reminder_channel_description)
-            enableVibration(true)
-            setSound(
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                null,
-            )
-            setShowBadge(true)
-        }
-        notificationManager.createNotificationChannel(channel)
-        channelCreated = true
-    }
-
     /**
      * Re-arms all reminders for [event]. Existing alarms for any of the
-     * configured offsets (and for the eight legacy presets) are canceled
-     * first to keep state consistent across edits.
+     * configured offsets (and for the legacy presets) are canceled first to
+     * keep state consistent across edits. For a recurring series each offset
+     * is armed for the next occurrence whose reminder is still ahead.
+     *
+     * When [armUntil] is set, reminders that trigger later are left for a
+     * future re-plan so bulk scheduling stays within the alarm quota.
      */
-    fun schedule(event: EventEntity, now: Instant = Instant.now()) {
+    fun schedule(event: EventEntity, now: Instant = Instant.now(), armUntil: Instant? = null) {
         cancelAllKnownOffsets(event.id, event.reminderOffsets + DEFAULT_PRESETS)
-        if (event.isDeleted || event.status == "cancelled") return
-        val targets = computeReminderTimes(event.startAt, event.reminderOffsets, now)
-        for ((offset, triggerAt) in targets) {
-            armAlarm(event, offset, triggerAt)
+        if (event.isDeleted || event.status == "cancelled" || event.visibility != "full") return
+        val targets = computeEventReminderTargets(
+            startsAt = event.startAt,
+            recurrenceRule = event.recurrenceRule,
+            recurrenceExceptions = event.recurrenceExceptions,
+            offsets = event.reminderOffsets,
+            now = now,
+        )
+        val owner = SessionStore.userId(context)
+        for (target in targets) {
+            if (armUntil != null && target.triggerAt.isAfter(armUntil)) continue
+            val intent = baseIntent(event.id, target.offset).apply {
+                putExtra(EXTRA_TITLE, event.title)
+                putExtra(EXTRA_STARTS_AT, target.occurrenceStart.toEpochMilli())
+                putExtra(EXTRA_TRIGGER_AT, target.triggerAt.toEpochMilli())
+                if (event.recurrenceRule != null) {
+                    putExtra(EXTRA_OCCURRENCE_START, target.occurrenceStart.toString())
+                }
+                owner?.let { putExtra(EXTRA_OWNER, it) }
+            }
+            arm(requestCode(event.id, target.offset), intent, target.triggerAt)
         }
     }
 
     /** Cancels every alarm registered for the given event id. */
     fun cancel(eventId: String, knownOffsets: List<Int> = DEFAULT_PRESETS) {
-        cancelAllKnownOffsets(eventId, knownOffsets)
+        cancelAllKnownOffsets(eventId, knownOffsets + DEFAULT_PRESETS)
     }
 
     /**
-     * Re-plans reminders for all non-deleted events whose start time falls
-     * inside the next 7 days. Invoked from the boot receiver and after each
-     * sync pull so a fresh dataset always has its alarms registered.
+     * Re-plans event reminders that trigger within the next 7 days. Invoked
+     * from the boot receiver and after each sync pull so a fresh dataset
+     * always has its alarms registered. Events further ahead are included in
+     * the query because long offsets (e.g. one week before) trigger early.
      */
     suspend fun rescheduleNext7Days(now: Instant = Instant.now()) {
-        ensureChannel()
-        val horizon = now.plus(Duration.ofDays(7))
-        val upcoming = eventDao.getEventsBetween(now.minus(Duration.ofHours(1)), horizon)
+        val upcoming = eventDao.getEventsBetween(
+            now.minus(Duration.ofHours(1)),
+            now.plus(LOOKAHEAD),
+            BULK_LIMIT,
+        )
+        val armUntil = now.plus(ARM_WINDOW)
         for (event in upcoming) {
-            schedule(event, now)
+            schedule(event, now, armUntil)
         }
     }
 
-    /**
-     * Schedule reminders for a list of tasks.
-     * For each task with due_date and reminder_offsets, schedules AlarmManager alarms.
-     */
+    /** Schedules reminders for a list of tasks, e.g. after they were pulled. */
     fun scheduleTaskReminders(tasks: List<TaskEntity>, now: Instant = Instant.now()) {
-        ensureChannel()
-        tasks.forEach { task ->
-            if (task.reminderOffsets.isNotEmpty() && task.dueDate != null) {
-                scheduleTaskRemindersForEntity(task, now)
-            }
-        }
+        tasks.forEach { task -> scheduleTask(task, now, armUntil = null) }
     }
 
     /**
-     * Re-schedules all task reminders for the next 7 days from now.
-     * Called after sync to ensure upcoming task reminders are registered.
+     * Re-plans task reminders that trigger within the next 7 days.
+     * Called after sync and boot to ensure upcoming task reminders are registered.
      */
     suspend fun rescheduleTaskRemindersNext7Days(now: Instant = Instant.now()) {
-        ensureChannel()
-        val horizon = now.plus(Duration.ofDays(7))
-        val nowZone = now.atZone(ZoneId.of("UTC"))
-        val horizonZone = horizon.atZone(ZoneId.of("UTC"))
+        val utc = ZoneId.of("UTC")
         val upcomingTasks = taskDao.getTasksByDueDateRange(
-            startDate = nowZone.toLocalDate().toString(),
-            endDate = horizonZone.toLocalDate().toString()
+            startDate = now.atZone(utc).toLocalDate().toString(),
+            endDate = now.plus(LOOKAHEAD).atZone(utc).toLocalDate().toString(),
         )
+        val armUntil = now.plus(ARM_WINDOW)
         for (task in upcomingTasks) {
-            scheduleTaskRemindersForEntity(task, now)
+            scheduleTask(task, now, armUntil)
         }
     }
 
-    private fun scheduleTaskRemindersForEntity(task: TaskEntity, now: Instant) {
-        if (task.isDeleted) return
-        
-        // Cancel any previously scheduled reminders for this task
-        cancelTaskReminders(task.id, task.reminderOffsets)
-        
-        // Schedule new reminders
-        val targets = computeTaskReminderTimes(task.dueDate, task.reminderOffsets, now)
-        for ((offset, triggerAt) in targets) {
-            armTaskAlarm(task, offset, triggerAt)
-        }
-    }
-
-    private fun armTaskAlarm(task: TaskEntity, offset: Int, triggerAt: Instant) {
-        val pendingIntent = buildTaskPendingIntent(task, offset, triggerAt) ?: return
-        val triggerMs = triggerAt.toEpochMilli()
-        if (canScheduleExactAlarms()) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pendingIntent)
-        } else {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pendingIntent)
-        }
-    }
-
-    private fun buildTaskPendingIntent(task: TaskEntity, offset: Int, triggerAt: Instant): PendingIntent? {
-        val intent = baseTaskIntent(task.id, offset).apply {
-            putExtra(EXTRA_TITLE, task.title)
-            putExtra(EXTRA_DUE_DATE, task.dueDate)
-            putExtra(EXTRA_TRIGGER_AT, triggerAt.toEpochMilli())
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            taskRequestCode(task.id, offset),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
-
-    private fun baseTaskIntent(taskId: String, offset: Int): Intent {
-        return Intent(context, ReminderReceiver::class.java).apply {
-            data = "timeleaf://task-reminder/$taskId/$offset".toUri()
-            putExtra(EXTRA_TASK_ID, taskId)
-            putExtra(EXTRA_OFFSET, offset)
-            putExtra(EXTRA_IS_TASK, true)
+    private fun scheduleTask(task: TaskEntity, now: Instant, armUntil: Instant?) {
+        cancelTaskReminders(task.id, task.reminderOffsets + DEFAULT_PRESETS)
+        if (task.isDeleted || task.status == "done" || task.dueDate == null) return
+        val owner = SessionStore.userId(context)
+        for ((offset, triggerAt) in computeTaskReminderTimes(task.dueDate, task.reminderOffsets, now)) {
+            if (armUntil != null && triggerAt.isAfter(armUntil)) continue
+            val intent = baseTaskIntent(task.id, offset).apply {
+                putExtra(EXTRA_TITLE, task.title)
+                putExtra(EXTRA_DUE_DATE, task.dueDate)
+                putExtra(EXTRA_TRIGGER_AT, triggerAt.toEpochMilli())
+                owner?.let { putExtra(EXTRA_OWNER, it) }
+            }
+            arm(taskRequestCode(task.id, offset), intent, triggerAt)
         }
     }
 
     fun cancelTaskReminders(taskId: String, offsets: List<Int>) {
-        val distinct = offsets.toSet()
-        for (offset in distinct) {
-            val intent = baseTaskIntent(taskId, offset)
-            val pi = PendingIntent.getBroadcast(
-                context,
-                taskRequestCode(taskId, offset),
-                intent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-            )
-            if (pi != null) {
-                alarmManager.cancel(pi)
-                pi.cancel()
-            }
+        for (offset in offsets.toSet()) {
+            cancelAlarm(taskRequestCode(taskId, offset), baseTaskIntent(taskId, offset))
         }
     }
 
     /**
-     * Returns whether the OS will allow exact alarms. On Android 12+ users
-     * can revoke `SCHEDULE_EXACT_ALARM`; in that case the caller should
-     * surface a Settings deep-link from the profile screen.
+     * Cancels every alarm and removes every posted notification. Must run
+     * before the local database is cleared on logout or account switch, so no
+     * reminder of the previous account can fire afterwards.
+     */
+    suspend fun cancelAll() {
+        for (event in eventDao.getEventsBetween(Instant.EPOCH, FAR_FUTURE)) {
+            cancel(event.id, event.reminderOffsets)
+        }
+        for (task in taskDao.getActiveTasks()) {
+            cancelTaskReminders(task.id, task.reminderOffsets + DEFAULT_PRESETS)
+        }
+        notifier.reset()
+    }
+
+    /**
+     * Returns whether the OS will allow exact alarms. On Android 12 users can
+     * revoke `SCHEDULE_EXACT_ALARM`; the notification settings screen then
+     * offers a Settings deep-link.
      */
     fun canScheduleExactAlarms(): Boolean {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
     }
 
-    private fun armAlarm(event: EventEntity, offset: Int, triggerAt: Instant) {
-        val pendingIntent = buildPendingIntent(event, offset, triggerAt) ?: return
+    private fun arm(requestCode: Int, intent: Intent, triggerAt: Instant) {
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val triggerMs = triggerAt.toEpochMilli()
         if (canScheduleExactAlarms()) {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pendingIntent)
@@ -225,39 +188,23 @@ class ReminderScheduler @Inject constructor(
         }
     }
 
-    private fun cancelAllKnownOffsets(eventId: String, offsets: List<Int>) {
-        val distinct = offsets.toSet()
-        for (offset in distinct) {
-            val intent = baseIntent(eventId, offset)
-            val pi = PendingIntent.getBroadcast(
-                context,
-                requestCode(eventId, offset),
-                intent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-            )
-            if (pi != null) {
-                alarmManager.cancel(pi)
-                pi.cancel()
-            }
+    private fun cancelAlarm(requestCode: Int, intent: Intent) {
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (pendingIntent != null) {
+            alarmManager.cancel(pendingIntent)
+            pendingIntent.cancel()
         }
     }
 
-    private fun buildPendingIntent(
-        event: EventEntity,
-        offset: Int,
-        triggerAt: Instant,
-    ): PendingIntent? {
-        val intent = baseIntent(event.id, offset).apply {
-            putExtra(EXTRA_TITLE, event.title)
-            putExtra(EXTRA_STARTS_AT, event.startAt.toEpochMilli())
-            putExtra(EXTRA_TRIGGER_AT, triggerAt.toEpochMilli())
+    private fun cancelAllKnownOffsets(eventId: String, offsets: List<Int>) {
+        for (offset in offsets.toSet()) {
+            cancelAlarm(requestCode(eventId, offset), baseIntent(eventId, offset))
         }
-        return PendingIntent.getBroadcast(
-            context,
-            requestCode(event.id, offset),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
     }
 
     private fun baseIntent(eventId: String, offset: Int): Intent {
@@ -271,13 +218,19 @@ class ReminderScheduler @Inject constructor(
         }
     }
 
-    /** [NotificationManagerCompat] view, exposed for the receiver. */
-    internal fun notificationManagerCompat(): NotificationManagerCompat =
-        NotificationManagerCompat.from(context)
+    private fun baseTaskIntent(taskId: String, offset: Int): Intent {
+        return Intent(context, ReminderReceiver::class.java).apply {
+            data = "timeleaf://task-reminder/$taskId/$offset".toUri()
+            putExtra(EXTRA_TASK_ID, taskId)
+            putExtra(EXTRA_OFFSET, offset)
+            putExtra(EXTRA_IS_TASK, true)
+        }
+    }
+
+    /** One reminder to arm: [triggerAt] is [offset] minutes before [occurrenceStart]. */
+    data class ReminderTarget(val offset: Int, val occurrenceStart: Instant, val triggerAt: Instant)
 
     companion object {
-        const val CHANNEL_ID = "reminders"
-
         const val EXTRA_EVENT_ID = "event_id"
         const val EXTRA_TASK_ID = "task_id"
         const val EXTRA_OFFSET = "offset"
@@ -286,9 +239,16 @@ class ReminderScheduler @Inject constructor(
         const val EXTRA_DUE_DATE = "due_date"
         const val EXTRA_TRIGGER_AT = "trigger_at"
         const val EXTRA_IS_TASK = "is_task"
+        const val EXTRA_OWNER = "owner_user_id"
+        const val EXTRA_OCCURRENCE_START = "occurrence_start"
 
         /** Default offsets we always cancel for, to clean up legacy alarms. */
         val DEFAULT_PRESETS: List<Int> = listOf(0, 5, 15, 30, 60, 120, 1440)
+
+        private val ARM_WINDOW: Duration = Duration.ofDays(7)
+        private val LOOKAHEAD: Duration = Duration.ofDays(35)
+        private val FAR_FUTURE: Instant = Instant.parse("9999-01-01T00:00:00Z")
+        private const val BULK_LIMIT = 500
 
         /**
          * Pure helper: returns the future reminder targets for the given
@@ -311,7 +271,44 @@ class ReminderScheduler @Inject constructor(
         }
 
         /**
+         * Pure helper: like [computeReminderTimes], but for a recurring series
+         * (whose [startsAt] is the series DTSTART) every offset targets the
+         * next occurrence whose reminder has not passed yet.
+         */
+        fun computeEventReminderTargets(
+            startsAt: Instant,
+            recurrenceRule: String?,
+            recurrenceExceptions: List<String>,
+            offsets: List<Int>,
+            now: Instant,
+            zoneId: ZoneId = ZoneId.systemDefault(),
+        ): List<ReminderTarget> {
+            val rule = RecurrenceRule.parseOrNull(recurrenceRule)
+                ?: return computeReminderTimes(startsAt, offsets, now)
+                    .map { (offset, triggerAt) -> ReminderTarget(offset, startsAt, triggerAt) }
+            val exceptions = recurrenceExceptions
+                .mapNotNull { value -> runCatching { Instant.parse(value) }.getOrNull() }
+                .toSet()
+            val occurrences = runCatching { rule.expand(startsAt, now, now.plus(LOOKAHEAD), zoneId) }
+                .getOrDefault(emptyList())
+                .filterNot { it in exceptions }
+                .sorted()
+            return offsets
+                .asSequence()
+                .filter { it >= 0 }
+                .distinct()
+                .mapNotNull { offset ->
+                    val lead = Duration.ofMinutes(offset.toLong())
+                    occurrences.firstOrNull { it.minus(lead).isAfter(now) }
+                        ?.let { ReminderTarget(offset, it, it.minus(lead)) }
+                }
+                .sortedBy { it.triggerAt }
+                .toList()
+        }
+
+        /**
          * Compute reminder times for a task based on due date and offsets.
+         * Matches the backend, which treats a due date as midnight UTC.
          */
         fun computeTaskReminderTimes(
             dueDateStr: String?,
@@ -319,17 +316,11 @@ class ReminderScheduler @Inject constructor(
             now: Instant,
         ): List<Pair<Int, Instant>> {
             if (dueDateStr == null) return emptyList()
-            val dueDate = LocalDate.parse(dueDateStr)
-                .atStartOfDay(ZoneId.of("UTC"))
-                .toInstant()
-            return offsets
-                .asSequence()
-                .filter { it >= 0 }
-                .distinct()
-                .map { offset -> offset to dueDate.minus(Duration.ofMinutes(offset.toLong())) }
-                .filter { (_, triggerAt) -> triggerAt.isAfter(now) }
-                .sortedBy { it.second }
-                .toList()
+            val dueDate = runCatching { LocalDate.parse(dueDateStr) }.getOrNull()
+                ?.atStartOfDay(ZoneId.of("UTC"))
+                ?.toInstant()
+                ?: return emptyList()
+            return computeReminderTimes(dueDate, offsets, now)
         }
 
         /**

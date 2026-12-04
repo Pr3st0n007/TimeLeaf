@@ -20,27 +20,47 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.timeleaf.R
 import com.timeleaf.data.repository.Notification
+import com.timeleaf.notifications.NotificationType
+import com.timeleaf.ui.settings.LocalUserPreferences
+import com.timeleaf.ui.shared.DateTimeFormats
 import com.timeleaf.ui.shared.CompactTopAppBar
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.timeleaf.ui.navigateNotificationTarget
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
-fun NotificationsScreen(navController: NavController) {
+fun NotificationsScreen(
+    navController: NavController,
+    routeNotice: InboxNotice? = null,
+    onRouteNoticeShown: () -> Unit = {},
+) {
     val viewModel: NotificationsViewModel = hiltViewModel()
     val notifications by viewModel.items.collectAsState()
     val state by viewModel.uiState.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     val currentUserId = SessionStore.userId(context)
     val unsavedChangesGuard = LocalUnsavedChangesGuard.current
-    var navigationError by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val routeNoticeText = when (routeNotice) {
+        InboxNotice.TARGET_UNAVAILABLE -> stringResource(R.string.notification_target_unavailable)
+        InboxNotice.OTHER_ACCOUNT -> stringResource(R.string.notification_other_account)
+        null -> null
+    }
+    LaunchedEffect(routeNotice) {
+        if (routeNoticeText != null) {
+            // Consumed first so a restored Inbox does not repeat it.
+            onRouteNoticeShown()
+            snackbarScope.launch { snackbarHostState.showSnackbar(routeNoticeText) }
+        }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -52,9 +72,10 @@ fun NotificationsScreen(navController: NavController) {
     }
     
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             CompactTopAppBar(
-                title = { Text(stringResource(R.string.reminder_notifications)) },
+                title = { Text(stringResource(R.string.nav_inbox)) },
                 actions = {
                     IconButton(
                         onClick = viewModel::refresh,
@@ -122,13 +143,6 @@ fun NotificationsScreen(navController: NavController) {
                         }
                     }
                 }
-                if (navigationError) item {
-                    Text(
-                        stringResource(R.string.notification_target_unavailable),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
                 if (state.errorResource != null) item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                         state.errorResource?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
@@ -152,25 +166,16 @@ fun NotificationsScreen(navController: NavController) {
                     )
                 }
                 items(notifications.sortedBy { if (it.calendarReminder && it.confirmedAt == null) 0 else 1 }, key = { it.id }) { notification ->
-                    val targetRoute = notificationTargetRoute(notification, currentUserId)
-                    val invitationOutcome = resolvedInvitationOutcome(notification)
+                    val target = NotificationRouter.forNotification(notification, currentUserId) as? RouteDecision.Open
                     val openTarget = {
-                        if (targetRoute == null && invitationOutcome == null) {
-                            navigationError = true
-                        } else if (targetRoute != null) {
+                        if (target != null) {
                             unsavedChangesGuard.requestLeave {
-                                val route = if (notification.targetType == "calendar" &&
-                                    isCalendarInvitation(notification)) {
-                                    "$targetRoute&fromInbox=true"
-                                } else {
-                                    targetRoute
-                                }
-                                navController.navigate(route)
+                                navigateNotificationTarget(navController, target.route)
                             }
                         }
                     }
                     NotificationCard(notification, state.actionPending,
-                        canOpen = targetRoute != null,
+                        canOpen = target != null,
                         onConfirm = { viewModel.reminderAction(notification.id) },
                         onSnooze = { viewModel.reminderAction(notification.id, it) },
                         onOpen = openTarget,
@@ -192,6 +197,13 @@ private fun NotificationCard(
     onMarkRead: () -> Unit,
 ) {
     var snoozeOpen by remember { mutableStateOf(false) }
+    val type = NotificationType.fromWire(notification.type)
+    val formatPrefs = LocalUserPreferences.current
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    val formatDateTime: (Long) -> String = { millis ->
+        val moment = Instant.ofEpochMilli(millis).atZone(formatPrefs.displayZone())
+        "${moment.format(DateTimeFormats.date(formatPrefs, locale))} ${moment.format(DateTimeFormats.time(formatPrefs, locale))}"
+    }
     val readStateDescription = stringResource(
         if (notification.isUnread) R.string.notification_unread else R.string.notification_read,
     )
@@ -216,11 +228,14 @@ private fun NotificationCard(
             ) {
             Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
             Icon(
-                when (notification.type) {
-                    "event_invite" -> Icons.Default.Event
-                    "calendar_invite" -> Icons.Default.CalendarMonth
-                    "task_assigned" -> Icons.Default.CheckCircle
-                    else -> if (notification.calendarReminder) Icons.Default.NotificationsActive else Icons.Default.Info
+                when (type) {
+                    NotificationType.REMINDER -> Icons.Default.NotificationsActive
+                    NotificationType.CALENDAR_INVITE -> Icons.Default.CalendarMonth
+                    NotificationType.TASK_ASSIGNMENT -> Icons.Default.CheckCircle
+                    NotificationType.NEW_EVENT, NotificationType.EVENT_UPDATE -> Icons.Default.Event
+                    NotificationType.EVENT_ACTIVITY -> Icons.Default.ChatBubble
+                    NotificationType.CALENDAR_MEMBERSHIP -> Icons.Default.Group
+                    NotificationType.UNAVAILABLE, NotificationType.OTHER -> Icons.Default.Info
                 },
                 contentDescription = null,
                 tint = if (notification.isUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -234,7 +249,7 @@ private fun NotificationCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        notificationTypeTitle(notification.type),
+                        stringResource(type.labelRes),
                         maxLines = 3,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleSmall,
@@ -294,9 +309,7 @@ private fun NotificationCard(
                     }
                     Text(
                         (if (notification.isUnread) stringResource(R.string.notification_unread) + " · " else "") +
-                            Instant.ofEpochMilli(notification.occurrenceStart ?: notification.createdAt)
-                            .atZone(ZoneId.systemDefault())
-                            .format(DateTimeFormatter.ofPattern("MMM d, HH:mm")),
+                            formatDateTime(notification.occurrenceStart ?: notification.createdAt),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -334,7 +347,7 @@ private fun NotificationCard(
                         }
                         }
                         notification.nextReminderAt?.let {
-                            Text(stringResource(R.string.reminder_next, Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))), style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.reminder_next, formatDateTime(it)), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -365,18 +378,3 @@ internal fun invitationOutcomeMessage(notification: Notification): Int? =
         "unavailable" -> R.string.notification_invitation_unavailable
         else -> null
     }
-
-@Composable
-private fun notificationTypeTitle(type: String): String = stringResource(
-    when (type) {
-        "new_event" -> R.string.notification_type_new_event
-        "event_update", "update" -> R.string.notification_type_event_update
-        "invite", "calendar_invite" -> R.string.notification_type_calendar_invite
-        "reminder" -> R.string.notification_type_reminder
-        "task_assignment" -> R.string.notification_type_task_assignment
-        "event_activity", "comment", "reaction" -> R.string.notification_type_event_activity
-        "calendar_membership" -> R.string.notification_type_calendar_membership
-        "event_unavailable" -> R.string.notification_type_unavailable
-        else -> R.string.reminder_notifications
-    }
-)
