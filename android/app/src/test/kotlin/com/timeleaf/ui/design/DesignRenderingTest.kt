@@ -2565,6 +2565,7 @@ class DesignRenderingTest {
 
     @Test
     fun eventDetailCommentsAndReactionsLoadWithoutProgressIndicators() {
+        every { SessionStore.userId(any()) } returns "alex"
         val comment = EventComment(
             "loading-comment",
             "event",
