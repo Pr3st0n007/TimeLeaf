@@ -42,6 +42,14 @@ import java.time.format.DateTimeFormatter
 internal fun toggleCalendarSelection(selected: Set<String>, calendarId: String): Set<String> =
     if (calendarId in selected) selected - calendarId else selected + calendarId
 
+internal fun finishTaskEditor(
+    closeEditor: () -> Unit,
+    onNotificationTaskFinished: (() -> Unit)?,
+) {
+    closeEditor()
+    onNotificationTaskFinished?.invoke()
+}
+
 @Composable
 fun TaskBoardScreen(
     viewModel: TaskListViewModel = hiltViewModel(),
@@ -51,6 +59,7 @@ fun TaskBoardScreen(
     fromNotification: Boolean = false,
     onNotificationOpened: (String, String) -> Unit = { _, _ -> },
     onNotificationTargetMissing: (() -> Unit)? = null,
+    onNotificationTaskFinished: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val pendingConflict by viewModel.pendingConflict.collectAsStateWithLifecycle()
@@ -302,6 +311,12 @@ fun TaskBoardScreen(
 
     if (showEditor) {
         val task = editingTask
+        val finishEditor = {
+            finishTaskEditor(
+                closeEditor = { showEditor = false },
+                onNotificationTaskFinished = onNotificationTaskFinished,
+            )
+        }
         val saveTask: TaskCreationCallback = { title, description, priority, status, dueDate, assigneeIds,
                                                assigneeGroupId, calendarId, recurrenceRule, editScope ->
             if (task == null) {
@@ -319,7 +334,7 @@ fun TaskBoardScreen(
                         createdBy = createdBy,
                         recurrenceRule = recurrenceRule,
                     )
-                    showEditor = false
+                    finishEditor()
                 } else {
                     scope.launch {
                         snackbarHostState.showSnackbar("User not authenticated. Please log in again.")
@@ -340,25 +355,25 @@ fun TaskBoardScreen(
                     editScope = editScope,
                     occurrenceDueDate = task.occurrenceDueDate ?: task.dueDate?.toString(),
                 )
-                showEditor = false
+                finishEditor()
             }
         }
         if (task == null) {
             EventTaskCreationDialog(
                 initialDate = LocalDate.now(),
                 initialType = CreationEntryType.TASK,
-                onDismiss = { showEditor = false },
-                onEventSaved = { showEditor = false },
+                onDismiss = finishEditor,
+                onEventSaved = finishEditor,
                 onTaskSave = saveTask,
             )
         } else {
             TaskEditorDialog(
                 existingTask = task,
-                onDismiss = { showEditor = false },
+                onDismiss = finishEditor,
                 onSave = saveTask,
                 onDelete = { deleteScope ->
                     viewModel.deleteTask(task.id, deleteScope, task.occurrenceDueDate ?: task.dueDate?.toString())
-                    showEditor = false
+                    finishEditor()
                 },
             )
         }
