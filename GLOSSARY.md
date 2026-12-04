@@ -13,6 +13,11 @@ A task-list filter that includes tasks belonging to one or more selected calenda
 “All calendars” includes calendars added later; selecting every currently available
 calendar remains an explicit selection.
 
+**Calendar View Mode (Kalenderansicht)**:
+The time scale at which the calendar is displayed: month, week, or day. It is
+distinct from the displayed date, which determines which month, week, or day is shown.
+_Avoid_: Ansichtsmodus, view type
+
 **Monats-Termindichte**:
 The number of event rows that fit per day in the month view and month widgets.
 _Avoid_: Termindichte im Monat.
@@ -55,6 +60,9 @@ does not change which calendar the event belongs to.
 
 **Event Participant (Beteiligte Person)**:
 A person assigned to an event, independently of whether their response is pending, accepted, or declined. Calendar membership alone does not make someone an event participant.
+
+**Event Preview (Terminvorschau)**:
+A read-only, temporary view of one event's complete title and key details, shown on request from a calendar display where the event's title may be truncated. It is not the event detail view and does not allow editing.
 
 **Private Event Note (Private Terminnotiz)**:
 A note associated with one event and visible only to the individual user for whom it is stored. It is distinct from a calendar memo.
