@@ -198,6 +198,7 @@ import com.timeleaf.ui.event.EventDetailViewModel
 import com.timeleaf.ui.event.EVENT_DELETE_MESSAGE_KEY
 import com.timeleaf.ui.event.navigateToCalendarAfterEventDelete
 import com.timeleaf.ui.event.ReactionPeopleSheet
+import com.timeleaf.ui.event.ReactionFeedback
 import com.timeleaf.ui.event.ReactionsBar
 import com.timeleaf.ui.event.recurrenceSummary
 import java.util.Locale
@@ -2554,6 +2555,89 @@ class DesignRenderingTest {
         assertTrue("Screen-reader action opens the people list", peopleAction.action())
     }
 
+    private fun assertNoProgressIndicators() {
+        compose.onAllNodes(
+            SemanticsMatcher("Is progress indicator") {
+                it.config.contains(SemanticsProperties.ProgressBarRangeInfo)
+            },
+        ).assertCountEquals(0)
+    }
+
+    @Test
+    fun eventDetailCommentsAndReactionsLoadWithoutProgressIndicators() {
+        val comment = EventComment(
+            "loading-comment",
+            "event",
+            "sam",
+            "A comment remains visible while older comments load.",
+            Instant.parse("2026-10-18T09:00:00Z"),
+            Instant.parse("2026-10-18T09:00:00Z"),
+        )
+        val commentsLoading = mutableStateOf(true)
+        val visibleComments = mutableStateOf<List<EventComment>>(emptyList())
+        val eventReactionState = mutableStateOf(ReactionsRepository.State(loading = true))
+        val commentReactionState = mutableStateOf(ReactionsRepository.State(loading = true))
+        var loadMoreRequests = 0
+        var eventRetries = 0
+        var commentRetries = 0
+
+        content(false, 1f) {
+            Column(Modifier.fillMaxSize()) {
+                ReactionFeedback(eventReactionState.value) { eventRetries++ }
+                EventDetailContent(
+                    event = detailEvent().copy(
+                        description = null,
+                        location = null,
+                        url = null,
+                        recurrenceRule = null,
+                    ),
+                    attachments = emptyList(),
+                    attachmentsLoading = false,
+                    modifier = Modifier.weight(1f),
+                    comments = visibleComments.value,
+                    commentReactions = mapOf(comment.id to commentReactionState.value),
+                    loading = commentsLoading.value,
+                    hasMore = true,
+                    onLoadMore = { loadMoreRequests++ },
+                    onRetryCommentReactions = { commentRetries++ },
+                )
+            }
+        }
+
+        assertNoProgressIndicators()
+        compose.onNodeWithText(compose.activity.getString(R.string.comment_load_more))
+            .performScrollTo()
+            .assertIsNotEnabled()
+
+        compose.runOnIdle { visibleComments.value = listOf(comment) }
+        compose.onNodeWithText(comment.body).performScrollTo()
+        assertNoProgressIndicators()
+
+        compose.runOnIdle {
+            commentsLoading.value = false
+            eventReactionState.value = ReactionsRepository.State(loading = true, error = "load_failed")
+            commentReactionState.value = ReactionsRepository.State(loading = true, error = "load_failed")
+        }
+        compose.onAllNodesWithText(compose.activity.getString(R.string.reaction_error)).assertCountEquals(2)
+        val retries = compose.onAllNodesWithText(compose.activity.getString(R.string.event_file_retry))
+        retries.assertCountEquals(2)
+        retries.onFirst().assertIsNotEnabled()
+        retries.onLast().assertIsNotEnabled()
+        assertNoProgressIndicators()
+
+        compose.runOnIdle {
+            eventReactionState.value = eventReactionState.value.copy(loading = false)
+            commentReactionState.value = commentReactionState.value.copy(loading = false)
+        }
+        retries.onFirst().performClick()
+        retries.onLast().performClick()
+        compose.runOnIdle {
+            assertEquals(0, loadMoreRequests)
+            assertEquals(1, eventRetries)
+            assertEquals(1, commentRetries)
+        }
+    }
+
     @Test
     fun reactionPeopleBottomSheetCompactLight() = reactionPeopleBottomSheet(false, 360, 800, 1f)
 
@@ -2593,7 +2677,7 @@ class DesignRenderingTest {
         compose.onNodeWithTag("reaction_people_sheet").assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.event_detail_section_reactions)).assertIsDisplayed()
         compose.onNodeWithText("🎉").assertIsDisplayed()
-        compose.onNodeWithTag("reaction_people_loading").assertIsDisplayed()
+        assertNoProgressIndicators()
         val sheetBounds = compose.onNodeWithTag("reaction_people_sheet").fetchSemanticsNode().boundsInRoot
         assertTrue("Reaction sheet remains within the viewport", sheetBounds.left >= 0f && sheetBounds.right <= width)
 

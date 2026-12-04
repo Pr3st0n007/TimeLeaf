@@ -764,7 +764,6 @@ internal fun EventDetailContent(
             if (hasMore) item("load_more") {
                 TextButton(onClick = onLoadMore, enabled = !loading) { Text(stringResource(R.string.comment_load_more)) }
             }
-            if (loading) item("comments_loading") { CircularProgressIndicator(Modifier.size(24.dp)) }
             if (comments.isEmpty() && !loading) item("comments_empty") {
                 Text(stringResource(R.string.comment_empty), color = TextMid)
             }
@@ -1701,8 +1700,7 @@ private fun formatTimestamp(at: Instant): String {
 private val DEFAULT_REACTION_EMOJIS = listOf("👍", "❤️", "😂", "😮", "😢", "🎉", "🙏", "🔥")
 
 @Composable
-private fun ReactionFeedback(state: ReactionsRepository.State, onRetry: () -> Unit) {
-    if (state.loading) CircularProgressIndicator(Modifier.padding(top = 8.dp).size(24.dp))
+internal fun ReactionFeedback(state: ReactionsRepository.State, onRetry: () -> Unit) {
     if (state.error != null) {
         Text(stringResource(R.string.reaction_error), color = MaterialTheme.colorScheme.error)
         TextButton(onClick = onRetry, enabled = !state.loading) { Text(stringResource(R.string.event_file_retry)) }
@@ -1885,9 +1883,6 @@ internal fun ReactionPeopleSheet(
                         Text(person.displayName, style = MaterialTheme.typography.bodyLarge)
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                }
-                if (people.loading) item {
-                    CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp).testTag("reaction_people_loading"))
                 }
                 if (people.error) item {
                     Column {
