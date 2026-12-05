@@ -275,7 +275,7 @@ fun CalendarScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     var selectedDate by rememberSaveable(stateSaver = LocalDateStateSaver) { mutableStateOf(LocalDate.now(zone)) }
-    var viewMode by remember { mutableStateOf(ViewMode.MONTH) }
+    var viewMode by rememberCalendarViewMode()
     var showMonthYearPicker by remember { mutableStateOf(false) }
     var showEventEditor by rememberSaveable { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
@@ -668,7 +668,7 @@ fun CalendarScreen(
             return@LaunchedEffect
         }
         selectedDate = target.date
-        if (target.forceMonthView) viewMode = ViewMode.MONTH
+        viewMode = calendarViewModeAfterLink(viewMode, target.forceMonthView)
         if (target.openDayDetails) daySheetDate = target.date
         if (target.createEvent) {
             editingEventId = null
@@ -2244,6 +2244,18 @@ internal fun eventTimeLabel(event: Event, zone: ZoneId, allDayLabel: String): St
 enum class ViewMode {
     MONTH, WEEK, DAY
 }
+
+private val ViewModeStateSaver = Saver<ViewMode, String>(
+    save = { it.name },
+    restore = { saved -> ViewMode.entries.firstOrNull { it.name == saved } ?: ViewMode.MONTH },
+)
+
+@Composable
+internal fun rememberCalendarViewMode(): MutableState<ViewMode> =
+    rememberSaveable(stateSaver = ViewModeStateSaver) { mutableStateOf(ViewMode.MONTH) }
+
+internal fun calendarViewModeAfterLink(current: ViewMode, forceMonthView: Boolean): ViewMode =
+    if (forceMonthView) ViewMode.MONTH else current
 
 private fun ViewMode.labelRes(): Int = when (this) {
     ViewMode.MONTH -> R.string.calendar_view_month
