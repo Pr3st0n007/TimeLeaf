@@ -17,10 +17,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,12 +47,19 @@ internal fun CalendarSpanBars(
     rowHeight: Dp = 19.5.dp,
     metrics: MonthChipMetrics = MonthChipMetrics(11f, 16f, 1f, 1.5f),
     compact: Boolean = false,
+    eventTitle: (Event) -> String = Event::title,
+    onLongClick: ((Event, Rect) -> Unit)? = null,
+    longClickLabel: String? = null,
 ) {
     Layout(
         modifier = modifier.fillMaxWidth().height(rowHeight * laneCount),
         content = {
             spans.forEach { span ->
                 val event = span.item
+                val title = eventTitle(event)
+                var anchorBounds by androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf<Rect?>(null)
+                }
                 val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
                 val calendarColor = parseHexColor(calendar?.color, fallbackColor)
                 val labelColor = event.labelColor.takeIf { event.visibility == "full" }
@@ -65,27 +76,53 @@ internal fun CalendarSpanBars(
                         .background(color)
                         .testTag("span-event-${event.id}")
                         .then(if (hasLabelColor) Modifier.border(1.dp, calendarColor, shape) else Modifier)
-                        .pointerInput(span, onClick) {
-                            detectTapGestures { position ->
-                                val day = span.startDay + (position.x / size.width * (span.endDayExclusive - span.startDay))
-                                    .toInt().coerceIn(0, span.endDayExclusive - span.startDay - 1)
-                                onClick(event, day)
-                            }
+                        .onGloballyPositioned { coordinates ->
+                            val position = coordinates.positionInWindow()
+                            anchorBounds = Rect(
+                                position.x,
+                                position.y,
+                                position.x + coordinates.size.width,
+                                position.y + coordinates.size.height,
+                            )
+                        }
+                        .pointerInput(span, onClick, onLongClick) {
+                            detectTapGestures(
+                                onTap = { position ->
+                                    val day = span.startDay + (position.x / size.width *
+                                        (span.endDayExclusive - span.startDay)).toInt()
+                                        .coerceIn(0, span.endDayExclusive - span.startDay - 1)
+                                    onClick(event, day)
+                                },
+                                onLongPress = if (onLongClick == null) null else {
+                                    {
+                                        anchorBounds?.let { bounds -> onLongClick?.invoke(event, bounds) }
+                                    }
+                                },
+                            )
                         }
                         .semantics {
                             contentDescription = listOfNotNull(
-                                event.title,
-                                calendar?.name?.takeIf(String::isNotBlank),
+                                title,
+                                calendar?.name?.takeIf {
+                                    event.visibility == "full" && it.isNotBlank()
+                                },
                                 "${event.startAt} - ${event.endAt}",
                             ).joinToString(", ")
                             onClick { onClick(event, span.startDay); true }
+                            onLongClick?.let { longClick ->
+                                onLongClick(label = longClickLabel) {
+                                    val bounds = anchorBounds ?: return@onLongClick false
+                                    longClick(event, bounds)
+                                    true
+                                }
+                            }
                         }
                         .padding(horizontal = 4.dp, vertical = metrics.verticalPadding.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = (if (event.isDirty) "\u21BB " else "") +
-                            (if (event.pinned) "📌 " else "") + event.title,
+                            (if (event.pinned) "📌 " else "") + title,
                         color = textColor,
                         modifier = Modifier.fillMaxWidth().padding(
                             start = if (compact) 5.dp else 8.dp,

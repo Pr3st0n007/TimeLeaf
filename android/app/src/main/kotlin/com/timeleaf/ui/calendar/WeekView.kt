@@ -1,8 +1,12 @@
 package com.timeleaf.ui.calendar
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,11 +42,18 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.timeleaf.R
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.GermanPublicHoliday
@@ -60,8 +74,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.format.TextStyle as DateTextStyle
-import androidx.compose.ui.platform.LocalConfiguration
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -71,6 +85,11 @@ private val TIME_GUTTER_WIDTH_DP = 44.dp
 private val ALL_DAY_ROW_HEIGHT_DP = 22.dp
 private const val ALL_DAY_MAX_ROWS = 3
 private const val MINUTES_PER_DAY = 24 * 60
+
+private data class WeekEventPreview(
+    val event: Event,
+    val anchorBounds: Rect,
+)
 
 private sealed interface AllDayDayItem {
     data class Holiday(val holiday: GermanPublicHoliday) : AllDayDayItem
@@ -239,6 +258,11 @@ fun WeekView(
     holidays: List<GermanPublicHoliday> = emptyList(),
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
+    val configuration = LocalConfiguration.current
+    val haptics = LocalHapticFeedback.current
+    var preview by remember { mutableStateOf<WeekEventPreview?>(null) }
+    var hostBounds by remember { mutableStateOf(Rect.Zero) }
+    val previewAction = stringResource(R.string.event_preview_action)
     // Anchored bidirectional pager from zero through Int.MAX_VALUE, with the center page
     // representing the week containing [currentDate].
     val basePage = remember { Int.MAX_VALUE / 2 }
@@ -247,6 +271,11 @@ fun WeekView(
         initialPage = basePage,
         pageCount = { Int.MAX_VALUE },
     )
+    val dismissPreview = { preview = null }
+    val showPreview: (Event, Rect) -> Unit = { event, bounds ->
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        preview = WeekEventPreview(event, bounds)
+    }
 
     // When the parent changes [currentDate] (e.g. via header navigation), jump
     // the pager to the corresponding week if it doesn't already match.
@@ -270,26 +299,67 @@ fun WeekView(
             }
     }
 
-    HorizontalPager(
-        state = pagerState,
-        modifier = Modifier.fillMaxSize(),
-    ) { page ->
-        val weekOffset = page - basePage
-        val pageWeekStart = remember(anchorIndex, weekOffset, weekStart) {
-            dateFromWeekIndex(anchorIndex + weekOffset, weekStart)
+    LaunchedEffect(pagerState.isScrollInProgress) {
+        if (pagerState.isScrollInProgress) dismissPreview()
+    }
+    LaunchedEffect(currentDate) { dismissPreview() }
+    LaunchedEffect(configuration.orientation, configuration.screenWidthDp, configuration.screenHeightDp) {
+        dismissPreview()
+    }
+    BackHandler(enabled = preview != null, onBack = dismissPreview)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coordinates ->
+                val position = coordinates.positionInWindow()
+                hostBounds = Rect(
+                    position.x,
+                    position.y,
+                    position.x + coordinates.size.width,
+                    position.y + coordinates.size.height,
+                )
+            },
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            val weekOffset = page - basePage
+            val pageWeekStart = remember(anchorIndex, weekOffset, weekStart) {
+                dateFromWeekIndex(anchorIndex + weekOffset, weekStart)
+            }
+            WeekPage(
+                weekStart = pageWeekStart,
+                zone = zone,
+                events = eventsLoader(pageWeekStart),
+                tasks = tasks,
+                calendarsById = calendarsById,
+                fallbackColor = fallbackColor,
+                onEventClick = onEventClick,
+                onTaskClick = onTaskClick,
+                onCreateAt = onCreateAt,
+                holidays = holidays,
+                onEventPreview = showPreview,
+                previewAction = previewAction,
+                onPreviewDismiss = dismissPreview,
+            )
         }
-        WeekPage(
-            weekStart = pageWeekStart,
-            zone = zone,
-            events = eventsLoader(pageWeekStart),
-            tasks = tasks,
-            calendarsById = calendarsById,
-            fallbackColor = fallbackColor,
-            onEventClick = onEventClick,
-            onTaskClick = onTaskClick,
-            onCreateAt = onCreateAt,
-            holidays = holidays,
-        )
+
+        preview?.let { active ->
+            EventPreviewOverlay(
+                preview = active,
+                hostBounds = hostBounds,
+                zone = zone,
+                calendarsById = calendarsById,
+                fallbackColor = fallbackColor,
+                onOpen = {
+                    preview = null
+                    onEventClick(active.event)
+                },
+                onDismiss = dismissPreview,
+            )
+        }
     }
 }
 
@@ -305,6 +375,9 @@ private fun WeekPage(
     onTaskClick: (Task) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
     holidays: List<GermanPublicHoliday>,
+    onEventPreview: (Event, Rect) -> Unit,
+    previewAction: String,
+    onPreviewDismiss: () -> Unit,
 ) {
     val days = remember(weekStart) { (0..6).map { weekStart.plusDays(it.toLong()) } }
     val today = remember { LocalDate.now() }
@@ -370,6 +443,8 @@ private fun WeekPage(
             onEventClick = onEventClick,
             onTaskClick = onTaskClick,
             holidays = holidays,
+            onEventPreview = onEventPreview,
+            previewAction = previewAction,
         )
 
         // Hourly grid + positioned event blocks.
@@ -384,6 +459,9 @@ private fun WeekPage(
             onSurfaceVariant = onSurfaceVariant,
             onEventClick = onEventClick,
             onCreateAt = onCreateAt,
+            onEventPreview = onEventPreview,
+            previewAction = previewAction,
+            onPreviewDismiss = onPreviewDismiss,
         )
     }
 }
@@ -399,8 +477,12 @@ private fun AllDayStrip(
     onEventClick: (Event) -> Unit,
     onTaskClick: (Task) -> Unit,
     holidays: List<GermanPublicHoliday>,
+    onEventPreview: (Event, Rect) -> Unit,
+    previewAction: String,
 ) {
     val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+    val untitledLabel = stringResource(R.string.event_preview_untitled)
+    val busyLabel = stringResource(R.string.event_visibility_busy)
     val spans = remember(days, events, zone, locale) {
         layoutCalendarSpans(events.filter { it.allDay || eventSpansDays(it.startAt, it.endAt, zone) },
             days.first(), 7, zone, Event::startAt, Event::endAt, Event::pinned, allDay = Event::allDay,
@@ -468,6 +550,9 @@ private fun AllDayStrip(
                     rowHeight = ALL_DAY_ROW_HEIGHT_DP,
                     metrics = MonthChipMetrics(11f, 16f, 0f, 0f),
                     compact = true,
+                    eventTitle = { weekEventDisplayTitle(it, untitledLabel, busyLabel) },
+                    onLongClick = onEventPreview,
+                    longClickLabel = previewAction,
                 )
             }
             Row(
@@ -561,9 +646,15 @@ private fun HourGridAndEvents(
     onSurfaceVariant: Color,
     onEventClick: (Event) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
+    onEventPreview: (Event, Rect) -> Unit,
+    previewAction: String,
+    onPreviewDismiss: () -> Unit,
 ) {
     val scroll = rememberScrollState()
     val totalHeight = HOUR_HEIGHT_DP * 24
+    LaunchedEffect(scroll.isScrollInProgress) {
+        if (scroll.isScrollInProgress) onPreviewDismiss()
+    }
 
     Column(
         modifier = Modifier
@@ -609,6 +700,8 @@ private fun HourGridAndEvents(
                         .fillMaxHeight(),
                     onEventClick = onEventClick,
                     onCreateAt = onCreateAt,
+                    onEventPreview = onEventPreview,
+                    previewAction = previewAction,
                 )
             }
         }
@@ -627,18 +720,33 @@ private fun DayColumn(
     modifier: Modifier = Modifier,
     onEventClick: (Event) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
+    onEventPreview: (Event, Rect) -> Unit,
+    previewAction: String,
 ) {
     val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val laid = remember(day, events, zone, locale) { layoutDayEvents(events, day, zone, locale) }
     val hourHeight = HOUR_HEIGHT_DP
+    val untitledLabel = stringResource(R.string.event_preview_untitled)
+    val busyLabel = stringResource(R.string.event_visibility_busy)
 
     Box(
         modifier = modifier
+            .testTag("week-day-column-$day")
             .background(if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.035f)
                 .compositeOver(MaterialTheme.colorScheme.surface) else MaterialTheme.colorScheme.surface)
             .pointerInput(day) {
                 detectTapGestures(
                     onLongPress = { offset ->
+                        val totalWidth = size.width.toFloat()
+                        val eventAtOffset = laid.any { item ->
+                            val columnWidth = totalWidth / item.columnCount.coerceAtLeast(1)
+                            val left = item.column * columnWidth
+                            val right = left + columnWidth
+                            val top = item.startMinutes / 60f * hourHeight.toPx()
+                            val bottom = item.endMinutes / 60f * hourHeight.toPx()
+                            offset.x >= left && offset.x < right && offset.y >= top && offset.y < bottom
+                        }
+                        if (eventAtOffset) return@detectTapGestures
                         val totalDp = with(this) { offset.y.toDp() }
                         val minutes = (totalDp / hourHeight) * 60f
                         val hour = (minutes / 60f).toInt().coerceIn(0, 22)
@@ -694,6 +802,7 @@ private fun DayColumn(
                         if (effectiveColor.luminance() > 0.55f) Color(0xFF111827) else Color.White
                     } else MaterialTheme.colorScheme.onSurface
                     val shape = RoundedCornerShape(6.dp)
+                    var anchorBounds by remember { mutableStateOf<Rect?>(null) }
                     Box(
                         modifier = Modifier
                             .clip(shape)
@@ -703,12 +812,30 @@ private fun DayColumn(
                                 if (hasLabelColor) calendarColor else color.copy(alpha = 0.55f),
                                 shape,
                             )
-                            .clickable { onEventClick(item.event) }
+                            .combinedClickable(
+                                role = androidx.compose.ui.semantics.Role.Button,
+                                onLongClickLabel = previewAction,
+                                onLongClick = {
+                                    anchorBounds?.let { onEventPreview(item.event, it) }
+                                },
+                                onClick = { onEventClick(item.event) },
+                            )
+                            .onGloballyPositioned { coordinates ->
+                                val position = coordinates.positionInWindow()
+                                anchorBounds = Rect(
+                                    position.x,
+                                    position.y,
+                                    position.x + coordinates.size.width,
+                                    position.y + coordinates.size.height,
+                                )
+                            }
                             .testTag("week-event-${item.event.id}")
                             .semantics {
                                 contentDescription = listOfNotNull(
-                                    item.event.title,
-                                    calendar?.name?.takeIf(String::isNotBlank),
+                                    weekEventDisplayTitle(item.event, untitledLabel, busyLabel),
+                                    calendar?.name?.takeIf {
+                                        item.event.visibility == "full" && it.isNotBlank()
+                                    },
                                 ).joinToString(", ")
                             }
                             .padding(horizontal = 4.dp, vertical = 2.dp),
@@ -731,7 +858,7 @@ private fun DayColumn(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                item.event.title.ifBlank { "(no title)" },
+                                weekEventDisplayTitle(item.event, untitledLabel, busyLabel),
                                 modifier = Modifier.fillMaxWidth(),
                                 textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.labelSmall,
@@ -799,6 +926,204 @@ private fun DayColumn(
                     .background(Color(0xFFE53935))
                     .align(Alignment.TopStart),
             )
+        }
+    }
+}
+
+internal fun weekEventDisplayTitle(
+    event: Event,
+    untitledLabel: String,
+    busyLabel: String,
+): String = when (event.visibility) {
+    "busy", "none" -> busyLabel
+    else -> event.title.ifBlank { untitledLabel }
+}
+
+internal fun eventPreviewDateTimeLabel(
+    event: Event,
+    zone: ZoneId,
+    locale: Locale,
+    allDayLabel: String,
+): String {
+    val eventZone = event.calendarZone(zone)
+    val start = event.startAt.atZone(eventZone)
+    val end = event.endAt.atZone(eventZone)
+    val dateFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+    val timeFormat = DateTimeFormatter.ofPattern("HH:mm", locale)
+    return if (event.allDay || eventSpansDays(event.startAt, event.endAt, eventZone)) {
+        val endDate = lastOccupiedDate(event.startAt, event.endAt, eventZone)
+        val dates = if (start.toLocalDate() == endDate) start.format(dateFormat)
+            else "${start.format(dateFormat)} – ${endDate.format(dateFormat)}"
+        "$dates · $allDayLabel"
+    } else {
+        "${start.format(dateFormat)}, ${start.format(timeFormat)} – ${end.format(timeFormat)}"
+    }
+}
+
+@Composable
+private fun EventPreviewOverlay(
+    preview: WeekEventPreview,
+    hostBounds: Rect,
+    zone: ZoneId,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("event-preview-scrim")
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onDismiss,
+                )
+                .pointerInput(preview) {
+                    detectDragGestures(onDragStart = { onDismiss() })
+                },
+        )
+        Layout(
+            modifier = Modifier.fillMaxSize(),
+            content = {
+                EventPreviewCard(
+                    event = preview.event,
+                    zone = zone,
+                    calendarsById = calendarsById,
+                    fallbackColor = fallbackColor,
+                    onOpen = onOpen,
+                )
+            },
+        ) { measurables, constraints ->
+            val margin = 8.dp.roundToPx()
+            val width = min(constraints.maxWidth - margin * 2, 320.dp.roundToPx())
+            val maxHeight = max(0, constraints.maxHeight - margin * 2)
+            val placeable = measurables.single().measure(
+                Constraints(
+                    minWidth = width,
+                    maxWidth = width,
+                    maxHeight = maxHeight,
+                ),
+            )
+            val anchorLeft = preview.anchorBounds.left - hostBounds.left
+            val anchorTop = preview.anchorBounds.top - hostBounds.top
+            val anchorBottom = preview.anchorBounds.bottom - hostBounds.top
+            val x = anchorLeft.coerceIn(
+                margin.toFloat(),
+                (constraints.maxWidth - margin - placeable.width).coerceAtLeast(margin).toFloat(),
+            ).toInt()
+            val below = anchorBottom + margin
+            val above = anchorTop - margin - placeable.height
+            val desiredY = if (below + placeable.height <= constraints.maxHeight - margin) below else above
+            val y = desiredY.coerceIn(
+                margin.toFloat(),
+                (constraints.maxHeight - margin - placeable.height).coerceAtLeast(margin).toFloat(),
+            ).toInt()
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                placeable.placeRelative(x, y)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventPreviewCard(
+    event: Event,
+    zone: ZoneId,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onOpen: () -> Unit,
+) {
+    val locale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
+    val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
+    val calendarColor = parseHexColor(calendar?.color, fallbackColor)
+    val labelColor = event.labelColor.takeIf { event.visibility == "full" }
+    val accentColor = parseHexColor(labelColor, calendarColor)
+    val fullVisibility = event.visibility == "full"
+    val openDetails = stringResource(R.string.event_preview_open_details)
+    Surface(
+        modifier = Modifier
+            .testTag("event-preview")
+            .heightIn(max = 440.dp)
+            .combinedClickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClickLabel = openDetails,
+                onClick = onOpen,
+            ),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, accentColor.copy(alpha = 0.6f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                        .testTag("event-preview-accent"),
+                )
+                Text(
+                    text = weekEventDisplayTitle(
+                        event,
+                        stringResource(R.string.event_preview_untitled),
+                        stringResource(R.string.event_visibility_busy),
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Text(
+                text = eventPreviewDateTimeLabel(
+                    event,
+                    zone,
+                    locale,
+                    stringResource(R.string.event_all_day),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (fullVisibility) {
+                calendar?.name?.takeIf(String::isNotBlank)?.let { name ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(calendarColor)
+                                .testTag("event-preview-calendar-marker"),
+                        )
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                event.location?.takeIf(String::isNotBlank)?.let { location ->
+                    Text(
+                        location,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

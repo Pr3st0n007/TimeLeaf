@@ -772,6 +772,9 @@
     <string name="event_title">Titel</string>
     <string name="event_title_placeholder">Titel hinzufügen</string>
     <string name="event_all_day">Ganztägig</string>
+    <string name="event_preview_action">Vorschau</string>
+    <string name="event_preview_untitled">Ohne Titel</string>
+    <string name="event_preview_open_details">Termindetails öffnen</string>
     <string name="event_start">Start</string>
     <string name="event_end">Ende</string>
     <string name="event_editor_date_description">%1$s-Datum: %2$s</string>
