@@ -1909,12 +1909,10 @@ private fun ReactionChip(
         aggregate.emoji,
         aggregate.count,
     )
-    Row(
+    Box(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(container)
-            .border(width = if (mine) 1.5.dp else 1.dp, color = border, shape = RoundedCornerShape(8.dp))
+            .widthIn(min = 48.dp)
             .testTag("${tagPrefix}reaction_chip_${aggregate.emoji}")
             .combinedClickable(
                 enabled = enabled,
@@ -1933,12 +1931,24 @@ private fun ReactionChip(
                     },
                 )
             },
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.padding(start = 8.dp, end = 3.dp), contentAlignment = Alignment.CenterEnd) {
-            Text(text = aggregate.emoji, fontSize = 18.sp, modifier = Modifier.testTag("${tagPrefix}reaction_emoji_${aggregate.emoji}"))
-        }
-        Box(Modifier.padding(start = 3.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(container)
+                .border(width = if (mine) 1.5.dp else 1.dp, color = border, shape = RoundedCornerShape(8.dp))
+                .padding(horizontal = 6.dp)
+                .testTag("${tagPrefix}reaction_visual_${aggregate.emoji}"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = aggregate.emoji,
+                fontSize = 18.sp,
+                modifier = Modifier.testTag("${tagPrefix}reaction_emoji_${aggregate.emoji}"),
+            )
             Text(aggregate.count.toString(), style = MaterialTheme.typography.labelLarge, color = textColor,
                 modifier = Modifier.testTag("${tagPrefix}reaction_count_${aggregate.emoji}"),
                 fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Normal)
