@@ -451,7 +451,10 @@ class PublicHolidayCalendarDisplayTest {
             useUnmergedTree = true,
         ).assertIsDisplayed().getUnclippedBoundsInRoot()
         listOf(shortBounds, secondBounds, longBounds).forEach { bounds ->
-            assertTrue("Task chip stays within the event's cell width", bounds.width <= eventBounds.width)
+            assertTrue(
+                "Task chip stays within the event's cell width",
+                bounds.right - bounds.left <= eventBounds.right - eventBounds.left,
+            )
             assertTrue(
                 "Task chip is horizontally centered",
                 kotlin.math.abs(
@@ -459,7 +462,10 @@ class PublicHolidayCalendarDisplayTest {
                 ) <= 0.5f,
             )
         }
-        assertTrue("Short month task uses content width", shortBounds.width < eventBounds.width)
+        assertTrue(
+            "Short month task uses content width",
+            shortBounds.right - shortBounds.left < eventBounds.right - eventBounds.left,
+        )
         assertTrue("Month tasks remain vertically stacked", shortBounds.bottom <= secondBounds.top)
         assertTrue("Month tasks remain vertically stacked", secondBounds.bottom <= longBounds.top)
         assertFalseEllipsized("\u2611 A")
@@ -526,7 +532,10 @@ class PublicHolidayCalendarDisplayTest {
                 ) <= 0.5f,
             )
         }
-        assertTrue("Short week task uses content width", shortBounds.width < columnBounds.width)
+        assertTrue(
+            "Short week task uses content width",
+            shortBounds.right - shortBounds.left < columnBounds.right - columnBounds.left,
+        )
         assertTrue("Week tasks remain vertically stacked", shortBounds.bottom <= secondBounds.top)
         assertTrue("Week tasks remain vertically stacked", secondBounds.bottom <= longBounds.top)
         assertFalseEllipsized("\u2611 A")
@@ -562,7 +571,8 @@ class PublicHolidayCalendarDisplayTest {
             "calendar-task-card-${task.id}",
             useUnmergedTree = true,
         ).assertIsDisplayed()
-        assertTrue("Day agenda card remains full-width", card.getUnclippedBoundsInRoot().width.value >= 300f)
+        val cardBounds = card.getUnclippedBoundsInRoot()
+        assertTrue("Day agenda card remains full-width", (cardBounds.right - cardBounds.left).value >= 300f)
         card.performClick()
         compose.runOnIdle { assertEquals(task, clickedTask) }
     }
