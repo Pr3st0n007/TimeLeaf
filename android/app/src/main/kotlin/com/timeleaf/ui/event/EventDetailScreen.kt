@@ -81,6 +81,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -412,7 +413,7 @@ fun EventDetailScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val commentListState = rememberLazyListState()
-    var commentInputOpenedRevision by remember { mutableStateOf(0) }
+    var commentInputOpenedRevision by remember { mutableIntStateOf(0) }
     var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingEventSnapshot by remember { mutableStateOf<Event?>(null) }
     val editingEvent = editingEventSnapshot ?: event?.takeIf { it.id == editingEventId }
