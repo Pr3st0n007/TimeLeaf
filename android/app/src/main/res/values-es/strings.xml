@@ -1102,6 +1102,7 @@
     <!-- Comments -->
     <string name="comment_input_hint">Escribe un mensaje…</string>
     <string name="comment_send_cd">Enviar</string>
+    <string name="comment_send_error">No se pudo enviar el comentario. El borrador sigue aquí; inténtalo de nuevo.</string>
     <string name="comment_load_more">Cargar anteriores</string>
     <string name="comment_empty">Aún no hay comentarios. Escribe el primero.</string>
     <string name="comment_action_edit">Editar</string>

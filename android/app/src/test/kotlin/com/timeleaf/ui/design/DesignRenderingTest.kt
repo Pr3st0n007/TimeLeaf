@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.Role
@@ -3104,6 +3105,191 @@ class DesignRenderingTest {
         val pickerScrollCorrection = beforePickerScrollOffset - listState.layoutInfo.visibleItemsInfo.last().offset
         assertTrue("a picked reaction only scrolls as far as needed", pickerScrollCorrection in 1..72)
         screenshot("event-detail-comment-reactions-fixed-input", false, 360, 700, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h760dp-mdpi")
+    fun commentScrollRespondsOnlyToIntentionalOpenResizeAndSuccessfulSend() {
+        val comments = mutableStateOf((0 until 18).map { index ->
+            EventComment(
+                "comment-$index",
+                "event",
+                "sam",
+                "Comment $index",
+                Instant.parse("2026-10-18T09:${index.toString().padStart(2, '0')}:00Z"),
+                Instant.parse("2026-10-18T09:${index.toString().padStart(2, '0')}:00Z"),
+            )
+        })
+        val reactionState = mutableStateOf<Map<String, ReactionsRepository.State>>(emptyMap())
+        val inputOpenRevision = mutableIntStateOf(0)
+        val successfulSendRevision = mutableIntStateOf(0)
+        val draft = mutableStateOf("")
+        val hostHeight = mutableIntStateOf(700)
+        lateinit var listState: androidx.compose.foundation.lazy.LazyListState
+        lateinit var focusManager: androidx.compose.ui.focus.FocusManager
+
+        content(false, 1f) {
+            listState = rememberLazyListState()
+            focusManager = LocalFocusManager.current
+            Box(Modifier.fillMaxWidth().height(hostHeight.intValue.dp)) {
+                Scaffold(
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    bottomBar = {
+                        CommentInputBar(
+                            enabled = true,
+                            text = draft.value,
+                            onTextChange = { draft.value = it },
+                            onInputOpened = { inputOpenRevision.intValue++ },
+                            onSend = {},
+                        )
+                    },
+                ) { padding ->
+                    EventDetailContent(
+                        event = detailEvent().copy(
+                            title = "Dinner",
+                            description = null,
+                            location = null,
+                            url = null,
+                            recurrenceRule = null,
+                        ),
+                        attachments = emptyList(),
+                        attachmentsLoading = false,
+                        comments = comments.value,
+                        commentReactions = reactionState.value,
+                        currentUserId = "alex",
+                        listState = listState,
+                        commentInputOpenedRevision = inputOpenRevision.intValue,
+                        commentSendSuccessRevision = successfulSendRevision.intValue,
+                        modifier = Modifier.padding(padding),
+                    )
+                }
+            }
+        }
+
+        assertEquals("opening the event does not scroll to comments", 0, listState.firstVisibleItemIndex)
+        compose.onNodeWithTag("comment_input").performClick()
+        compose.runOnIdle {
+            assertEquals(1, inputOpenRevision.intValue)
+            assertFalse("intentional opening reaches the end", listState.canScrollForward)
+        }
+
+        compose.onNodeWithTag("event_detail_list")
+            .performScrollToNode(hasTestTag("comment_bubble_comment-3"))
+        val readingPosition = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        val readingAnchor = listState.layoutInfo.visibleItemsInfo.first().key
+        compose.onNodeWithTag("comment_input").performTextInput("a")
+        compose.runOnIdle {
+            assertEquals(1, inputOpenRevision.intValue)
+            assertEquals(readingPosition, listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)
+            assertTrue("typing preserves manual reading position", listState.canScrollForward)
+        }
+
+        compose.runOnIdle {
+            comments.value = listOf(
+                EventComment(
+                    "loaded-older-comment",
+                    "event",
+                    "other",
+                    "An older loaded comment",
+                    Instant.parse("2026-10-18T08:00:00Z"),
+                    Instant.parse("2026-10-18T08:00:00Z"),
+                ),
+            ) + comments.value + EventComment(
+                    "foreign-new-comment",
+                    "event",
+                    "other",
+                    "A comment from someone else",
+                    Instant.parse("2026-10-18T10:00:00Z"),
+                    Instant.parse("2026-10-18T10:00:00Z"),
+                )
+            reactionState.value = mapOf(
+                "comment-5" to ReactionsRepository.State(
+                    aggregates = listOf(ReactionsRepository.Aggregate("👍", 1, false, listOf("sam"))),
+                ),
+            )
+        }
+        assertEquals(
+            "loading older, foreign comments, and reactions do not jump to the end",
+            readingAnchor,
+            listState.layoutInfo.visibleItemsInfo.first().key,
+        )
+        assertTrue(listState.canScrollForward)
+
+        compose.runOnIdle { focusManager.clearFocus() }
+        compose.onNodeWithTag("comment_input").performClick()
+        compose.runOnIdle {
+            assertEquals(2, inputOpenRevision.intValue)
+            assertFalse("reopening the input reaches the end again", listState.canScrollForward)
+        }
+
+        compose.runOnIdle { hostHeight.intValue = 560 }
+        compose.runOnIdle {
+            assertFalse("viewport shrink keeps the end visible", listState.canScrollForward)
+        }
+        compose.onNodeWithTag("event_detail_list")
+            .performScrollToNode(hasTestTag("comment_bubble_comment-3"))
+        val olderPosition = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        compose.runOnIdle { hostHeight.intValue = 480 }
+        compose.runOnIdle {
+            assertEquals("viewport shrink preserves an older reading position", olderPosition, listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)
+            assertTrue(listState.canScrollForward)
+        }
+
+        val longBody = ("A long sent comment remains readable manually. ".repeat(80)).trim()
+        compose.runOnIdle {
+            comments.value = comments.value + EventComment(
+                "successful-long-comment",
+                "event",
+                "alex",
+                longBody,
+                Instant.parse("2026-10-18T10:01:00Z"),
+                Instant.parse("2026-10-18T10:01:00Z"),
+            )
+            successfulSendRevision.intValue++
+        }
+        val listBottom = compose.onNodeWithTag("event_detail_list").fetchSemanticsNode().boundsInRoot.bottom
+        val commentBottom = compose.onNodeWithTag("comment_bubble_successful-long-comment")
+            .fetchSemanticsNode().boundsInRoot.bottom
+        assertFalse(listState.canScrollForward)
+        assertTrue("the bottom of a long sent comment is visible", commentBottom <= listBottom + 1f)
+    }
+
+    @Test
+    fun commentInputKeepsControlledDraftDisabledWhileSendingAndShowsRetryError() {
+        val sending = mutableStateOf(false)
+        val error = mutableStateOf(false)
+        val draft = mutableStateOf("Keep this draft")
+        var sends = 0
+
+        content(false, 1f) {
+            CommentInputBar(
+                enabled = true,
+                sending = sending.value,
+                text = draft.value,
+                error = error.value,
+                onTextChange = { draft.value = it },
+                onSend = { sent ->
+                    sends++
+                    assertEquals(draft.value, sent)
+                    sending.value = true
+                },
+            )
+        }
+
+        compose.onNodeWithTag("comment_input").assertTextContains("Keep this draft").assertIsEnabled()
+        compose.onNodeWithTag("comment_send").performClick()
+        compose.onNodeWithTag("comment_input").assertTextContains("Keep this draft").assertIsNotEnabled()
+        compose.onNodeWithTag("comment_send").assertIsNotEnabled()
+        compose.runOnIdle { assertEquals(1, sends) }
+
+        compose.runOnIdle {
+            sending.value = false
+            error.value = true
+        }
+        compose.onNodeWithTag("comment_send_error").assertIsDisplayed()
+        compose.onNodeWithTag("comment_input").assertTextContains("Keep this draft").assertIsEnabled()
+        compose.onNodeWithTag("comment_send").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(2, sends) }
     }
 
     @Test

@@ -128,6 +128,15 @@ class EventDetailViewModel @Inject constructor(
     private val _deletingAttachment = MutableStateFlow<String?>(null)
     val deletingAttachment = _deletingAttachment.asStateFlow()
 
+    data class CommentComposerState(
+        val draft: String = "",
+        val sending: Boolean = false,
+        val error: Boolean = false,
+        val successfulSends: Int = 0,
+    )
+    private val _commentComposer = MutableStateFlow(CommentComposerState())
+    val commentComposer = _commentComposer.asStateFlow()
+
     val comments: StateFlow<List<EventComment>> = commentsRepository.observe(eventId)
         .map { it.comments }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -466,12 +475,45 @@ class EventDetailViewModel @Inject constructor(
         viewModelScope.launch { commentsRepository.loadOlder(eventId) }
     }
 
+    fun updateCommentDraft(body: String) {
+        if (_commentComposer.value.sending) return
+        _commentComposer.value = _commentComposer.value.copy(draft = body)
+    }
+
     fun send(body: String) {
         if (_event.value?.visibility != "full") return
         val author = _currentUserId.value ?: return
         val trimmed = body.trim()
-        if (trimmed.isEmpty()) return
-        viewModelScope.launch { commentsRepository.create(eventId, author, trimmed) }
+        if (trimmed.isEmpty() || _commentComposer.value.sending) return
+        val composer = _commentComposer.value.copy(
+            draft = body,
+            sending = true,
+            error = false,
+        )
+        _commentComposer.value = composer
+        viewModelScope.launch {
+            val result = try {
+                commentsRepository.create(eventId, author, trimmed)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            }
+            if (result.isSuccess) {
+                _commentComposer.value = composer.copy(
+                    draft = "",
+                    sending = false,
+                    error = false,
+                    successfulSends = composer.successfulSends + 1,
+                )
+            } else {
+                commentsRepository.clearError(eventId)
+                _commentComposer.value = composer.copy(
+                    sending = false,
+                    error = true,
+                )
+            }
+        }
     }
 
     fun edit(commentId: String, body: String) {

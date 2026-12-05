@@ -1075,6 +1075,7 @@
     <!-- Comments -->
     <string name="comment_input_hint">Write a message…</string>
     <string name="comment_send_cd">Send</string>
+    <string name="comment_send_error">Comment could not be sent. Your draft is still here; try again.</string>
     <string name="comment_load_more">Load older</string>
     <string name="comment_empty">No comments yet. Write the first one.</string>
     <string name="comment_action_edit">Edit</string>

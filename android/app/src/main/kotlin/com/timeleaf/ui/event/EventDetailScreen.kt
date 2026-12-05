@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,10 +13,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -83,13 +86,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -232,6 +238,7 @@ fun EventDetailScreen(
     val loadedEvent = viewModel.event.collectAsStateWithLifecycle().value
     val comments by viewModel.comments.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val commentComposer by viewModel.commentComposer.collectAsStateWithLifecycle()
     val reactionsState by viewModel.reactionsState.collectAsStateWithLifecycle()
     val commentReactions by viewModel.commentReactions.collectAsStateWithLifecycle()
     val reactionPeople by viewModel.reactionPeople.collectAsStateWithLifecycle()
@@ -404,6 +411,8 @@ fun EventDetailScreen(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val commentListState = rememberLazyListState()
+    var commentInputOpenedRevision by remember { mutableStateOf(0) }
     var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingEventSnapshot by remember { mutableStateOf<Event?>(null) }
     val editingEvent = editingEventSnapshot ?: event?.takeIf { it.id == editingEventId }
@@ -558,6 +567,11 @@ fun EventDetailScreen(
         bottomBar = {
             if (event?.visibility == "full") CommentInputBar(
                 enabled = currentUserId != null,
+                sending = commentComposer.sending,
+                text = commentComposer.draft,
+                error = commentComposer.error,
+                onTextChange = viewModel::updateCommentDraft,
+                onInputOpened = { commentInputOpenedRevision++ },
                 onSend = { viewModel.send(it) },
             )
         },
@@ -635,6 +649,9 @@ fun EventDetailScreen(
                     ReactionFeedback(reactionsState, viewModel::retryReactions)
                 }
             },
+            listState = commentListState,
+            commentInputOpenedRevision = commentInputOpenedRevision,
+            commentSendSuccessRevision = commentComposer.successfulSends,
         )
     }
 }
@@ -646,6 +663,8 @@ internal fun EventDetailContent(
     attachmentsLoading: Boolean,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    commentInputOpenedRevision: Int = 0,
+    commentSendSuccessRevision: Int = 0,
     comments: List<EventComment> = emptyList(),
     commentReactions: Map<String, ReactionsRepository.State> = emptyMap(),
     onLoadCommentReactions: (String) -> Unit = {},
@@ -701,6 +720,11 @@ internal fun EventDetailContent(
         mutableStateOf(visibleNote?.note.orEmpty())
     }
     val noteDraft = privateNoteDraft ?: localNoteDraft
+    EventCommentScrollEffects(
+        listState = listState,
+        inputOpenedRevision = commentInputOpenedRevision,
+        sendSuccessRevision = commentSendSuccessRevision,
+    )
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize().testTag("event_detail_list"),
@@ -804,6 +828,60 @@ internal fun EventDetailContent(
             }
         }
     }
+}
+
+@Composable
+private fun EventCommentScrollEffects(
+    listState: LazyListState,
+    inputOpenedRevision: Int,
+    sendSuccessRevision: Int,
+) {
+    var wasAtEnd by remember(listState) { mutableStateOf(false) }
+
+    LaunchedEffect(listState, inputOpenedRevision) {
+        if (inputOpenedRevision > 0) {
+            androidx.compose.runtime.withFrameNanos { }
+            scrollCommentsToEnd(listState)
+            wasAtEnd = true
+        }
+    }
+
+    LaunchedEffect(listState, sendSuccessRevision) {
+        if (sendSuccessRevision > 0) {
+            androidx.compose.runtime.withFrameNanos { }
+            scrollCommentsToEnd(listState)
+            wasAtEnd = true
+        }
+    }
+
+    LaunchedEffect(listState) {
+        var previousViewportHeight: Int? = null
+        snapshotFlow {
+            Triple(
+                listState.layoutInfo.viewportSize.height,
+                !listState.canScrollForward,
+                listState.isScrollInProgress,
+            )
+        }.collect { (viewportHeight, atEnd, scrolling) ->
+            val resized = previousViewportHeight != null &&
+                viewportHeight > 0 &&
+                viewportHeight != previousViewportHeight
+            if (resized && wasAtEnd) {
+                scrollCommentsToEnd(listState)
+                wasAtEnd = true
+            } else if (!scrolling) {
+                wasAtEnd = atEnd
+            }
+            previousViewportHeight = viewportHeight
+        }
+    }
+}
+
+private suspend fun scrollCommentsToEnd(listState: LazyListState) {
+    val itemCount = listState.layoutInfo.totalItemsCount
+    if (itemCount == 0) return
+    listState.scrollToItem(itemCount - 1)
+    listState.scrollBy(1_000_000f)
 }
 
 private fun LazyListScope.eventDetails(
@@ -1614,67 +1692,107 @@ private fun CommentAvatar(
 internal fun CommentInputBar(
     enabled: Boolean,
     onSend: (String) -> Unit,
+    sending: Boolean = false,
+    text: String? = null,
+    error: Boolean = false,
+    onTextChange: (String) -> Unit = {},
+    onInputOpened: () -> Unit = {},
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
+    var localText by rememberSaveable { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
+    var previousFocused by remember { mutableStateOf(false) }
+    var openedForCurrentInput by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    var previousImeVisible by remember { mutableStateOf(false) }
+    val displayedText = text ?: localText
+
+    LaunchedEffect(focused, imeVisible) {
+        val focusedNow = focused && !previousFocused
+        val keyboardOpened = imeVisible && !previousImeVisible
+        if ((focusedNow || keyboardOpened) && !openedForCurrentInput) {
+            onInputOpened()
+            openedForCurrentInput = true
+        }
+        if (!focused || (previousImeVisible && !imeVisible)) {
+            openedForCurrentInput = false
+        }
+        previousFocused = focused
+        previousImeVisible = imeVisible
+    }
+
     Surface(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .imePadding()
             .testTag("comment_input_bar"),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-                .heightIn(min = 56.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = { Text(stringResource(R.string.comment_input_hint), color = TextMid) },
+        Column(Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .testTag("comment_input"),
-                singleLine = false,
-                maxLines = 4,
-                enabled = enabled,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
-                shape = MaterialTheme.shapes.small,
-            )
-            Spacer(Modifier.width(8.dp))
-            val canSend = enabled && text.isNotBlank()
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(if (canSend) TimeTreeGreen else MaterialTheme.colorScheme.surfaceContainerHighest),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .heightIn(min = 56.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = {
-                        if (canSend) {
-                            onSend(text)
-                            text = ""
-                        }
+                TextField(
+                    value = displayedText,
+                    onValueChange = { value ->
+                        if (text == null) localText = value
+                        onTextChange(value)
                     },
-                    enabled = canSend,
-                    modifier = Modifier.testTag("comment_send"),
+                    placeholder = { Text(stringResource(R.string.comment_input_hint), color = TextMid) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .onFocusEvent { focused = it.isFocused }
+                        .testTag("comment_input"),
+                    singleLine = false,
+                    maxLines = 4,
+                    enabled = enabled && !sending,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                    ),
+                    shape = MaterialTheme.shapes.small,
+                )
+                Spacer(Modifier.width(8.dp))
+                val canSend = enabled && !sending && displayedText.isNotBlank()
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (canSend) TimeTreeGreen else MaterialTheme.colorScheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Send,
-                        contentDescription = stringResource(R.string.comment_send_cd),
-                        tint = if (canSend) MaterialTheme.colorScheme.onPrimary else TextMid,
-                    )
+                    IconButton(
+                        onClick = {
+                            if (canSend) {
+                                onSend(displayedText)
+                                if (text == null) localText = ""
+                            }
+                        },
+                        enabled = canSend,
+                        modifier = Modifier.testTag("comment_send"),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            contentDescription = stringResource(R.string.comment_send_cd),
+                            tint = if (canSend) MaterialTheme.colorScheme.onPrimary else TextMid,
+                        )
+                    }
                 }
             }
+            if (error) Text(
+                text = stringResource(R.string.comment_send_error),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("comment_send_error"),
+            )
         }
     }
 }
