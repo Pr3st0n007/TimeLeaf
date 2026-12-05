@@ -2778,8 +2778,10 @@ class DesignRenderingTest {
                         "${prefix}${if (textNode == emoji) "reaction_emoji" else "reaction_count"}_$suffix",
                         useUnmergedTree = true,
                     ).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                    assertTrue("$source reaction text is not clipped",
-                        layouts.isNotEmpty() && layouts.all { it.lineCount == 1 && !it.hasVisualOverflow })
+                    assertTrue(
+                        "$source reaction text is not clipped at ${textNode.boundsInRoot.width}x${textNode.boundsInRoot.height}",
+                        layouts.isNotEmpty() && layouts.all { it.lineCount == 1 && !it.hasVisualOverflow },
+                    )
                 }
                 compose.onNodeWithTag(
                     "${prefix}reaction_count_$suffix",
