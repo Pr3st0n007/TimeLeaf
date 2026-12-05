@@ -11,6 +11,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,9 +61,7 @@ internal fun CalendarSpanBars(
             spans.forEach { span ->
                 val event = span.item
                 val title = eventTitle(event)
-                var anchorBounds by androidx.compose.runtime.remember {
-                    androidx.compose.runtime.mutableStateOf<Rect?>(null)
-                }
+                var anchorBounds by remember { mutableStateOf<Rect?>(null) }
                 val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
                 val calendarColor = parseHexColor(calendar?.color, fallbackColor)
                 val labelColor = event.labelColor.takeIf { event.visibility == "full" }

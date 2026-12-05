@@ -982,7 +982,10 @@ private fun EventPreviewOverlay(
                     onClick = onDismiss,
                 )
                 .pointerInput(preview) {
-                    detectDragGestures(onDragStart = { onDismiss() })
+                    detectDragGestures(
+                        onDragStart = { onDismiss() },
+                        onDrag = { _, _ -> },
+                    )
                 },
         )
         Layout(
