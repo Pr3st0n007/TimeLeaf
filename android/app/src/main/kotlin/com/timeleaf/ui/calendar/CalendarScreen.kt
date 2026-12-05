@@ -1764,10 +1764,10 @@ private fun MonthDayCell(
                     }
                     visibleTasks.forEach { task ->
                         MonthEventBar(
-                            title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
+                            title = (if (task.isDirty) "\u21BB " else "") + task.title,
                             backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
                             eventId = "task-${task.id}",
-                            opticallyCenterTaskText = true,
+                            showTaskSymbol = true,
                         )
                     }
                     if (hiddenCount > 0) {
@@ -1904,12 +1904,17 @@ private fun MonthEventBar(
     backgroundColor: Color,
     calendarColor: Color? = null,
     eventId: String? = null,
-    opticallyCenterTaskText: Boolean = false,
+    showTaskSymbol: Boolean = false,
 ) {
     val effectiveBackground = backgroundColor.compositeOver(MaterialTheme.colorScheme.surface)
     val textColor = if (effectiveBackground.luminance() > 0.55f) Color(0xFF111827) else Color.White
     val metrics = com.timeleaf.ui.settings.LocalUserPreferences.current.monthDensity.chipMetrics()
     val shape = RoundedCornerShape(4.dp)
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(
+        fontSize = metrics.fontSize.sp,
+        lineHeight = metrics.lineHeight.sp,
+        fontWeight = FontWeight.Medium,
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1920,35 +1925,50 @@ private fun MonthEventBar(
             .then(if (calendarColor != null) Modifier.border(1.dp, calendarColor, shape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = title,
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (opticallyCenterTaskText) {
-                        Modifier.offset(y = (-2).dp)
-                    } else {
-                        Modifier
-                    },
+        if (showTaskSymbol) {
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 5.dp)
+                    .testTag("month-task-content-$eventId"),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.CheckBox,
+                    contentDescription = null,
+                    tint = textColor,
+                    modifier = Modifier.size(metrics.fontSize.dp),
                 )
-                .padding(
+                Spacer(Modifier.width(2.dp))
+                Text(
+                    text = title,
+                    textAlign = TextAlign.Center,
+                    color = textColor,
+                    style = labelStyle,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                )
+            }
+        } else {
+            Text(
+                text = title,
+                modifier = Modifier.fillMaxWidth().padding(
                     start = 5.dp,
                     end = 5.dp,
                     top = metrics.verticalPadding.dp,
                     bottom = metrics.verticalPadding.dp,
                 ),
-            textAlign = TextAlign.Center,
-            color = textColor,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = metrics.fontSize.sp,
-                lineHeight = metrics.lineHeight.sp,
+                textAlign = TextAlign.Center,
+                color = textColor,
+                style = labelStyle,
                 fontWeight = FontWeight.Medium,
-            ),
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip,
-        )
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+            )
+        }
     }
 }
 @Composable

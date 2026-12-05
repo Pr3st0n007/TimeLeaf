@@ -459,19 +459,22 @@ class PublicHolidayCalendarDisplayTest {
         assertTrue("Month tasks remain vertically stacked", shortBounds.bottom <= secondBounds.top)
         assertTrue("Month tasks remain vertically stacked", secondBounds.bottom <= longBounds.top)
         assertCenteredTaskLabel(
-            "\u2611 A",
+            "A",
             "month-event-fill-task-${shortTask.id}",
             ellipsized = false,
+            centeredContentTag = "month-task-content-task-${shortTask.id}",
         )
         assertCenteredTaskLabel(
-            "\u2611 B",
+            "B",
             "month-event-fill-task-${secondTask.id}",
             ellipsized = false,
+            centeredContentTag = "month-task-content-task-${secondTask.id}",
         )
         assertCenteredTaskLabel(
-            "\u2611 ${longTask.title}",
+            longTask.title,
             "month-event-fill-task-${longTask.id}",
             ellipsized = null,
+            centeredContentTag = "month-task-content-task-${longTask.id}",
         )
         compose.onNodeWithTag(
             "month-event-fill-task-${shortTask.id}",
@@ -600,12 +603,24 @@ class PublicHolidayCalendarDisplayTest {
         version = 1,
     )
 
-    private fun assertCenteredTaskLabel(text: String, chipTag: String, ellipsized: Boolean?) {
+    private fun assertCenteredTaskLabel(
+        text: String,
+        chipTag: String,
+        ellipsized: Boolean?,
+        centeredContentTag: String? = null,
+    ) {
         val textNode = compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
         val textBounds = textNode.getUnclippedBoundsInRoot()
         val chipBounds = compose.onNodeWithTag(chipTag, useUnmergedTree = true)
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
+        val centeredBounds = centeredContentTag
+            ?.let {
+                compose.onNodeWithTag(it, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+            }
+            ?: textBounds
         val layouts = mutableListOf<TextLayoutResult>()
         textNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
@@ -616,7 +631,7 @@ class PublicHolidayCalendarDisplayTest {
             "Task text box is horizontally centered in its chip: $text",
             kotlin.math.abs(
                 (
-                    (textBounds.left + textBounds.right) / 2f -
+                    (centeredBounds.left + centeredBounds.right) / 2f -
                         (chipBounds.left + chipBounds.right) / 2f
                     ).value,
             ) <= 0.5f,
