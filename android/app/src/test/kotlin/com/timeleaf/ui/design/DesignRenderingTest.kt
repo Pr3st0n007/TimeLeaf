@@ -2617,24 +2617,27 @@ class DesignRenderingTest {
         compose.runOnIdle {
             commentsLoading.value = false
             eventReactionState.value = ReactionsRepository.State(loading = true, error = "load_failed")
-            commentReactionState.value = ReactionsRepository.State(loading = true, error = "load_failed")
         }
-        compose.onAllNodesWithText(compose.activity.getString(R.string.reaction_error)).assertCountEquals(2)
-        val retries = compose.onAllNodesWithText(compose.activity.getString(R.string.event_file_retry))
-        retries.assertCountEquals(2)
-        retries.onFirst().assertIsNotEnabled()
-        retries.onLast().assertIsNotEnabled()
+        compose.onAllNodesWithText(compose.activity.getString(R.string.reaction_error)).assertCountEquals(1)
+        val retry = compose.onNodeWithText(compose.activity.getString(R.string.event_file_retry))
+        retry.assertIsNotEnabled()
         assertNoProgressIndicators()
 
+        compose.runOnIdle { eventReactionState.value = eventReactionState.value.copy(loading = false) }
+        retry.performClick()
+        compose.runOnIdle { assertEquals(1, eventRetries) }
+
         compose.runOnIdle {
-            eventReactionState.value = eventReactionState.value.copy(loading = false)
-            commentReactionState.value = commentReactionState.value.copy(loading = false)
+            eventReactionState.value = ReactionsRepository.State()
+            commentReactionState.value = ReactionsRepository.State(loading = true, error = "load_failed")
         }
-        retries.onFirst().performClick()
-        retries.onLast().performClick()
+        compose.onAllNodesWithText(compose.activity.getString(R.string.reaction_error)).assertCountEquals(1)
+        retry.assertIsNotEnabled()
+        assertNoProgressIndicators()
+        compose.runOnIdle { commentReactionState.value = commentReactionState.value.copy(loading = false) }
+        retry.performClick()
         compose.runOnIdle {
             assertEquals(0, loadMoreRequests)
-            assertEquals(1, eventRetries)
             assertEquals(1, commentRetries)
         }
     }
