@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.IntrinsicSize
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -581,6 +582,7 @@ private fun AllDayStrip(
                                 ) {
                                     Box(
                                         modifier = Modifier
+                                            .width(IntrinsicSize.Max)
                                             .height(ALL_DAY_ROW_HEIGHT_DP)
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)

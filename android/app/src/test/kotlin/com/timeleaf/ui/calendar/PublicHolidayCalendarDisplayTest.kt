@@ -627,8 +627,8 @@ class PublicHolidayCalendarDisplayTest {
     private fun renderTaskChipViewport(label: String, width: Int, height: Int) {
         val day = LocalDate.of(2026, 4, 20)
         val tasks = listOf(
-            task("viewport-short", "Review", day),
-            task("viewport-second", "Call", day),
+            task("viewport-short", "A", day),
+            task("viewport-second", "Go", day),
             task("viewport-long", "A long task title that must stay inside its calendar column", day),
         )
         compose.setContent {
