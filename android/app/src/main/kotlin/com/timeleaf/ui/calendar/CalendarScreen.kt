@@ -1767,7 +1767,6 @@ private fun MonthDayCell(
                             title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
                             backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
                             eventId = "task-${task.id}",
-                            centerOverflowedText = true,
                         )
                     }
                     if (hiddenCount > 0) {
@@ -1904,7 +1903,6 @@ private fun MonthEventBar(
     backgroundColor: Color,
     calendarColor: Color? = null,
     eventId: String? = null,
-    centerOverflowedText: Boolean = false,
 ) {
     val effectiveBackground = backgroundColor.compositeOver(MaterialTheme.colorScheme.surface)
     val textColor = if (effectiveBackground.luminance() > 0.55f) Color(0xFF111827) else Color.White
@@ -1922,20 +1920,12 @@ private fun MonthEventBar(
     ) {
         Text(
             text = title,
-            modifier = Modifier
-                .then(
-                    if (centerOverflowedText) {
-                        Modifier.wrapContentWidth(Alignment.CenterHorizontally, unbounded = true)
-                    } else {
-                        Modifier.fillMaxWidth()
-                    },
-                )
-                .padding(
-                    start = 5.dp,
-                    end = 5.dp,
-                    top = metrics.verticalPadding.dp,
-                    bottom = metrics.verticalPadding.dp,
-                ),
+            modifier = Modifier.fillMaxWidth().padding(
+                start = 5.dp,
+                end = 5.dp,
+                top = metrics.verticalPadding.dp,
+                bottom = metrics.verticalPadding.dp,
+            ),
             textAlign = TextAlign.Center,
             color = textColor,
             style = MaterialTheme.typography.labelSmall.copy(
