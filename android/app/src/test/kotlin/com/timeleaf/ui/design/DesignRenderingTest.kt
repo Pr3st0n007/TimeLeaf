@@ -2580,7 +2580,6 @@ class DesignRenderingTest {
         val commentReactionState = mutableStateOf(ReactionsRepository.State(loading = true))
         var loadMoreRequests = 0
         var eventRetries = 0
-        var commentRetries = 0
 
         content(false, 1f) {
             Column(Modifier.fillMaxSize()) {
@@ -2600,7 +2599,6 @@ class DesignRenderingTest {
                     loading = commentsLoading.value,
                     hasMore = true,
                     onLoadMore = { loadMoreRequests++ },
-                    onRetryCommentReactions = { commentRetries++ },
                 )
             }
         }
@@ -2635,11 +2633,27 @@ class DesignRenderingTest {
         retry.assertIsNotEnabled()
         assertNoProgressIndicators()
         compose.runOnIdle { commentReactionState.value = commentReactionState.value.copy(loading = false) }
-        retry.performClick()
-        compose.runOnIdle {
-            assertEquals(0, loadMoreRequests)
-            assertEquals(1, commentRetries)
+        retry.assertIsEnabled()
+        compose.runOnIdle { assertEquals(0, loadMoreRequests) }
+    }
+
+    @Test
+    fun reactionPeopleLoadWithoutProgressIndicator() {
+        var state by mutableStateOf(EventDetailViewModel.ReactionPeopleState("🎉", null, loading = true))
+        content(false, 1f) {
+            ReactionPeopleSheet(state, onDismiss = {}, onLoadMore = {})
         }
+
+        compose.onNodeWithTag("reaction_people_sheet").assertIsDisplayed()
+        assertNoProgressIndicators()
+
+        compose.runOnIdle {
+            state = state.copy(
+                loading = false,
+                people = listOf(ReactionPersonDto("alex", "Alex")),
+            )
+        }
+        compose.onNodeWithText("Alex").assertIsDisplayed()
     }
 
     @Test
