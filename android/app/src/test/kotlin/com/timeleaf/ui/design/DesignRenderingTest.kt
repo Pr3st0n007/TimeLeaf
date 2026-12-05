@@ -2781,7 +2781,10 @@ class DesignRenderingTest {
                     assertTrue("$source reaction text is not clipped",
                         layouts.isNotEmpty() && layouts.all { it.lineCount == 1 && !it.hasVisualOverflow })
                 }
-                assertEquals(reaction.count.toString(), count.config[SemanticsProperties.Text]?.joinToString())
+                compose.onNodeWithTag(
+                    "${prefix}reaction_count_$suffix",
+                    useUnmergedTree = true,
+                ).assert(hasText(reaction.count.toString()))
             }
 
             if (fontScale == 1f) {
