@@ -53,6 +53,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -258,7 +259,6 @@ fun WeekView(
     holidays: List<GermanPublicHoliday> = emptyList(),
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
-    val configuration = LocalConfiguration.current
     val haptics = LocalHapticFeedback.current
     var preview by remember { mutableStateOf<WeekEventPreview?>(null) }
     var hostBounds by remember { mutableStateOf(Rect.Zero) }
@@ -303,7 +303,8 @@ fun WeekView(
         if (pagerState.isScrollInProgress) dismissPreview()
     }
     LaunchedEffect(currentDate) { dismissPreview() }
-    LaunchedEffect(configuration.orientation, configuration.screenWidthDp, configuration.screenHeightDp) {
+    val windowSize = LocalWindowInfo.current.containerSize
+    LaunchedEffect(windowSize) {
         dismissPreview()
     }
     BackHandler(enabled = preview != null, onBack = dismissPreview)
@@ -1039,7 +1040,7 @@ private fun EventPreviewCard(
     fallbackColor: Color,
     onOpen: () -> Unit,
 ) {
-    val locale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val calendar = calendarsById[event.calendarId]?.takeUnless { it.isDeleted }
     val calendarColor = parseHexColor(calendar?.color, fallbackColor)
     val labelColor = event.labelColor.takeIf { event.visibility == "full" }
