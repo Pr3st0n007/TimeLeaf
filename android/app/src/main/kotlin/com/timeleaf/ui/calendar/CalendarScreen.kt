@@ -1919,7 +1919,13 @@ private fun MonthEventBar(
     val shape = RoundedCornerShape(4.dp)
     Box(
         modifier = Modifier
-            .then(if (fitContent) Modifier else Modifier.fillMaxWidth())
+            .then(
+                if (fitContent) {
+                    Modifier.width(IntrinsicSize.Max)
+                } else {
+                    Modifier.fillMaxWidth()
+                },
+            )
             .height(monthChipHeight(metrics))
             .clip(shape)
             .background(backgroundColor)
