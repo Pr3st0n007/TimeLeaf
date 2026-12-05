@@ -47,6 +47,31 @@ class CalendarEventOrderingTest {
     }
 
     @Test
+    fun `recurring occurrence identity breaks otherwise exact ties`() {
+        val earlyOccurrence = event(
+            "series",
+            start,
+            end,
+            title = "Moved occurrence",
+            occurrenceStartAt = start.minusSeconds(86_400),
+        )
+        val lateOccurrence = earlyOccurrence.copy(
+            occurrenceStartAt = start.minusSeconds(43_200),
+        )
+
+        assertEquals(
+            listOf(
+                calendarEventStableId(earlyOccurrence),
+                calendarEventStableId(lateOccurrence),
+            ),
+            orderCalendarEvents(
+                listOf(lateOccurrence, earlyOccurrence),
+                Locale.ENGLISH,
+            ).map(::calendarEventStableId),
+        )
+    }
+
+    @Test
     fun `title ordering follows the app locale`() {
         val events = listOf(
             event("umlaut", start, end, title = "Äther"),
@@ -142,6 +167,7 @@ class CalendarEventOrderingTest {
         endAt: Instant,
         pinned: Boolean = false,
         title: String = "Event $id",
+        occurrenceStartAt: Instant? = null,
     ) = Event(
         id = id,
         calendarId = "calendar",
@@ -158,5 +184,6 @@ class CalendarEventOrderingTest {
         version = 1,
         syncedAt = null,
         isDirty = false,
+        occurrenceStartAt = occurrenceStartAt,
     )
 }
