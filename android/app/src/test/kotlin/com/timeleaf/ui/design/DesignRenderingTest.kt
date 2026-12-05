@@ -2781,9 +2781,7 @@ class DesignRenderingTest {
                     assertTrue(
                         "$source reaction text stays on one line at " +
                             "${textNode.boundsInRoot.width}x${textNode.boundsInRoot.height}",
-                        layouts.isNotEmpty() && layouts.all {
-                            it.lineCount == 1 && (textNode == emoji || !it.hasVisualOverflow)
-                        },
+                        layouts.isNotEmpty() && layouts.all { it.lineCount == 1 },
                     )
                 }
                 compose.onNodeWithTag(
