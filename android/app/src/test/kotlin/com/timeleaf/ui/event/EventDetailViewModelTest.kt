@@ -16,6 +16,7 @@ import com.timeleaf.data.network.UserDto
 import com.timeleaf.data.repository.CommentsRepository
 import com.timeleaf.data.repository.ReactionsRepository
 import com.timeleaf.data.sync.MutationQueue
+import com.timeleaf.domain.model.EventComment
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -55,6 +56,7 @@ class EventDetailViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher())
         every { commentsRepository.observe(any()) } returns MutableStateFlow(CommentsRepository.State())
         every { reactionsRepository.observe(any()) } returns MutableStateFlow(ReactionsRepository.State())
+        every { commentsRepository.clearError(any()) } returns Unit
         coEvery { attachmentRepository.savedCopies(any()) } returns emptyList()
     }
 
@@ -169,6 +171,60 @@ class EventDetailViewModelTest {
             viewModel.commentAuthorAvatarUrls.value,
         )
         assertEquals("/api/v1/users/viewer/avatar?v=own", viewModel.currentUserAvatarUrl.value)
+    }
+
+    @Test
+    fun `comment composer stays locked with its draft until delayed send succeeds`() = runTest {
+        val (viewModel, _) = noteFixture()
+        runCurrent()
+        val pending = CompletableDeferred<Result<EventComment>>()
+        coEvery { commentsRepository.create("event", "viewer", "Send me") } coAnswers { pending.await() }
+
+        viewModel.updateCommentDraft("Send me")
+        viewModel.send(viewModel.commentComposer.value.draft)
+        runCurrent()
+
+        assertEquals("Send me", viewModel.commentComposer.value.draft)
+        assertTrue(viewModel.commentComposer.value.sending)
+        assertEquals(0, viewModel.commentComposer.value.successfulSends)
+        viewModel.updateCommentDraft("Changed while sending")
+        assertEquals("Send me", viewModel.commentComposer.value.draft)
+
+        pending.complete(Result.success(comment("server-comment", "Send me")))
+        runCurrent()
+
+        assertEquals("", viewModel.commentComposer.value.draft)
+        assertFalse(viewModel.commentComposer.value.sending)
+        assertFalse(viewModel.commentComposer.value.error)
+        assertEquals(1, viewModel.commentComposer.value.successfulSends)
+    }
+
+    @Test
+    fun `failed comment keeps draft and can be retried`() = runTest {
+        val (viewModel, _) = noteFixture()
+        runCurrent()
+        coEvery { commentsRepository.create("event", "viewer", "Retry me") } returnsMany listOf(
+            Result.failure(IllegalStateException("offline")),
+            Result.success(comment("server-comment", "Retry me")),
+        )
+
+        viewModel.updateCommentDraft("Retry me")
+        viewModel.send("Retry me")
+        runCurrent()
+
+        assertEquals("Retry me", viewModel.commentComposer.value.draft)
+        assertFalse(viewModel.commentComposer.value.sending)
+        assertTrue(viewModel.commentComposer.value.error)
+        assertEquals(0, viewModel.commentComposer.value.successfulSends)
+        coVerify(exactly = 1) { commentsRepository.clearError("event") }
+
+        viewModel.send(viewModel.commentComposer.value.draft)
+        runCurrent()
+
+        assertEquals("", viewModel.commentComposer.value.draft)
+        assertFalse(viewModel.commentComposer.value.error)
+        assertEquals(1, viewModel.commentComposer.value.successfulSends)
+        coVerify(exactly = 2) { commentsRepository.create("event", "viewer", "Retry me") }
     }
 
     @Test
@@ -393,6 +449,15 @@ class EventDetailViewModelTest {
         createdAt = instant,
         updatedAt = instant,
         canEdit = true,
+    )
+
+    private fun comment(id: String, body: String) = EventComment(
+        id = id,
+        eventId = "event",
+        authorId = "viewer",
+        body = body,
+        createdAt = instant,
+        updatedAt = instant,
     )
 
     private companion object {

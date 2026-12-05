@@ -7,6 +7,10 @@ import com.timeleaf.data.network.EventCommentDto
 import com.timeleaf.data.network.EventCommentPageDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.UpdateEventCommentRequest
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,6 +88,45 @@ class CommentsRepositoryTest {
         assertEquals(1, state.comments.size)
         assertEquals("real-1", state.comments.first().id)
         verify(api).createEventComment(eq("e-1"), eq(CreateEventCommentRequest("hello")))
+    }
+
+    @Test
+    fun `create exposes optimistic comment only until delayed server result arrives`() = runTest {
+        val api = mockk<TimeLeafApi>()
+        val pending = CompletableDeferred<ApiResponse<EventCommentDto>>()
+        coEvery { api.createEventComment("e-1", CreateEventCommentRequest("hello")) } coAnswers { pending.await() }
+        val repo = CommentsRepository(api)
+
+        val result = async { repo.create("e-1", "u-self", "hello") }
+        testScheduler.runCurrent()
+
+        val optimistic = repo.observe("e-1").value.comments.single()
+        assertTrue(optimistic.id.startsWith("temp-"))
+        assertEquals("hello", optimistic.body)
+        assertTrue(repo.observe("e-1").value.comments.isNotEmpty())
+
+        pending.complete(ApiResponse(dto("real-1", body = "hello"), null))
+
+        assertTrue(result.await().isSuccess)
+        assertEquals(listOf("real-1"), repo.observe("e-1").value.comments.map { it.id })
+    }
+
+    @Test
+    fun `delayed create failure removes optimistic comment and is not successful`() = runTest {
+        val api = mockk<TimeLeafApi>()
+        val pending = CompletableDeferred<ApiResponse<EventCommentDto>>()
+        coEvery { api.createEventComment("e-1", CreateEventCommentRequest("nope")) } coAnswers { pending.await() }
+        val repo = CommentsRepository(api)
+
+        val result = async { repo.create("e-1", "u-self", "nope") }
+        testScheduler.runCurrent()
+        assertEquals(1, repo.observe("e-1").value.comments.size)
+
+        pending.complete(ApiResponse(null, ApiError("server", "boom", null)))
+
+        assertTrue(result.await().isFailure)
+        assertTrue(repo.observe("e-1").value.comments.isEmpty())
+        assertNotNull(repo.observe("e-1").value.error)
     }
 
     @Test

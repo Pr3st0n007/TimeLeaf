@@ -1078,6 +1078,7 @@
     <!-- Comments -->
     <string name="comment_input_hint">Nachricht schreiben…</string>
     <string name="comment_send_cd">Senden</string>
+    <string name="comment_send_error">Der Kommentar konnte nicht gesendet werden. Dein Entwurf ist noch da; versuche es erneut.</string>
     <string name="comment_load_more">Ältere laden</string>
     <string name="comment_empty">Noch keine Kommentare. Schreibe den ersten.</string>
     <string name="comment_action_edit">Bearbeiten</string>
