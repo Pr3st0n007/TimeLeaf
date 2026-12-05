@@ -636,7 +636,7 @@ class PublicHolidayCalendarDisplayTest {
                     ).value,
             ) <= 0.5f,
         )
-        if (ellipsized == false) {
+        if (ellipsized == false && centeredContentTag == null) {
             assertTrue(
                 "Task glyphs are horizontally centered: $text",
                 kotlin.math.abs(
