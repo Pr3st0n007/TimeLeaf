@@ -1714,7 +1714,7 @@ private fun MonthDayCell(
         val visibleTasks = tasks.take((remainingCapacity - visibleEvents.size).coerceAtLeast(0))
         val hiddenCount = itemCount - visibleCount + hiddenSpans
 
-        Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
             Box(
                 modifier = Modifier
                     .size(24.dp)
@@ -1740,13 +1740,7 @@ private fun MonthDayCell(
                 Spacer(modifier = Modifier.height(2.dp))
                 Column(
                     verticalArrangement = Arrangement.spacedBy(chipGap),
-                    modifier = Modifier.fillMaxWidth().then(
-                        if (visibleTasks.isNotEmpty()) {
-                            Modifier.weight(1f)
-                        } else {
-                            Modifier
-                        },
-                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     visibleHolidays.forEach { holiday ->
                         PublicHolidayLabel(
@@ -1770,45 +1764,14 @@ private fun MonthDayCell(
                             eventId = event.id,
                         )
                     }
-                    if (visibleTasks.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .testTag("month-task-region-$date"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("month-task-stack-$date"),
-                                verticalArrangement = Arrangement.spacedBy(chipGap),
-                            ) {
-                                visibleTasks.forEach { task ->
-                                    MonthEventBar(
-                                        title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
-                                        backgroundColor =
-                                            if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
-                                        eventId = "task-${task.id}",
-                                        textOverflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (hiddenCount > 0) {
-                                    Text(
-                                        text = "+$hiddenCount more",
-                                        fontSize = 10.sp,
-                                        lineHeight = 14.sp,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(start = 2.dp),
-                                    )
-                                }
-                            }
-                        }
-                    } else if (hiddenCount > 0) {
+                    visibleTasks.forEach { task ->
+                        MonthEventBar(
+                            title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
+                            backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
+                            eventId = "task-${task.id}",
+                        )
+                    }
+                    if (hiddenCount > 0) {
                         Text(
                             text = "+$hiddenCount more",
                             fontSize = 10.sp,
@@ -1942,7 +1905,6 @@ private fun MonthEventBar(
     backgroundColor: Color,
     calendarColor: Color? = null,
     eventId: String? = null,
-    textOverflow: TextOverflow = TextOverflow.Clip,
 ) {
     val effectiveBackground = backgroundColor.compositeOver(MaterialTheme.colorScheme.surface)
     val textColor = if (effectiveBackground.luminance() > 0.55f) Color(0xFF111827) else Color.White
@@ -1976,7 +1938,7 @@ private fun MonthEventBar(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false,
-            overflow = textOverflow,
+            overflow = TextOverflow.Clip,
         )
     }
 }

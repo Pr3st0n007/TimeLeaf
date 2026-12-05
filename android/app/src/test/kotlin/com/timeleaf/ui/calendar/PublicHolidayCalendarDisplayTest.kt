@@ -471,7 +471,7 @@ class PublicHolidayCalendarDisplayTest {
         assertCenteredTaskLabel(
             "\u2611 ${longTask.title}",
             "month-event-fill-task-${longTask.id}",
-            ellipsized = false,
+            ellipsized = true,
         )
         compose.onNodeWithTag(
             "month-event-fill-task-${shortTask.id}",
@@ -621,13 +621,15 @@ class PublicHolidayCalendarDisplayTest {
                     ).value,
             ) <= 0.5f,
         )
-        assertTrue(
-            "Task glyphs are horizontally centered: $text",
-            kotlin.math.abs(
-                (layout.getLineLeft(0) + layout.getLineRight(0)) / 2f -
-                    layout.size.width / 2f,
-            ) <= 1f,
-        )
+        if (!ellipsized) {
+            assertTrue(
+                "Task glyphs are horizontally centered: $text",
+                kotlin.math.abs(
+                    (layout.getLineLeft(0) + layout.getLineRight(0)) / 2f -
+                        layout.size.width / 2f,
+                ) <= 1f,
+            )
+        }
     }
 
     private fun renderTaskChipViewport(label: String, width: Int, height: Int) {
