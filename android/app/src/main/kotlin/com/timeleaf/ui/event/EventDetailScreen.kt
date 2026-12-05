@@ -1951,9 +1951,14 @@ private fun ReactionChip(
                 overflow = TextOverflow.Visible,
                 modifier = Modifier.testTag("${tagPrefix}reaction_emoji_${aggregate.emoji}"),
             )
-            Text(aggregate.count.toString(), style = MaterialTheme.typography.labelLarge, color = textColor,
+            Text(
+                text = aggregate.count.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = textColor,
+                overflow = TextOverflow.Visible,
                 modifier = Modifier.testTag("${tagPrefix}reaction_count_${aggregate.emoji}"),
-                fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Normal)
+                fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Normal,
+            )
         }
     }
 }
