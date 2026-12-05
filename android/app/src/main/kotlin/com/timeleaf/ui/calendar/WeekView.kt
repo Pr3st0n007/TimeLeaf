@@ -587,7 +587,7 @@ private fun AllDayStrip(
                                         "\u2611 ${item.task.title}",
                                         modifier = Modifier.fillMaxWidth().padding(
                                             start = 5.dp,
-                                            end = 2.dp,
+                                            end = 5.dp,
                                         ),
                                         textAlign = TextAlign.Center,
                                         style = MaterialTheme.typography.labelSmall,
