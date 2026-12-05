@@ -457,8 +457,9 @@ class EventRepositoryTest {
             )
 
             assertEquals(scope.apiValue, api.lastUpdateScope)
-            assertTrue(api.lastUpdatePayload?.get("label_color") is com.google.gson.JsonNull)
+            assertSame(com.timeleaf.data.network.ExplicitJsonNull, api.lastUpdatePayload?.get("label_color"))
             assertTrue(com.google.gson.Gson().toJson(api.lastUpdatePayload).contains("\"label_color\":null"))
+            assertFalse(com.google.gson.Gson().toJson(api.lastUpdatePayload).contains("\"description\":null"))
             assertNull(dao.storage[id]?.labelColor)
             assertTrue(dao.storage[id]!!.isDirty)
         }
@@ -665,7 +666,7 @@ class EventRepositoryTest {
     @Test
     fun `updateEvent populates recurrenceUntil from rule when not explicit`() = runTest {
         dao.storage["e1"] = entity("e1")
-        api.updateResponse = ApiResponse(eventDto("e1", title = "Rec", version = 2), null)
+        api.failUpdate = true
 
         repo.updateEvent(
             "e1",

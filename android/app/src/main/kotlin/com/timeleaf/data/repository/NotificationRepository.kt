@@ -124,7 +124,7 @@ class NotificationRepository @Inject constructor(
         val now = Instant.now().toEpochMilli()
         dao.getById(id, ownerUserId)?.let { notifier.cancel(it.toDomain()) }
         val updated = dao.markRead(id, ownerUserId, now, dirty = true)
-        if (updated == 0) return dao.getById(id, ownerUserId)?.isDirty != true
+        if (updated == 0) return dao.getById(id, ownerUserId)?.let { !it.isDirty } ?: false
         val synced = runCatching {
             check(SessionStore.userId(context) == ownerUserId) { "Account changed" }
             val response = api.markNotificationRead(id)

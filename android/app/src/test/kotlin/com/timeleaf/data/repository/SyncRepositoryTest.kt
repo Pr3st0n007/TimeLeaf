@@ -14,10 +14,13 @@ import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.data.sync.ConflictEventBus
 import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.data.sync.TaskConflictEvent
+import com.timeleaf.ui.widgets.MonthCalendarWidget
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.CompletableDeferred
@@ -161,6 +164,7 @@ class SyncRepositoryTest {
     }
     @Test
     fun `task pulls preserve series identity exceptions and ordering anchors`() = runTest {
+        ConflictSessionBoundary.activate()
         val context = mockk<Context>()
         every {
             context.getSharedPreferences(any(), Context.MODE_PRIVATE)
@@ -248,9 +252,19 @@ class SyncRepositoryTest {
 
         repository.applyRemoteEvent(event)
         repository.applyRemoteEventDelete("event")
-        repository.pullAll(force = false)
+        mockkObject(MonthCalendarWidget.Companion)
+        try {
+            coEvery { MonthCalendarWidget.refreshAll(any(), any()) } returns Unit
+            repository.pullAll(force = false)
+        } finally {
+            unmockkObject(MonthCalendarWidget.Companion)
+        }
 
-        coVerify(exactly = 2) { events.upsertRemoteIfClean(match { it.id == "event" && it.title == "Server" }) }
+        coVerify(exactly = 2) {
+            events.upsertRemoteIfClean(match {
+                it.id == "event" && it.title == "Busy" && it.visibility == "busy" && !it.canEdit
+            })
+        }
         coVerify(exactly = 1) { events.deleteRemoteIfClean("event") }
         coVerify(exactly = 0) { events.upsertAll(any()) }
         coVerify(exactly = 0) { events.delete("event") }

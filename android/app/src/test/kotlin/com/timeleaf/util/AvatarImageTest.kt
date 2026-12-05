@@ -11,12 +11,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], manifest = Config.NONE)
 class AvatarImageTest {
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `picker content is read once and converted to a bounded jpeg`() {
         val source = png(900, 600)
         var opens = 0

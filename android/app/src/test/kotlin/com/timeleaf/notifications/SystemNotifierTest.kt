@@ -6,6 +6,7 @@ import android.app.Notification as SystemNotification
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.filters.SdkSuppress
 import com.timeleaf.data.repository.Notification
 import com.timeleaf.ui.MainActivity
 import org.junit.Assert.assertEquals
@@ -21,6 +22,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "en-rUS")
+@SdkSuppress(minSdkVersion = 33)
 class SystemNotifierTest {
 
     private lateinit var context: Context

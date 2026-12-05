@@ -319,7 +319,7 @@ class TaskListViewModelTest {
         vm.togglePriorityFilter(TaskPriority.URGENT)
         vm.togglePriorityFilter(TaskPriority.HIGH)
         advanceUntilIdle()
-        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("urgent-a", "high-b")
+        assertThat(vm.uiState.value.tasks.map { it.id }).containsExactly("urgent-a", "high-b", "high-c")
         assertThat(vm.uiState.value.hasActiveFilters).isTrue()
 
         vm.setCalendarFilter(setOf("cal-a", "cal-b"))

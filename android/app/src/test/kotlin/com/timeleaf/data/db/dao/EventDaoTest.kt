@@ -11,6 +11,7 @@ import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.repository.EventDraft
 import com.timeleaf.data.repository.EventRepository
+import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.notifications.ReminderScheduler
 import kotlinx.coroutines.test.runTest
@@ -106,6 +107,7 @@ class EventDaoTest {
 
     @Test
     fun successfulOnlineUpdateIsAcknowledgedAfterRoomInstantRoundTripAndNotFlushedAgain() = runTest {
+        ConflictSessionBoundary.activate()
         val existing = event("event").copy(
             recurrenceRule = "FREQ=DAILY;COUNT=3",
             version = 7,

@@ -32,7 +32,7 @@
             android:id="@+id/widget_day_dots"
             android:layout_width="wrap_content"
             android:layout_height="6dp"
-            android:layout_marginTop="1dp"
+            android:layout_marginTop="0dp"
             android:orientation="horizontal"
             android:gravity="center">
 
@@ -42,8 +42,8 @@
 
                 <ImageView
                     android:id="@+id/widget_day_dot_1"
-                    android:layout_width="4dp"
-                    android:layout_height="4dp"
+                    android:layout_width="5dp"
+                    android:layout_height="5dp"
                     android:layout_gravity="center"
                     android:src="@drawable/widget_dot"
                     android:importantForAccessibility="no"
@@ -74,8 +74,8 @@
 
                 <ImageView
                     android:id="@+id/widget_day_dot_2"
-                    android:layout_width="4dp"
-                    android:layout_height="4dp"
+                    android:layout_width="5dp"
+                    android:layout_height="5dp"
                     android:layout_gravity="center"
                     android:src="@drawable/widget_dot"
                     android:importantForAccessibility="no"
@@ -106,8 +106,8 @@
 
                 <ImageView
                     android:id="@+id/widget_day_dot_3"
-                    android:layout_width="4dp"
-                    android:layout_height="4dp"
+                    android:layout_width="5dp"
+                    android:layout_height="5dp"
                     android:layout_gravity="center"
                     android:src="@drawable/widget_dot"
                     android:importantForAccessibility="no"

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.timeleaf.data.auth.AvatarUploadSessionTag
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.SessionStoreTestRule
 import com.timeleaf.data.auth.TokenRefreshCoordinator
 import com.timeleaf.di.NetworkModule
 import kotlinx.coroutines.runBlocking
@@ -16,6 +17,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,6 +26,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], manifest = Config.NONE)
 class AvatarUploadContractTest {
+    @get:Rule
+    val sessionStore = SessionStoreTestRule()
+
     private lateinit var context: Context
     private lateinit var server: MockWebServer
 

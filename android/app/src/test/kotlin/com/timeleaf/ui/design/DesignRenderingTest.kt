@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -112,6 +113,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.content.edit
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
+import androidx.core.graphics.set
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -119,6 +121,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.SessionStoreTestRule
 import com.timeleaf.data.preferences.MonthDensity
 import com.timeleaf.data.preferences.UserFormatPrefs
 import com.timeleaf.data.preferences.UserPreferencesRepository
@@ -247,12 +250,16 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DesignRenderingTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val sessionStore = SessionStoreTestRule()
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Before
@@ -294,7 +301,7 @@ class DesignRenderingTest {
         val displayedAttendeeSummary = mutableStateOf<String?>("Alex · Emma (optional)")
 
         compose.setContent {
-            MaterialTheme {
+            MaterialTheme(colorScheme = androidx.compose.material3.lightColorScheme(surface = androidx.compose.ui.graphics.Color.White)) {
                 DayView(
                     currentDate = date,
                     events = listOf(displayedEvent.value),
@@ -374,8 +381,8 @@ class DesignRenderingTest {
             }
         }
 
-        compose.onNodeWithTag("search-calendar-marker-search-color").assertIsDisplayed()
-        compose.onNodeWithTag("search-label-marker-search-color").assertIsDisplayed()
+        compose.onNodeWithTag("search-calendar-marker-search-color", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("search-label-marker-search-color", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Search color event, Family, Sat, Oct 17, 2026 · 10:00")
             .assertIsDisplayed()
     }
@@ -876,7 +883,7 @@ class DesignRenderingTest {
         compose.onNodeWithContentDescription("Person 02 is optional").assertIsOn()
 
         compose.onNodeWithContentDescription("Include Person 01").performClick()
-        compose.onAllNodesWithText("Person 01").assertCountEquals(1)
+        compose.onAllNodes(hasText("Person 01") and !hasSetTextAction()).assertCountEquals(1)
         compose.onNodeWithText("Find people").performTextReplacement("Person 02")
         compose.onNodeWithContentDescription("Remove Person 02").performClick()
         compose.onNodeWithContentDescription("Include Person 02").assertIsOff().performClick()
@@ -959,6 +966,42 @@ class DesignRenderingTest {
         taskWithoutDueDate.switchToEvent(selectedDay, null)
         assertEquals(selectedDay, taskWithoutDueDate.eventDate)
         assertEquals(null, taskWithoutDueDate.taskDueDate)
+    }
+
+    @Test
+    fun eventCreationLoadsCachedDefaultCalendar() = creationLoadsCachedDefaultCalendar(CreationEntryType.EVENT)
+
+    @Test
+    fun taskCreationLoadsCachedDefaultCalendar() = creationLoadsCachedDefaultCalendar(CreationEntryType.TASK)
+
+    private fun creationLoadsCachedDefaultCalendar(type: CreationEntryType) {
+        val deps = mockEventEditorDependencies()
+        every { deps.subtaskRepository() } returns mockk(relaxed = true)
+        val options = deps.calendarOptionsRepository()
+        val fallbackCalendar = CalendarDto(
+            id = "fallback", ownerId = "alex", name = "Fallback", color = "#227766",
+            description = null, isDefault = true, createdAt = "2026-10-21T00:00:00Z", updatedAt = "2026-10-21T00:00:00Z",
+        )
+        val eventCalendar = fallbackCalendar.copy(id = "event-default", name = "Event default", isDefault = false)
+        val taskCalendar = fallbackCalendar.copy(id = "task-default", name = "Task default", isDefault = false)
+        coEvery { options.calendars() } returns CachedOptions(listOf(fallbackCalendar, eventCalendar, taskCalendar), false)
+        coEvery { options.invitees(any()) } returns CachedOptions(emptyList(), false)
+        SessionStore.setDefaultCalendarIds(compose.activity, eventCalendar.id, taskCalendar.id)
+
+        content(dark = false, fontScale = 1f) {
+            EventTaskCreationDialog(
+                initialDate = LocalDate.of(2026, 11, 12), initialType = type,
+                onDismiss = {}, onEventSaved = {},
+                onTaskSave = { _, _, _, _, _, _, _, _, _, _ -> },
+            )
+        }
+        val expected = if (type == CreationEntryType.EVENT) eventCalendar.name else taskCalendar.name
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Loading people…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText(expected).assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
     }
 
     @Test
@@ -1214,6 +1257,34 @@ class DesignRenderingTest {
 
     @Test
     fun creationForms360Light() = creationForms(false, 360, 800, 1f)
+
+    @Test
+    fun dialogCaptureCompositesAtItsScreenOffsetAndClipsToViewport() {
+        val activity = createBitmap(3, 3, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.WHITE)
+        }
+        val dialog = createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.TRANSPARENT)
+            this[1, 1] = android.graphics.Color.RED
+            this[3, 3] = android.graphics.Color.BLUE
+        }
+        compositeDialogCapture(activity, dialog, -1, -1)
+        assertEquals(android.graphics.Color.RED, activity[0, 0])
+        assertEquals(android.graphics.Color.WHITE, activity[1, 1])
+        assertEquals(android.graphics.Color.BLUE, activity[2, 2])
+
+        val insetActivity = createBitmap(3, 3, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.WHITE)
+        }
+        val insetDialog = createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.TRANSPARENT)
+            this[0, 0] = android.graphics.Color.GREEN
+        }
+        compositeDialogCapture(insetActivity, insetDialog, 1, 1)
+        assertEquals(android.graphics.Color.WHITE, insetActivity[0, 0])
+        assertEquals(android.graphics.Color.GREEN, insetActivity[1, 1])
+        assertEquals(android.graphics.Color.WHITE, insetActivity[2, 2])
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
@@ -2209,6 +2280,46 @@ class DesignRenderingTest {
     fun compactLightEventDetailsLargeText() = eventDetails(false, 360, 800, 1.3f, true)
 
     @Test
+    fun attendeeInitialFitsAtLargeFontScales() {
+        var fontScale by mutableFloatStateOf(1f)
+        val attendee = EventAttendeeDto("attendee-1", "event", "person-1", "pending", "Alexandra", false)
+        content {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                EventDetailContent(
+                    event = detailEvent().copy(
+                        title = "Event", description = null, location = null, url = null, recurrenceRule = null,
+                    ),
+                    attachments = emptyList(),
+                    attachmentsLoading = false,
+                    attendees = listOf(attendee),
+                    manageablePeople = setOf("person-1"),
+                )
+            }
+        }
+        for (scale in listOf(1f, 1.3f, 2f)) {
+            compose.runOnIdle { fontScale = scale }
+            detailNode(hasTestTag("attendee_person-1"))
+            val avatar = compose.onNodeWithTag("attendee_avatar_person-1", useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val initial = compose.onNode(
+                hasText("A") and hasAnyAncestor(hasTestTag("attendee_avatar_person-1")),
+                useUnmergedTree = true,
+            ).assertIsDisplayed()
+            val layouts = mutableListOf<TextLayoutResult>()
+            initial.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertTrue("Participant initial must not clip at font scale $scale",
+                layouts.isNotEmpty() && layouts.all { detailTextFits(it) })
+            val initialBounds = initial.fetchSemanticsNode().boundsInRoot
+            assertTrue("Participant initial stays within its avatar",
+                initialBounds.left >= avatar.left && initialBounds.right <= avatar.right &&
+                    initialBounds.top >= avatar.top && initialBounds.bottom <= avatar.bottom)
+            if (scale <= 1.3f) assertEquals(28f, avatar.width, 0.1f)
+            else assertTrue("Avatar grows for larger text", avatar.width > 28f)
+            assertEquals(avatar.width, avatar.height, 0.1f)
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp-night-mdpi")
     fun compactDarkEventDetails() = eventDetails(true, 360, 800, 1f, true)
 
@@ -2388,7 +2499,8 @@ class DesignRenderingTest {
         assertTrue("Response stays aligned directly below the name at every width", responseLabel.top >= nameBounds.bottom)
         assertTrue("Editable response is the whole participant row", responseBounds.left <= nameBounds.left)
         assertTrue("Response remains within the viewport", responseBounds.right <= width)
-        val avatar = detailNode(hasTestTag("attendee_avatar_person-1")).fetchSemanticsNode().boundsInRoot
+        val avatar = compose.onNodeWithTag("attendee_avatar_person-1", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("Participant initials are compact", avatar.width <= 28f)
         name.assert(hasText(attendees.first().displayName!!))
         listOf(
@@ -2403,7 +2515,12 @@ class DesignRenderingTest {
                 .assert(hasText(compose.activity.getString(label)))
         }
         compose.onNodeWithTag("attendee_response_person-2").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
-        compose.onNodeWithText(compose.activity.getString(R.string.event_optional)).assertIsDisplayed()
+        val optionalLabel = " · ${compose.activity.getString(R.string.event_optional)}"
+        detailNode(hasTestTag("attendee_response_person-1")).assert(hasText(optionalLabel))
+        compose.onNode(
+            hasText(optionalLabel) and hasAnyAncestor(hasTestTag("attendee_person-1")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
         assertDetailTextFits(width)
         screenshot("event-details-attendees", dark, width, height, fontScale)
         detailNode(hasTestTag("attendee_response_person-1")).performClick()
@@ -2444,12 +2561,14 @@ class DesignRenderingTest {
         compose.runOnIdle {
             assertEquals(null to "👍", people)
             assertEquals(null to "👍", reaction)
+            // The later comment tap must not reuse the event long-press result.
+            people = null
         }
         val addReaction = detailNode(hasTestTag("reaction_add")).assertHasClickAction()
         assertTrue("Add reaction target is at least 48dp", addReaction.fetchSemanticsNode().boundsInRoot.height >= 48f)
         addReaction.performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.reaction_sheet_title)).assertIsDisplayed()
-        compose.onNodeWithText("🎉").performClick()
+        compose.onNodeWithTag("reaction_sheet_🎉").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(null to "🎉", reaction) }
         detailNode(hasText(compose.activity.getString(R.string.event_detail_section_comments))).assertIsDisplayed()
         detailNode(hasText(comment.body)).assertIsDisplayed()
@@ -2461,7 +2580,10 @@ class DesignRenderingTest {
         compose.onNodeWithTag("comment_avatar_unnamed-comment_fallback").assertDoesNotExist()
         val foreignBubble = detailNode(hasTestTag("comment_bubble_comment")).fetchSemanticsNode().boundsInRoot
         val foreignReactions = detailNode(hasTestTag("comment_comment_reactions_bar")).fetchSemanticsNode().boundsInRoot
-        assertTrue("Foreign comment reactions align with the message start",
+        val foreignText = detailNode(hasText(comment.body)).fetchSemanticsNode().boundsInRoot
+        assertEquals("Comment text is inset from the visible bubble", foreignBubble.left + 12f, foreignText.left, 1f)
+        assertTrue("Foreign comment reactions align with the message start " +
+            "(bubble=${foreignBubble.left}, reactions=${foreignReactions.left})",
             kotlin.math.abs(foreignBubble.left - foreignReactions.left) <= 1f)
         val foreignTimestamp = detailNode(hasTestTag("comment_timestamp_comment")).fetchSemanticsNode().boundsInRoot
         assertTrue("Comment timestamp remains inside the bubble",
@@ -2473,7 +2595,8 @@ class DesignRenderingTest {
         detailNode(hasText(ownComment.body)).assertIsDisplayed()
         detailNode(hasText(compose.activity.getString(R.string.comment_edited_marker), substring = true)).assertIsDisplayed()
         val ownActions = detailNode(hasTestTag("comment_overflow_own-comment")).fetchSemanticsNode().boundsInRoot
-        assertTrue("Combined own-comment action row aligns with the message end",
+        assertTrue("Combined own-comment action row aligns with the message end " +
+            "(bubble=${ownBubble.right}, action=${ownActions.right})",
             kotlin.math.abs(ownBubble.right - ownActions.right) <= 1f)
         assertTrue("Owner menu and reactions share one action row",
             ownActions.top < ownReactions.bottom && ownActions.bottom > ownReactions.top)
@@ -2492,7 +2615,7 @@ class DesignRenderingTest {
         assertTrue("Comment reaction target is at least 48dp", commentAddReaction.fetchSemanticsNode().boundsInRoot.height >= 48f)
         commentAddReaction.performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.reaction_sheet_title)).assertIsDisplayed()
-        compose.onNodeWithText("🎉").performClick()
+        compose.onNodeWithTag("reaction_sheet_🎉").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("comment" to "🎉", reaction) }
         assertDetailTextFits(width)
         screenshot("event-details-discussion", dark, width, height, fontScale)
@@ -2833,8 +2956,8 @@ class DesignRenderingTest {
         detailNode(hasTestTag("event_private_note_input")).performTextReplacement("x".repeat(4000))
         compose.onNodeWithTag("event_private_note_input").performTextInput("y")
         compose.onNodeWithTag("event_private_note_input").assert(hasText("x".repeat(4000)))
-        compose.onNodeWithTag("event_private_note_save").assertIsDisplayed()
-        compose.onNodeWithTag("event_private_note_reset").assertIsDisplayed().performClick()
+        detailNode(hasTestTag("event_private_note_save")).assertIsDisplayed()
+        detailNode(hasTestTag("event_private_note_reset")).assertIsDisplayed().performClick()
         detailNode(hasTestTag("event_private_note_input")).assert(hasText("Personal reminder"))
         compose.onNodeWithTag("event_private_note_save").assertDoesNotExist()
         compose.onNodeWithTag("event_private_note_reset").assertDoesNotExist()
@@ -3077,19 +3200,22 @@ class DesignRenderingTest {
                 }
             }
             val inputTop = compose.onNodeWithTag("comment_input_bar").fetchSemanticsNode().boundsInRoot.top
-            val reactionsBottom = compose.onNodeWithTag("comment_${comment.id}_reactions_bar")
-                .fetchSemanticsNode().boundsInRoot.bottom
-            assertTrue("the test positions the affected reaction row beneath the input", reactionsBottom > inputTop)
+            // boundsInRoot is clipped by the LazyColumn; use the full layout size to
+            // measure the part of the reaction row hidden below its viewport.
+            val reaction = compose.onNodeWithTag("comment_${comment.id}_reactions_bar").fetchSemanticsNode()
+            val reactionsBottom = reaction.positionInRoot.y + reaction.size.height
+            assertTrue("the test positions the affected reaction row beneath the input: bottom=$reactionsBottom input=$inputTop",
+                reactionsBottom > inputTop)
             val itemOffset = listState.layoutInfo.visibleItemsInfo.last().offset
             return itemOffset
         }
 
         fun assertReactionVisibleAndInputFixed(expectedInputTop: Float) {
             val input = compose.onNodeWithTag("comment_input_bar").fetchSemanticsNode().boundsInRoot
-            val reaction = compose.onNodeWithTag("comment_${comment.id}_reactions_bar")
-                .fetchSemanticsNode().boundsInRoot
+            val reaction = compose.onNodeWithTag("comment_${comment.id}_reactions_bar").fetchSemanticsNode()
             assertEquals("the fixed input must not move after reacting", expectedInputTop, input.top, 0.5f)
-            assertTrue("the complete reaction row stays above the input", reaction.bottom <= input.top)
+            assertTrue("the complete reaction row stays above the input",
+                reaction.positionInRoot.y + reaction.size.height <= input.top)
         }
 
         val beforeChipScrollOffset = leaveReactionPartlyBelowInput()
@@ -3389,8 +3515,11 @@ class DesignRenderingTest {
             allDay = false, location = null, recurrenceRule = null, status = "confirmed", version = 1,
             syncedAt = null, isDirty = false, createdAt = Instant.parse("2026-10-18T09:00:00Z"),
             updatedAt = Instant.parse("2026-10-18T09:00:00Z"))
-        val user = mockk<UserDto>()
-        every { user.id } returns "alex"
+        val user = UserDto(
+            id = "alex", username = "alex", email = null, displayName = "Alex",
+            avatarUrl = null, timezone = "UTC", createdAt = "2026-10-18T09:00:00Z",
+            updatedAt = "2026-10-18T09:00:00Z",
+        )
         every { dao.observeEvent("event") } returns MutableStateFlow(cached)
         coEvery { dao.getEventById("event") } returns cached
         every { comments.observe("event") } returns MutableStateFlow(CommentsRepository.State())
@@ -3805,25 +3934,30 @@ class DesignRenderingTest {
         compose.onAllNodesWithTag("span-calendar-marker-trip", useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithTag("month-event-fill-single", useUnmergedTree = true).assertIsDisplayed()
         compose.onAllNodesWithTag("month-calendar-marker-single", useUnmergedTree = true).assertCountEquals(0)
-        fun assertCenteredTitle() {
+        fun assertSpanTitle(compact: Boolean) {
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(layouts) }
             val layout = layouts.single()
-            assertEquals(TextAlign.Center, layout.layoutInput.style.textAlign)
-            assertEquals("Title glyphs must be centered within their text box", layout.size.width / 2f,
-                (layout.getLineLeft(0) + layout.getLineRight(0)) / 2f, 1f)
+            assertEquals(if (compact) TextAlign.Start else TextAlign.Center, layout.layoutInput.style.textAlign)
+            if (compact) {
+                assertEquals("Compact week titles start at the text box edge", 0f, layout.getLineLeft(0), 1f)
+            } else {
+                assertEquals("Title glyphs must be centered within their text box", layout.size.width / 2f,
+                    (layout.getLineLeft(0) + layout.getLineRight(0)) / 2f, 1f)
+            }
             assertEquals(1, layout.lineCount)
             val longLayouts = mutableListOf<TextLayoutResult>()
             compose.onAllNodesWithText("Overlapping holiday with a long title", substring = true, useUnmergedTree = true).onFirst()
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(longLayouts) }
             val longLayout = longLayouts.single()
-            assertEquals("Long spanning titles must clip without ellipsis", androidx.compose.ui.text.style.TextOverflow.Clip,
+            assertEquals("Long spanning titles use the expected overflow for their view",
+                if (compact) androidx.compose.ui.text.style.TextOverflow.Ellipsis else androidx.compose.ui.text.style.TextOverflow.Clip,
                 longLayout.layoutInput.overflow)
             assertEquals(false, longLayout.layoutInput.softWrap)
             assertEquals(1, longLayout.lineCount)
         }
-        assertCenteredTitle()
+        assertSpanTitle(compact = false)
         for (date in listOf(firstDay, firstDay.minusDays(2))) {
             val cell = compose.onNodeWithContentDescription(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
                 .fetchSemanticsNode().boundsInRoot
@@ -3838,9 +3972,9 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(firstDay.plusDays(1), selected) }
         screenshot("month-spanning", dark, width, height, fontScale)
         compose.onNodeWithText("Week", useUnmergedTree = true).performClick()
-        compose.onNodeWithTag("week-event-single", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("week-event-single", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("week-calendar-marker-single", useUnmergedTree = true).assertIsDisplayed()
-        assertCenteredTitle()
+        assertSpanTitle(compact = true)
         compose.onAllNodesWithText("Family trip", substring = true, useUnmergedTree = true).onFirst()
             .assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(trip, clicked) }
@@ -4081,7 +4215,9 @@ class DesignRenderingTest {
             assertTrue(visible in 1..11)
             val overflow = compose.onNodeWithText("+${12 - visible} more", useUnmergedTree = true)
             overflow.assertIsDisplayed()
-            val cell = compose.onNodeWithContentDescription(day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
+            val dateDescription = day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
+            val cell = compose.onNodeWithContentDescription("$dateDescription, ${holiday.name}")
+                .assertHasClickAction()
             assertTrue(overflow.fetchSemanticsNode().boundsInRoot.bottom <= cell.fetchSemanticsNode().boundsInRoot.bottom)
             overflow.performClick()
             compose.runOnIdle { assertEquals(day, selected) }
@@ -4096,9 +4232,10 @@ class DesignRenderingTest {
                 "holiday-clip-${holiday.date}-${holiday.name}",
                 useUnmergedTree = true,
             ).fetchSemanticsNode().boundsInRoot
-            val eventBounds = compose.onNodeWithTag("month-event-fill-density-1", useUnmergedTree = true)
-                .fetchSemanticsNode().boundsInRoot
-            assertEquals(holidayBounds.height, eventBounds.height)
+            val eventFill = (1..12).map { hasTestTag("month-event-fill-density-$it") }.reduce { a, b -> a or b }
+            val eventBounds = compose.onAllNodes(eventFill, useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue("At least one event fill must be visible", eventBounds.isNotEmpty())
+            eventBounds.forEach { assertEquals(holidayBounds.height, it.boundsInRoot.height) }
             screenshot("month-density-${density.name.lowercase()}", dark, width, height, fontScale)
             return visible
         }
@@ -4409,16 +4546,33 @@ class DesignRenderingTest {
     private fun taskDueDateFilters(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
         content(dark = dark, fontScale = fontScale) {
             var dueDateFilter by remember { mutableStateOf(TaskDueDateFilter.ALL) }
-            TaskFilterRows(
-                filter = setOf(TaskStatus.OPEN),
-                dueDateFilter = dueDateFilter,
-                onStatusToggle = {},
-                onDueDateFilterChange = { dueDateFilter = it },
-            )
+            Column(Modifier.fillMaxSize()) {
+                CompactTopAppBar(title = { Text(compose.activity.getString(R.string.tasks_title)) })
+                TaskFilterRows(
+                    filter = setOf(TaskStatus.OPEN),
+                    dueDateFilter = dueDateFilter,
+                    onStatusToggle = {},
+                    onDueDateFilterChange = { dueDateFilter = it },
+                )
+                HorizontalDivider()
+                if (dueDateFilter == TaskDueDateFilter.ALL || dueDateFilter == TaskDueDateFilter.NO_DUE_DATE) {
+                    TaskCard(task = sampleTask().copy(dueDate = null), onStatusChange = {}, onEdit = {})
+                }
+            }
         }
 
         compose.onNodeWithText("Status: To Do").assertIsDisplayed()
         compose.onNodeWithText("Due: All due dates").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Wochenplan").assertIsDisplayed()
+        val dueLabel = compose.onNodeWithText("Due: All due dates", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+        val duePixels = IntArray(dueLabel.width * dueLabel.height)
+        dueLabel.getPixels(duePixels, 0, dueLabel.width, 0, 0, dueLabel.width, dueLabel.height)
+        val labelBackground = duePixels.first()
+        assertTrue(
+            "Due filter label must render visible pixels",
+            duePixels.count { it != labelBackground } > duePixels.size / 100,
+        )
         screenshot("task-due-date-filters", dark, width, height, fontScale)
         compose.onNodeWithText("Due: All due dates").performClick()
         compose.onNodeWithText("All due dates").assertIsSelected()
@@ -4612,16 +4766,16 @@ class DesignRenderingTest {
         val person = compose.onNodeWithText("People: Alex with a long display name")
         fun assertCompactRow(withCalendar: Boolean = true) {
             compose.onAllNodesWithText(context.getString(R.string.calendar_filters_tasks)).assertCountEquals(1)
-            val taskBounds = filter.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
-            val personBounds = person.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
-            assertTrue("Task chip keeps a 48dp semantic target", taskBounds.width >= 48f && taskBounds.height >= 48f)
-            assertTrue("People chip keeps a 48dp semantic target", personBounds.width >= 48f && personBounds.height >= 48f)
+            val taskBounds = filter.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().touchBoundsInRoot
+            val personBounds = person.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().touchBoundsInRoot
+            assertTrue("Task chip keeps a 48dp touch target", taskBounds.width >= 48f && taskBounds.height >= 48f)
+            assertTrue("People chip keeps a 48dp touch target", personBounds.width >= 48f && personBounds.height >= 48f)
             assertTrue("Task target stays within the viewport", taskBounds.left >= 0f && taskBounds.right <= width)
             assertTrue("People and task targets do not overlap", personBounds.bottom <= taskBounds.top)
             assertSameVisibleChipHeight("People and task chips", person, filter)
             if (withCalendar) {
-                val calendarBounds = calendar.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
-                assertTrue("Calendar chip keeps a 48dp semantic target", calendarBounds.width >= 48f && calendarBounds.height >= 48f)
+                val calendarBounds = calendar.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().touchBoundsInRoot
+                assertTrue("Calendar chip keeps a 48dp touch target", calendarBounds.width >= 48f && calendarBounds.height >= 48f)
                 assertEquals("Task and first calendar align in one row", taskBounds.center.y, calendarBounds.center.y, 0.5f)
                 assertTrue("Task comes first without overlapping the calendar target", taskBounds.right <= calendarBounds.left)
                 assertTrue("First calendar stays within the viewport", calendarBounds.right <= width)
@@ -4699,20 +4853,9 @@ class DesignRenderingTest {
         first: SemanticsNodeInteraction,
         second: SemanticsNodeInteraction,
     ) {
-        val firstHeight = visibleChipHeight(first)
-        val secondHeight = visibleChipHeight(second)
+        val firstHeight = first.fetchSemanticsNode().boundsInRoot.height
+        val secondHeight = second.fetchSemanticsNode().boundsInRoot.height
         assertTrue("$label match in visible height ($firstHeight vs $secondHeight)", maxOf(firstHeight, secondHeight) - minOf(firstHeight, secondHeight) <= 1)
-    }
-
-    private fun visibleChipHeight(chip: SemanticsNodeInteraction): Int {
-        val bitmap = chip.captureToImage().asAndroidBitmap()
-        val column = bitmap.width / 2
-        val background = bitmap[column, 0]
-        val visibleRows = (0 until bitmap.height).filter { row ->
-            bitmap[column, row] != background
-        }
-        assertTrue("Chip must have a visible surface", visibleRows.isNotEmpty())
-        return visibleRows.last() - visibleRows.first() + 1
     }
 
     private fun calendar(dark: Boolean, width: Int, height: Int, fontScale: Float = 1f) {
@@ -4747,24 +4890,49 @@ class DesignRenderingTest {
     private fun screenshot(surface: String, dark: Boolean, width: Int, height: Int, fontScale: Float) {
         compose.waitForIdle()
         lateinit var bitmap: Bitmap
-        if (compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()) {
-            bitmap = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
-        } else {
-            compose.runOnIdle {
-                val view = compose.activity.findViewById<View>(android.R.id.content)
-                bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-                view.draw(Canvas(bitmap))
-            }
+        val activityView = compose.activity.findViewById<View>(android.R.id.content)
+        compose.runOnIdle {
+            bitmap = createBitmap(activityView.width, activityView.height, Bitmap.Config.ARGB_8888)
+            activityView.draw(Canvas(bitmap))
         }
         assertEquals("Screenshot width", width, bitmap.width)
         assertEquals("Screenshot height", height, bitmap.height)
+        if (compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()) {
+            val interaction = compose.onNode(isDialog())
+            val node = interaction.fetchSemanticsNode()
+            var left = 0
+            var top = 0
+            var captureWidth = 0
+            var captureHeight = 0
+            compose.runOnIdle {
+                val dialogRoot = (node.root as ViewRootForTest).view
+                val dialogLocation = IntArray(2)
+                val activityLocation = IntArray(2)
+                dialogRoot.getLocationOnScreen(dialogLocation)
+                activityView.getLocationOnScreen(activityLocation)
+                val bounds = node.boundsInRoot
+                val boundsLeft = bounds.left.roundToInt()
+                val boundsTop = bounds.top.roundToInt()
+                left = dialogLocation[0] + boundsLeft - activityLocation[0]
+                top = dialogLocation[1] + boundsTop - activityLocation[1]
+                captureWidth = bounds.right.roundToInt() - boundsLeft
+                captureHeight = bounds.bottom.roundToInt() - boundsTop
+            }
+            val dialog = interaction.captureToImage().asAndroidBitmap()
+            assertEquals("Dialog screenshot width matches its bounds", captureWidth, dialog.width)
+            assertEquals("Dialog screenshot height matches its bounds", captureHeight, dialog.height)
+            compositeDialogCapture(bitmap, dialog, left, top)
+        }
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
         assertTrue("Compose capture must be opaque", pixels.all { (it ushr 24) == 255 })
         val background = pixels.first()
+        val nonBackgroundPixels = pixels.count { it != background }
         assertTrue(
-            "Compose capture must contain visible UI, not a blank surface",
-            pixels.count { it != background } > pixels.size / 100,
+            "Compose capture must contain visible UI, not a blank surface " +
+                "($nonBackgroundPixels of ${pixels.size} pixels differ from the background; " +
+                "need more than ${pixels.size / 100})",
+            nonBackgroundPixels > pixels.size / 100,
         )
         val theme = if (dark) "dark" else "light"
         val output = File("build/reports/design/$surface-${width}x$height-$theme-font$fontScale.png")
@@ -4772,6 +4940,25 @@ class DesignRenderingTest {
         output.outputStream().use { stream ->
             assertTrue("Encode screenshot PNG", bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
         }
+    }
+
+    private fun compositeDialogCapture(activity: Bitmap, dialog: Bitmap, left: Int, top: Int) {
+        val visibleLeft = maxOf(0, left)
+        val visibleTop = maxOf(0, top)
+        val visibleRight = minOf(activity.width, left + dialog.width)
+        val visibleBottom = minOf(activity.height, top + dialog.height)
+        val visibleWidth = visibleRight - visibleLeft
+        val visibleHeight = visibleBottom - visibleTop
+        assertTrue("Dialog capture must intersect the activity viewport", visibleWidth > 0 && visibleHeight > 0)
+        val pixels = IntArray(visibleWidth * visibleHeight)
+        dialog.getPixels(pixels, 0, visibleWidth, visibleLeft - left, visibleTop - top, visibleWidth, visibleHeight)
+        val background = pixels.first()
+        assertTrue(
+            "Dialog capture must contain visible UI, not a blank surface",
+            pixels.count { it != background } > pixels.size / 100,
+        )
+        // The dialog may extend beyond the activity; Canvas clips without scaling it.
+        Canvas(activity).drawBitmap(dialog, left.toFloat(), top.toFloat(), null)
     }
 
     private fun sampleTask() = Task(

@@ -932,6 +932,12 @@ class SettingsFlowsTest {
             .assertIsNotEnabled()
         compose.onNodeWithText("Saving…").assertIsNotEnabled()
         compose.runOnIdle { guard.requestLeave { left++ } }
+        compose.runOnIdle {
+            assertTrue(
+                "Expected queued leave: saving=${guard.isSaving}, dirty=${guard.hasUnsavedChanges}, confirmation=${guard.confirmationVisible}",
+                guard.leavePending,
+            )
+        }
         compose.onNodeWithText("Stay here").performClick()
         firstSave.complete(Unit)
 

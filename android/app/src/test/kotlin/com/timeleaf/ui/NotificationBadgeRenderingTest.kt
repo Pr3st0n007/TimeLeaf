@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,6 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -48,21 +50,23 @@ class NotificationBadgeRenderingTest {
             var unread by remember { mutableStateOf(false) }
             var currentRoute by remember { mutableStateOf(Screen.Calendar.route) }
             CompositionLocalProvider(LocalUnsavedChangesGuard provides remember { UnsavedChangesGuard() }) {
-                BottomNavigationBar(
-                    navController = rememberNavController(),
-                    currentRoute = currentRoute,
-                    hasUnreadNotifications = unread,
-                )
-                TextButton(onClick = { unread = true }) {
-                    androidx.compose.material3.Text("Add unread")
-                }
-                TextButton(onClick = { currentRoute = Screen.Notifications.route }) {
-                    androidx.compose.material3.Text("Open inbox")
+                Column {
+                    BottomNavigationBar(
+                        navController = rememberNavController(),
+                        currentRoute = currentRoute,
+                        hasUnreadNotifications = unread,
+                    )
+                    TextButton(onClick = { unread = true }) {
+                        androidx.compose.material3.Text("Add unread")
+                    }
+                    TextButton(onClick = { currentRoute = Screen.Notifications.route }) {
+                        androidx.compose.material3.Text("Open inbox")
+                    }
                 }
             }
         }
 
-        val unreadState = hasStateDescription("Notifications inbox has unread notifications")
+        val unreadState = hasStateDescription(compose.activity.getString(com.timeleaf.R.string.nav_inbox_unread))
         assertTrue(compose.onAllNodes(unreadState).fetchSemanticsNodes().isEmpty())
         assertTrue(
             compose.onAllNodesWithTag("inbox-unread-badge", useUnmergedTree = true)
@@ -87,6 +91,7 @@ class NotificationBadgeRenderingTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `unread badge sits outside the inbox icon upper right edge`() {
         compose.setContent {
             CompositionLocalProvider(LocalUnsavedChangesGuard provides remember { UnsavedChangesGuard() }) {
@@ -113,11 +118,11 @@ class NotificationBadgeRenderingTest {
         val badgeBounds = badge.fetchSemanticsNode().boundsInRoot
 
         assertTrue(
-            "Unread badge must be separated from the icon on the right",
+            "Unread badge must be separated from the icon on the right: badge=$badgeBounds, icon=$iconBounds",
             badgeBounds.left >= iconBounds.right + 2f,
         )
         assertTrue(
-            "Unread badge must be separated from the icon above its top edge",
+            "Unread badge must be separated from the icon above its top edge: badge=$badgeBounds, icon=$iconBounds",
             badgeBounds.bottom <= iconBounds.top - 2f,
         )
         assertEquals(8f, badgeBounds.right - badgeBounds.left, 0.25f)

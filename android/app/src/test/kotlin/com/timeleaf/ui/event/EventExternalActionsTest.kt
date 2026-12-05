@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.timeleaf.BuildConfig
 import com.timeleaf.data.attachments.EventAttachmentRepository
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.SessionStoreTestRule
 import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.network.TimeLeafApi
 import io.mockk.coEvery
@@ -18,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,6 +29,9 @@ import retrofit2.Response
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 class EventExternalActionsTest {
+    @get:Rule
+    val sessionStore = SessionStoreTestRule()
+
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val api = mockk<TimeLeafApi>(relaxed = true)
     private val server = "https://attachments.example/"

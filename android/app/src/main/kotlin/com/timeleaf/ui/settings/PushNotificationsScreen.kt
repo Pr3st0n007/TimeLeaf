@@ -109,13 +109,15 @@ fun PushNotificationsScreen(navController: NavController) {
         return true
     }
 
+    val guardSaving = runner.isSaving
+    val guardFailed = runner.lastFailed
     SideEffect {
         guard.register(
             isDirty = isDirty,
-            saving = runner.isSaving,
+            saving = guardSaving,
             discard = ::discard,
             save = ::save,
-            failed = runner.lastFailed,
+            failed = guardFailed,
             leaveWhenDone = true,
         )
     }

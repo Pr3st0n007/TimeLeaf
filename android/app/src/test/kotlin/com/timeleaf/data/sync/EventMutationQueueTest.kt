@@ -155,8 +155,9 @@ class EventMutationQueueTest {
 
         queue.flushEvents()
 
-        assertThat(payload.captured["label_color"]).isInstanceOf(com.google.gson.JsonNull::class.java)
+        assertThat(payload.captured["label_color"]).isSameInstanceAs(com.timeleaf.data.network.ExplicitJsonNull)
         assertThat(com.google.gson.Gson().toJson(payload.captured)).contains("\"label_color\":null")
+        assertThat(com.google.gson.Gson().toJson(payload.captured)).doesNotContain("\"description\":null")
     }
 
     @Test
@@ -329,11 +330,11 @@ class EventMutationQueueTest {
             local.copy(id = "server-event", syncedAt = instant, isDirty = false).toDto(),
             null,
         )
-        coEvery { eventDao.delete("event") } coAnswers {
-            local = local.copy(id = "server-event", syncedAt = instant, isDirty = false)
-        }
-        coEvery { eventDao.upsert(any()) } coAnswers {
-            local = firstArg()
+        coEvery { eventDao.applySyncedCreate(any(), any()) } coAnswers {
+            if (local != firstArg()) false else {
+                local = secondArg()
+                true
+            }
         }
 
         assertThat(queue.retryPermissionBlockedEvent("event")).isTrue()

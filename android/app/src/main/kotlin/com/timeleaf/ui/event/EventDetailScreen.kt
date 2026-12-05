@@ -1545,8 +1545,8 @@ private fun CommentRow(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
                     .background(bubbleColor)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .testTag("comment_bubble_${comment.id}"),
+                    .testTag("comment_bubble_${comment.id}")
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (editing) {
@@ -1661,15 +1661,24 @@ private fun AvatarCircle(
     tag: String = "",
 ) {
     val initial = seed.firstOrNull()?.uppercaseChar()?.toString().orEmpty()
+    val fontSize = if (size <= 28.dp) 12.sp else 13.sp
+    val lineHeight = if (size <= 28.dp) 14.sp else 16.sp
+    val scaledSize = with(LocalDensity.current) { maxOf(size, lineHeight.toDp() + 8.dp) }
     Box(
         modifier = Modifier
-            .size(size)
+            .size(scaledSize)
             .clip(CircleShape)
             .background(color)
             .then(if (tag.isEmpty()) Modifier else Modifier.testTag(tag)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = initial, color = if (color.luminance() > 0.5f) Color(0xFF18251D) else Color.White, fontSize = if (size <= 28.dp) 12.sp else 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            text = initial,
+            color = if (color.luminance() > 0.5f) Color(0xFF18251D) else Color.White,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

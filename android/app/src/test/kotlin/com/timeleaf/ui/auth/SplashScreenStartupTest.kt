@@ -2,7 +2,7 @@ package com.timeleaf.ui.auth
 
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -21,11 +21,12 @@ class SplashScreenStartupTest {
         )
 
         assertThat(calendarOpened).isTrue()
+        runCurrent()
         assertThat(job.isCompleted).isFalse()
         assertThat(sessionExpired).isFalse()
 
         verification.complete(null)
-        advanceUntilIdle()
+        runCurrent()
 
         assertThat(job.isCompleted).isTrue()
         assertThat(sessionExpired).isFalse()
@@ -41,7 +42,7 @@ class SplashScreenStartupTest {
             verifySession = { "session expired" },
             onSessionExpired = { order += "login" },
         )
-        advanceUntilIdle()
+        runCurrent()
 
         assertThat(order).containsExactly("calendar", "login").inOrder()
     }

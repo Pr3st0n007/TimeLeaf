@@ -44,6 +44,7 @@ import io.mockk.verify
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -65,13 +66,22 @@ import java.time.temporal.ChronoUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MonthWidgetRenderingTest {
     private lateinit var context: Context
+    private var originalTimezone = "UTC"
+    private var originalUseDeviceTimezone = false
     private val widgetId = 42
     private val day = LocalDate.now().withDayOfMonth(17)
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        runBlocking { UserPreferencesRepository(context).setMonthDensity(MonthDensity.STANDARD) }
+        runBlocking {
+            val preferences = UserPreferencesRepository(context)
+            val original = preferences.prefsFlow.first()
+            originalTimezone = original.timezone
+            originalUseDeviceTimezone = original.useDeviceTimezone
+            preferences.setMonthDensity(MonthDensity.STANDARD)
+            preferences.setTimezone(ZoneId.systemDefault().id, true)
+        }
         mockkObject(SessionStore)
         every { SessionStore.hasSession(any()) } returns true
         every { SessionStore.userId(any()) } returns "account"
@@ -102,7 +112,10 @@ class MonthWidgetRenderingTest {
 
     @After
     fun tearDown() {
-        runBlocking { UserPreferencesRepository(context).setMonthDensity(MonthDensity.STANDARD) }
+        runBlocking {
+            UserPreferencesRepository(context).setMonthDensity(MonthDensity.STANDARD)
+            UserPreferencesRepository(context).setTimezone(originalTimezone, originalUseDeviceTimezone)
+        }
         unmockkObject(SessionStore)
         unmockkObject(MonthCalendarWidget.Companion)
         unmockkStatic("com.timeleaf.ui.widgets.WidgetEntryPointKt")
@@ -301,7 +314,7 @@ class MonthWidgetRenderingTest {
         assertEquals("#368F6A", "#%06X".format(selected.colorInt and 0xFFFFFF))
         assertEquals(0xFFE74C3C.toInt(), selected.labelColorInt)
         assertEquals(listOf("Family"), model.dayCells.single { it.date == day }.calendarNames)
-        assertEquals(listOf(0xFFE74C3C.toInt()), model.dayCells.single { it.date == day }.labelDotColors)
+        assertEquals(listOf(0xFFE74C3C.toInt(), null, null), model.dayCells.single { it.date == day }.labelDotColors)
         val root = render(480, "month-custom-event-color")
         val grid = root.findViewById<LinearLayout>(R.id.widget_month_grid)
         val dayIndex = model.dayCells.indexOfFirst { it.date == day }
@@ -318,8 +331,8 @@ class MonthWidgetRenderingTest {
         assertEquals(View.GONE, dot.visibility)
         assertEquals(View.VISIBLE, ring.visibility)
         assertEquals(View.VISIBLE, labelDot.visibility)
-        assertEquals(0xFF368F6A.toInt(), renderedPixel(ring, ring.height / 2))
-        assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelDot))
+        assertRingColor(ring, 0xFF368F6A.toInt())
+        assertDotColor(labelDot, 0xFFE74C3C.toInt())
         assertEquals(0xFF368F6A.toInt(), renderedPixelAtCenter(stripe))
         assertEquals(0xFFE74C3C.toInt(), renderedPixelAtCenter(labelMarker))
         assertEquals("Combined calendar ring is 6dp", 6, ring.width)
@@ -332,7 +345,7 @@ class MonthWidgetRenderingTest {
         assertEquals("Agenda calendar bar remains 4dp wide", 4, stripe.width)
         assertTrue("Agenda event marker is at least 4dp", labelMarker.width >= 4)
         assertTrue("Agenda colors are spatially separated", labelMarker.left - stripe.right >= 2)
-        assertTrue(root.findViewById<View>(R.id.widget_day_click_target).contentDescription.toString().contains("Family"))
+        assertTrue(cell.findViewById<View>(R.id.widget_day_click_target).contentDescription.toString().contains("Family"))
 
         val unlabeledRow = MonthCalendarWidget.eventRow(
             context,
@@ -394,11 +407,40 @@ class MonthWidgetRenderingTest {
         val transparentDot = cell.findViewById<ImageView>(R.id.widget_day_label_dot_1)
         val partialDot = cell.findViewById<ImageView>(R.id.widget_day_label_dot_2)
         assertEquals(View.VISIBLE, calendarRing.visibility)
-        assertEquals(0xFF368F6A.toInt(), renderedPixel(calendarRing, calendarRing.height / 2))
-        assertEquals(0, renderedPixelAtCenter(transparentDot))
-        assertEquals(0x80E74C3C.toInt(), renderedPixelAtCenter(partialDot))
+        assertRingColor(calendarRing, 0xFF368F6A.toInt())
+        assertDotColor(transparentDot, 0x00E74C3C)
+        assertDotColor(partialDot, 0x80E74C3C.toInt())
         assertEquals(View.VISIBLE, transparentDot.visibility)
         assertEquals(View.VISIBLE, partialDot.visibility)
+
+        val fadedModel = model.copy(dayCells = model.dayCells.map {
+            if (it.date == day) it.copy(isCurrentMonth = false) else it
+        })
+        val fadedCell = render(480, "month-transparent-event-color-adjacent", widgetModel = fadedModel)
+            .findViewById<LinearLayout>(R.id.widget_month_grid)
+            .getChildAt(dayIndex / 7)
+            .findViewById<LinearLayout>(R.id.widget_week_row)
+            .getChildAt(dayIndex % 7)
+        assertDotColor(fadedCell.findViewById<ImageView>(R.id.widget_day_label_dot_2), 0x80E74C3C.toInt(), 102)
+
+        // The same tinting path is used by agenda rows, including launcher reapplication.
+        val transparent = model.selectedEvents.first { it.id == "transparent-color" }
+        val partial = model.selectedEvents.first { it.id == "partial-color" }
+        val agendaRow = MonthCalendarWidget.eventRow(context, transparent, day)
+            .apply(context, LinearLayout(context))
+        agendaRow.measure(
+            View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(56, View.MeasureSpec.EXACTLY),
+        )
+        agendaRow.layout(0, 0, 360, 56)
+        val agendaDot = agendaRow.findViewById<ImageView>(R.id.widget_event_label_color)
+        assertEquals(View.VISIBLE, agendaDot.visibility)
+        assertDotColor(agendaDot, 0x00E74C3C)
+        MonthCalendarWidget.eventRow(context, partial, day).reapply(context, agendaRow)
+        assertDotColor(agendaDot, 0x80E74C3C.toInt())
+        MonthCalendarWidget.eventRow(context, partial.copy(labelColorInt = 0xFFE74C3C.toInt()), day)
+            .reapply(context, agendaRow)
+        assertDotColor(agendaDot, 0xFFE74C3C.toInt())
     }
 
     @Test
@@ -454,10 +496,68 @@ class MonthWidgetRenderingTest {
         return bitmap[bitmap.width / 2, bitmap.height / 2]
     }
 
-    private fun renderedPixel(view: View, y: Int): Int {
+    private fun assertDotColor(view: View, color: Int, viewAlpha: Int = 255) {
+        val actual = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(actual))
+        // Use the untinted drawable as a coverage mask: a 2dp oval has no fully opaque pixel.
+        val maskView = ImageView(context).apply {
+            setImageResource(R.drawable.widget_dot)
+            measure(
+                View.MeasureSpec.makeMeasureSpec(view.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(view.height, View.MeasureSpec.EXACTLY),
+            )
+            layout(0, 0, view.width, view.height)
+        }
+        val mask = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        maskView.draw(Canvas(mask))
+        var hasCoverage = false
+        for (y in 0 until view.height) for (x in 0 until view.width) {
+            val coverage = android.graphics.Color.alpha(mask[x, y])
+            hasCoverage = hasCoverage || coverage > 0
+            val tintAlpha = ((color ushr 24) * viewAlpha + 127) / 255
+            val expectedAlpha = (coverage * tintAlpha + 127) / 255
+            val pixel = actual[x, y]
+            val actualAlpha = android.graphics.Color.alpha(pixel)
+            assertTrue("Dot alpha at ($x,$y)", kotlin.math.abs(actualAlpha - expectedAlpha) <= 1)
+            if (expectedAlpha > 0) {
+                listOf(16, 8, 0).forEach { shift ->
+                    // Compare premultiplied channels to avoid amplification of rounding at soft edges.
+                    val actualChannel = ((pixel ushr shift and 0xff) * actualAlpha + 127) / 255
+                    val expectedChannel = ((color ushr shift and 0xff) * expectedAlpha + 127) / 255
+                    assertTrue("Dot color at ($x,$y)", kotlin.math.abs(actualChannel - expectedChannel) <= 1)
+                }
+            } else {
+                assertEquals("Transparent dot pixel at ($x,$y)", 0, pixel)
+            }
+        }
+        assertTrue("Dot mask must have coverage", hasCoverage)
+    }
+
+    private fun assertRingColor(view: View, color: Int) {
         val bitmap = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
-        return bitmap[1.coerceIn(0, bitmap.width - 1), y.coerceIn(0, bitmap.height - 1)]
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        // The 1dp oval stroke is antialiased, so even its strongest pixel need not be opaque.
+        val reference = ImageView(context).apply {
+            setImageResource(R.drawable.widget_dot_ring)
+            setColorFilter(color)
+            measure(
+                View.MeasureSpec.makeMeasureSpec(view.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(view.height, View.MeasureSpec.EXACTLY),
+            )
+            layout(0, 0, view.width, view.height)
+        }
+        val expected = createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        reference.draw(Canvas(expected))
+        val expectedPixels = IntArray(expected.width * expected.height)
+        expected.getPixels(expectedPixels, 0, expected.width, 0, 0, expected.width, expected.height)
+        assertArrayEquals("The ring uses the expected tinted drawable", expectedPixels, pixels)
+        val pixel = pixels.maxBy { android.graphics.Color.alpha(it) }
+        assertTrue("Ring must be visible", android.graphics.Color.alpha(pixel) > 0)
+        listOf(16, 8, 0).forEach { shift ->
+            assertTrue("Ring color channel differs", kotlin.math.abs((pixel ushr shift and 0xff) - (color ushr shift and 0xff)) <= 3)
+        }
     }
 
     private fun resourceIdForMarkerRing(position: Int): Int = when (position) {
@@ -716,12 +816,14 @@ class MonthWidgetRenderingTest {
                 val number = cell.findViewById<TextView>(R.id.widget_day_number)
                 val overflow = cell.findViewById<TextView>(R.id.widget_day_more)
                 assertEquals(View.VISIBLE, corner.visibility)
+                assertEquals(View.VISIBLE, overflow.visibility)
                 assertEquals(6, corner.width)
                 assertEquals(6, corner.height)
                 assertTrue(corner.left >= 0 && corner.top >= 0)
                 assertTrue(corner.right <= cell.width && corner.bottom <= cell.height)
                 assertTrue(corner.left >= number.right || corner.bottom <= number.top)
-                assertTrue(corner.bottom <= overflow.top || corner.top >= overflow.bottom)
+                assertTrue(corner.bottom <= overflow.top || corner.top >= overflow.bottom ||
+                    corner.right <= overflow.left || corner.left >= overflow.right)
                 assertTrue(cell.contentDescription.toString().contains(holiday.title))
                 val list = root.findViewById<ListView>(R.id.widget_month_events)
                 assertTrue(
@@ -1156,6 +1258,9 @@ class MonthWidgetRenderingTest {
     fun `month change keeps configured people visible without showing previous month entries`() {
         val nextMonth = day.withDayOfMonth(1).plusMonths(1)
         MonthWidgetPrefs.setSelection(context, widgetId, 1, nextMonth.toEpochDay())
+        // A new month can start on a public holiday (for example January 1).
+        val emptyDay = model().dayCells.first { it.isCurrentMonth && it.holidayNames.isEmpty() }.date
+        MonthWidgetPrefs.setSelection(context, widgetId, 1, emptyDay.toEpochDay())
 
         val model = model()
         assertNull(model.snapshot)

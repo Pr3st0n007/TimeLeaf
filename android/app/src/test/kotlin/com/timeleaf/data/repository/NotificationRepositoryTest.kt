@@ -3,6 +3,7 @@ package com.timeleaf.data.repository
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.SessionStoreTestRule
 import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.entity.NotificationEntity
 import com.timeleaf.data.network.ApiResponse
@@ -12,7 +13,9 @@ import com.timeleaf.data.network.PushDeviceDto
 import com.timeleaf.data.network.PushDeviceUpsertRequest
 import com.timeleaf.data.network.SyncChanges
 import com.timeleaf.data.network.UnreadCountDto
+import com.timeleaf.notifications.NotificationType
 import com.timeleaf.notifications.SystemNotifier
+import com.timeleaf.notifications.notificationText
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -27,6 +30,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -35,6 +39,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], manifest = Config.NONE)
 class NotificationRepositoryTest {
+    @get:Rule
+    val sessionStore = SessionStoreTestRule()
 
     private lateinit var dao: FakeNotificationDao
     private lateinit var api: FakeApi
@@ -180,23 +186,45 @@ class NotificationRepositoryTest {
     }
 
     @Test
-    fun `dto without payload falls back to default title`() = runTest {
+    fun `dto without payload uses localized notification text without storing a default title`() = runTest {
         api.notificationsResponse = ApiResponse(
-            data = listOf(dto(id = "n1", type = "update", title = null)),
+            data = listOf(dto(id = "n1", type = "update", title = null).copy(payload = null)),
             error = null,
         )
         repo.sync()
-        assertEquals("Calendar updated", dao.storage["n1"]?.title)
+        assertEquals("", dao.storage["n1"]?.title)
+        assertEquals("", dao.storage["n1"]?.body)
         assertNull(dao.storage["n1"]?.readAt)
+        val text = notificationText(context, repo.observeAll().first().single(), nowMs = 0L)
+        assertEquals(context.getString(NotificationType.EVENT_UPDATE.labelRes), text.title)
+        assertEquals(context.getString(NotificationType.EVENT_UPDATE.summaryRes), text.text)
     }
 
     @Test
-    fun `sync removes cached event notifications when access is revoked`() = runTest {
-        dao.storage["private"] = entity("private", readAt = null).copy(eventId = "private-event")
+    fun `sync redacts cached event notifications when access is revoked`() = runTest {
+        dao.storage["private"] = entity("private", readAt = 123L, dirty = true).copy(
+            eventId = "private-event",
+            title = "Private title",
+            body = "Private body",
+            payloadJson = """{"title":"Private title","body":"Private body"}""",
+        )
         dao.storage["group"] = entity("group", readAt = null)
-        api.notificationsResponse = ApiResponse(emptyList(), null)
+        api.failMarkRead = true
+        api.notificationsResponse = ApiResponse(
+            listOf(
+                dto("private", "update", null).copy(referenceId = "private-event", targetUnavailable = true),
+            ),
+            null,
+        )
         repo.sync()
-        assertNull(dao.storage["private"])
+        val redacted = dao.storage["private"]!!
+        assertEquals("", redacted.title)
+        assertEquals("", redacted.body)
+        assertEquals(123L, redacted.readAt)
+        assertTrue(redacted.isDirty)
+        assertTrue(JsonParser.parseString(redacted.payloadJson).asJsonObject.get("_target_unavailable").asBoolean)
+        assertTrue(!redacted.payloadJson.contains("Private"))
+        assertTrue(repo.observeAll().first().single { it.id == "private" }.targetUnavailable)
         assertNotNull(dao.storage["group"])
     }
 
@@ -210,6 +238,17 @@ class NotificationRepositoryTest {
         assertEquals(listOf("active-account"), repo.observeAll().first().map { it.id })
         assertEquals(false, repo.markRead("old-account"))
         assertNull(dao.storage["old-account"]?.readAt)
+        assertTrue(api.markReadCalls.isEmpty())
+    }
+
+    @Test
+    fun `markRead succeeds for an already synced entry but not a missing or pending entry`() = runTest {
+        dao.storage["synced"] = entity("synced", readAt = 123L)
+        dao.storage["pending"] = entity("pending", readAt = 123L, dirty = true)
+
+        assertTrue(repo.markRead("synced"))
+        assertEquals(false, repo.markRead("missing"))
+        assertEquals(false, repo.markRead("pending"))
         assertTrue(api.markReadCalls.isEmpty())
     }
 

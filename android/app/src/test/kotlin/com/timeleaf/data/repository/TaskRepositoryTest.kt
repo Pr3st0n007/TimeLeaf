@@ -22,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Before
 import org.mockito.Mockito
+import org.mockito.kotlin.any
 
 class TaskRepositoryTest {
     @Before
@@ -316,6 +317,7 @@ class TaskRepositoryTest {
             pendingTaskChanges = """{"title":"Future title"}""",
         )
         Mockito.`when`(dao.getDirtyTasks()).thenReturn(listOf(existing))
+        Mockito.`when`(dao.applySyncedCreate(any(), any())).thenReturn(true)
         val queue = MutationQueue(
             api, Mockito.mock(com.timeleaf.data.db.dao.EventDao::class.java), dao,
             Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
@@ -358,6 +360,7 @@ class TaskRepositoryTest {
             pendingOccurrenceDueDate = "2026-10-20",
         )
         Mockito.`when`(dao.getDirtyTasks()).thenReturn(listOf(existing))
+        Mockito.`when`(dao.applySyncedCreate(any(), any())).thenReturn(true)
         val queue = MutationQueue(
             api, Mockito.mock(com.timeleaf.data.db.dao.EventDao::class.java), dao,
             Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),

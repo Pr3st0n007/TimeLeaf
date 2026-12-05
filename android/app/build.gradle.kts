@@ -122,6 +122,13 @@ androidComponents {
     }
 }
 
+configurations.configureEach {
+    if (name.startsWith("hiltAnnotationProcessor")) {
+        // Hilt's processor must read metadata emitted by the configured Kotlin compiler.
+        resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:${libs.versions.kotlin.get()}")
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

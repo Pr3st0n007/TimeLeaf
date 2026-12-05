@@ -9,6 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -28,6 +29,7 @@ import com.timeleaf.ui.notifications.RouteDecision
 import com.timeleaf.ui.theme.TimeLeafTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -115,15 +117,20 @@ class NotificationNavigationTest {
             navigation.navigate(Screen.Notifications.route)
             navigation.navigate("event_detail/event-1")
         }
+        compose.onNodeWithText("Event target").assertIsDisplayed()
         compose.onNode(hasText(compose.activity.getString(R.string.nav_calendar)) and hasClickAction()).performClick()
+        compose.runOnIdle { assertEquals(Screen.Calendar.route, navigation.currentDestination?.route) }
         compose.onNodeWithText("Calendar root").assertIsDisplayed()
-        compose.runOnIdle { assertFalse(navigation.popBackStack()) }
+        compose.runOnIdle { assertNull(navigation.previousBackStackEntry) }
 
         compose.runOnIdle {
             navigation.navigate(Screen.Notifications.route)
             navigation.navigate("task/task-1")
         }
+        compose.onNodeWithText("Task target").assertIsDisplayed()
+        compose.onNode(hasText(compose.activity.getString(R.string.nav_tasks)) and hasClickAction()).assertIsSelected()
         compose.onNode(hasText(compose.activity.getString(R.string.nav_tasks)) and hasClickAction()).performClick()
+        compose.runOnIdle { assertEquals(Screen.Tasks.route, navigation.currentDestination?.route) }
         compose.onNodeWithText("Tasks root").assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(navigation.popBackStack())

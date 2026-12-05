@@ -8,7 +8,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,9 +29,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h800dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CalendarWeekPagerTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -72,12 +76,13 @@ class CalendarWeekPagerTest {
         compose.onNodeWithText("Current week event", useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle { settledWeeks.clear() }
         compose.onNodeWithTag("week-view").performTouchInput {
-            down(center)
-            moveBy(Offset(-width * 0.6f, 0f))
+            down(Offset(width * 0.9f, center.y))
+            moveBy(Offset(-width * 0.8f, 0f))
         }
 
         compose.onNodeWithText("Next week event", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Next week task", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("week-task-chip-next-task")
+            .assertIsDisplayed().assert(hasText("Next week task", substring = true))
         compose.runOnIdle {
             assertEquals("The week has not settled yet", emptyList<LocalDate>(), settledWeeks)
         }
@@ -85,7 +90,8 @@ class CalendarWeekPagerTest {
         compose.onNodeWithTag("week-view").performTouchInput { up() }
         compose.runOnIdle { assertEquals(listOf(currentWeek.plusWeeks(1)), settledWeeks) }
         compose.onNodeWithText("Next week event", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Next week task", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("week-task-chip-next-task")
+            .assertIsDisplayed().assert(hasText("Next week task", substring = true))
     }
 
     private fun event(id: String, title: String, date: LocalDate, zone: ZoneId): Event {

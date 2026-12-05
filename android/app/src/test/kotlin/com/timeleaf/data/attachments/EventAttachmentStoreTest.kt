@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.SessionStoreTestRule
 import com.timeleaf.data.network.EventAttachmentDto
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -14,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +24,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 class EventAttachmentStoreTest {
+    @get:Rule
+    val sessionStore = SessionStoreTestRule()
+
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val identity = EventAttachmentIdentity("https://calendar.example/", "user-1")
 
@@ -29,7 +34,7 @@ class EventAttachmentStoreTest {
     fun `explicit save persists metadata and file across store instances`() = runBlocking {
         val bytes = "private attachment".toByteArray()
         val store = EventAttachmentStore(context)
-        store.save(identity, attachment(), "application/pdf", bytes.size.toLong(), { true }) {
+        store.save(identity, attachment().copy(sizeBytes = bytes.size.toLong()), "application/pdf", bytes.size.toLong(), { true }) {
             it.writeBytes(bytes)
         }
 

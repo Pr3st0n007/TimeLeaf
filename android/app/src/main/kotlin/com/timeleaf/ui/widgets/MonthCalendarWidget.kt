@@ -616,9 +616,11 @@ class MonthCalendarWidget : AppWidgetProvider() {
             } else {
                 views.setViewVisibility(viewId, android.view.View.VISIBLE)
                 views.setImageViewResource(viewId, if (pending) R.drawable.widget_dot_pending else R.drawable.widget_dot)
-                views.setInt(viewId, "setColorFilter", color)
+                // setColorFilter(int) uses SRC_ATOP, which blends a translucent tint with the
+                // white drawable instead of making it translucent. Apply color alpha separately.
+                views.setInt(viewId, "setColorFilter", color or 0xFF000000.toInt())
                 // ImageView.setImageAlpha is remotable on every supported API; View.setAlpha is not before 31.
-                views.setInt(viewId, "setImageAlpha", alpha)
+                views.setInt(viewId, "setImageAlpha", ((color ushr 24) * alpha + 127) / 255)
             }
         }
 
@@ -691,7 +693,7 @@ internal data class WidgetGridLayout(
     val showSync: Boolean,
 ) {
     companion object {
-        const val DOT_DP = 5f
+        const val DOT_DP = 6f
         private const val MAX_ROW_DP = 44f
         /** One full two-line agenda row (56dp minimum plus text growth) must always stay visible. */
         private const val MIN_LIST_DP = 64f

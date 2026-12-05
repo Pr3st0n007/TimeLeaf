@@ -3,12 +3,14 @@ package com.timeleaf.data.preferences
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.timeleaf.data.auth.SessionStoreTestRule
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -17,6 +19,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 class UserPreferencesTest {
+    @get:Rule
+    val sessionStore = SessionStoreTestRule()
+
     @Test
     fun `month density defaults to standard persists and emits without changing server formats`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -73,6 +78,7 @@ class UserPreferencesTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val accountA = "https://one.example|user-a"
         val accountB = "https://two.example|user-b"
+        val accountC = "https://three.example|user-c"
         GermanPublicHolidayPreferences.clearAll(context)
         try {
             GermanPublicHolidayPreferences.syncProfile(context, setOf("BE"), true, accountA)
@@ -84,7 +90,7 @@ class UserPreferencesTest {
             GermanPublicHolidayPreferences.setCalendarStates(context, emptySet(), accountA)
             GermanPublicHolidayPreferences.syncProfile(context, setOf("BY"), false, accountA)
             assertEquals(
-                emptySet<String>(),
+                setOf("BY"),
                 GermanPublicHolidayPreferences.accountPreferences(context, accountA).selectedStates,
             )
             assertEquals(
@@ -96,6 +102,12 @@ class UserPreferencesTest {
             GermanPublicHolidayPreferences.setCalendarStates(context, setOf("BE", "BY"), accountB)
             GermanPublicHolidayPreferences.syncProfile(context, setOf("BE"), true, accountB)
             assertEquals(setOf("BE", "BY"), GermanPublicHolidayPreferences.accountPreferences(context, accountB).selectedStates)
+            GermanPublicHolidayPreferences.syncProfile(context, setOf("BY"), true, accountB)
+            assertEquals(setOf("BY"), GermanPublicHolidayPreferences.accountPreferences(context, accountB).selectedStates)
+
+            GermanPublicHolidayPreferences.setCalendarStates(context, emptySet(), accountC)
+            GermanPublicHolidayPreferences.syncProfile(context, setOf("BE"), true, accountC)
+            assertEquals(emptySet<String>(), GermanPublicHolidayPreferences.accountPreferences(context, accountC).selectedStates)
         } finally {
             GermanPublicHolidayPreferences.clearAll(context)
         }

@@ -35,6 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h800dp-mdpi")
@@ -338,6 +339,7 @@ class PublicHolidayCalendarDisplayTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `week holiday keeps long label accessible and single line`() {
         val longHoliday = holiday.copy(
             name = "75. Jahrestag des Aufstandes vom 17. Juni 1953 mit einem sehr langen Zusatz",
@@ -373,6 +375,9 @@ class PublicHolidayCalendarDisplayTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(1, layouts.single().lineCount)
         assertEquals(TextOverflow.Ellipsis, layouts.single().layoutInput.overflow)
-        assertTrue(layouts.single().isLineEllipsized(0))
+        assertTrue(
+            "Long holiday label must be ellipsized: ${layouts.single()}",
+            layouts.single().isLineEllipsized(0),
+        )
     }
 }

@@ -2,9 +2,11 @@ package com.timeleaf.push
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.filters.SdkSuppress
 import com.timeleaf.data.db.dao.NotificationDao
 import com.timeleaf.data.db.entity.NotificationEntity
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.SessionStoreTestRule
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.PushDeviceDto
 import com.timeleaf.data.network.PushDeviceUpsertRequest
@@ -17,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,7 +27,10 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
+@SdkSuppress(minSdkVersion = 33)
 class PushReceiverTest {
+    @get:Rule
+    val sessionStore = SessionStoreTestRule()
 
     @Test
     fun `onMessage upserts notification into repository`() {

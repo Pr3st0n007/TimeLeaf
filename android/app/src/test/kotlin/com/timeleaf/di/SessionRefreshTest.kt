@@ -3,6 +3,7 @@ package com.timeleaf.di
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.timeleaf.data.auth.SessionStore
+import com.timeleaf.data.auth.SessionStoreTestRule
 import com.timeleaf.data.sync.ConflictEventBus
 import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.data.sync.TaskConflictEvent
@@ -15,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,6 +26,9 @@ import retrofit2.HttpException
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], manifest = Config.NONE)
 class SessionRefreshTest {
+    @get:Rule
+    val sessionStore = SessionStoreTestRule()
+
     private lateinit var context: Context
     private lateinit var server: MockWebServer
 

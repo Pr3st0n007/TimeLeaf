@@ -1,7 +1,6 @@
 package com.timeleaf.data.sync
 
 import android.content.Context
-import com.google.gson.JsonNull
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.NotificationDao
@@ -9,6 +8,7 @@ import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.network.ExplicitJsonNull
 import com.timeleaf.data.repository.toEntity
 import com.timeleaf.data.repository.restoredFromBase
 import kotlinx.coroutines.CancellationException
@@ -318,7 +318,7 @@ class MutationQueue @Inject constructor(
                             "all_day" to event.allDay,
                             "location" to event.location,
                             "url" to event.url,
-                            "label_color" to (event.labelColor ?: JsonNull.INSTANCE),
+                            "label_color" to (event.labelColor ?: ExplicitJsonNull),
                             "recurrence_rule" to event.recurrenceRule,
                             "recurrence_until" to event.recurrenceUntil?.toString(),
                             "reminder_offsets" to event.reminderOffsets,
@@ -1002,7 +1002,7 @@ class MutationQueue @Inject constructor(
                                     version = created.version,
                                     syncedAt = java.time.Instant.now(),
                                     isDirty = pendingMutation,
-                                    isDeleted = created.deletedAt != null,
+                                    isDeleted = task.isDeleted || created.deletedAt != null,
                                     createdAt = java.time.Instant.parse(created.createdAt),
                                     updatedAt = java.time.Instant.parse(created.updatedAt),
                                     recurrenceRule = created.recurrenceRule,

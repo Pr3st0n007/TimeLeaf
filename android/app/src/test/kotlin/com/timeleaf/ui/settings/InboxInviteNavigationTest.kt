@@ -1,6 +1,7 @@
 package com.timeleaf.ui.settings
 
 import android.app.Application
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -8,6 +9,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -41,6 +45,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h800dp-mdpi")
@@ -68,14 +73,17 @@ class InboxInviteNavigationTest {
                             TextButton(onClick = { controller.navigate(Screen.Calendars.route) }) { Text("Open invitation") }
                         }
                         composable(Screen.Calendars.route) {
+                            var invitationOpen by remember { mutableStateOf(true) }
                             Column {
                                 Text("Calendar settings")
-                                InvitationSheet(onDismiss = {}) {
-                                    InvitesContent(repository, onDone = {}, onAccepted = {
-                                        completeNotificationInvite(it, invite.id, invite.calendarId) {
-                                            controller.popBackStack(Screen.Notifications.route, inclusive = false)
-                                        }
-                                    })
+                                if (invitationOpen) {
+                                    InvitationSheet(onDismiss = { invitationOpen = false }) {
+                                        InvitesContent(repository, onDone = {}, onAccepted = {
+                                            completeNotificationInvite(it, invite.id, invite.calendarId) {
+                                                controller.popBackStack(Screen.Notifications.route, inclusive = false)
+                                            }
+                                        })
+                                    }
                                 }
                             }
                         }
@@ -126,7 +134,11 @@ class InboxInviteNavigationTest {
     @Test
     fun backClosesInvitationDialogBeforeLeavingCalendars() {
         showFlow(listOf(invite), InviteRespondResult.Success)
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle {
+            val dialog = requireNotNull(ShadowDialog.getLatestDialog())
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
         compose.onNodeWithText("Calendar settings").assertIsDisplayed()
         compose.onNodeWithText("Family").assertDoesNotExist()
         compose.runOnIdle { assertEquals(Screen.Calendars.route, navigation.currentDestination?.route) }

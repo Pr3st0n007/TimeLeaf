@@ -797,7 +797,7 @@ fun BottomNavigationBar(
                             navController.navigate(screen.route) {
                                 popUpTo(Screen.Calendar.route) { saveState = true }
                                 launchSingleTop = true
-                                restoreState = screen != Screen.Settings
+                                restoreState = screen != Screen.Settings && selectedRoute != screen.route
                             }
                         }
                     }
@@ -809,7 +809,7 @@ fun BottomNavigationBar(
                         if (unreadInbox) {
                             Badge(
                                 modifier = Modifier
-                                    .offset(x = 6.dp, y = (-6).dp)
+                                    .offset(x = 14.dp, y = (-14).dp)
                                     .size(8.dp)
                                     .testTag("inbox-unread-badge"),
                             )
@@ -823,7 +823,7 @@ fun BottomNavigationBar(
                             .size(22.dp)
                             .then(
                                 if (screen == Screen.Notifications) {
-                                    Modifier.testTag("inbox-navigation-icon")
+                                    Modifier.offset(y = 2.dp).testTag("inbox-navigation-icon")
                                 } else {
                                     Modifier
                                 },

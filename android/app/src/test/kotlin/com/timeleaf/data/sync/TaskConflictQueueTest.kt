@@ -82,7 +82,10 @@ class TaskConflictQueueTest {
     @Test
     fun `task create retry after a lost response reuses its idempotency key`() = runTest {
         val requestId = "95e8a649-5cf2-4c0f-b8eb-894cc4a49a0e"
-        local = local.copy(id = "local-$requestId", syncedAt = null, isDirty = true)
+        local = local.copy(
+            id = "local-$requestId", syncedAt = null, isDirty = true,
+            pendingScope = "this", pendingOccurrenceDueDate = null, pendingTaskChanges = null,
+        )
         setup()
         val serverTasks = mutableMapOf<String, TaskDto>()
         val requests = mutableListOf<Map<String, Any?>>()
@@ -182,7 +185,10 @@ class TaskConflictQueueTest {
     @Test
     fun `idempotent create retry preserves a server tombstone locally`() = runTest {
         val requestId = "95e8a649-5cf2-4c0f-b8eb-894cc4a49a0e"
-        local = local.copy(id = "local-$requestId", syncedAt = null, isDirty = true)
+        local = local.copy(
+            id = "local-$requestId", syncedAt = null, isDirty = true,
+            pendingScope = "this", pendingOccurrenceDueDate = null, pendingTaskChanges = null,
+        )
         setup()
         val deleted = dto.copy(deletedAt = "2026-11-17T00:00:00Z")
         coEvery { api.createTask(any()) } returns ApiResponse(deleted, null)
