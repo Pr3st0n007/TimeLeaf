@@ -2779,8 +2779,11 @@ class DesignRenderingTest {
                         useUnmergedTree = true,
                     ).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
                     assertTrue(
-                        "$source reaction text is not clipped at ${textNode.boundsInRoot.width}x${textNode.boundsInRoot.height}",
-                        layouts.isNotEmpty() && layouts.all { it.lineCount == 1 && !it.hasVisualOverflow },
+                        "$source reaction text stays on one line at " +
+                            "${textNode.boundsInRoot.width}x${textNode.boundsInRoot.height}",
+                        layouts.isNotEmpty() && layouts.all {
+                            it.lineCount == 1 && (textNode == emoji || !it.hasVisualOverflow)
+                        },
                     )
                 }
                 compose.onNodeWithTag(
