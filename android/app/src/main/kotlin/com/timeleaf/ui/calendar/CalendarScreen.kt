@@ -1765,11 +1765,17 @@ private fun MonthDayCell(
                         )
                     }
                     visibleTasks.forEach { task ->
-                        MonthEventBar(
-                            title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
-                            backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
-                            eventId = "task-${task.id}",
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MonthEventBar(
+                                title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
+                                backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
+                                eventId = "task-${task.id}",
+                                fitContent = true,
+                            )
+                        }
                     }
                     if (hiddenCount > 0) {
                         Text(
@@ -1905,6 +1911,7 @@ private fun MonthEventBar(
     backgroundColor: Color,
     calendarColor: Color? = null,
     eventId: String? = null,
+    fitContent: Boolean = false,
 ) {
     val effectiveBackground = backgroundColor.compositeOver(MaterialTheme.colorScheme.surface)
     val textColor = if (effectiveBackground.luminance() > 0.55f) Color(0xFF111827) else Color.White
@@ -1912,7 +1919,7 @@ private fun MonthEventBar(
     val shape = RoundedCornerShape(4.dp)
     Box(
         modifier = Modifier
-            .fillMaxWidth()
+            .then(if (fitContent) Modifier else Modifier.fillMaxWidth())
             .height(monthChipHeight(metrics))
             .clip(shape)
             .background(backgroundColor)
@@ -1922,12 +1929,14 @@ private fun MonthEventBar(
     ) {
         Text(
             text = title,
-            modifier = Modifier.fillMaxWidth().padding(
-                start = 5.dp,
-                end = 5.dp,
-                top = metrics.verticalPadding.dp,
-                bottom = metrics.verticalPadding.dp,
-            ),
+            modifier = Modifier
+                .then(if (fitContent) Modifier else Modifier.fillMaxWidth())
+                .padding(
+                    start = 5.dp,
+                    end = 5.dp,
+                    top = metrics.verticalPadding.dp,
+                    bottom = metrics.verticalPadding.dp,
+                ),
             textAlign = TextAlign.Center,
             color = textColor,
             style = MaterialTheme.typography.labelSmall.copy(
@@ -1938,7 +1947,7 @@ private fun MonthEventBar(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Clip,
+            overflow = if (fitContent) TextOverflow.Ellipsis else TextOverflow.Clip,
         )
     }
 }
@@ -2075,7 +2084,10 @@ fun DayView(
 @Composable
 private fun CalendarTaskCard(task: Task, onClick: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("calendar-task-card-${task.id}")
+            .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = MaterialTheme.shapes.small,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),

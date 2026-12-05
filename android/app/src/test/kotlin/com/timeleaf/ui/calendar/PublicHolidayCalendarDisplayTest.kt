@@ -1,8 +1,15 @@
 package com.timeleaf.ui.calendar
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -12,10 +19,13 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import com.timeleaf.domain.model.GermanPublicHoliday
 import com.timeleaf.domain.model.GermanFederalStates
 import com.timeleaf.domain.model.Event
@@ -36,6 +46,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h800dp-mdpi")
@@ -379,5 +390,288 @@ class PublicHolidayCalendarDisplayTest {
             "Long holiday label must be ellipsized: ${layouts.single()}",
             layouts.single().isLineEllipsized(0),
         )
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `month task chips shrink center and stack without changing event width`() {
+        val day = LocalDate.of(2026, 4, 20)
+        val shortTask = task("month-short", "A", day)
+        val secondTask = task("month-second", "B", day)
+        val longTask = task(
+            "month-long",
+            "A task title that is much too long for one month day cell",
+            day,
+        )
+        val event = Event(
+            id = "month-event",
+            calendarId = "family",
+            createdBy = "alex",
+            title = "Meeting",
+            description = null,
+            startAt = day.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant(),
+            endAt = day.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant(),
+            allDay = false,
+            location = null,
+            recurrenceRule = null,
+            status = EventStatus.CONFIRMED,
+            version = 1,
+            syncedAt = null,
+            isDirty = false,
+        )
+        var selectedDate: LocalDate? = null
+        compose.setContent {
+            MaterialTheme {
+                MonthView(
+                    month = YearMonth.from(day),
+                    events = listOf(event),
+                    tasks = listOf(shortTask, secondTask, longTask),
+                    calendarsById = emptyMap(),
+                    fallbackColor = MaterialTheme.colorScheme.primary,
+                    onDateClick = { selectedDate = it },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        val eventBounds = compose.onNodeWithTag(
+            "month-event-fill-${event.id}",
+            useUnmergedTree = true,
+        ).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val shortBounds = compose.onNodeWithTag(
+            "month-event-fill-task-${shortTask.id}",
+            useUnmergedTree = true,
+        ).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val secondBounds = compose.onNodeWithTag(
+            "month-event-fill-task-${secondTask.id}",
+            useUnmergedTree = true,
+        ).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val longBounds = compose.onNodeWithTag(
+            "month-event-fill-task-${longTask.id}",
+            useUnmergedTree = true,
+        ).assertIsDisplayed().getUnclippedBoundsInRoot()
+        listOf(shortBounds, secondBounds, longBounds).forEach { bounds ->
+            assertTrue("Task chip stays within the event's cell width", bounds.width <= eventBounds.width)
+            assertTrue(
+                "Task chip is horizontally centered",
+                kotlin.math.abs(
+                    ((bounds.left + bounds.right) / 2f - (eventBounds.left + eventBounds.right) / 2f).value,
+                ) <= 0.5f,
+            )
+        }
+        assertTrue("Short month task uses content width", shortBounds.width < eventBounds.width)
+        assertTrue("Month tasks remain vertically stacked", shortBounds.bottom <= secondBounds.top)
+        assertTrue("Month tasks remain vertically stacked", secondBounds.bottom <= longBounds.top)
+        assertFalseEllipsized("\u2611 A")
+        assertFalseEllipsized("\u2611 B")
+        assertEllipsized("\u2611 ${longTask.title}")
+        compose.onNodeWithTag(
+            "month-event-fill-task-${shortTask.id}",
+            useUnmergedTree = true,
+        ).performClick()
+        compose.runOnIdle { assertEquals(day, selectedDate) }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `week task chips shrink center stack and preserve clicks`() {
+        val day = LocalDate.of(2026, 4, 20)
+        val shortTask = task("week-short", "A", day)
+        val secondTask = task("week-second", "B", day)
+        val longTask = task(
+            "week-long",
+            "A task title that is much too long for a narrow week column",
+            day,
+        )
+        var clickedTask: Task? = null
+        compose.setContent {
+            MaterialTheme {
+                WeekView(
+                    currentDate = day,
+                    eventsLoader = { emptyList() },
+                    tasks = listOf(shortTask, secondTask, longTask),
+                    calendarsById = emptyMap(),
+                    fallbackColor = MaterialTheme.colorScheme.primary,
+                    onWeekChanged = {},
+                    onEventClick = {},
+                    onTaskClick = { clickedTask = it },
+                    onCreateAt = { _, _ -> },
+                )
+            }
+        }
+
+        val columnBounds = compose.onNodeWithTag(
+            "week-all-day-column-$day",
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
+        val shortBounds = compose.onNodeWithTag(
+            "week-task-chip-${shortTask.id}",
+            useUnmergedTree = true,
+        ).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val secondBounds = compose.onNodeWithTag(
+            "week-task-chip-${secondTask.id}",
+            useUnmergedTree = true,
+        ).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val longBounds = compose.onNodeWithTag(
+            "week-task-chip-${longTask.id}",
+            useUnmergedTree = true,
+        ).assertIsDisplayed().getUnclippedBoundsInRoot()
+        listOf(shortBounds, secondBounds, longBounds).forEach { bounds ->
+            assertTrue("Week task stays inside its day column", bounds.left >= columnBounds.left)
+            assertTrue("Week task stays inside its day column", bounds.right <= columnBounds.right)
+            assertTrue(
+                "Week task is horizontally centered",
+                kotlin.math.abs(
+                    ((bounds.left + bounds.right) / 2f - (columnBounds.left + columnBounds.right) / 2f).value,
+                ) <= 0.5f,
+            )
+        }
+        assertTrue("Short week task uses content width", shortBounds.width < columnBounds.width)
+        assertTrue("Week tasks remain vertically stacked", shortBounds.bottom <= secondBounds.top)
+        assertTrue("Week tasks remain vertically stacked", secondBounds.bottom <= longBounds.top)
+        assertFalseEllipsized("\u2611 A")
+        assertFalseEllipsized("\u2611 B")
+        assertEllipsized("\u2611 ${longTask.title}")
+
+        compose.onNodeWithTag(
+            "week-task-chip-${secondTask.id}",
+            useUnmergedTree = true,
+        ).performClick()
+        compose.runOnIdle { assertEquals(secondTask, clickedTask) }
+    }
+
+    @Test
+    fun `day view keeps full width task agenda card and click behavior`() {
+        val task = task("day-task", "Agenda task", LocalDate.of(2026, 4, 20))
+        var clickedTask: Task? = null
+        compose.setContent {
+            MaterialTheme {
+                DayView(
+                    currentDate = task.dueDate!!,
+                    events = emptyList(),
+                    tasks = listOf(task),
+                    calendarsById = emptyMap(),
+                    fallbackColor = MaterialTheme.colorScheme.primary,
+                    onEventClick = {},
+                    onTaskClick = { clickedTask = it },
+                )
+            }
+        }
+
+        val card = compose.onNodeWithTag(
+            "calendar-task-card-${task.id}",
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        assertTrue("Day agenda card remains full-width", card.getUnclippedBoundsInRoot().width.value >= 300f)
+        card.performClick()
+        compose.runOnIdle { assertEquals(task, clickedTask) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h1000dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `task chip layout renders on narrow viewport`() {
+        renderTaskChipViewport("narrow", 360, 1000)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h1000dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `task chip layout renders on wide viewport`() {
+        renderTaskChipViewport("wide", 480, 1000)
+    }
+
+    private fun task(id: String, title: String, day: LocalDate) = Task(
+        id = id,
+        calendarId = "family",
+        createdBy = "alex",
+        assignedTo = null,
+        title = title,
+        description = null,
+        priority = TaskPriority.MEDIUM,
+        dueDate = day,
+        status = TaskStatus.OPEN,
+        version = 1,
+    )
+
+    private fun assertFalseEllipsized(text: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertTrue("Normal task title is fully visible: $text", !layouts.single().isLineEllipsized(0))
+    }
+
+    private fun assertEllipsized(text: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertEquals(TextOverflow.Ellipsis, layouts.single().layoutInput.overflow)
+        assertEquals(false, layouts.single().layoutInput.softWrap)
+        assertTrue("Long task title is ellipsized: $text", layouts.single().isLineEllipsized(0))
+    }
+
+    private fun renderTaskChipViewport(label: String, width: Int, height: Int) {
+        val day = LocalDate.of(2026, 4, 20)
+        val tasks = listOf(
+            task("viewport-short", "Review", day),
+            task("viewport-second", "Call", day),
+            task("viewport-long", "A long task title that must stay inside its calendar column", day),
+        )
+        compose.setContent {
+            MaterialTheme {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxWidth().height(470.dp)) {
+                        MonthView(
+                            month = YearMonth.from(day),
+                            events = emptyList(),
+                            tasks = tasks,
+                            calendarsById = emptyMap(),
+                            fallbackColor = MaterialTheme.colorScheme.primary,
+                            onDateClick = {},
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(530.dp)) {
+                        WeekView(
+                            currentDate = day,
+                            eventsLoader = { emptyList() },
+                            tasks = tasks,
+                            calendarsById = emptyMap(),
+                            fallbackColor = MaterialTheme.colorScheme.primary,
+                            onWeekChanged = {},
+                            onEventClick = {},
+                            onTaskClick = {},
+                            onCreateAt = { _, _ -> },
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("month-event-fill-task-${tasks.first().id}", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onNodeWithTag("week-task-chip-${tasks.first().id}", useUnmergedTree = true)
+            .assertIsDisplayed()
+        captureScreenshot("task-chip-layout-$label", width, height)
+    }
+
+    private fun captureScreenshot(name: String, width: Int, height: Int) {
+        compose.waitForIdle()
+        lateinit var bitmap: Bitmap
+        val activityView = compose.activity.findViewById<View>(android.R.id.content)
+        compose.runOnIdle {
+            bitmap = createBitmap(activityView.width, activityView.height, Bitmap.Config.ARGB_8888)
+            activityView.draw(Canvas(bitmap))
+        }
+        assertEquals(width, bitmap.width)
+        assertEquals(height, bitmap.height)
+        val output = File("build/reports/design/$name-${width}x$height.png")
+        assertTrue(output.parentFile!!.let { it.isDirectory || it.mkdirs() })
+        output.outputStream().use {
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
     }
 }

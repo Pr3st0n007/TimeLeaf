@@ -562,7 +562,10 @@ private fun AllDayStrip(
                 Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
                 days.forEachIndexed { dayIndex, day ->
                     Column(
-                        modifier = Modifier.weight(1f).padding(horizontal = 1.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 1.dp)
+                            .testTag("week-all-day-column-$day"),
                     ) {
                         repeat(stripRows) { row ->
                             when (val item = itemsByDay[dayIndex][row]?.item) {
@@ -573,24 +576,29 @@ private fun AllDayStrip(
                                 )
 
                                 is AllDayDayItem.Task -> Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(ALL_DAY_ROW_HEIGHT_DP)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .testTag("week-task-chip-${item.task.id}")
-                                        .clickable { onTaskClick(item.task) }
-                                        .semantics { contentDescription = item.task.title }
-                                        .padding(horizontal = 4.dp),
-                                    contentAlignment = Alignment.CenterStart,
+                                    modifier = Modifier.fillMaxWidth().height(ALL_DAY_ROW_HEIGHT_DP),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(
-                                        "\u2611 ${item.task.title}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .height(ALL_DAY_ROW_HEIGHT_DP)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .testTag("week-task-chip-${item.task.id}")
+                                            .clickable { onTaskClick(item.task) }
+                                            .semantics { contentDescription = item.task.title }
+                                            .padding(horizontal = 4.dp),
+                                        contentAlignment = Alignment.CenterStart,
+                                    ) {
+                                        Text(
+                                            "\u2611 ${item.task.title}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
 
                                 is AllDayDayItem.Overflow -> Box(
