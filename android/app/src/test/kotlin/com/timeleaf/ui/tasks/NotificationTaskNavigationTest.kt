@@ -20,6 +20,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.CalendarDto
 import com.timeleaf.data.repository.CachedOptions
@@ -39,7 +40,9 @@ import com.timeleaf.ui.uiDeps
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -80,7 +83,11 @@ class NotificationTaskNavigationTest {
     @Before
     fun setUp() {
         mockkStatic("com.timeleaf.ui.UiEntryPointKt")
+        mockkObject(SessionStore)
         every { any<Context>().uiDeps() } returns deps
+        every { SessionStore.userId(any()) } returns task.createdBy
+        every { SessionStore.defaultEventCalendarId(any()) } returns task.calendarId
+        every { SessionStore.defaultTaskCalendarId(any()) } returns task.calendarId
         every { deps.calendarOptionsRepository() } returns calendarOptions
         every { deps.subtaskRepository() } returns subtasks
         every { deps.api() } returns mockk {
@@ -104,6 +111,7 @@ class NotificationTaskNavigationTest {
 
     @After
     fun tearDown() {
+        unmockkObject(SessionStore)
         unmockkStatic("com.timeleaf.ui.UiEntryPointKt")
     }
 
