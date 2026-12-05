@@ -394,7 +394,7 @@ class PublicHolidayCalendarDisplayTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `month task chips shrink center and stack without changing event width`() {
+    fun `month task stack centers vertically without changing chip widths`() {
         val day = LocalDate.of(2026, 4, 20)
         val shortTask = task("month-short", "A", day)
         val secondTask = task("month-second", "B", day)
@@ -450,21 +450,34 @@ class PublicHolidayCalendarDisplayTest {
             "month-event-fill-task-${longTask.id}",
             useUnmergedTree = true,
         ).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val taskRegionBounds = compose.onNodeWithTag(
+            "month-task-region-$day",
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
+        val taskStackBounds = compose.onNodeWithTag(
+            "month-task-stack-$day",
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
         listOf(shortBounds, secondBounds, longBounds).forEach { bounds ->
             assertTrue(
                 "Task chip stays within the event's cell width",
                 bounds.right - bounds.left <= eventBounds.right - eventBounds.left,
             )
-            assertTrue(
-                "Task chip is horizontally centered",
-                kotlin.math.abs(
-                    ((bounds.left + bounds.right) / 2f - (eventBounds.left + eventBounds.right) / 2f).value,
-                ) <= 0.5f,
-            )
         }
         assertTrue(
-            "Short month task uses content width",
-            shortBounds.right - shortBounds.left < eventBounds.right - eventBounds.left,
+            "Month task chips keep the existing full cell width",
+            kotlin.math.abs(
+                (shortBounds.right - shortBounds.left - (eventBounds.right - eventBounds.left)).value,
+            ) <= 0.5f,
+        )
+        assertTrue(
+            "Month task stack is vertically centered in the remaining cell area",
+            kotlin.math.abs(
+                (
+                    (taskStackBounds.top + taskStackBounds.bottom) / 2f -
+                        (taskRegionBounds.top + taskRegionBounds.bottom) / 2f
+                    ).value,
+            ) <= 0.5f,
         )
         assertTrue("Month tasks remain vertically stacked", shortBounds.bottom <= secondBounds.top)
         assertTrue("Month tasks remain vertically stacked", secondBounds.bottom <= longBounds.top)
@@ -480,22 +493,40 @@ class PublicHolidayCalendarDisplayTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `week task chips shrink center stack and preserve clicks`() {
+    fun `week task stack centers vertically and preserves clicks`() {
         val day = LocalDate.of(2026, 4, 20)
         val shortTask = task("week-short", "A", day)
-        val secondTask = task("week-second", "B", day)
         val longTask = task(
             "week-long",
             "A task title that is much too long for a narrow week column",
             day,
         )
+        val otherDay = day.plusDays(1)
+        val events = (1..3).map { index ->
+            Event(
+                id = "week-row-$index",
+                calendarId = "family",
+                createdBy = "alex",
+                title = "Row $index",
+                description = null,
+                startAt = otherDay.atStartOfDay(ZoneOffset.UTC).toInstant(),
+                endAt = otherDay.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant(),
+                allDay = true,
+                location = null,
+                recurrenceRule = null,
+                status = EventStatus.CONFIRMED,
+                version = 1,
+                syncedAt = null,
+                isDirty = false,
+            )
+        }
         var clickedTask: Task? = null
         compose.setContent {
             MaterialTheme {
                 WeekView(
                     currentDate = day,
-                    eventsLoader = { emptyList() },
-                    tasks = listOf(shortTask, secondTask, longTask),
+                    eventsLoader = { events },
+                    tasks = listOf(shortTask, longTask),
                     calendarsById = emptyMap(),
                     fallbackColor = MaterialTheme.colorScheme.primary,
                     onWeekChanged = {},
@@ -510,43 +541,40 @@ class PublicHolidayCalendarDisplayTest {
             "week-all-day-column-$day",
             useUnmergedTree = true,
         ).getUnclippedBoundsInRoot()
+        val stackBounds = compose.onNodeWithTag(
+            "week-task-stack-$day",
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
         val shortBounds = compose.onNodeWithTag(
             "week-task-chip-${shortTask.id}",
-            useUnmergedTree = true,
-        ).assertIsDisplayed().getUnclippedBoundsInRoot()
-        val secondBounds = compose.onNodeWithTag(
-            "week-task-chip-${secondTask.id}",
             useUnmergedTree = true,
         ).assertIsDisplayed().getUnclippedBoundsInRoot()
         val longBounds = compose.onNodeWithTag(
             "week-task-chip-${longTask.id}",
             useUnmergedTree = true,
         ).assertIsDisplayed().getUnclippedBoundsInRoot()
-        listOf(shortBounds, secondBounds, longBounds).forEach { bounds ->
+        listOf(shortBounds, longBounds).forEach { bounds ->
             assertTrue("Week task stays inside its day column", bounds.left >= columnBounds.left)
             assertTrue("Week task stays inside its day column", bounds.right <= columnBounds.right)
-            assertTrue(
-                "Week task is horizontally centered",
-                kotlin.math.abs(
-                    ((bounds.left + bounds.right) / 2f - (columnBounds.left + columnBounds.right) / 2f).value,
-                ) <= 0.5f,
-            )
         }
         assertTrue(
-            "Short week task uses content width",
-            shortBounds.right - shortBounds.left < columnBounds.right - columnBounds.left,
+            "Week task stack is vertically centered in its all-day column",
+            kotlin.math.abs(
+                (
+                    (stackBounds.top + stackBounds.bottom) / 2f -
+                        (columnBounds.top + columnBounds.bottom) / 2f
+                    ).value,
+            ) <= 0.5f,
         )
-        assertTrue("Week tasks remain vertically stacked", shortBounds.bottom <= secondBounds.top)
-        assertTrue("Week tasks remain vertically stacked", secondBounds.bottom <= longBounds.top)
+        assertTrue("Week tasks remain vertically stacked", shortBounds.bottom <= longBounds.top)
         assertFalseEllipsized("\u2611 A")
-        assertFalseEllipsized("\u2611 B")
         assertEllipsized("\u2611 ${longTask.title}")
 
         compose.onNodeWithTag(
-            "week-task-chip-${secondTask.id}",
+            "week-task-chip-${longTask.id}",
             useUnmergedTree = true,
         ).performClick()
-        compose.runOnIdle { assertEquals(secondTask, clickedTask) }
+        compose.runOnIdle { assertEquals(longTask, clickedTask) }
     }
 
     @Test
@@ -628,9 +656,27 @@ class PublicHolidayCalendarDisplayTest {
         val day = LocalDate.of(2026, 4, 20)
         val tasks = listOf(
             task("viewport-short", "A", day),
-            task("viewport-second", "Go", day),
             task("viewport-long", "A long task title that must stay inside its calendar column", day),
         )
+        val otherDay = day.plusDays(1)
+        val events = (1..3).map { index ->
+            Event(
+                id = "viewport-event-$index",
+                calendarId = "family",
+                createdBy = "alex",
+                title = "Row $index",
+                description = null,
+                startAt = otherDay.atStartOfDay(ZoneOffset.UTC).toInstant(),
+                endAt = otherDay.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant(),
+                allDay = true,
+                location = null,
+                recurrenceRule = null,
+                status = EventStatus.CONFIRMED,
+                version = 1,
+                syncedAt = null,
+                isDirty = false,
+            )
+        }
         compose.setContent {
             MaterialTheme {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -648,7 +694,7 @@ class PublicHolidayCalendarDisplayTest {
                     Box(modifier = Modifier.fillMaxWidth().height(530.dp)) {
                         WeekView(
                             currentDate = day,
-                            eventsLoader = { emptyList() },
+                            eventsLoader = { events },
                             tasks = tasks,
                             calendarsById = emptyMap(),
                             fallbackColor = MaterialTheme.colorScheme.primary,

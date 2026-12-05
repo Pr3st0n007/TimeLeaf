@@ -1712,7 +1712,7 @@ private fun MonthDayCell(
         val visibleTasks = tasks.take((remainingCapacity - visibleEvents.size).coerceAtLeast(0))
         val hiddenCount = itemCount - visibleCount + hiddenSpans
 
-        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
+        Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {
             Box(
                 modifier = Modifier
                     .size(24.dp)
@@ -1738,7 +1738,13 @@ private fun MonthDayCell(
                 Spacer(modifier = Modifier.height(2.dp))
                 Column(
                     verticalArrangement = Arrangement.spacedBy(chipGap),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(
+                        if (visibleTasks.isNotEmpty()) {
+                            Modifier.weight(1f)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 ) {
                     visibleHolidays.forEach { holiday ->
                         PublicHolidayLabel(
@@ -1762,20 +1768,45 @@ private fun MonthDayCell(
                             eventId = event.id,
                         )
                     }
-                    visibleTasks.forEach { task ->
+                    if (visibleTasks.isNotEmpty()) {
                         Box(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .testTag("month-task-region-$date"),
                             contentAlignment = Alignment.Center,
                         ) {
-                            MonthEventBar(
-                                title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
-                                backgroundColor = if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
-                                eventId = "task-${task.id}",
-                                fitContent = true,
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("month-task-stack-$date"),
+                                verticalArrangement = Arrangement.spacedBy(chipGap),
+                            ) {
+                                visibleTasks.forEach { task ->
+                                    MonthEventBar(
+                                        title = "\u2611 " + (if (task.isDirty) "\u21BB " else "") + task.title,
+                                        backgroundColor =
+                                            if (inMonth) TaskChipColor else TaskChipColor.copy(alpha = 0.45f),
+                                        eventId = "task-${task.id}",
+                                        textOverflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (hiddenCount > 0) {
+                                    Text(
+                                        text = "+$hiddenCount more",
+                                        fontSize = 10.sp,
+                                        lineHeight = 14.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 2.dp),
+                                    )
+                                }
+                            }
                         }
-                    }
-                    if (hiddenCount > 0) {
+                    } else if (hiddenCount > 0) {
                         Text(
                             text = "+$hiddenCount more",
                             fontSize = 10.sp,
@@ -1909,7 +1940,7 @@ private fun MonthEventBar(
     backgroundColor: Color,
     calendarColor: Color? = null,
     eventId: String? = null,
-    fitContent: Boolean = false,
+    textOverflow: TextOverflow = TextOverflow.Clip,
 ) {
     val effectiveBackground = backgroundColor.compositeOver(MaterialTheme.colorScheme.surface)
     val textColor = if (effectiveBackground.luminance() > 0.55f) Color(0xFF111827) else Color.White
@@ -1917,13 +1948,7 @@ private fun MonthEventBar(
     val shape = RoundedCornerShape(4.dp)
     Box(
         modifier = Modifier
-            .then(
-                if (fitContent) {
-                    Modifier.width(IntrinsicSize.Max)
-                } else {
-                    Modifier.fillMaxWidth()
-                },
-            )
+            .fillMaxWidth()
             .height(monthChipHeight(metrics))
             .clip(shape)
             .background(backgroundColor)
@@ -1933,14 +1958,12 @@ private fun MonthEventBar(
     ) {
         Text(
             text = title,
-            modifier = Modifier
-                .then(if (fitContent) Modifier else Modifier.fillMaxWidth())
-                .padding(
-                    start = 5.dp,
-                    end = 5.dp,
-                    top = metrics.verticalPadding.dp,
-                    bottom = metrics.verticalPadding.dp,
-                ),
+            modifier = Modifier.fillMaxWidth().padding(
+                start = 5.dp,
+                end = 5.dp,
+                top = metrics.verticalPadding.dp,
+                bottom = metrics.verticalPadding.dp,
+            ),
             textAlign = TextAlign.Center,
             color = textColor,
             style = MaterialTheme.typography.labelSmall.copy(
@@ -1951,7 +1974,7 @@ private fun MonthEventBar(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false,
-            overflow = if (fitContent) TextOverflow.Ellipsis else TextOverflow.Clip,
+            overflow = textOverflow,
         )
     }
 }
