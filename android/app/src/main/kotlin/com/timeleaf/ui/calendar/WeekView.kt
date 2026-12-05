@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -582,16 +583,20 @@ private fun AllDayStrip(
                                         .clickable { onTaskClick(item.task) }
                                         .semantics { contentDescription = item.task.title }
                                         .padding(horizontal = 4.dp),
-                                    contentAlignment = Alignment.CenterStart,
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         "\u2611 ${item.task.title}",
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.wrapContentWidth(
+                                            Alignment.CenterHorizontally,
+                                            unbounded = true,
+                                        ),
                                         textAlign = TextAlign.Center,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Clip,
                                     )
                                 }
 

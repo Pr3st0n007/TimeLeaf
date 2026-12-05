@@ -471,7 +471,8 @@ class PublicHolidayCalendarDisplayTest {
         assertCenteredTaskLabel(
             "\u2611 ${longTask.title}",
             "month-event-fill-task-${longTask.id}",
-            ellipsized = null,
+            ellipsized = false,
+            overflowsChip = true,
         )
         compose.onNodeWithTag(
             "month-event-fill-task-${shortTask.id}",
@@ -535,7 +536,8 @@ class PublicHolidayCalendarDisplayTest {
         assertCenteredTaskLabel(
             "\u2611 ${longTask.title}",
             "week-task-chip-${longTask.id}",
-            ellipsized = true,
+            ellipsized = false,
+            overflowsChip = true,
         )
 
         compose.onNodeWithTag(
@@ -600,7 +602,12 @@ class PublicHolidayCalendarDisplayTest {
         version = 1,
     )
 
-    private fun assertCenteredTaskLabel(text: String, chipTag: String, ellipsized: Boolean?) {
+    private fun assertCenteredTaskLabel(
+        text: String,
+        chipTag: String,
+        ellipsized: Boolean?,
+        overflowsChip: Boolean = false,
+    ) {
         val textNode = compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
         val textBounds = textNode.getUnclippedBoundsInRoot()
         val chipBounds = compose.onNodeWithTag(chipTag, useUnmergedTree = true)
@@ -621,6 +628,12 @@ class PublicHolidayCalendarDisplayTest {
                     ).value,
             ) <= 0.5f,
         )
+        if (overflowsChip) {
+            assertTrue(
+                "Overflowed task text is wider than its chip and clipped symmetrically",
+                textBounds.right - textBounds.left > chipBounds.right - chipBounds.left,
+            )
+        }
         if (ellipsized == false) {
             assertTrue(
                 "Task glyphs are horizontally centered: $text",
