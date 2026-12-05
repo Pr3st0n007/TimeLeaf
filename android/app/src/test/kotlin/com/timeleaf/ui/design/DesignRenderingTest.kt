@@ -2344,6 +2344,16 @@ class DesignRenderingTest {
     fun largeDarkEventDetailsLargeText() = eventDetails(true, 480, 900, 1.3f, true)
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h720dp-mdpi")
+    fun reactionChipsKeepCompactVisualsAndSeparateTargets() =
+        reactionChips(false, 320, 1f)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h720dp-night-mdpi")
+    fun reactionChipsStayReadableAtLargeTextInDarkMode() =
+        reactionChips(true, 320, 1.3f)
+
+    @Test
     fun compactLightCalendarNameUsesAtMostTwoLines() =
         eventCalendarNameLines(false, 360, 800, 1f)
 
@@ -2557,7 +2567,7 @@ class DesignRenderingTest {
         compose.onNodeWithTag("reaction_count_👍", useUnmergedTree = true)
             .performTouchInput { click(Offset(visibleSize.width - 1f, visibleSize.height / 2f)) }
         compose.runOnIdle { assertEquals(null to "👍", reaction); assertEquals(null, people) }
-        assertReactionTargetsAndLongPress("", width)
+        assertReactionTargetsAndLongPress("", width, fontScale)
         compose.runOnIdle {
             assertEquals(null to "👍", people)
             assertEquals(null to "👍", reaction)
@@ -2606,7 +2616,7 @@ class DesignRenderingTest {
         compose.onNodeWithTag("comment_comment_reaction_count_👍", useUnmergedTree = true)
             .performTouchInput { click(Offset(visibleSize.width - 1f, visibleSize.height / 2f)) }
         compose.runOnIdle { assertEquals("comment" to "👍", reaction); assertEquals(null, people) }
-        assertReactionTargetsAndLongPress("comment_comment_", width)
+        assertReactionTargetsAndLongPress("comment_comment_", width, fontScale)
         compose.runOnIdle {
             assertEquals("comment" to "👍", people)
             assertEquals("comment" to "👍", reaction)
@@ -2664,20 +2674,153 @@ class DesignRenderingTest {
         screenshot("event-details-calendar-name", dark, width, height, fontScale)
     }
 
-    private fun assertReactionTargetsAndLongPress(prefix: String, width: Int) {
+    private fun assertReactionTargetsAndLongPress(prefix: String, width: Int, fontScale: Float) {
         val emoji = compose.onNodeWithTag("${prefix}reaction_emoji_👍", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val count = compose.onNodeWithTag("${prefix}reaction_count_👍", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("Visible emoji/count gap must be 4–8dp", count.left - emoji.right in 4f..8f)
         assertTrue("Reaction text stays within viewport", emoji.left >= 0f && count.right <= width)
+        val visual = compose.onNodeWithTag("${prefix}reaction_visual_👍", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
         val target = compose.onNodeWithTag("${prefix}reaction_chip_👍")
         val node = target.fetchSemanticsNode()
         val bounds = node.boundsInRoot
+        if (fontScale == 1f) {
+            assertEquals("Visible reaction box is 36dp at normal text", 36f, visual.height, 0.5f)
+        } else {
+            assertTrue("Visible reaction box can grow with large text",
+                visual.height >= 36f && visual.height <= bounds.height)
+        }
         assertTrue("Reaction chip target stays at least 48dp", bounds.width >= 48f && bounds.height >= 48f)
+        assertTrue("Visible reaction box is contained by its target",
+            visual.left >= bounds.left && visual.right <= bounds.right &&
+                visual.top >= bounds.top && visual.bottom <= bounds.bottom)
         target.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
             .performTouchInput { longClick() }
         val peopleAction = node.config[SemanticsActions.CustomActions]
             .single { it.label == compose.activity.getString(R.string.reaction_people_title) }
         assertTrue("Screen-reader action opens the people list", peopleAction.action())
+    }
+
+    private fun reactionChips(dark: Boolean, width: Int, fontScale: Float) {
+        val toggled = mutableListOf<String>()
+        val peopleShown = mutableListOf<String>()
+        val reactions = listOf(
+            ReactionsRepository.Aggregate("👍", 123456, true, emptyList()),
+            ReactionsRepository.Aggregate("❤️", 7, false, emptyList()),
+        )
+        content(dark, fontScale) {
+            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                ReactionsBar(
+                    aggregates = reactions,
+                    enabled = true,
+                    onToggle = { toggled += "event:$it" },
+                    onShowPeople = { peopleShown += "event:$it" },
+                )
+                Spacer(Modifier.height(16.dp))
+                ReactionsBar(
+                    aggregates = reactions,
+                    enabled = true,
+                    onToggle = { toggled += "comment:$it" },
+                    onShowPeople = { peopleShown += "comment:$it" },
+                    tagPrefix = "comment_",
+                    alignEnd = false,
+                )
+            }
+        }
+
+        listOf("" to "event", "comment_" to "comment").forEach { (prefix, source) ->
+            val first = compose.onNodeWithTag("${prefix}reaction_chip_👍")
+                .assertIsSelected()
+                .assertHasClickAction()
+            val second = compose.onNodeWithTag("${prefix}reaction_chip_❤️")
+                .assertIsNotSelected()
+                .assertHasClickAction()
+            val add = compose.onNodeWithTag("${prefix}reaction_add").assertHasClickAction()
+            val firstTarget = first.fetchSemanticsNode().touchBoundsInRoot
+            val secondTarget = second.fetchSemanticsNode().touchBoundsInRoot
+            val addTarget = add.fetchSemanticsNode().touchBoundsInRoot
+
+            assertTrue("$source reaction targets are at least 48dp",
+                listOf(firstTarget, secondTarget).all { it.width >= 48f && it.height >= 48f })
+            assertTrue("$source reaction targets do not overlap",
+                firstTarget.right <= secondTarget.left && secondTarget.right <= addTarget.left)
+            assertEquals("$source add-reaction target remains 48dp wide", 48f, addTarget.width, 0.5f)
+            assertEquals("$source add-reaction target remains 48dp tall", 48f, addTarget.height, 0.5f)
+
+            reactions.forEach { reaction ->
+                val suffix = reaction.emoji
+                val visual = compose.onNodeWithTag("${prefix}reaction_visual_$suffix", useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode().boundsInRoot
+                val target = compose.onNodeWithTag("${prefix}reaction_chip_$suffix")
+                    .fetchSemanticsNode().touchBoundsInRoot
+                val emoji = compose.onNodeWithTag("${prefix}reaction_emoji_$suffix", useUnmergedTree = true)
+                    .fetchSemanticsNode()
+                val count = compose.onNodeWithTag("${prefix}reaction_count_$suffix", useUnmergedTree = true)
+                    .fetchSemanticsNode()
+
+                assertTrue("$source visible box stays at least 36dp and within its target",
+                    visual.height >= 35f && visual.height <= target.height &&
+                        visual.left >= target.left && visual.right <= target.right &&
+                        visual.top >= target.top && visual.bottom <= target.bottom)
+                if (fontScale == 1f) {
+                    assertEquals("$source visible box is 36dp at normal text", 36f, visual.height, 0.5f)
+                }
+                assertTrue("$source emoji remains inside the visible box",
+                    emoji.boundsInRoot.left >= visual.left && emoji.boundsInRoot.right <= visual.right &&
+                        emoji.boundsInRoot.top >= visual.top && emoji.boundsInRoot.bottom <= visual.bottom)
+                assertTrue("$source count remains inside the visible box",
+                    count.boundsInRoot.left >= visual.left && count.boundsInRoot.right <= visual.right &&
+                        count.boundsInRoot.top >= visual.top && count.boundsInRoot.bottom <= visual.bottom)
+                for (textNode in listOf(emoji, count)) {
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    compose.onNodeWithTag(
+                        "${prefix}${if (textNode == emoji) "reaction_emoji" else "reaction_count"}_$suffix",
+                        useUnmergedTree = true,
+                    ).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                    assertTrue("$source reaction text is not clipped",
+                        layouts.isNotEmpty() && layouts.all { it.lineCount == 1 && !it.hasVisualOverflow })
+                }
+                assertEquals(reaction.count.toString(), count.config[SemanticsProperties.Text]?.joinToString())
+            }
+
+            if (fontScale == 1f) {
+                val compactVisual = compose.onNodeWithTag(
+                    "${prefix}reaction_visual_❤️",
+                    useUnmergedTree = true,
+                ).fetchSemanticsNode().boundsInRoot
+                assertTrue("$source box is horizontally compact at normal text",
+                    compactVisual.width < secondTarget.width)
+            }
+
+            first.performClick()
+            second.performClick()
+            compose.runOnIdle {
+                assertEquals(
+                    listOf("$source:👍", "$source:❤️"),
+                    toggled.filter { it.startsWith("$source:") },
+                )
+            }
+            first.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+                .performTouchInput { longClick() }
+            val firstNode = first.fetchSemanticsNode()
+            val peopleAction = firstNode.config[SemanticsActions.CustomActions]
+                .single { it.label == compose.activity.getString(R.string.reaction_people_title) }
+            assertTrue("$source screen-reader action opens the people list", peopleAction.action())
+            compose.runOnIdle {
+                assertEquals(listOf("$source:👍", "$source:👍"), peopleShown.filter { it.startsWith("$source:") })
+                assertEquals(
+                    listOf("$source:👍", "$source:❤️"),
+                    toggled.filter { it.startsWith("$source:") },
+                )
+            }
+        }
+        assertTrue("Reaction rows stay within the narrow viewport",
+            listOf(
+                compose.onNodeWithTag("reactions_bar").fetchSemanticsNode().boundsInRoot,
+                compose.onNodeWithTag("comment_reactions_bar").fetchSemanticsNode().boundsInRoot,
+            ).all { it.left >= 0f && it.right <= width })
+        screenshot("event-comment-reaction-chips", dark, width, 720, fontScale)
     }
 
     private fun assertNoProgressIndicators() {
@@ -2975,7 +3118,7 @@ class DesignRenderingTest {
         compose.runOnIdle { note.value = note.value.copy(note = "Bring a notebook", error = false) }
         compose.onNodeWithTag("event_private_note_save").assertDoesNotExist()
         detailNode(hasTestTag("reaction_chip_👍"))
-        assertReactionTargetsAndLongPress("", width)
+        assertReactionTargetsAndLongPress("", width, fontScale)
         for (visibility in listOf("busy", "title", "none")) {
             compose.runOnIdle { displayed.value = displayed.value.copy(visibility = visibility) }
             compose.onNodeWithTag("event_private_note").assertDoesNotExist()
