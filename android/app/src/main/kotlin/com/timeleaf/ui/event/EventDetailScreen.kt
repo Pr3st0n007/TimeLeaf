@@ -1947,6 +1947,7 @@ private fun ReactionChip(
             Text(
                 text = aggregate.emoji,
                 fontSize = 18.sp,
+                lineHeight = 22.sp,
                 modifier = Modifier.testTag("${tagPrefix}reaction_emoji_${aggregate.emoji}"),
             )
             Text(aggregate.count.toString(), style = MaterialTheme.typography.labelLarge, color = textColor,
