@@ -3111,6 +3111,7 @@ class DesignRenderingTest {
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h760dp-mdpi")
     fun commentScrollRespondsOnlyToIntentionalOpenResizeAndSuccessfulSend() {
+        every { SessionStore.userId(any()) } returns "alex"
         val comments = mutableStateOf((0 until 18).map { index ->
             EventComment(
                 "comment-$index",
