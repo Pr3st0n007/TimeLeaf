@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -530,8 +529,8 @@ private fun AllDayStrip(
         }
 
         visibleHolidays.forEach { place(AllDayDayItem.Holiday(it)) }
-        visibleTasks.forEach { place(AllDayDayItem.Task(it)) }
-        if (overflow > 0) place(AllDayDayItem.Overflow(overflow))
+        visibleTasks.forEach { place(AllDayDayItem.Task(it), eventRows) }
+        if (overflow > 0) place(AllDayDayItem.Overflow(overflow), eventRows)
         positioned.associateBy { it.row }
     }
     val stripRows = max(
@@ -562,88 +561,55 @@ private fun AllDayStrip(
             ) {
                 Spacer(Modifier.width(TIME_GUTTER_WIDTH_DP))
                 days.forEachIndexed { dayIndex, day ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 1.dp)
-                            .height(ALL_DAY_ROW_HEIGHT_DP * stripRows)
-                            .testTag("week-all-day-column-$day"),
+                    Column(
+                        modifier = Modifier.weight(1f).padding(horizontal = 1.dp),
                     ) {
-                        val dayItems = itemsByDay[dayIndex]
-                        Column {
-                            repeat(stripRows) { row ->
-                                when (val item = dayItems[row]?.item) {
-                                    is AllDayDayItem.Holiday -> PublicHolidayLabel(
-                                        holiday = item.holiday,
-                                        clipHeight = ALL_DAY_ROW_HEIGHT_DP,
-                                        centerContent = true,
+                        repeat(stripRows) { row ->
+                            when (val item = itemsByDay[dayIndex][row]?.item) {
+                                is AllDayDayItem.Holiday -> PublicHolidayLabel(
+                                    holiday = item.holiday,
+                                    clipHeight = ALL_DAY_ROW_HEIGHT_DP,
+                                    centerContent = true,
+                                )
+
+                                is AllDayDayItem.Task -> Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(ALL_DAY_ROW_HEIGHT_DP)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .testTag("week-task-chip-${item.task.id}")
+                                        .clickable { onTaskClick(item.task) }
+                                        .semantics { contentDescription = item.task.title }
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    Text(
+                                        "\u2611 ${item.task.title}",
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.Center,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-
-                                    is AllDayDayItem.Task ->
-                                        Spacer(modifier = Modifier.height(ALL_DAY_ROW_HEIGHT_DP))
-
-                                    is AllDayDayItem.Overflow -> Box(
-                                        modifier = Modifier
-                                            .height(ALL_DAY_ROW_HEIGHT_DP)
-                                            .clickable { overflowDay = day },
-                                        contentAlignment = Alignment.CenterStart,
-                                    ) {
-                                        Text(
-                                            "+${item.count} more",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-
-                                    null -> Spacer(modifier = Modifier.height(ALL_DAY_ROW_HEIGHT_DP))
                                 }
-                            }
-                        }
-                        val taskEntries = dayItems.entries
-                            .filter { it.value.item is AllDayDayItem.Task }
-                            .sortedBy { it.key }
-                        if (taskEntries.isNotEmpty()) {
-                            val firstTaskRow = taskEntries.first().key
-                            val areaEndRow = dayItems.entries
-                                .firstOrNull { it.value.item is AllDayDayItem.Overflow }
-                                ?.key
-                                ?: stripRows
-                            val spareRows = (areaEndRow - firstTaskRow - taskEntries.size).coerceAtLeast(0)
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .offset(
-                                        y = ALL_DAY_ROW_HEIGHT_DP *
-                                            (firstTaskRow + spareRows / 2f),
+
+                                is AllDayDayItem.Overflow -> Box(
+                                    modifier = Modifier
+                                        .height(ALL_DAY_ROW_HEIGHT_DP)
+                                        .clickable { overflowDay = day },
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    Text(
+                                        "+${item.count} more",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
                                     )
-                                    .fillMaxWidth()
-                                    .testTag("week-task-stack-$day"),
-                            ) {
-                                taskEntries.forEach { (_, positioned) ->
-                                    val task = (positioned.item as AllDayDayItem.Task).task
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(ALL_DAY_ROW_HEIGHT_DP)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                            .testTag("week-task-chip-${task.id}")
-                                            .clickable { onTaskClick(task) }
-                                            .semantics { contentDescription = task.title }
-                                            .padding(horizontal = 4.dp),
-                                        contentAlignment = Alignment.CenterStart,
-                                    ) {
-                                        Text(
-                                            "\u2611 ${task.title}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
                                 }
+
+                                null -> Spacer(modifier = Modifier.height(ALL_DAY_ROW_HEIGHT_DP))
                             }
                         }
                     }
