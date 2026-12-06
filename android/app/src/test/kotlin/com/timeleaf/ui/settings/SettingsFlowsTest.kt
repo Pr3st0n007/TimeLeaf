@@ -876,6 +876,9 @@ class SettingsFlowsTest {
         coEvery { api.saveNotificationPreferences(any()) } returns ApiResponse(NotificationPreferencesDto(saved), null)
         val guard = UnsavedChangesGuard()
         content(guard) { PushNotificationsScreen(rememberNavController()) }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("New events").fetchSemanticsNodes().isNotEmpty()
+        }
 
         listOf(
             "New events", "Event changes", "Calendar invitations", "Reminders",
