@@ -293,6 +293,9 @@
     <string name="calendar_close_search">Suche schließen</string>
     <string name="calendar_search_placeholder">Termine suchen…</string>
     <string name="calendar_clear_search">Suche leeren</string>
+    <string name="calendar_item_type_event">Termin</string>
+    <string name="calendar_item_type_public_holiday">Gesetzlicher Feiertag</string>
+    <string name="calendar_item_type_task">Aufgabe</string>
     <string name="month_year_picker_title">Monat und Jahr auswählen</string>
     <string name="month_year_picker_go">Los</string>
     <string name="month_year_picker_month">Monat</string>

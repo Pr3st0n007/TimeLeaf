@@ -295,6 +295,9 @@
     <string name="calendar_close_search">Cerrar búsqueda</string>
     <string name="calendar_search_placeholder">Buscar eventos…</string>
     <string name="calendar_clear_search">Borrar búsqueda</string>
+    <string name="calendar_item_type_event">Evento</string>
+    <string name="calendar_item_type_public_holiday">Festivo oficial</string>
+    <string name="calendar_item_type_task">Tarea</string>
     <string name="month_year_picker_title">Elegir mes y año</string>
     <string name="month_year_picker_go">Ir</string>
     <string name="month_year_picker_month">Mes</string>
