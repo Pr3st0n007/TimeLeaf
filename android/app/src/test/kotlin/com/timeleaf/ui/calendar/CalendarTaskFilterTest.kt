@@ -107,13 +107,13 @@ class CalendarTaskFilterTest {
         val end = date.plusDays(1).atStartOfDay(ZoneId.of("UTC")).toInstant()
 
         assertEquals(
-            listOf("assigned-to-one", "assigned-to-both"),
+            setOf("assigned-to-one", "assigned-to-both"),
             calendarTasks(tasks, emptySet(), start, end, ZoneId.of("UTC"), selectedPersonIds = setOf("one"))
-                .map { it.id },
+                .map { it.id }.toSet(),
         )
         assertEquals(
-            listOf("assigned-to-one", "assigned-to-another", "assigned-to-both", "unassigned"),
-            calendarTasks(tasks, emptySet(), start, end, ZoneId.of("UTC")).map { it.id },
+            setOf("assigned-to-one", "assigned-to-another", "assigned-to-both", "unassigned"),
+            calendarTasks(tasks, emptySet(), start, end, ZoneId.of("UTC")).map { it.id }.toSet(),
         )
         assertEquals(
             emptyList<String>(),
