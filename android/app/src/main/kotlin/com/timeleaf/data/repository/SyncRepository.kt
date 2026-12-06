@@ -195,31 +195,32 @@ class SyncRepository @Inject constructor(
             com.timeleaf.ui.widgets.MonthCalendarWidget.refreshAll(context)
         }
 
-        internal suspend fun primeOfflineCollaboration() {
-            if (offlineCollaborationRepository == null) return
-            val eventIds = eventDao.getSyncedEvents()
-                .asSequence()
-                .filterNot { it.isDeleted || it.visibility != "full" }
-                .map { it.id }
-                .distinct()
-                .toList()
-            if (eventIds.isEmpty()) {
-                primeOfflineCollaborationChunk(emptyList(), includeMetadata = true)
-                return
-            }
-            eventIds.chunked(OFFLINE_CACHE_EVENT_BATCH_SIZE).forEachIndexed { index, batch ->
-                primeOfflineCollaborationChunk(batch, includeMetadata = index == 0)
-            }
-        }
+    }
 
-        private suspend fun primeOfflineCollaborationChunk(eventIds: List<String>, includeMetadata: Boolean) {
-            val response = api.getOfflineCollaborationCache(
-                com.timeleaf.data.network.OfflineCacheRequest(eventIds, includeMetadata),
-            )
-            response.error?.let { throw IllegalStateException(it.message) }
-            val snapshot = response.data ?: throw IllegalStateException("Offline collaboration sync returned no data")
-            offlineCollaborationRepository?.applySnapshot(snapshot, includeMetadata)
+    internal suspend fun primeOfflineCollaboration() {
+        if (offlineCollaborationRepository == null) return
+        val eventIds = eventDao.getSyncedEvents()
+            .asSequence()
+            .filterNot { it.isDeleted || it.visibility != "full" }
+            .map { it.id }
+            .distinct()
+            .toList()
+        if (eventIds.isEmpty()) {
+            primeOfflineCollaborationChunk(emptyList(), includeMetadata = true)
+            return
         }
+        eventIds.chunked(OFFLINE_CACHE_EVENT_BATCH_SIZE).forEachIndexed { index, batch ->
+            primeOfflineCollaborationChunk(batch, includeMetadata = index == 0)
+        }
+    }
+
+    private suspend fun primeOfflineCollaborationChunk(eventIds: List<String>, includeMetadata: Boolean) {
+        val response = api.getOfflineCollaborationCache(
+            com.timeleaf.data.network.OfflineCacheRequest(eventIds, includeMetadata),
+        )
+        response.error?.let { throw IllegalStateException(it.message) }
+        val snapshot = response.data ?: throw IllegalStateException("Offline collaboration sync returned no data")
+        offlineCollaborationRepository?.applySnapshot(snapshot, includeMetadata)
     }
 
     private suspend fun applyCalendarChanges(calendars: List<CalendarDto>) {
