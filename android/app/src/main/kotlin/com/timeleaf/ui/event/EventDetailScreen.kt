@@ -252,6 +252,8 @@ fun EventDetailScreen(
     val manageablePeople by viewModel.manageablePeople.collectAsStateWithLifecycle()
     val attendeesLoading by viewModel.attendeesLoading.collectAsStateWithLifecycle()
     val attendeesError by viewModel.attendeesError.collectAsStateWithLifecycle()
+    val attendeesCached by viewModel.attendeesCached.collectAsStateWithLifecycle()
+    val attendeeSyncState by viewModel.attendeeSyncState.collectAsStateWithLifecycle()
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
     val attachmentsLoading by viewModel.attachmentsLoading.collectAsStateWithLifecycle()
     val attachmentsError by viewModel.attachmentsError.collectAsStateWithLifecycle()
@@ -634,6 +636,9 @@ fun EventDetailScreen(
             manageablePeople = manageablePeople,
             attendeesLoading = attendeesLoading,
             attendeesError = attendeesError,
+            attendeesCached = attendeesCached,
+            attendeeSyncPending = attendeeSyncState.pending,
+            attendeeSyncError = attendeeSyncState.errorCode,
             onRetryAttendees = viewModel::refreshAttendees,
             onRespond = viewModel::respond,
             onOpenCollaboration = { unsavedChangesGuard.requestLeave { showCollaboration = true } },
@@ -704,6 +709,9 @@ internal fun EventDetailContent(
     manageablePeople: Set<String> = emptySet(),
     attendeesLoading: Boolean = false,
     attendeesError: Boolean = false,
+    attendeesCached: Boolean = false,
+    attendeeSyncPending: Boolean = false,
+    attendeeSyncError: String? = null,
     onRetryAttendees: () -> Unit = {},
     onRespond: (String, String) -> Unit = { _, _ -> },
     onOpenCollaboration: () -> Unit = {},
@@ -745,7 +753,8 @@ internal fun EventDetailContent(
         }
         eventDetails(event, eventLoading, onRetryEvent, onOpenLocation, onOpenLink,
             calendarName, calendarColor, onOpenCollaboration, onOpenReminders, offline,
-            attendees, manageablePeople, attendeesLoading, attendeesError, onRetryAttendees, onRespond,
+            attendees, manageablePeople, attendeesLoading, attendeesError,
+            attendeesCached, attendeeSyncPending, attendeeSyncError, onRetryAttendees, onRespond,
             permissionBlocked, onRetryPermission, visibleNote, noteDraft, {
                 if (privateNoteDraft != null) onPrivateNoteDraftChange(it) else localNoteDraft = it
             }, onSavePrivateNote)
@@ -900,6 +909,9 @@ private fun LazyListScope.eventDetails(
     manageablePeople: Set<String>,
     attendeesLoading: Boolean,
     attendeesError: Boolean,
+    attendeesCached: Boolean,
+    attendeeSyncPending: Boolean,
+    attendeeSyncError: String?,
     onRetryAttendees: () -> Unit,
     onRespond: (String, String) -> Unit,
     permissionBlocked: Boolean,
@@ -1017,7 +1029,8 @@ private fun LazyListScope.eventDetails(
     }
     item("attendees") {
         EventAttendees(attendees, manageablePeople, attendeesLoading, attendeesError,
-            onRetryAttendees, onRespond, onOpenCollaboration, event.canEdit)
+            onRetryAttendees, onRespond, onOpenCollaboration, event.canEdit,
+            attendeesCached, attendeeSyncPending, attendeeSyncError)
     }
     item("settings") {
         Column(Modifier.fillMaxWidth()) {
@@ -1051,6 +1064,9 @@ private fun EventAttendees(
     onRespond: (String, String) -> Unit,
     onManage: () -> Unit,
     canEdit: Boolean,
+    cached: Boolean,
+    pending: Boolean,
+    syncError: String?,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val responses = listOf("accepted" to R.string.event_rsvp_accepted,
@@ -1062,6 +1078,21 @@ private fun EventAttendees(
             if (canEdit) IconButton(onClick = onManage) {
                 Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.event_attendees_manage))
             }
+            if (cached) Text(
+                stringResource(R.string.offline_cached_data),
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMid,
+            )
+            if (pending && syncError == null) Text(
+                stringResource(R.string.event_attendee_sync_pending),
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMid,
+            )
+            if (syncError != null) Text(
+                stringResource(R.string.event_attendee_sync_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
         if (attendees.isNotEmpty()) Text(responses.mapNotNull { (status, label) ->
             val count = attendees.count { (it.responseStatus ?: "pending") == status }

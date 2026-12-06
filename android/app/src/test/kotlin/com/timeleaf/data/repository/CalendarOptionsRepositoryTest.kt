@@ -3,6 +3,7 @@ package com.timeleaf.data.repository
 import com.google.common.truth.Truth.assertThat
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.CalendarInviteeDao
+import com.timeleaf.data.db.dao.CollaborationDao
 import com.timeleaf.data.db.entity.CalendarInviteeEntity
 import com.timeleaf.data.network.ApiError
 import com.timeleaf.data.network.ApiResponse
@@ -22,7 +23,14 @@ class CalendarOptionsRepositoryTest {
         coEvery { replaceForCalendar(any(), any()) } answers { stored[firstArg()] = secondArg() }
     }
     private val api = mockk<TimeLeafApi>()
-    private val repository = CalendarOptionsRepository(mockk<CalendarDao>(), inviteeDao, api)
+    private val repository = CalendarOptionsRepository(
+        mockk(relaxed = true),
+        mockk<CalendarDao>(),
+        inviteeDao,
+        mockk<CollaborationDao>(relaxed = true),
+        mockk<OfflineCollaborationRepository>(),
+        api,
+    )
 
     @Test
     fun `priming stores people for every calendar so the editors can offer them offline`() = runTest {

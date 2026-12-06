@@ -18,6 +18,7 @@ import com.google.gson.Gson
 import com.timeleaf.R
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.dao.CalendarDao
+import com.timeleaf.data.db.dao.CollaborationDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.CalendarEntity
@@ -111,6 +112,9 @@ class MonthWidgetSyncTest {
         every { deps.eventDao() } returns eventDao
         every { deps.taskDao() } returns taskDao
         every { deps.calendarDao() } returns calendarDao
+        val collaborationDao = mockk<CollaborationDao>(relaxed = true)
+        every { deps.collaborationDao() } returns collaborationDao
+        coEvery { collaborationDao.eventAttendeesForEvents(any(), any()) } returns emptyList()
         coEvery { api.getPeople() } returns ApiResponse(people, null)
         val calendars = listOf("chosen", "other").map { id ->
             gson.fromJson("""{"id":"$id","owner_id":"self","name":"$id","color":"#368F6A"}""", CalendarDto::class.java)
@@ -123,6 +127,25 @@ class MonthWidgetSyncTest {
     fun tearDown() {
         unmockkObject(SessionStore)
         unmockkStatic("com.timeleaf.ui.widgets.WidgetEntryPointKt")
+    }
+
+    @Test
+    fun `widget configuration selection can be seeded from cached people and calendars`() {
+        MonthWidgetPrefs.setPeople(context, widgetId, setOf("self"), setOf("chosen"))
+
+        MonthWidgetStore.seedSelection(
+            context,
+            widgetId,
+            listOf(MonthWidgetPerson("self", "Alex", "account")),
+            listOf("chosen"),
+            listOf("Family"),
+            zone,
+        )
+
+        val selection = MonthWidgetStore.readSelection(context, widgetId)
+        assertNotNull(selection)
+        assertEquals(listOf("Alex"), selection!!.people.map { it.name })
+        assertEquals(listOf("Family"), selection.calendarNames)
     }
 
     private fun snapshot() = checkNotNull(MonthWidgetStore.read(context, widgetId, month))

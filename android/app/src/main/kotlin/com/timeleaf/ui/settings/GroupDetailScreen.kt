@@ -63,6 +63,7 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val api = remember(context) { context.uiDeps().api() }
+    val repository = remember(context) { context.uiDeps().offlineCollaborationRepository() }
     val guard = LocalUnsavedChangesGuard.current
     val runner = rememberOperationRunner()
 
@@ -70,6 +71,7 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
     var members by remember { mutableStateOf<List<GroupMemberDto>>(emptyList()) }
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
+    var usingCache by remember { mutableStateOf(false) }
     var nameBaseline by remember { mutableStateOf("") }
     var nameDraft by remember { mutableStateOf("") }
     var rolesBaseline by remember { mutableStateOf<Map<String, MemberRoleDraft>>(emptyMap()) }
@@ -83,10 +85,14 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
     val selfPersonId = remember(people) { people.firstOrNull { it.userId == SessionStore.userId(context) }?.id }
 
     suspend fun refresh() {
-        val nextGroups = api.getGroups().requiredData()
+        val groupsResult = repository.groups()
+        val nextGroups = groupsResult.values
         val nextGroup = nextGroups.firstOrNull { it.id == groupId }
-        val nextMembers = if (nextGroup?.acceptedAt != null) api.getGroupMembers(groupId).requiredData() else emptyList()
-        val nextPeople = api.getPeople().requiredData()
+        val membersResult = if (nextGroup?.acceptedAt != null) repository.groupMembers(groupId) else null
+        val nextMembers = membersResult?.values.orEmpty()
+        val peopleResult = repository.people()
+        val nextPeople = peopleResult.values
+        usingCache = groupsResult.isCached || membersResult?.isCached == true || peopleResult.isCached
         val nextName = nextGroup?.name.orEmpty()
         val nextRoles = nextMembers.roleDrafts()
         // Keep edits the user made while a refresh was running.
@@ -154,7 +160,7 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
     DisposableEffect(guard, groupId) { onDispose { guard.unregister() } }
 
     val goBack = { guard.requestLeave { navController.popBackStack() } }
-    val editable = loaded && !runner.busy
+    val editable = loaded && !runner.busy && !usingCache
 
     SettingsScaffold(
         title = group?.name ?: stringResource(R.string.people_management_groups_tab),
@@ -170,6 +176,12 @@ fun GroupDetailScreen(navController: NavController, groupId: String) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (runner.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (usingCache) Text(
+                stringResource(R.string.offline_cached_data),
+                modifier = Modifier.padding(horizontal = 12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             LeavePendingBanner(guard, Modifier.padding(horizontal = 12.dp))
             SettingsStatusBanner(runner.status, Modifier.padding(horizontal = 12.dp))
             if (group == null) {

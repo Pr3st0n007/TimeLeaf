@@ -2,9 +2,9 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { authenticate, authenticateSse } from '../middleware/authenticate.js';
 import { addConnection, removeConnection } from './sse.js';
 import { getDb } from '../db/index.js';
-import { ErrorCodes } from '@timeleaf/shared';
+import { ErrorCodes, OfflineCollaborationSnapshotRequestSchema } from '@timeleaf/shared';
 import { config } from '../config.js';
-import { projectEvents } from '../events/events.service.js';
+import { getOfflineCollaborationSnapshot, projectEvents } from '../events/events.service.js';
 import type { DbEvent } from '../events/events.repo.js';
 import { projectNotifications } from '../notifications/notifications.service.js';
 import type { DbNotification } from '../notifications/notifications.repo.js';
@@ -28,6 +28,18 @@ function applySseCorsHeaders(request: FastifyRequest, reply: FastifyReply): void
 }
 
 export const syncRoutes: FastifyPluginAsync = async (fastify) => {
+  fastify.post('/api/v1/sync/offline-cache', { preHandler: [authenticate] }, async (request) => {
+    const body = OfflineCollaborationSnapshotRequestSchema.parse(request.body);
+    return {
+      data: await getOfflineCollaborationSnapshot(
+        request.user.sub,
+        body.event_ids,
+        body.include_metadata,
+      ),
+      error: null,
+    };
+  });
+
   fastify.get('/api/v1/sync/stream', { preHandler: [authenticateSse] }, async (request, reply) => {
     applySseCorsHeaders(request, reply);
     reply.raw.setHeader('Content-Type', 'text/event-stream');

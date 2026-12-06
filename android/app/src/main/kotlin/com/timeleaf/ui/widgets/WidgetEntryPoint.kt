@@ -2,9 +2,11 @@ package com.timeleaf.ui.widgets
 
 import android.content.Context
 import com.timeleaf.data.db.dao.CalendarDao
+import com.timeleaf.data.db.dao.CollaborationDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.repository.CalendarOptionsRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -24,6 +26,8 @@ interface WidgetEntryPoint {
     fun calendarDao(): CalendarDao
     fun taskDao(): TaskDao
     fun api(): TimeLeafApi
+    fun collaborationDao(): CollaborationDao
+    fun calendarOptionsRepository(): CalendarOptionsRepository
 }
 
 internal fun Context.widgetDeps(): WidgetEntryPoint =

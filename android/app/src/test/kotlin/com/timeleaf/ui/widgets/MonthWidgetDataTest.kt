@@ -11,6 +11,7 @@ import com.timeleaf.ui.calendar.chipMetrics
 import com.timeleaf.ui.calendar.monthVisibleCount
 import com.timeleaf.ui.calendar.widgetSpanMetrics
 import com.timeleaf.data.network.TaskDto
+import com.timeleaf.data.db.entity.CachedEventAttendeeEntity
 import java.time.LocalDate
 import java.time.Instant
 import java.time.ZoneId
@@ -79,6 +80,32 @@ class MonthWidgetDataTest {
 
         assertEquals(listOf(start, start.plusSeconds(2 * 86_400L)), entries.map { Instant.parse(it.start) })
         assertTrue(entries.all { it.pending })
+    }
+
+    @Test
+    fun `Room event projection shows cached participant response status`() {
+        val start = Instant.parse("2026-12-17T10:00:00Z")
+        val cachedEvent = event(start = start.toString()).toEntity().copy(
+            filterPersonIds = listOf("alex", "sam"),
+        )
+
+        val entries = projectMonthWidgetRoomEvents(
+            events = listOf(cachedEvent),
+            selectedPeople = setOf("alex", "sam"),
+            selectedCalendars = emptySet(),
+            people = listOf(MonthWidgetPerson("alex", "Alex"), MonthWidgetPerson("sam", "Sam")),
+            calendarColors = emptyMap(),
+            from = start,
+            to = start.plusSeconds(3_600),
+            cachedAttendees = mapOf(
+                "event" to listOf(
+                    CachedEventAttendeeEntity("owner", "event", "a", "alex", "pending", "Alex", false),
+                    CachedEventAttendeeEntity("owner", "event", "s", "sam", "accepted", "Sam", false),
+                ),
+            ),
+        )
+
+        assertEquals("Alex (Offen) · Sam", entries.single().people)
     }
 
     @Test

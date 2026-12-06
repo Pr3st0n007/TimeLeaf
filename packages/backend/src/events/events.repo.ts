@@ -1,4 +1,5 @@
 import { getDb } from '../db/index.js';
+import type postgres from 'postgres';
 
 export interface DbEvent {
   id: string;
@@ -71,9 +72,12 @@ export async function findEventByIdIncludingDeleted(id: string): Promise<DbEvent
   return event ?? null;
 }
 
-export async function findEventsByIds(ids: string[]): Promise<DbEvent[]> {
+export async function findEventsByIds(
+  ids: string[],
+  sql: postgres.Sql | postgres.TransactionSql = getDb(),
+): Promise<DbEvent[]> {
   if (ids.length === 0) return [];
-  return getDb()<DbEvent[]>`SELECT * FROM events WHERE id = ANY(${ids}::uuid[])`;
+  return sql<DbEvent[]>`SELECT * FROM events WHERE id = ANY(${ids}::uuid[])`;
 }
 
 export async function findOverrideByOccurrence(
@@ -94,8 +98,10 @@ export async function findOverrideByOccurrence(
   return rows[0] ?? null;
 }
 
-export async function listCalendarInviteeIds(calendarId: string): Promise<string[]> {
-  const sql = getDb();
+export async function listCalendarInviteeIds(
+  calendarId: string,
+  sql: postgres.Sql | postgres.TransactionSql = getDb(),
+): Promise<string[]> {
   const rows = await sql<{ id: string }[]>`
     SELECT DISTINCT p.id FROM persons p
     WHERE p.deleted_at IS NULL AND (
@@ -107,6 +113,30 @@ export async function listCalendarInviteeIds(calendarId: string): Promise<string
     )
   `;
   return rows.map((row) => row.id);
+}
+
+export async function listCalendarInviteeIdsByCalendars(
+  calendarIds: string[],
+  sql: postgres.Sql | postgres.TransactionSql = getDb(),
+): Promise<Array<{ calendar_id: string; person_id: string }>> {
+  if (calendarIds.length === 0) return [];
+  return sql<Array<{ calendar_id: string; person_id: string }>>`
+    SELECT DISTINCT c.id AS calendar_id, p.id AS person_id
+    FROM calendars c
+    JOIN persons p ON p.deleted_at IS NULL AND (
+      c.owner_id = p.id
+      OR EXISTS (
+        SELECT 1 FROM calendar_members cm
+        WHERE cm.calendar_id = c.id AND cm.user_id = p.id AND cm.accepted_at IS NOT NULL
+      )
+      OR EXISTS (
+        SELECT 1 FROM group_members gm
+        WHERE gm.group_id = c.group_id AND gm.person_id = p.id AND gm.accepted_at IS NOT NULL
+      )
+    )
+    WHERE c.id = ANY(${calendarIds}::uuid[]) AND c.deleted_at IS NULL
+    ORDER BY calendar_id, person_id
+  `;
 }
 
 /**
@@ -547,13 +577,28 @@ export async function listEventReminderOffsets(eventId: string, userId: string):
   return rows.map((row) => Number(row.offset_min));
 }
 
-export async function listAttendeesByEvent(eventId: string): Promise<DbEventAttendee[]> {
-  const sql = getDb();
+export async function listAttendeesByEvent(
+  eventId: string,
+  sql: postgres.Sql | postgres.TransactionSql = getDb(),
+): Promise<DbEventAttendee[]> {
   return sql<DbEventAttendee[]>`
     SELECT ea.id, ea.event_id, ea.user_id, p.display_name, ea.response_status, ea.is_optional, ea.created_at, ea.updated_at
     FROM event_attendees ea JOIN persons p ON p.id = ea.user_id
     WHERE ea.event_id = ${eventId} AND p.deleted_at IS NULL
     ORDER BY ea.created_at ASC
+  `;
+}
+
+export async function listAttendeesByEvents(
+  eventIds: string[],
+  sql: postgres.Sql | postgres.TransactionSql = getDb(),
+): Promise<DbEventAttendee[]> {
+  if (eventIds.length === 0) return [];
+  return sql<DbEventAttendee[]>`
+    SELECT ea.id, ea.event_id, ea.user_id, p.display_name, ea.response_status, ea.is_optional, ea.created_at, ea.updated_at
+    FROM event_attendees ea JOIN persons p ON p.id = ea.user_id AND p.deleted_at IS NULL
+    WHERE ea.event_id = ANY(${eventIds}::uuid[])
+    ORDER BY ea.event_id, ea.created_at, ea.user_id
   `;
 }
 
@@ -573,8 +618,7 @@ export async function addAttendee(params: {
   event_id: string;
   user_id: string;
   is_optional?: boolean;
-}): Promise<DbEventAttendee> {
-  const sql = getDb();
+}, sql: postgres.Sql | postgres.TransactionSql = getDb()): Promise<DbEventAttendee> {
   const rows = await sql<Omit<DbEventAttendee, 'display_name'>[]>`
     INSERT INTO event_attendees (event_id, user_id, is_optional)
     VALUES (${params.event_id}, ${params.user_id}, ${params.is_optional ?? false})
@@ -585,8 +629,12 @@ export async function addAttendee(params: {
   return { ...rows[0], display_name: person.display_name };
 }
 
-export async function setAttendeeOptional(eventId: string, userId: string, isOptional: boolean): Promise<DbEventAttendee | null> {
-  const sql = getDb();
+export async function setAttendeeOptional(
+  eventId: string,
+  userId: string,
+  isOptional: boolean,
+  sql: postgres.Sql | postgres.TransactionSql = getDb(),
+): Promise<DbEventAttendee | null> {
   const rows = await sql<Omit<DbEventAttendee, 'display_name'>[]>`
     UPDATE event_attendees
     SET is_optional = ${isOptional}, updated_at = now()
@@ -599,8 +647,11 @@ export async function setAttendeeOptional(eventId: string, userId: string, isOpt
   return { ...attendee, display_name: person.display_name };
 }
 
-export async function setEventOptionalAttendees(eventId: string, optionalUserIds: string[]): Promise<void> {
-  const sql = getDb();
+export async function setEventOptionalAttendees(
+  eventId: string,
+  optionalUserIds: string[],
+  sql: postgres.Sql | postgres.TransactionSql = getDb(),
+): Promise<void> {
   await sql`
     UPDATE event_attendees
     SET is_optional = user_id = ANY(${optionalUserIds}::uuid[]), updated_at = now()
@@ -608,13 +659,20 @@ export async function setEventOptionalAttendees(eventId: string, optionalUserIds
   `;
 }
 
-export async function removeAttendee(eventId: string, userId: string): Promise<void> {
-  const sql = getDb();
+export async function removeAttendee(
+  eventId: string,
+  userId: string,
+  sql: postgres.Sql | postgres.TransactionSql = getDb(),
+): Promise<void> {
   await sql`DELETE FROM event_attendees WHERE event_id = ${eventId} AND user_id = ${userId}`;
 }
 
-export async function updateAttendeeResponse(eventId: string, userId: string, responseStatus: string): Promise<DbEventAttendee | null> {
-  const sql = getDb();
+export async function updateAttendeeResponse(
+  eventId: string,
+  userId: string,
+  responseStatus: string,
+  sql: postgres.Sql | postgres.TransactionSql = getDb(),
+): Promise<DbEventAttendee | null> {
   const rows = await sql<Omit<DbEventAttendee, 'display_name'>[]>`
     UPDATE event_attendees SET response_status = ${responseStatus}, updated_at = now()
     WHERE event_id = ${eventId} AND user_id = ${userId}
@@ -624,4 +682,45 @@ export async function updateAttendeeResponse(eventId: string, userId: string, re
   if (!attendee) return null;
   const [person] = await sql<{ display_name: string }[]>`SELECT display_name FROM persons WHERE id = ${userId}`;
   return { ...attendee, display_name: person.display_name };
+}
+
+export async function applyAttendeeRosterMutations(
+  eventId: string,
+  additions: Array<{ user_id: string; is_optional?: boolean }>,
+  removals: string[],
+  tx: postgres.TransactionSql,
+): Promise<DbEventAttendee[]> {
+  if (removals.length > 0) {
+    await tx`
+      DELETE FROM event_attendees
+      WHERE event_id = ${eventId} AND user_id = ANY(${removals}::uuid[])
+    `;
+  }
+  if (additions.length > 0) {
+    const rows = additions.map((addition) => ({
+      event_id: eventId,
+      user_id: addition.user_id,
+      is_optional: addition.is_optional ?? false,
+    }));
+    await tx`
+      INSERT INTO event_attendees ${tx(rows)}
+      ON CONFLICT (event_id, user_id) DO NOTHING
+    `;
+  }
+  return listAttendeesByEvent(eventId, tx);
+}
+
+export async function lockEventRosterTarget(
+  eventId: string,
+  tx: postgres.TransactionSql,
+): Promise<{ event: DbEvent | null; rosterEvent: DbEvent | null }> {
+  const [event] = await tx<DbEvent[]>`
+    SELECT * FROM events WHERE id = ${eventId} FOR UPDATE
+  `;
+  if (!event) return { event: null, rosterEvent: null };
+  if (!event.parent_event_id) return { event, rosterEvent: event };
+  const [rosterEvent] = await tx<DbEvent[]>`
+    SELECT * FROM events WHERE id = ${event.parent_event_id} FOR UPDATE
+  `;
+  return { event, rosterEvent: rosterEvent ?? null };
 }

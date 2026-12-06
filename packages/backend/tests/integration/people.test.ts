@@ -162,7 +162,8 @@ describe('People and group boundaries', () => {
     expect(await sql`SELECT calendar_id FROM calendar_access_revocations WHERE user_id = ${manager.id} AND calendar_id = ${foreignCalendar.id}`).toHaveLength(0);
     expect((await call(manager.token, 'PATCH', `/events/${event.id}`, { version: event.version, title: 'Denied' })).statusCode).not.toBe(200);
     expect(await sql`SELECT id FROM event_reminders WHERE user_id = ${manager.id}`).toHaveLength(0);
-    expect(await sql`SELECT id FROM notifications WHERE user_id = ${manager.id}`).toHaveLength(0);
+    expect(await sql<{ type: string }[]>`SELECT type FROM notifications WHERE user_id = ${manager.id}`)
+      .toEqual(Array(3).fill(expect.objectContaining({ type: 'event_unavailable' })));
     expect(await sql`SELECT calendar_id FROM calendar_access_revocations WHERE user_id = ${manager.id} AND calendar_id = ${calendar.id}`).toHaveLength(1);
     const personal = (await sql`SELECT id FROM calendars WHERE personal_user_id = ${manager.id}`)[0];
     expect((await call(manager.token, 'GET', '/users/me')).json().data).toEqual(expect.objectContaining({
@@ -205,6 +206,9 @@ describe('People and group boundaries', () => {
       await sql`INSERT INTO event_reminders (event_id, user_id, offset_min) VALUES (${event.id}, ${manager.id}, 10)`;
       await sql`INSERT INTO notifications (user_id, reference_type, reference_id, type, channel, trigger_at)
         VALUES (${manager.id}, 'event', ${event.id}, 'reminder', 'browser', now())`;
+      const notificationsBefore = await sql<{ id: string }[]>`
+        SELECT id FROM notifications WHERE user_id = ${manager.id} AND reference_id = ${event.id}
+        ORDER BY id`;
       if (source === 'calendar' || source === 'group') await sql`UPDATE users SET default_task_calendar_id = ${calendar.id} WHERE id = ${manager.id}`;
       expect((await call(owner.token, 'DELETE', `/people/${person.id}/managers/${manager.id}`)).statusCode).toBe(200);
       const retained = await call(manager.token, 'GET', `/events/${event.id}`);
@@ -215,7 +219,9 @@ describe('People and group boundaries', () => {
       if (source === 'calendar' || source === 'group') expect((await call(manager.token, 'GET', '/users/me')).json().data.default_task_calendar_id).toBe(calendar.id);
       if (source !== 'attendance' && source !== 'busy_share') {
         expect(await sql`SELECT id FROM event_reminders WHERE user_id = ${manager.id} AND event_id = ${event.id}`).toHaveLength(1);
-        expect(await sql`SELECT id FROM notifications WHERE user_id = ${manager.id} AND reference_id = ${event.id}`).toHaveLength(1);
+        expect(await sql`SELECT id FROM notifications
+          WHERE user_id = ${manager.id} AND reference_id = ${event.id} ORDER BY id`)
+          .toEqual(notificationsBefore);
       } else {
         expect(await sql`SELECT id FROM event_reminders WHERE user_id = ${manager.id} AND event_id = ${event.id}`).toHaveLength(0);
         expect(await sql`SELECT id FROM notifications WHERE user_id = ${manager.id} AND reference_id = ${event.id}`).toHaveLength(0);
@@ -345,7 +351,8 @@ describe('People and group boundaries', () => {
     expect((await sql`SELECT deleted_at FROM events WHERE id = ${event.id}`)[0].deleted_at).toBeNull();
     expect(await sql`SELECT id FROM event_comments WHERE event_id = ${event.id}`).toHaveLength(1);
     expect(await sql`SELECT id FROM event_reminders WHERE event_id = ${event.id}`).toHaveLength(0);
-    expect(await sql`SELECT id FROM notifications WHERE reference_id = ${event.id}`).toHaveLength(0);
+    expect(await sql<{ type: string }[]>`SELECT type FROM notifications WHERE reference_id = ${event.id}`)
+      .toEqual(Array(3).fill(expect.objectContaining({ type: 'event_unavailable' })));
     expect(await sql`SELECT id FROM calendar_members WHERE calendar_id = ${calendar.id}`).toHaveLength(0);
     expect(await sql`SELECT id FROM group_members WHERE group_id = ${group.id}`).toHaveLength(0);
     expect((await call(member.token, 'GET', `/tasks/${personalTask.id}`)).statusCode).toBe(200);

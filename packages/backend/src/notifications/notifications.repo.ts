@@ -137,6 +137,18 @@ export async function listDeletedCalendarIds(calendarIds: string[]): Promise<Set
   return new Set(rows.map((row) => row.id));
 }
 
+export async function listExplicitlyRevokedEventIds(userId: string, eventIds: string[]): Promise<Set<string>> {
+  if (eventIds.length === 0) return new Set();
+  const rows = await getDb()<{ id: string }[]>`
+    SELECT e.id
+    FROM events e
+    JOIN calendar_access_revocations revoked
+      ON revoked.calendar_id = e.calendar_id AND revoked.user_id = ${userId}
+    WHERE e.id = ANY(${eventIds}::uuid[])
+  `;
+  return new Set(rows.map((row) => row.id));
+}
+
 export async function listNotifications(
   userId: string,
   options: { cursor?: string; limit?: number } = {},

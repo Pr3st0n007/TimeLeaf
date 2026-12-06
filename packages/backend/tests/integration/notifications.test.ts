@@ -191,8 +191,8 @@ describe('GET /api/v1/notifications', () => {
       INSERT INTO groups (name, created_by) VALUES ('Recipient group', ${owner.id}) RETURNING id
     `;
     const [calendar] = await sql<{ id: string }[]>`
-      INSERT INTO calendars (owner_id, group_id, name)
-      VALUES (${owner.id}, ${group.id}, 'Recipient test') RETURNING id
+      INSERT INTO calendars (group_id, name)
+      VALUES (${group.id}, 'Recipient test') RETURNING id
     `;
     await sql`
       INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
@@ -245,14 +245,15 @@ describe('GET /api/v1/notifications', () => {
     const rows = await sql<{ user_id: string; payload: Record<string, unknown> }[]>`
       SELECT user_id, payload FROM notifications WHERE reference_id = ${event.id} AND type = 'new_event'
     `;
-    expect(rows.map((row) => row.user_id)).toHaveLength(8);
+    expect(rows.map((row) => row.user_id)).toHaveLength(7);
     expect(rows.map((row) => row.user_id)).toEqual(expect.arrayContaining([
       attendee.id, declinedAttendee.id, calendarMember.id, groupMember.id,
-      sharedPerson.id, explicitViewer.id, profileManager.id, busyMember.id,
+      explicitViewer.id, profileManager.id, busyMember.id,
     ]));
     expect(rows.map((row) => row.user_id)).not.toContain(owner.id);
     expect(rows.map((row) => row.user_id)).not.toContain(noneMember.id);
     expect(rows.map((row) => row.user_id)).not.toContain(revokedAttendee.id);
+    expect(rows.map((row) => row.user_id)).not.toContain(sharedPerson.id);
     expect(rows.every((row) => row.payload.series === true && row.payload.recurrence_scope === 'series')).toBe(true);
     expect(rows.find((row) => row.user_id === attendee.id)?.payload).toMatchObject({
       participant: true,

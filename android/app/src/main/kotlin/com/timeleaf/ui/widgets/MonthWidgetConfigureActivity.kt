@@ -74,6 +74,7 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
         var content by remember { mutableStateOf(MonthWidgetPrefs.getContent(this, widgetId)) }
         var loading by remember { mutableStateOf(true) }
         var failed by remember { mutableStateOf(false) }
+        var usingCache by remember { mutableStateOf(false) }
         var attempt by remember { mutableIntStateOf(0) }
         val owner = remember { MonthWidgetStore.owner(this) }
         LaunchedEffect(attempt) {
@@ -81,15 +82,15 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
             failed = false
             try {
                 if (owner != null) {
-                    val response = widgetDeps().api().getPeople()
-                    check(response.error == null)
-                    people = checkNotNull(response.data)
+                    val peopleResult = widgetDeps().calendarOptionsRepository().people()
+                    people = peopleResult.values
+                    usingCache = peopleResult.isCached
                     selected = MonthWidgetPrefs.getPeople(this@MonthWidgetConfigureActivity, widgetId)
                         ?: people.filter { it.userId == SessionStore.userId(this@MonthWidgetConfigureActivity) }.map { it.id }.toSet()
                     selected = selected.intersect(people.map { it.id }.toSet())
-                    val calendarResponse = widgetDeps().api().getCalendars()
-                    check(calendarResponse.error == null)
-                    calendars = checkNotNull(calendarResponse.data).filter { it.deletedAt == null }
+                    val calendarResult = widgetDeps().calendarOptionsRepository().calendars()
+                    calendars = calendarResult.values.filter { it.deletedAt == null }
+                    usingCache = usingCache || calendarResult.isCached
                     selectedCalendars = selectedCalendars.intersect(calendars.map { it.id }.toSet())
                     runCatching {
                         val user = widgetDeps().api().getUsersMe().requiredData()
@@ -122,6 +123,11 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                         TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.widget_people_retry)) }
                     }
                 }
+                if (usingCache) Text(
+                    stringResource(R.string.offline_cached_data),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 LazyColumn(Modifier.weight(1f)) {
                     item(key = "content") {
                         MonthWidgetContentPicker(content) { content = it }
@@ -159,7 +165,18 @@ class MonthWidgetConfigureActivity : FragmentActivity() {
                         lifecycleScope.launch {
                             withContext(Dispatchers.IO) {
                                 MonthWidgetPrefs.setPeople(this@MonthWidgetConfigureActivity, widgetId, selected, selectedCalendars, content)
-                                MonthWidgetStore.clear(this@MonthWidgetConfigureActivity, widgetId)
+                                val chosenPeople = people.filter { it.id in selected }.map {
+                                    MonthWidgetPerson(it.id, it.displayName, it.userId)
+                                }
+                                val chosenCalendars = calendars.filter { it.id in selectedCalendars }
+                                MonthWidgetStore.seedSelection(
+                                    this@MonthWidgetConfigureActivity,
+                                    widgetId,
+                                    chosenPeople,
+                                    chosenCalendars.map { it.id },
+                                    chosenCalendars.map { it.name },
+                                    java.time.ZoneId.systemDefault(),
+                                )
                             }
                             MonthCalendarWidget.refreshSingle(this@MonthWidgetConfigureActivity, widgetId)
                             setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))

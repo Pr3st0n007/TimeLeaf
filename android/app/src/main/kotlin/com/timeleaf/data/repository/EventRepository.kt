@@ -67,6 +67,7 @@ class EventRepository @Inject constructor(
     private val api: TimeLeafApi,
     private val reminderScheduler: ReminderScheduler,
     private val mutationQueue: MutationQueue,
+    private val offlineCollaborationRepository: OfflineCollaborationRepository? = null,
 ) {
     suspend fun cachedParticipantSelection(eventId: String): EventParticipantSelection? {
         val entity = eventDao.getEventByIdIncludingDeleted(eventId) ?: return null
@@ -86,6 +87,7 @@ class EventRepository @Inject constructor(
             optionalParticipantIds = optionalParticipantIds,
             attendeesLoaded = true,
         ))
+        offlineCollaborationRepository?.cacheEventAttendees(eventId, attendees)
     }
 
     fun getEventsInRange(from: Instant, to: Instant): Flow<List<Event>> {
@@ -345,7 +347,23 @@ class EventRepository @Inject constructor(
         check(existing.canEdit || existing.syncedAt == null) { "Event is read-only" }
         val now = Instant.now()
         val baseValues = draft.baseValues ?: existing.toApiValues()
-        val staged = existing.copy(
+        val participantChanged = draft.attendeeSelectionLoaded &&
+            (draft.participantIds.toSet() != existing.participantIds.toSet() ||
+                draft.optionalParticipantIds.toSet() != existing.optionalParticipantIds.toSet())
+        val participantMutationQueued = if (
+            participantChanged && existing.syncedAt != null && offlineCollaborationRepository != null
+        ) {
+            offlineCollaborationRepository.stageParticipantSelection(
+                eventId,
+                draft.participantIds.toSet(),
+                draft.optionalParticipantIds.toSet(),
+            )
+        } else false
+        val participantState = if (participantMutationQueued) {
+            eventDao.getEventByIdIncludingDeleted(eventId) ?: existing
+        } else existing
+        val eventFieldsChanged = existing.hasEditableChanges(draft)
+        val staged = participantState.copy(
             calendarId = draft.calendarId,
             title = draft.title,
             description = draft.description,
@@ -370,20 +388,23 @@ class EventRepository @Inject constructor(
             } else existing.filterPersonIds,
             attendeesLoaded = existing.attendeesLoaded || draft.attendeeSelectionLoaded,
             attendeeGroupId = if (draft.attendeeSelectionLoaded) draft.attendeeGroupId else existing.attendeeGroupId,
-            attendeeSyncPending = existing.attendeeSyncPending ||
-                (draft.attendeeSelectionLoaded &&
-                    (draft.participantIds.toSet() != existing.participantIds.toSet() ||
-                        draft.optionalParticipantIds.toSet() != existing.optionalParticipantIds.toSet() ||
-                        draft.attendeeGroupId != existing.attendeeGroupId)),
-            isDirty = true,
-            pendingScope = scope.apiValue,
-            pendingOccurrenceStart = occurrenceStart,
-            pendingEventBaseValues = eventJson.toJson(baseValues),
+            attendeeSyncPending = participantState.attendeeSyncPending ||
+                participantChanged && existing.syncedAt == null ||
+                draft.attendeeSelectionLoaded && draft.attendeeGroupId != existing.attendeeGroupId,
+            isDirty = existing.isDirty || eventFieldsChanged ||
+                participantChanged && (!participantMutationQueued || participantState.attendeeSyncPending),
+            pendingScope = if (eventFieldsChanged) scope.apiValue else existing.pendingScope,
+            pendingOccurrenceStart = if (eventFieldsChanged) occurrenceStart else existing.pendingOccurrenceStart,
+            pendingEventBaseValues = if (eventFieldsChanged) eventJson.toJson(baseValues) else existing.pendingEventBaseValues,
             updatedAt = now,
         )
         if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation null
         eventDao.upsert(staged)
         reminderScheduler.schedule(staged, now)
+        if (!eventFieldsChanged && participantMutationQueued) {
+            mutationQueue.flushAttendeeMutations(generation)
+            return@withEventMutation eventId
+        }
 
         suspend fun restoreAfterPermissionDenial() {
             val readOnly = existing.copy(isDirty = false, canEdit = false)
@@ -412,6 +433,7 @@ class EventRepository @Inject constructor(
                 if (!acknowledgeUpdate(persisted, existing, dto, scope, occurrenceStart, now)) {
                     return@withEventMutation null
                 }
+                if (participantMutationQueued) mutationQueue.flushAttendeeMutations(generation)
                 dto.id
             }
             if (response.error != null) {
@@ -762,6 +784,29 @@ internal fun EventEntity.toApiValues(): Map<String, Any?> = linkedMapOf(
     "status" to status,
     "attendee_group_id" to attendeeGroupId,
 )
+
+private fun EventEntity.hasEditableChanges(draft: EventDraft): Boolean {
+    val status = when (draft.status) {
+        EventStatus.CONFIRMED -> "confirmed"
+        EventStatus.TENTATIVE -> "tentative"
+        EventStatus.CANCELLED -> "cancelled"
+    }
+    return calendarId != draft.calendarId ||
+        title != draft.title ||
+        description != draft.description ||
+        startAt != draft.startAt ||
+        endAt != draft.endAt ||
+        allDay != draft.allDay ||
+        location != draft.location ||
+        url != draft.url ||
+        labelColor != draft.labelColor ||
+        recurrenceRule != draft.recurrenceRule ||
+        recurrenceUntil != (draft.recurrenceUntil ?: RecurrenceRule.parseOrNull(draft.recurrenceRule)?.until) ||
+        reminderOffsets != draft.reminderOffsets ||
+        this.status != status ||
+        pinned != draft.pinned ||
+        draft.attendeeSelectionLoaded && attendeeGroupId != draft.attendeeGroupId
+}
 
 internal fun EventEntity.restoredFromBase(): EventEntity {
     val base = pendingEventBaseValues?.let {

@@ -9,6 +9,8 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.repository.CommentsRepository
 import com.timeleaf.data.repository.ReactionsRepository
+import com.timeleaf.data.repository.OfflineCollaborationRepository
+import com.timeleaf.data.repository.OfflineCachedOptions
 import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.data.network.EventAttachmentDto
 import com.timeleaf.data.network.EventAttendeeDto
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -47,6 +50,7 @@ class EventDetailViewModel @Inject constructor(
     private val api: TimeLeafApi,
     private val mutationQueue: MutationQueue,
     private val attachmentRepository: EventAttachmentRepository,
+    private val offlineCollaborationRepository: OfflineCollaborationRepository? = null,
 ) : ViewModel() {
 
     /** Route argument set in [com.timeleaf.ui.MainActivity]. */
@@ -94,6 +98,20 @@ class EventDetailViewModel @Inject constructor(
     val attendeesLoading = _attendeesLoading.asStateFlow()
     private val _attendeesError = MutableStateFlow(false)
     val attendeesError = _attendeesError.asStateFlow()
+    private val _attendeesCached = MutableStateFlow(false)
+    val attendeesCached = _attendeesCached.asStateFlow()
+    data class AttendeeSyncState(val pending: Boolean = false, val errorCode: String? = null)
+    val attendeeSyncState: StateFlow<AttendeeSyncState> =
+        combine(
+            offlineCollaborationRepository?.observePendingAttendeeMutations()
+                ?: kotlinx.coroutines.flow.emptyFlow<List<com.timeleaf.data.repository.PendingAttendeeMutation>>(),
+            eventDao.observeEvent(eventId),
+        ) { pending, entity ->
+            val rosterId = entity?.parentEventId ?: eventId
+            pending.firstOrNull { it.eventId == rosterId }?.let {
+                    AttendeeSyncState(true, it.lastErrorCode)
+                } ?: AttendeeSyncState()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AttendeeSyncState())
 
     private val _commentReactions = MutableStateFlow<Map<String, ReactionsRepository.State>>(emptyMap())
     val commentReactions = _commentReactions.asStateFlow()
@@ -197,6 +215,7 @@ class EventDetailViewModel @Inject constructor(
                 attachmentRepository.removeEventCopies(eventId)
                 _attachments.value = emptyList()
                 _savedAttachmentIds.value = emptySet()
+                offlineCollaborationRepository?.retainAfterAuthorizationFailure(eventId)
                 eventDao.delete(eventId)
                 _event.value = null
                 _privateNote.value = null
@@ -224,6 +243,7 @@ class EventDetailViewModel @Inject constructor(
                 attachmentRepository.removeEventCopies(eventId)
                 _attachments.value = emptyList()
                 _savedAttachmentIds.value = emptySet()
+                offlineCollaborationRepository?.retainAfterAuthorizationFailure(eventId)
                 val localDraft = eventDao.getEventById(eventId)?.takeIf {
                     it.isDirty && it.syncedAt == null && !it.isDeleted
                 }
@@ -318,16 +338,24 @@ class EventDetailViewModel @Inject constructor(
         _attendeesLoading.value = true
         _attendeesError.value = false
         try {
-            val people = api.getPeople().requiredData()
-            val attendees = api.getEventAttendees(eventId).requiredData()
-            _manageablePeople.value = people.filter { it.canManage }.map { it.id }.toSet()
-            _attendees.value = attendees.map { attendee ->
-                attendee.copy(displayName = people.firstOrNull { it.id == attendee.userId }?.displayName ?: attendee.displayName)
+            val people = offlineCollaborationRepository?.people()
+                ?: OfflineCachedOptions(api.getPeople().requiredData(), false, null)
+            val attendees = offlineCollaborationRepository?.eventAttendees(eventId)
+                ?: OfflineCachedOptions(api.getEventAttendees(eventId).requiredData(), false, null)
+            _manageablePeople.value = if (people.isCached || attendees.isCached) {
+                emptySet()
+            } else {
+                people.values.filter { it.canManage }.map { it.id }.toSet()
             }
+            _attendees.value = attendees.values.map { attendee ->
+                attendee.copy(displayName = people.values.firstOrNull { it.id == attendee.userId }?.displayName ?: attendee.displayName)
+            }
+            _attendeesCached.value = people.isCached || attendees.isCached
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             _attendeesError.value = true
+            _attendeesCached.value = false
         } finally {
             _attendeesLoading.value = false
         }
