@@ -906,11 +906,11 @@ class SettingsFlowsTest {
         listOf(
             "New events", "Event changes", "Calendar invitations", "Reminders",
             "Task assignment changes", "Event comments and reactions", "Calendar membership changes",
-        ).forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+        ).forEach { compose.onNodeWithText(it, useUnmergedTree = true).performScrollTo().assertIsDisplayed() }
         compose.onNodeWithText("Save changes").assertDoesNotExist()
 
-        compose.onNodeWithText("New events").performScrollTo().performClick()
-        compose.onNodeWithText("Event changes").performScrollTo().performClick()
+        compose.onNode(androidx.compose.ui.test.hasText("New events") and androidx.compose.ui.test.hasClickAction()).performScrollTo().performClick()
+        compose.onNode(androidx.compose.ui.test.hasText("Event changes") and androidx.compose.ui.test.hasClickAction()).performScrollTo().performClick()
         coVerify(exactly = 0) { api.saveNotificationPreferences(any()) }
         compose.onNodeWithText("Save changes").assertIsEnabled()
         compose.runOnIdle { assertTrue(guard.hasUnsavedChanges) }
@@ -919,8 +919,8 @@ class SettingsFlowsTest {
         compose.onNodeWithText("Save changes").assertDoesNotExist()
         compose.runOnIdle { assertFalse(guard.hasUnsavedChanges) }
 
-        compose.onNodeWithText("New events").performScrollTo().performClick()
-        compose.onNodeWithText("Event changes").performScrollTo().performClick()
+        compose.onNode(androidx.compose.ui.test.hasText("New events") and androidx.compose.ui.test.hasClickAction()).performScrollTo().performClick()
+        compose.onNode(androidx.compose.ui.test.hasText("Event changes") and androidx.compose.ui.test.hasClickAction()).performScrollTo().performClick()
         compose.onNodeWithText("Save changes").performClick()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Notification preferences saved.").fetchSemanticsNodes().isNotEmpty()
