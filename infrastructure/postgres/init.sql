@@ -693,6 +693,10 @@ CREATE TABLE IF NOT EXISTS task_comments (
 );
 CREATE INDEX IF NOT EXISTS idx_task_comments_task_id ON task_comments(task_id);
 CREATE INDEX IF NOT EXISTS idx_task_comments_created_at ON task_comments(task_id, created_at DESC) WHERE deleted_at IS NULL;
+ALTER TABLE task_comments ADD COLUMN IF NOT EXISTS client_request_id UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_task_comments_create_request
+  ON task_comments(task_id, created_by, client_request_id)
+  WHERE client_request_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS notifications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -848,6 +852,20 @@ CREATE TABLE IF NOT EXISTS memo_reactions (
 
 CREATE INDEX IF NOT EXISTS idx_memo_reactions_memo_id
   ON memo_reactions(memo_id);
+
+-- Issue #265: memo-text optimistic locking and idempotent offline replays.
+-- Existing memos start at version 1; comments/reactions never change it.
+ALTER TABLE memos ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE memos DROP CONSTRAINT IF EXISTS memos_version_positive;
+ALTER TABLE memos ADD CONSTRAINT memos_version_positive CHECK (version >= 1);
+ALTER TABLE memos ADD COLUMN IF NOT EXISTS client_request_id UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_memos_author_client_request
+  ON memos(author_id, client_request_id)
+  WHERE client_request_id IS NOT NULL;
+ALTER TABLE memo_comments ADD COLUMN IF NOT EXISTS client_request_id UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_memo_comments_create_request
+  ON memo_comments(memo_id, author_id, client_request_id)
+  WHERE client_request_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS event_attachments (
   id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),

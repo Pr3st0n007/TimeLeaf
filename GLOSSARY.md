@@ -115,7 +115,7 @@ An event occurrence with changes made specifically to that occurrence rather tha
 The selection of which occurrence or occurrences in a recurring event series an edit applies to: one occurrence, that occurrence and later ones, or the entire series.
 
 **Sync Conflict (Synchronisierungskonflikt)**:
-Concurrent changes to an event or a task conflict when they cannot be combined without losing or contradicting an intended change. Changes to independent fields can be combined. Changes with the same outcome, such as both sides deleting the item or setting identical values, are not a conflict.
+Concurrent changes to an event or a task conflict when they cannot be combined without losing or contradicting an intended change. Changes to independent fields can be combined. Changes with the same outcome, such as both sides deleting the item or setting identical values, are not a conflict. For a calendar memo, any concurrent change resulting in different memo text, including a delete against a text change, is a conflict; memo text is never merged. Comments and reactions are independent actions and never part of a sync conflict.
 _Avoid_: Event Conflict (Terminkonflikt) for anything other than a sync conflict on an event
 
 **Public Holiday (Gesetzlicher Feiertag)**:

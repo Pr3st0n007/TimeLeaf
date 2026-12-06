@@ -198,7 +198,12 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ data: null, error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: parsed.error.flatten() } });
     }
     try {
-      const comment = await commentsService.createComment(request.params.id, request.user.sub, parsed.data.body);
+      const comment = await commentsService.createComment(
+        request.params.id,
+        request.user.sub,
+        parsed.data.body,
+        parsed.data.client_request_id,
+      );
       return reply.status(201).send({ data: comment, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });

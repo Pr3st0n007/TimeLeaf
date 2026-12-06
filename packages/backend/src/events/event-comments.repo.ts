@@ -49,6 +49,15 @@ export async function findCommentById(id: string): Promise<DbEventComment | null
   return rows[0] ?? null;
 }
 
+/** Includes soft-deleted comments so repeated deletes can be acknowledged. */
+export async function findCommentByIdIncludingDeleted(id: string): Promise<DbEventComment | null> {
+  const sql = getDb();
+  const rows = await sql<DbEventComment[]>`
+    SELECT * FROM event_comments WHERE id = ${id} LIMIT 1
+  `;
+  return rows[0] ?? null;
+}
+
 export async function insertComment(params: {
   event_id: string;
   author_id: string;
