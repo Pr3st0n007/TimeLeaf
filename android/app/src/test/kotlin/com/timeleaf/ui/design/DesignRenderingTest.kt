@@ -2510,7 +2510,8 @@ class DesignRenderingTest {
         compose.onAllNodesWithText(offlineNotice).assertCountEquals(1)
         detailNode(hasText(compose.activity.getString(R.string.event_file_retry))).performClick()
         compose.runOnIdle { assertEquals(1, eventRetries) }
-        detailNode(hasText(compose.activity.getString(R.string.event_read_only))).assertIsDisplayed()
+        compose.onAllNodesWithText(compose.activity.getString(R.string.event_read_only))
+            .assertCountEquals(0)
         detailNode(hasText(compose.activity.getString(R.string.event_pending))).assertIsDisplayed()
         detailNode(hasText("Family calendar")).assertIsDisplayed()
         compose.onNodeWithText(event.calendarId).assertDoesNotExist()
