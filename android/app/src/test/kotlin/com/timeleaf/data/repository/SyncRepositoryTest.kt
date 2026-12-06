@@ -19,7 +19,6 @@ import com.timeleaf.data.sync.TaskConflictEvent
 import com.timeleaf.ui.widgets.MonthCalendarWidget
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.capture
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -291,18 +290,21 @@ class SyncRepositoryTest {
         coEvery { events.getSyncedEvents() } returns rows
         val api = mockk<TimeLeafApi>()
         val requests = mutableListOf<com.timeleaf.data.network.OfflineCacheRequest>()
-        coEvery { api.getOfflineCollaborationCache(capture(requests)) } returns ApiResponse(
-            com.timeleaf.data.network.OfflineCollaborationSnapshotDto(
-                people = emptyList(),
-                groups = emptyList(),
-                personDetails = emptyList(),
-                groupMembers = emptyList(),
-                calendarInvitees = emptyList(),
-                eventAttendees = emptyList(),
-                unavailableEventIds = emptyList(),
-            ),
-            null,
-        )
+        coEvery { api.getOfflineCollaborationCache(any()) } coAnswers {
+            requests += firstArg<com.timeleaf.data.network.OfflineCacheRequest>()
+            ApiResponse(
+                com.timeleaf.data.network.OfflineCollaborationSnapshotDto(
+                    people = emptyList(),
+                    groups = emptyList(),
+                    personDetails = emptyList(),
+                    groupMembers = emptyList(),
+                    calendarInvitees = emptyList(),
+                    eventAttendees = emptyList(),
+                    unavailableEventIds = emptyList(),
+                ),
+                null,
+            )
+        }
         val collaboration = mockk<OfflineCollaborationRepository>(relaxed = true)
         val repository = SyncRepository(
             context,
