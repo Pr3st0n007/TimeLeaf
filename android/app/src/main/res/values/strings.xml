@@ -293,6 +293,9 @@
     <string name="calendar_close_search">Close search</string>
     <string name="calendar_search_placeholder">Search events…</string>
     <string name="calendar_clear_search">Clear search</string>
+    <string name="calendar_item_type_event">Event</string>
+    <string name="calendar_item_type_public_holiday">Public holiday</string>
+    <string name="calendar_item_type_task">Task</string>
     <string name="month_year_picker_title">Choose month and year</string>
     <string name="month_year_picker_go">Go</string>
     <string name="month_year_picker_month">Month</string>

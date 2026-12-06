@@ -27,6 +27,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
@@ -34,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -689,7 +695,8 @@ private fun AllDayStrip(
             tieBreaker = calendarEventTieComparator(locale),
         )
     }
-    var overflowDay by remember { mutableStateOf<LocalDate?>(null) }
+    var overflowDayValue by rememberSaveable { mutableStateOf<String?>(null) }
+    val overflowDay = overflowDayValue?.let(LocalDate::parse)
     val tasksByDay = remember(days, tasks) {
         days.associateWith { day -> tasks.filter { it.dueDate == day } }
     }
@@ -850,7 +857,7 @@ private fun AllDayStrip(
                                 is AllDayDayItem.Overflow -> Box(
                                     modifier = Modifier
                                         .height(ALL_DAY_ROW_HEIGHT_DP)
-                                        .clickable { overflowDay = day },
+                                        .clickable { overflowDayValue = day.toString() },
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
                                     Text(
@@ -872,21 +879,24 @@ private fun AllDayStrip(
     overflowDay?.let { day ->
         AlertDialog(
             onDismissRequest = {
-                overflowDay = null
+                overflowDayValue = null
                 if (preview?.fromOverflow == true) onPreviewDismiss()
             },
             title = { Text(day.toString()) },
             text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .testTag("week-overflow-list"),
+                ) {
                     spans.filter { days.indexOf(day) in it.startDay until it.endDayExclusive }.forEach { span ->
                         OverflowPreviewRow(
                             text = span.item.title,
                             tag = "overflow-event-${span.item.id}",
+                            icon = Icons.Filled.CalendarMonth,
+                            iconDescription = stringResource(R.string.calendar_item_type_event),
                             previewAction = previewAction,
-                            onClick = {
-                                overflowDay = null
-                                onEventClick(span.item)
-                            },
+                            onClick = { onEventClick(span.item) },
                             onPreview = { bounds ->
                                 onItemPreview(
                                     WeekPreviewItem.Event(span.item),
@@ -900,6 +910,8 @@ private fun AllDayStrip(
                         OverflowPreviewRow(
                             text = holiday.name,
                             tag = "overflow-holiday-${holiday.date}-${holiday.name}",
+                            icon = Icons.Filled.Celebration,
+                            iconDescription = stringResource(R.string.calendar_item_type_public_holiday),
                             previewAction = previewAction,
                             onClick = null,
                             onPreview = { bounds ->
@@ -915,11 +927,10 @@ private fun AllDayStrip(
                         OverflowPreviewRow(
                             text = task.title,
                             tag = "overflow-task-${task.id}",
+                            icon = Icons.Filled.CheckCircle,
+                            iconDescription = stringResource(R.string.calendar_item_type_task),
                             previewAction = previewAction,
-                            onClick = {
-                                overflowDay = null
-                                onTaskClick(task)
-                            },
+                            onClick = { onTaskClick(task) },
                             onPreview = { bounds ->
                                 onItemPreview(
                                     WeekPreviewItem.Task(task),
@@ -941,7 +952,6 @@ private fun AllDayStrip(
                 fallbackColor = fallbackColor,
                 onOpen = {
                     onPreviewDismiss()
-                    overflowDay = null
                     when (val item = active.item) {
                         is WeekPreviewItem.Event -> onEventClick(item.event)
                         is WeekPreviewItem.Task -> onTaskClick(item.task)
@@ -958,6 +968,8 @@ private fun AllDayStrip(
 private fun OverflowPreviewRow(
     text: String,
     tag: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconDescription: String,
     previewAction: String,
     onClick: (() -> Unit)?,
     onPreview: (Rect) -> Unit,
@@ -976,8 +988,7 @@ private fun OverflowPreviewRow(
             onLongClick = { anchorBounds?.let(onPreview) },
         )
     }
-    Text(
-        text = text,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag)
@@ -992,8 +1003,21 @@ private fun OverflowPreviewRow(
                 )
             }
             .padding(horizontal = 12.dp, vertical = 14.dp),
-        color = MaterialTheme.colorScheme.onSurface,
-    )
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = iconDescription,
+            modifier = Modifier.size(20.dp).testTag("$tag-icon"),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = text,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
 
 internal fun positionAllDayDayItems(
