@@ -2529,10 +2529,9 @@ class DesignRenderingTest {
                 hasAnyAncestor(hasTestTag("event_attendees")),
             useUnmergedTree = true,
         ).assertIsDisplayed()
-        val manageAttendees = compose.onNode(
-            hasContentDescription(compose.activity.getString(R.string.event_attendees_manage)) and
-                hasAnyAncestor(hasTestTag("event_attendees")),
-        ).assertIsDisplayed().assertHasClickAction()
+        val manageAttendees = compose.onNodeWithTag("event_attendees_manage")
+            .assertIsDisplayed()
+            .assertHasClickAction()
         val attendeeHeadingBounds = attendeeHeading.fetchSemanticsNode().boundsInRoot
         val manageAttendeesBounds = manageAttendees.fetchSemanticsNode().boundsInRoot
         val attendeeHeadingLayouts = mutableListOf<TextLayoutResult>()

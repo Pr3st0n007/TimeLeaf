@@ -1075,7 +1075,10 @@ private fun EventAttendees(
     Column(Modifier.fillMaxWidth().testTag("event_attendees"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.event_attendees), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            if (canEdit) IconButton(onClick = onManage) {
+            if (canEdit) IconButton(
+                onClick = onManage,
+                modifier = Modifier.testTag("event_attendees_manage"),
+            ) {
                 Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.event_attendees_manage))
             }
             if (pending && syncError == null) Text(
