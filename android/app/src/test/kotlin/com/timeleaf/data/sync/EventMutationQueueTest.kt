@@ -350,8 +350,8 @@ class EventMutationQueueTest {
         val collaboration = mockk<com.timeleaf.data.repository.OfflineCollaborationRepository>(relaxed = true)
         val mutation = com.timeleaf.data.repository.PendingAttendeeMutation(
             eventId = "event",
-            baseAttendees = listOf(attendee("old")),
-            expectedAttendees = listOf(attendee("old")),
+            baseAttendees = listOf(attendee("old", false)),
+            expectedAttendees = listOf(attendee("old", false)),
             desiredAttendees = emptyList(),
             queuedAt = 1,
             attemptCount = 0,
@@ -424,7 +424,7 @@ class EventMutationQueueTest {
         eventId = "event",
         baseAttendees = emptyList(),
         expectedAttendees = emptyList(),
-        desiredAttendees = listOf(attendee("new")),
+        desiredAttendees = listOf(attendee("new", false)),
         queuedAt = 1,
         attemptCount = 0,
         lastErrorCode = null,
