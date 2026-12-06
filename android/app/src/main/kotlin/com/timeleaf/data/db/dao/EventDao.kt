@@ -121,6 +121,16 @@ interface EventDao {
         return true
     }
 
+    /** Replaces [expected] and other clean rows of its series after a synced series-scoped edit. */
+    @Transaction
+    suspend fun applySyncedSeriesEdit(expected: EventEntity, rows: List<EventEntity>): Boolean {
+        if (getEventByIdIncludingDeleted(expected.id) != expected) return false
+        rows.forEach { row ->
+            if (row.id == expected.id || getEventByIdIncludingDeleted(row.id)?.isDirty != true) upsert(row)
+        }
+        return true
+    }
+
     @Transaction
     suspend fun applySyncedOverrideDelete(expected: EventEntity, master: EventEntity): Boolean {
         if (getEventByIdIncludingDeleted(expected.id) != expected) return false

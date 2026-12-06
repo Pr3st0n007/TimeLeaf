@@ -184,6 +184,68 @@ function eventValuesEqual(left: unknown, right: unknown): boolean {
   return JSON.stringify(comparableEventValue(left)) === JSON.stringify(comparableEventValue(right));
 }
 
+/**
+ * A field whose desired value equals the value the client edited from was not
+ * changed by the user. Clients that send their complete form (Android) would
+ * otherwise apply occurrence-relative values such as `start_at`, or values of
+ * an individually edited occurrence, to the whole series.
+ */
+function withoutUnchangedFields(
+  params: Record<string, unknown>,
+  baseValues: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  if (!baseValues) return params;
+  const changed: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(params)) {
+    if ((MERGEABLE_EVENT_FIELDS as readonly string[]).includes(field) &&
+      Object.prototype.hasOwnProperty.call(baseValues, field) &&
+      eventValuesEqual(value, baseValues[field])) {
+      continue;
+    }
+    changed[field] = value;
+  }
+  return changed;
+}
+
+/**
+ * Non-temporal fields that a series edit also writes to individually edited
+ * occurrences and other segments of the same series within the edit scope.
+ */
+const SERIES_PROPAGATED_FIELDS = [
+  'title',
+  'description',
+  'location',
+  'url',
+  'label_color',
+  'status',
+  'pinned',
+] as const;
+
+async function propagateSeriesChanges(
+  seriesId: string,
+  excludedEventIds: string[],
+  fromOccurrence: Date | null,
+  changes: Record<string, unknown>,
+  userId: string,
+): Promise<void> {
+  const contentChanges: repo.SeriesContentChanges = {};
+  for (const field of SERIES_PROPAGATED_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(changes, field)) {
+      (contentChanges as Record<string, unknown>)[field] = changes[field];
+    }
+  }
+  const reminderOffsets = Array.isArray(changes.reminder_offsets)
+    ? changes.reminder_offsets as number[]
+    : null;
+  if (Object.keys(contentChanges).length > 0) {
+    await repo.applySeriesContentChanges(seriesId, excludedEventIds, fromOccurrence, contentChanges);
+  }
+  if (!reminderOffsets) return;
+  for (const eventId of await repo.listSeriesEventIds(seriesId, excludedEventIds, fromOccurrence)) {
+    await repo.upsertEventReminders(eventId, userId, reminderOffsets);
+  }
+}
+
 async function mergeEventChanges(
   existing: repo.DbEvent,
   expectedVersion: number,
@@ -749,6 +811,8 @@ export async function updateEvent(
     throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Event not found", 404);
   }
   await assertEventEdit(existing, userId);
+  const requestedStartAt = params.start_at;
+  params = withoutUnchangedFields(params, baseValues);
   const optionalAttendeeIds = params.optional_attendee_ids;
   if (Array.isArray(optionalAttendeeIds) && (existing.recurrence_rule || existing.parent_event_id) && scope !== 'all') {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Attendee changes can only be applied to the complete series', 400);
@@ -813,8 +877,8 @@ export async function updateEvent(
   if (existing.recurrence_rule && scope !== "all") {
     const originalOccurrence = occurrenceStartIso
       ? new Date(occurrenceStartIso)
-      : params.start_at
-        ? new Date(params.start_at as string)
+      : requestedStartAt
+        ? new Date(requestedStartAt as string)
         : new Date(existing.start_at);
     const newStart = params.start_at ? new Date(params.start_at as string) : originalOccurrence;
     const duration = new Date(existing.end_at).getTime() - new Date(existing.start_at).getTime();
@@ -974,6 +1038,13 @@ export async function updateEvent(
         ? mergedParams.reminder_offsets as number[]
         : await repo.listEventReminderOffsets(existing.id, userId);
       await repo.upsertEventReminders(created.id, userId, offsets);
+      await propagateSeriesChanges(
+        existing.recurrence_series_id ?? existing.id,
+        [id, created.id],
+        originalOccurrence,
+        mergedParams,
+        userId,
+      );
       return withReminderOffsets(created, userId);
     }
   }
@@ -1009,6 +1080,15 @@ export async function updateEvent(
   await updateOptionalAttendees(existing.parent_event_id ?? updated.id);
   if (Array.isArray(mergedParams.reminder_offsets)) {
     await repo.upsertEventReminders(updated.id, userId, mergedParams.reminder_offsets as number[]);
+  }
+  if (scope === "all" && existing.recurrence_rule) {
+    await propagateSeriesChanges(
+      existing.recurrence_series_id ?? existing.id,
+      [updated.id],
+      null,
+      mergedParams,
+      userId,
+    );
   }
   return withReminderOffsets(updated, userId);
 }

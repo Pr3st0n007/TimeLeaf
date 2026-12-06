@@ -11,6 +11,8 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.ExplicitJsonNull
 import com.timeleaf.data.repository.toEntity
 import com.timeleaf.data.repository.restoredFromBase
+import com.timeleaf.data.repository.acknowledgeSeriesEditFromOccurrence
+import com.timeleaf.data.repository.isIndividuallyEditedOccurrence
 import com.timeleaf.data.repository.OfflineCollaborationRepository
 import com.timeleaf.data.repository.PendingAttendeeMutation
 import kotlinx.coroutines.CancellationException
@@ -524,6 +526,11 @@ class MutationQueue @Inject constructor(
             pendingOccurrenceStart = null,
         )
         if (dto.id == event.id) return eventDao.replaceIfUnchanged(event, dtoEntity)
+        if (event.pendingScope != "this" && event.isIndividuallyEditedOccurrence()) {
+            return acknowledgeSeriesEditFromOccurrence(
+                api, eventDao, event, dto, event.pendingScope, event.pendingOccurrenceStart, java.time.Instant.now(),
+            )
+        }
         val original = event.restoredFromBase()
         if (event.pendingScope == "this" && original.recurrenceRule != null &&
             event.pendingOccurrenceStart != null) {

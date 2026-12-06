@@ -363,12 +363,19 @@ class EventRepository @Inject constructor(
             eventDao.getEventByIdIncludingDeleted(eventId) ?: existing
         } else existing
         val eventFieldsChanged = existing.hasEditableChanges(draft)
+        // The editor shows an occurrence; an unchanged time must not re-anchor the whole series there.
+        val keepsSeriesTiming = scope == EventEditScope.ALL && existing.recurrenceRule != null &&
+            baseValues["start_at"]?.toString()?.let { runCatching { Instant.parse(it) }.getOrNull() } == draft.startAt &&
+            baseValues["end_at"]?.toString()?.let { runCatching { Instant.parse(it) }.getOrNull() } == draft.endAt
+        val stagedBaseValues = if (keepsSeriesTiming) {
+            baseValues + mapOf("start_at" to existing.startAt.toString(), "end_at" to existing.endAt.toString())
+        } else baseValues
         val staged = participantState.copy(
             calendarId = draft.calendarId,
             title = draft.title,
             description = draft.description,
-            startAt = draft.startAt,
-            endAt = draft.endAt,
+            startAt = if (keepsSeriesTiming) existing.startAt else draft.startAt,
+            endAt = if (keepsSeriesTiming) existing.endAt else draft.endAt,
             allDay = draft.allDay,
             location = draft.location,
             url = draft.url,
@@ -395,7 +402,7 @@ class EventRepository @Inject constructor(
                 participantChanged && (!participantMutationQueued || participantState.attendeeSyncPending),
             pendingScope = if (eventFieldsChanged) scope.apiValue else existing.pendingScope,
             pendingOccurrenceStart = if (eventFieldsChanged) occurrenceStart else existing.pendingOccurrenceStart,
-            pendingEventBaseValues = if (eventFieldsChanged) eventJson.toJson(baseValues) else existing.pendingEventBaseValues,
+            pendingEventBaseValues = if (eventFieldsChanged) eventJson.toJson(stagedBaseValues) else existing.pendingEventBaseValues,
             updatedAt = now,
         )
         if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation null
@@ -460,6 +467,13 @@ class EventRepository @Inject constructor(
             }
             if (failure.code() == 409) {
                 mutationQueue.reportEventConflict(eventId, details, generation)
+            }
+            if (failure.code() == 400 || failure.code() == 422) {
+                // A rejected edit can never succeed on retry: restore and let the editor report it.
+                if (eventDao.replaceIfUnchanged(staged, participantState)) {
+                    reminderScheduler.schedule(participantState, now)
+                }
+                throw failure
             }
             null
         } catch (_: Exception) {
@@ -529,6 +543,11 @@ class EventRepository @Inject constructor(
                     pendingScope = "this",
                     pendingOccurrenceStart = null,
                 ),
+            )
+        }
+        if (scope != EventEditScope.THIS && original.isIndividuallyEditedOccurrence()) {
+            return acknowledgeSeriesEditFromOccurrence(
+                api, eventDao, persisted, dto, scope.apiValue, occurrenceStart, syncedAt,
             )
         }
         if (scope == EventEditScope.THIS && original.recurrenceRule != null && occurrenceStart != null) {
@@ -858,6 +877,58 @@ internal fun EventEntity.restoredFromBase(): EventEntity {
         status = string("status", status) ?: status,
         attendeeGroupId = if ("attendee_group_id" in base) string("attendee_group_id", attendeeGroupId) else attendeeGroupId,
     )
+}
+
+internal fun EventEntity.isIndividuallyEditedOccurrence(): Boolean =
+    parentEventId != null && recurrenceRule == null
+
+/**
+ * The server applies a series-scoped edit opened from an individually edited occurrence to the
+ * series and returns a series row. The occurrence keeps its own row, so it is replaced with its
+ * server state (or merely cleared when that is unavailable) rather than with the series row.
+ */
+internal suspend fun acknowledgeSeriesEditFromOccurrence(
+    api: TimeLeafApi,
+    eventDao: EventDao,
+    persisted: EventEntity,
+    dto: EventDto,
+    scope: String,
+    occurrenceStart: Instant?,
+    syncedAt: Instant,
+): Boolean {
+    suspend fun remote(id: String): EventEntity? = try {
+        api.getEvent(id).data
+            ?.takeIf { it.id == id && it.deletedAt == null }
+            ?.toEntity(syncedAt, isDirty = false)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+    fun EventEntity.withLocalParticipation(local: EventEntity?) = if (local == null) this else copy(
+        participantIds = local.participantIds,
+        optionalParticipantIds = local.optionalParticipantIds,
+        filterPersonIds = local.filterPersonIds,
+        attendeesLoaded = local.attendeesLoaded,
+        attendeeSyncPending = local.attendeeSyncPending,
+        isDirty = local.attendeeSyncPending,
+    )
+
+    val occurrence = (remote(persisted.id) ?: persisted.copy(syncedAt = syncedAt))
+        .withLocalParticipation(persisted)
+        .copy(isDeleted = false, pendingScope = "this", pendingOccurrenceStart = null, pendingEventBaseValues = null)
+    val series = dto.toEntity(syncedAt, isDirty = false)
+        .withLocalParticipation(eventDao.getEventByIdIncludingDeleted(dto.id))
+    val previousSegment = persisted.parentEventId
+        ?.takeIf { scope == EventEditScope.THIS_AND_FUTURE.apiValue && it != dto.id }
+        ?.let { parentId ->
+            val local = eventDao.getEventByIdIncludingDeleted(parentId)
+            remote(parentId)?.withLocalParticipation(local)
+                ?: if (local != null && occurrenceStart != null) {
+                    local.copy(recurrenceUntil = occurrenceStart.minusMillis(1), version = local.version + 1)
+                } else null
+        }
+    return eventDao.applySyncedSeriesEdit(persisted, listOfNotNull(occurrence, series, previousSegment))
 }
 
 internal fun Event.toApiValues(): Map<String, Any?> = linkedMapOf(
