@@ -2,6 +2,7 @@ package com.timeleaf.ui.calendar
 
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventStatus
+import com.timeleaf.domain.model.GermanPublicHoliday
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
@@ -240,6 +241,54 @@ class WeekViewLayoutTest {
         val result = calendarTasks(tasks, emptySet(), start, end, zone)
 
         assertEquals(listOf("open", "in-progress"), result.map { it.id })
+    }
+
+    @Test
+    fun `tasks use the highest free day rows without moving events or changing overflow`() {
+        val holiday = GermanPublicHoliday(day, "Public holiday")
+        val first = task("first", day)
+        val second = task("second", day)
+
+        val positioned = positionAllDayDayItems(
+            eventLanes = setOf(1, 2),
+            holidays = listOf(holiday),
+            tasks = listOf(first, second),
+            overflow = 4,
+            overflowMinRow = 3,
+        )
+
+        assertEquals(listOf(0, 3, 4, 5), positioned.map { it.row })
+        assertTrue(positioned[0].item is AllDayDayItem.Holiday)
+        assertEquals(
+            listOf(first, second),
+            positioned.filter { it.item is AllDayDayItem.Task }
+                .map { (it.item as AllDayDayItem.Task).task },
+        )
+        assertEquals(4, (positioned.last().item as AllDayDayItem.Overflow).count)
+        assertTrue(positioned.none { it.row in setOf(1, 2) })
+    }
+
+    @Test
+    fun `tasks can fill a row above an event on their own day`() {
+        val positioned = positionAllDayDayItems(
+            eventLanes = setOf(1),
+            holidays = emptyList(),
+            tasks = listOf(task("above-event", day)),
+            overflow = 0,
+            overflowMinRow = 2,
+        )
+
+        assertEquals(0, positioned.single().row)
+        assertEquals("above-event", (positioned.single().item as AllDayDayItem.Task).task.id)
+
+        val dayWithoutEvents = positionAllDayDayItems(
+            eventLanes = emptySet(),
+            holidays = emptyList(),
+            tasks = listOf(task("independent-day", day.plusDays(1))),
+            overflow = 0,
+            overflowMinRow = 3,
+        )
+        assertEquals(0, dayWithoutEvents.single().row)
     }
 
     @Test
