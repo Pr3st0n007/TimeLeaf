@@ -2413,7 +2413,7 @@ class DesignRenderingTest {
     )
 
     private fun eventDetails(dark: Boolean, width: Int, height: Int, fontScale: Float, allDay: Boolean) {
-        val event = detailEvent(allDay)
+        val event = detailEvent(allDay).copy(canEdit = true)
         var participation = 0
         var eventRetries = 0
         var reminders = 0
