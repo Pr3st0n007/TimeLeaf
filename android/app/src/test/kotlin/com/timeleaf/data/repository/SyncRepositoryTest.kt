@@ -328,4 +328,32 @@ class SyncRepositoryTest {
         coVerify(exactly = 0) { api.getEventAttendees(any()) }
     }
 
+
+    @Test
+    fun `remote task apply waits for an in flight local create instead of showing both rows`() = runTest {
+        ConflictSessionBoundary.activate()
+        val context = mockk<Context>()
+        every { context.getSharedPreferences(any(), Context.MODE_PRIVATE) } returns mockk<SharedPreferences>(relaxed = true)
+        val tasks = mockk<TaskDao>(relaxed = true)
+        val queue = com.timeleaf.data.sync.MutationQueue(mockk(), mockk(relaxed = true), tasks, mockk(relaxed = true),
+            mockk(relaxed = true), mockk(relaxed = true), ConflictEventBus())
+        val dto = com.timeleaf.data.network.TaskDto(
+            id = "server", calendarId = "calendar", createdBy = "user", assignedTo = null,
+            title = "Same", description = null, priority = "medium", dueDate = "2020-01-01", status = "open",
+            version = 1, createdAt = "2020-01-01T00:00:00Z", updatedAt = "2020-01-01T00:00:00Z",
+        )
+        val repository = SyncRepository(context, mockk(), mockk(), mockk(relaxed = true), tasks,
+            mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+            mockk(relaxed = true), mockk(relaxed = true), mockk(), null, queue)
+        val createFinishes = CompletableDeferred<Unit>()
+        val create = async { queue.withTaskMutation { createFinishes.await() } }
+        runCurrent()
+        val sse = async { repository.applyRemoteTask(dto) }
+        runCurrent()
+        coVerify(exactly = 0) { tasks.upsertRemoteIfClean(any()) }
+        createFinishes.complete(Unit)
+        advanceUntilIdle()
+        create.await(); sse.await()
+        coVerify(exactly = 1) { tasks.upsertRemoteIfClean(match { it.id == "server" }) }
+    }
 }

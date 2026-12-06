@@ -135,4 +135,16 @@ class TaskOccurrencesTest {
         assertEquals(listOf("2020-01-02", "2020-01-03"), expandTaskOccurrences(listOf(projected),
             LocalDate.parse("2020-01-01"), LocalDate.parse("2020-01-10")).map { it.dueDate.toString() })
     }
+
+    @Test fun `same-day tasks order by creation time then id including recurring and identical titles`() {
+        val at = { t: String -> java.time.Instant.parse(t) }
+        val newest = task("a-new", "2020-01-02", null).copy(title = "Same", createdAt = at("2020-01-01T12:00:00Z"))
+        val oldest = task("z-old", "2020-01-02", null).copy(title = "Same", createdAt = at("2020-01-01T08:00:00Z"))
+        val tieB = task("b", "2020-01-02", null).copy(createdAt = at("2020-01-01T10:00:00Z"))
+        val tieA = task("a", "2020-01-02", null).copy(createdAt = at("2020-01-01T10:00:00Z"))
+        val recurring = task("series", "2020-01-01", "FREQ=DAILY").copy(createdAt = at("2020-01-01T09:00:00Z"))
+        val ids = expandTaskOccurrences(listOf(newest, tieB, recurring, tieA, oldest),
+            LocalDate.parse("2020-01-02"), LocalDate.parse("2020-01-02")).map { it.id }
+        assertEquals(listOf("z-old", "series", "a", "b", "a-new"), ids)
+    }
 }

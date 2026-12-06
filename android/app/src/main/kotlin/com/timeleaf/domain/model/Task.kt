@@ -25,7 +25,7 @@ data class Task(
     val canComplete: Boolean = true,
     val hasPendingScopedMutation: Boolean = false,
     val isDirty: Boolean = false,
-
+    val createdAt: java.time.Instant = java.time.Instant.EPOCH,
 )
 
 enum class TaskPriority { LOW, MEDIUM, HIGH, URGENT }
