@@ -5,6 +5,7 @@ export interface DbMemoComment {
   memo_id: string;
   author_id: string;
   author_name: string;
+  client_request_id: string | null;
   body: string;
   created_at: Date;
   updated_at: Date;
@@ -59,23 +60,57 @@ export async function findCommentById(id: string): Promise<DbMemoComment | null>
   return rows[0] ?? null;
 }
 
+/** Includes soft-deleted comments so repeated deletes can be acknowledged. */
+export async function findCommentByIdIncludingDeleted(id: string): Promise<DbMemoComment | null> {
+  const sql = getDb();
+  const rows = await sql<DbMemoComment[]>`
+    SELECT c.*, u.display_name AS author_name
+      FROM memo_comments c
+      JOIN users u ON u.id = c.author_id
+     WHERE c.id = ${id}
+     LIMIT 1
+  `;
+  return rows[0] ?? null;
+}
+
+/**
+ * Inserts a comment. A replay with the same client_request_id returns the
+ * original row (possibly soft-deleted since) with `created: false`.
+ */
 export async function insertComment(params: {
   memoId: string;
   authorId: string;
   body: string;
-}): Promise<DbMemoComment> {
+  clientRequestId?: string;
+}): Promise<{ comment: DbMemoComment; created: boolean }> {
   const sql = getDb();
   const rows = await sql<DbMemoComment[]>`
     WITH inserted AS (
-      INSERT INTO memo_comments (memo_id, author_id, body)
-      VALUES (${params.memoId}, ${params.authorId}, ${params.body})
+      INSERT INTO memo_comments (memo_id, author_id, body, client_request_id)
+      VALUES (${params.memoId}, ${params.authorId}, ${params.body}, ${params.clientRequestId ?? null})
+      ON CONFLICT (memo_id, author_id, client_request_id)
+        WHERE client_request_id IS NOT NULL
+        DO NOTHING
       RETURNING *
     )
     SELECT inserted.*, u.display_name AS author_name
       FROM inserted
       JOIN users u ON u.id = inserted.author_id
   `;
-  return rows[0];
+  if (rows[0]) return { comment: rows[0], created: true };
+  if (!params.clientRequestId) throw new Error('Memo comment insert returned no row');
+
+  const existing = await sql<DbMemoComment[]>`
+    SELECT c.*, u.display_name AS author_name
+      FROM memo_comments c
+      JOIN users u ON u.id = c.author_id
+     WHERE c.memo_id = ${params.memoId}
+       AND c.author_id = ${params.authorId}
+       AND c.client_request_id = ${params.clientRequestId}
+     LIMIT 1
+  `;
+  if (!existing[0]) throw new Error('Idempotent memo comment insert could not find the existing comment');
+  return { comment: existing[0], created: false };
 }
 
 export async function updateComment(id: string, body: string): Promise<DbMemoComment | null> {

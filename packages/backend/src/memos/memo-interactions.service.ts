@@ -45,7 +45,13 @@ export async function createComment(memoId: string, userId: string, input: unkno
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Validation failed', 400);
   }
   await loadMemoForMember(memoId, userId);
-  return repo.insertComment({ memoId, authorId: userId, body: parsed.data.body.trim() });
+  const { comment } = await repo.insertComment({
+    memoId,
+    authorId: userId,
+    body: parsed.data.body.trim(),
+    clientRequestId: parsed.data.client_request_id,
+  });
+  return comment;
 }
 
 export async function updateComment(memoId: string, commentId: string, userId: string, input: unknown) {
@@ -66,18 +72,19 @@ export async function updateComment(memoId: string, commentId: string, userId: s
   return updated;
 }
 
+/** Repeating the delete of an already deleted comment is an idempotent success. */
 export async function deleteComment(memoId: string, commentId: string, userId: string) {
   const { memo, member } = await loadMemoForMember(memoId, userId);
-  const existing = await repo.findCommentById(commentId);
+  const existing = await repo.findCommentByIdIncludingDeleted(commentId);
   if (!existing || existing.memo_id !== memoId) {
     throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Comment not found', 404);
   }
   if (existing.author_id !== userId && member.role !== 'owner') {
+    if (existing.deleted_at) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Comment not found', 404);
     throw new AppError(ErrorCodes.FORBIDDEN, 'Only the author or calendar owner can delete this comment', 403);
   }
-  if (!(await repo.softDeleteComment(commentId))) {
-    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Comment not found', 404);
-  }
+  if (existing.deleted_at) return memo.id;
+  await repo.softDeleteComment(commentId);
   return memo.id;
 }
 

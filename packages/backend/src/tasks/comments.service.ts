@@ -12,9 +12,20 @@ export async function listComments(
   return repo.listComments(taskId, limit, offset);
 }
 
-export async function createComment(taskId: string, userId: string, body: string) {
+export async function createComment(
+  taskId: string,
+  userId: string,
+  body: string,
+  clientRequestId?: string,
+) {
   await getTask(taskId, userId); // auth check
-  return repo.createComment({ task_id: taskId, created_by: userId, body });
+  const { comment } = await repo.createComment({
+    task_id: taskId,
+    created_by: userId,
+    body,
+    client_request_id: clientRequestId,
+  });
+  return comment;
 }
 
 export async function updateComment(

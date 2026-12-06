@@ -112,17 +112,20 @@ export async function deleteEventComment(
 ) {
   const event = await loadEventOrThrow(eventId);
   await assertEventDetails(eventId, userId);
-  const existing = await repo.findCommentById(commentId);
+  const existing = await repo.findCommentByIdIncludingDeleted(commentId);
   if (!existing || existing.event_id !== eventId) {
     throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Comment not found', 404);
   }
   const isAuthor = existing.author_id === userId;
   const isOwner = !isAuthor && (await findMemberByCalendarAndUser(event.calendar_id, userId))?.role === 'owner';
   if (!isAuthor && !isOwner) {
+    if (existing.deleted_at) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Comment not found', 404);
     throw new AppError(ErrorCodes.FORBIDDEN, 'Only the author or calendar owner can delete this comment', 403);
   }
+  // Repeating a delete (e.g. an offline replay) is an idempotent success.
+  if (existing.deleted_at) return true;
   const deleted = await repo.softDeleteComment(commentId);
-  if (!deleted) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Comment not found', 404);
+  if (!deleted) return true;
   void broadcastCommentEvent(event.calendar_id, 'comment.deleted', {
     event_id: eventId,
     comment_id: commentId,

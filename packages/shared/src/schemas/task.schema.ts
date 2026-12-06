@@ -122,6 +122,7 @@ export const TaskCommentSchema = z.object({
 export type TaskComment = z.infer<typeof TaskCommentSchema>;
 
 export const CreateTaskCommentSchema = z.object({
+  client_request_id: z.string().uuid().optional(),
   body: z.string().min(1).max(10000),
 });
 

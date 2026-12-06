@@ -1,7 +1,28 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { CreateMemoSchema, UpdateMemoSchema, ErrorCodes, AppError } from '@timeleaf/shared';
+import {
+  AppError,
+  ConflictError,
+  CreateMemoSchema,
+  DeleteMemoQuerySchema,
+  ErrorCodes,
+  UpdateMemoSchema,
+} from '@timeleaf/shared';
+import type { FastifyReply } from 'fastify';
 import { authenticate } from '../middleware/authenticate.js';
 import * as service from './memos.service.js';
+
+function sendAppError(reply: FastifyReply, err: unknown) {
+  if (err instanceof ConflictError) {
+    return reply.status(409).send({
+      data: null,
+      error: { code: ErrorCodes.CONFLICT, message: err.message, details: err.conflictDetails },
+    });
+  }
+  if (err instanceof AppError) {
+    return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+  }
+  throw err;
+}
 
 export const memosRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', authenticate);
@@ -13,10 +34,7 @@ export const memosRoutes: FastifyPluginAsync = async (fastify) => {
         const memos = await service.listMemos(request.params.calendarId, request.user.sub);
         return reply.send({ data: memos, error: null });
       } catch (err) {
-        if (err instanceof AppError) {
-          return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
-        }
-        throw err;
+        return sendAppError(reply, err);
       }
     },
   );
@@ -32,13 +50,15 @@ export const memosRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
       try {
-        const memo = await service.createMemo(request.params.calendarId, request.user.sub, parsed.data.body);
+        const memo = await service.createMemo(
+          request.params.calendarId,
+          request.user.sub,
+          parsed.data.body,
+          parsed.data.client_request_id,
+        );
         return reply.status(201).send({ data: memo, error: null });
       } catch (err) {
-        if (err instanceof AppError) {
-          return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
-        }
-        throw err;
+        return sendAppError(reply, err);
       }
     },
   );
@@ -52,25 +72,26 @@ export const memosRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
     try {
-      const memo = await service.updateMemo(request.params.id, request.user.sub, parsed.data.body);
+      const memo = await service.updateMemo(request.params.id, request.user.sub, parsed.data.body, parsed.data.version);
       return reply.send({ data: memo, error: null });
     } catch (err) {
-      if (err instanceof AppError) {
-        return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
-      }
-      throw err;
+      return sendAppError(reply, err);
     }
   });
 
   fastify.delete<{ Params: { id: string } }>('/api/v1/memos/:id', async (request, reply) => {
+    const query = DeleteMemoQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.status(400).send({
+        data: null,
+        error: { code: ErrorCodes.VALIDATION_ERROR, message: 'Validation failed', details: query.error.flatten() },
+      });
+    }
     try {
-      await service.deleteMemo(request.params.id, request.user.sub);
+      await service.deleteMemo(request.params.id, request.user.sub, query.data.version);
       return reply.status(204).send();
     } catch (err) {
-      if (err instanceof AppError) {
-        return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
-      }
-      throw err;
+      return sendAppError(reply, err);
     }
   });
 };
