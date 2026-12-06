@@ -295,11 +295,11 @@ class OfflineCollaborationRepository @Inject constructor(
     }
 
     suspend fun pendingAttendeeMutations(): List<PendingAttendeeMutation> =
-        dao.pendingAttendeeMutations(owner()).map(PendingAttendeeMutationEntity::toModel)
+        dao.pendingAttendeeMutations(owner()).map { it.toModel() }
 
     fun observePendingAttendeeMutations(): Flow<List<PendingAttendeeMutation>> {
         val currentOwner = SessionStore.userId(context) ?: return kotlinx.coroutines.flow.emptyFlow()
-        return dao.observePendingAttendeeMutations(currentOwner).map { rows -> rows.map(PendingAttendeeMutationEntity::toModel) }
+        return dao.observePendingAttendeeMutations(currentOwner).map { rows -> rows.map { it.toModel() } }
     }
 
     suspend fun recordAttendeeMutationFailure(mutation: PendingAttendeeMutation, code: String, message: String?) {
