@@ -1,6 +1,7 @@
 package com.timeleaf.ui.calendar
 
 import android.app.Application
+import android.app.Dialog
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -419,12 +420,17 @@ class WeekEventPreviewTest {
         dialogTitle.assertDoesNotExist()
 
         compose.onNodeWithText("+1 more", useUnmergedTree = true).performClick()
-        val overflowDialog = requireNotNull(ShadowDialog.getLatestDialog())
+        lateinit var overflowDialog: Dialog
+        compose.runOnIdle {
+            overflowDialog = requireNotNull(ShadowDialog.getLatestDialog())
+            assertTrue(overflowDialog.isShowing)
+        }
         compose.onNodeWithTag("overflow-task-${task.id}", useUnmergedTree = true)
             .performTouchInput { longClick() }
         compose.onNodeWithTag("task-preview").assertIsDisplayed()
         compose.runOnIdle {
             val previewDialog = requireNotNull(ShadowDialog.getLatestDialog())
+            assertTrue(previewDialog !== overflowDialog)
             previewDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
             previewDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
         }
