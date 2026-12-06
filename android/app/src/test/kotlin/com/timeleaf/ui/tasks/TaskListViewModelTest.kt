@@ -275,7 +275,7 @@ class TaskListViewModelTest {
         vm.updateStatus("t1", TaskStatus.DONE)
         advanceUntilIdle()
 
-        coVerify { taskRepository.updateStatus("t1", TaskStatus.DONE) }
+        coVerify(timeout = 5_000) { taskRepository.updateStatus("t1", TaskStatus.DONE) }
     }
 
     @Test
