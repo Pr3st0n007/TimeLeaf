@@ -26,6 +26,18 @@ _Avoid_: Termindichte im Monat.
 A user-specific message about an activity or an upcoming event, independent of
 how it is delivered.
 
+**Calendar Reminder Default (Kalender-Erinnerungsstandard)**:
+A calendar-level reminder setting used by events that follow their calendar's
+default. Changes to the default also apply to those events.
+
+**Event Reminder Default (Termin-Erinnerungsvorgabe)**:
+An event's reminder setting shared as the starting point for each person. It
+may follow the calendar reminder default, disable reminders, or specify times.
+
+**Personal Reminder Override (Persönliche Erinnerungsabweichung)**:
+A person's reminder setting for an event that replaces its event reminder
+default for that person. Removing it restores the current event reminder default.
+
 **Push Notification Preference (Push-Benachrichtigungspräferenz)**:
 A category-specific, user-specific decision about whether a notification may be
 delivered as a push notification. It does not remove the notification from the
