@@ -9,6 +9,7 @@ import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.domain.model.Task
 import com.timeleaf.domain.model.TaskPriority
 import com.timeleaf.domain.model.TaskStatus
+import com.timeleaf.util.taskCreationOrder
 import com.timeleaf.util.withTaskCompletion
 import com.timeleaf.util.expandTaskOccurrences
 import com.timeleaf.util.parseApiLocalDate
@@ -27,7 +28,7 @@ class TaskRepository @Inject constructor(
     private val mutationQueue: MutationQueue,
 ) {
     fun getAllTasks(): Flow<List<Task>> {
-        return taskDao.getAllTasks().map { entities -> withTaskCompletion(entities.map { it.toDomain() }) }
+        return taskDao.getAllTasks().map { entities -> withTaskCompletion(entities.map { it.toDomain() }).sortedWith(taskCreationOrder) }
     }
 
     /**
@@ -39,7 +40,7 @@ class TaskRepository @Inject constructor(
     fun observeTasks(statuses: Set<TaskStatus>, query: String): Flow<List<Task>> {
         val normalizedQuery = query.trim().lowercase()
         return taskDao.getAllTasks().map { entities ->
-            withTaskCompletion(entities.map { it.toDomain() }).filter { task ->
+            withTaskCompletion(entities.map { it.toDomain() }).sortedWith(taskCreationOrder).filter { task ->
                 (statuses.isEmpty() || task.status in statuses) &&
                     (normalizedQuery.isEmpty() || task.title.lowercase().contains(normalizedQuery) ||
                         task.description?.lowercase()?.contains(normalizedQuery) == true)
@@ -298,4 +299,5 @@ internal fun TaskEntity.toDomain() = Task(
     hasPendingScopedMutation = isDirty && (pendingTaskChanges != null || (isDeleted && pendingScope != "all")),
     assigneeGroupId = assigneeGroupId,
     isDirty = isDirty,
+    createdAt = createdAt,
 )
