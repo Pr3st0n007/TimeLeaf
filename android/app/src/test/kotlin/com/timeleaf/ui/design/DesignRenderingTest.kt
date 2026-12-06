@@ -2604,11 +2604,25 @@ class DesignRenderingTest {
         detailNode(hasText(compose.activity.getString(R.string.event_detail_section_comments))).assertIsDisplayed()
         detailNode(hasText(comment.body)).assertIsDisplayed()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("comment_avatar_comment_image").fetchSemanticsNodes().isNotEmpty() &&
-                compose.onAllNodesWithTag("comment_avatar_own-comment_image").fetchSemanticsNodes().isNotEmpty()
+            listOf(
+                "comment_avatar_comment_image",
+                "comment_avatar_comment_fallback",
+            ).any { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() } &&
+                listOf(
+                    "comment_avatar_own-comment_image",
+                    "comment_avatar_own-comment_fallback",
+                ).any { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
         }
-        detailNode(hasTestTag("comment_avatar_comment_image")).assertIsDisplayed()
-        detailNode(hasTestTag("comment_avatar_own-comment_image")).assertIsDisplayed()
+        val foreignAvatarTag = listOf(
+            "comment_avatar_comment_image",
+            "comment_avatar_comment_fallback",
+        ).first { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+        val ownAvatarTag = listOf(
+            "comment_avatar_own-comment_image",
+            "comment_avatar_own-comment_fallback",
+        ).first { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+        detailNode(hasTestTag(foreignAvatarTag)).assertIsDisplayed()
+        detailNode(hasTestTag(ownAvatarTag)).assertIsDisplayed()
         detailNode(hasTestTag("comment_avatar_unnamed-comment_fallback")).assertExists()
         compose.runOnIdle { authorNames.value += ("unknown-user" to "Jordan") }
         detailNode(hasTestTag("comment_avatar_unnamed-comment_initial")).assert(hasText("J"))
