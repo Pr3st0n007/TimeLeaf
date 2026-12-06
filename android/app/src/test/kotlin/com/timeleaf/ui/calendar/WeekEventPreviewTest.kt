@@ -398,6 +398,11 @@ class WeekEventPreviewTest {
         compose.onNodeWithText("+1 more", useUnmergedTree = true).performClick()
         val dialogTitle = compose.onNodeWithText(day.toString(), useUnmergedTree = true)
         dialogTitle.assertIsDisplayed()
+        lateinit var overflowDialog: Dialog
+        compose.runOnIdle {
+            overflowDialog = requireNotNull(ShadowDialog.getLatestDialog())
+            assertTrue(overflowDialog.isShowing)
+        }
 
         listOf(
             "overflow-event-${event.id}" to "event-preview",
@@ -429,11 +434,6 @@ class WeekEventPreviewTest {
         compose.runOnIdle { assertEquals(1, taskOpens) }
         dialogTitle.assertIsDisplayed()
 
-        lateinit var overflowDialog: Dialog
-        compose.runOnIdle {
-            overflowDialog = requireNotNull(ShadowDialog.getLatestDialog())
-            assertTrue(overflowDialog.isShowing)
-        }
         compose.onNodeWithTag("overflow-task-${task.id}", useUnmergedTree = true)
             .performTouchInput { longClick() }
         compose.onNodeWithTag("task-preview").assertIsDisplayed()
@@ -474,9 +474,17 @@ class WeekEventPreviewTest {
             status = TaskStatus.OPEN,
             version = 1,
         )
-        content(events = listOf(event), tasks = listOf(task), holidays = listOf(holiday))
+        content(
+            events = listOf(event),
+            tasks = listOf(
+                task,
+                task.copy(id = "typed-task-2", title = "Second typed task"),
+                task.copy(id = "typed-task-3", title = "Third typed task"),
+            ),
+            holidays = listOf(holiday),
+        )
 
-        compose.onNodeWithText("+2 more", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("+1 more", useUnmergedTree = true).performClick()
         listOf(
             "overflow-event-${event.id}" to R.string.calendar_item_type_event,
             "overflow-holiday-${holiday.date}-${holiday.name}" to
@@ -613,7 +621,12 @@ class WeekEventPreviewTest {
         assertOverflowScrollRestored(target, initialTop)
 
         target.performClick()
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle {
+            val taskDialog = requireNotNull(ShadowDialog.getLatestDialog())
+            assertTrue(taskDialog.isShowing)
+            taskDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            taskDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
         compose.onNodeWithText("Task editor").assertDoesNotExist()
         assertOverflowScrollRestored(target, initialTop)
     }
