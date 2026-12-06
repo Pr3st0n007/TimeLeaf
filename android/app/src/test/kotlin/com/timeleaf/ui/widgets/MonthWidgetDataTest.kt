@@ -184,7 +184,7 @@ class MonthWidgetDataTest {
             task.copy(id = "before", dueDate = gridStart.minusDays(1).toString()),
             task.copy(id = "after", dueDate = gridStart.plusDays(42).toString()))
         val entries = projectMonthWidgetTasks(tasks, setOf("child"), setOf("chosen"), gridStart, zone)
-        assertEquals(listOf("task", "in-progress", "calendar-task"), entries.map { it.id })
+        assertEquals(listOf("calendar-task", "in-progress", "task"), entries.map { it.id })
         assertTrue(entries.all { it.task && it.allDay && !it.busy && !it.pending })
         assertEquals("2026-10-16T22:00:00Z", entries.first().start)
         assertEquals("2026-10-17T22:00:00Z", entries.first().end)
