@@ -2607,22 +2607,22 @@ class DesignRenderingTest {
             listOf(
                 "comment_avatar_comment_image",
                 "comment_avatar_comment_fallback",
-            ).any { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() } &&
+            ).any { compose.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } &&
                 listOf(
                     "comment_avatar_own-comment_image",
                     "comment_avatar_own-comment_fallback",
-                ).any { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+                ).any { compose.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         }
         val foreignAvatarTag = listOf(
             "comment_avatar_comment_image",
             "comment_avatar_comment_fallback",
-        ).first { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+        ).first { compose.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         val ownAvatarTag = listOf(
             "comment_avatar_own-comment_image",
             "comment_avatar_own-comment_fallback",
-        ).first { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
-        detailNode(hasTestTag(foreignAvatarTag)).assertIsDisplayed()
-        detailNode(hasTestTag(ownAvatarTag)).assertIsDisplayed()
+        ).first { compose.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(foreignAvatarTag, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag(ownAvatarTag, useUnmergedTree = true).assertIsDisplayed()
         detailNode(hasTestTag("comment_avatar_unnamed-comment_fallback")).assertExists()
         compose.runOnIdle { authorNames.value += ("unknown-user" to "Jordan") }
         detailNode(hasTestTag("comment_avatar_unnamed-comment_initial")).assert(hasText("J"))
