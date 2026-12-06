@@ -188,6 +188,34 @@ class EventDaoTest {
         )
     }
 
+    @Test
+    fun successfulOnlineDeleteIsAcknowledgedAfterRoomInstantRoundTripAndNotFlushedAgain() = runTest {
+        ConflictSessionBoundary.activate()
+        dao.upsert(event("event"))
+        val api = Mockito.mock(TimeLeafApi::class.java)
+        Mockito.`when`(api.deleteEvent("event", "this", null, 1))
+            .thenReturn(ApiResponse(mapOf("message" to "Event deleted"), null))
+        val bus = com.timeleaf.data.sync.ConflictEventBus()
+        val queue = com.timeleaf.data.sync.MutationQueue(
+            api,
+            dao,
+            Mockito.mock(com.timeleaf.data.db.dao.TaskDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.NotificationDao::class.java),
+            Mockito.mock(com.timeleaf.data.db.dao.CalendarDao::class.java),
+            Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java),
+            bus,
+        )
+        val repository = EventRepository(dao, api, Mockito.mock(ReminderScheduler::class.java), queue)
+
+        val result = repository.deleteEvent("event")
+        queue.flushEvents()
+
+        assertThat(result).isEqualTo(com.timeleaf.data.repository.EventDeleteResult.SERVER_CONFIRMED)
+        assertThat(dao.getEventByIdIncludingDeleted("event")).isNull()
+        assertThat(bus.eventConflicts.value).isEmpty()
+        Mockito.verify(api, Mockito.times(1)).deleteEvent("event", "this", null, 1)
+    }
+
     private fun dto() = EventDto(
         id = "override",
         calendarId = "calendar",
