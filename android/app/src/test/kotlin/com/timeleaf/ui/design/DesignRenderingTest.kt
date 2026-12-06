@@ -183,6 +183,7 @@ import com.timeleaf.ui.calendar.eventsOverlappingWeek
 import com.timeleaf.ui.calendar.CalendarFilterRow
 import com.timeleaf.ui.calendar.CalendarSelectionPanel
 import com.timeleaf.ui.calendar.CalendarFilterPrefs
+import com.timeleaf.ui.calendar.CalendarRefreshStatus
 import com.timeleaf.ui.calendar.CalendarViewMenu
 import com.timeleaf.ui.calendar.CalendarTopBar
 import com.timeleaf.ui.calendar.SearchResultRow
@@ -4896,16 +4897,29 @@ class DesignRenderingTest {
             var showTasks by remember { mutableStateOf(CalendarFilterPrefs.getShowTasks(context)) }
             var selectedPerson by remember { mutableStateOf(false) }
             var hiddenCalendars by remember { mutableStateOf(emptySet<String>()) }
+            var filtersExpanded by rememberSaveable { mutableStateOf(true) }
             var fontScale by remember { mutableFloatStateOf(1f) }
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
                 Column(Modifier.fillMaxSize()) {
                     CalendarSelectionPanel(
+                        expanded = filtersExpanded,
+                        onExpandedChange = { filtersExpanded = it },
                         collapsedSummary = context.getString(
                             R.string.calendar_filters_summary,
                             if (selectedPerson) 1 else 0,
                             hiddenCalendars.size,
                             context.getString(if (showTasks) R.string.calendar_filter_enabled else R.string.calendar_filter_disabled),
                         ),
+                        expandedStatus = {
+                            CalendarRefreshStatus(
+                                message = context.getString(R.string.calendar_refresh_failed),
+                                isFailure = true,
+                                retryAvailable = true,
+                                retryLabel = context.getString(R.string.calendar_retry),
+                                onRetry = {},
+                                compact = true,
+                            )
+                        },
                     ) {
                         FilterChip(
                             selected = selectedPerson, onClick = { selectedPerson = !selectedPerson },
@@ -4917,6 +4931,15 @@ class DesignRenderingTest {
                             hiddenCalendars, MaterialTheme.colorScheme.primary,
                             showTasks, { showTasks = it; CalendarFilterPrefs.setShowTasks(context, it) },
                             { id -> hiddenCalendars = if (id in hiddenCalendars) hiddenCalendars - id else hiddenCalendars + id },
+                        )
+                    }
+                    if (!filtersExpanded) {
+                        CalendarRefreshStatus(
+                            message = context.getString(R.string.calendar_refresh_failed),
+                            isFailure = true,
+                            retryAvailable = true,
+                            retryLabel = context.getString(R.string.calendar_retry),
+                            onRetry = {},
                         )
                     }
                     MonthView(

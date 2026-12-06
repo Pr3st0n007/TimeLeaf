@@ -305,6 +305,8 @@
     <string name="calendar_view_menu_description">Vista del calendario: %1$s</string>
     <string name="calendar_view_selected">Seleccionado</string>
     <string name="calendar_retry">Reintentar</string>
+    <string name="calendar_refresh_failed">No se pudo actualizar</string>
+    <string name="calendar_data_may_be_stale">Los datos pueden estar desactualizados</string>
     <string name="conflict_title">Conflicto detectado</string>
     <string name="conflict_body">Otra persona modificó este elemento.</string>
     <string name="conflict_your_changes">Tus cambios</string>

@@ -303,6 +303,8 @@
     <string name="calendar_view_menu_description">Calendar view: %1$s</string>
     <string name="calendar_view_selected">Selected</string>
     <string name="calendar_retry">Retry</string>
+    <string name="calendar_refresh_failed">Refresh failed</string>
+    <string name="calendar_data_may_be_stale">Data may be out of date</string>
     <string name="conflict_title">Conflict detected</string>
     <string name="conflict_body">This item was modified by someone else.</string>
     <string name="conflict_your_changes">Your changes</string>
