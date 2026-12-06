@@ -779,7 +779,6 @@ private fun AllDayStrip(
                                                         )
                                                     }
                                                 },
-                                                onClick = {},
                                             )
                                             .onGloballyPositioned { coordinates ->
                                                 val position = coordinates.positionInWindow()
