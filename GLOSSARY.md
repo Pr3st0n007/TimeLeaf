@@ -61,6 +61,9 @@ does not change which calendar the event belongs to.
 **Event Participant (Beteiligte Person)**:
 A person assigned to an event, independently of whether their response is pending, accepted, or declined. Calendar membership alone does not make someone an event participant.
 
+**Calendar Item Preview (Kalendereintragsvorschau)**:
+A read-only, temporary view of one calendar item and its key details, shown on request from a calendar display. A calendar item may be an event, task, or public holiday; its preview is distinct from its detail or editing screen.
+
 **Event Preview (Terminvorschau)**:
 A read-only, temporary view of one event's complete title and key details, shown on request from a calendar display where the event's title may be truncated. It is not the event detail view and does not allow editing.
 
