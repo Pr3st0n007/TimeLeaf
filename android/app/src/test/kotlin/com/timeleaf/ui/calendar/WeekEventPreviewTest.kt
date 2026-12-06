@@ -1,6 +1,7 @@
 package com.timeleaf.ui.calendar
 
 import android.app.Application
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +13,9 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -36,6 +40,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -285,9 +290,18 @@ class WeekEventPreviewTest {
         val preview = compose.onNodeWithTag("task-preview")
         preview.assertIsDisplayed()
         preview.assertTextContains(task.title)
-        preview.assertTextContains(compose.activity.getString(R.string.tasks_field_due_date))
-        preview.assertTextContains(compose.activity.getString(R.string.tasks_filter_in_progress))
-        preview.assertTextContains(compose.activity.getString(R.string.tasks_priority_high))
+        val expectedDate = day.format(
+            DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.US),
+        )
+        preview.assertTextContains("${compose.activity.getString(R.string.tasks_field_due_date)}: $expectedDate")
+        preview.assertTextContains(
+            "${compose.activity.getString(R.string.tasks_field_status)}: " +
+                compose.activity.getString(R.string.tasks_filter_in_progress),
+        )
+        preview.assertTextContains(
+            "${compose.activity.getString(R.string.tasks_field_priority)}: " +
+                compose.activity.getString(R.string.tasks_priority_high),
+        )
         preview.performClick()
         compose.runOnIdle { assertEquals(task, opened) }
     }
@@ -314,14 +328,19 @@ class WeekEventPreviewTest {
             DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.US),
         )
         val preview = compose.onNodeWithTag("holiday-preview")
-        preview.assertTextContains(holiday.name)
-        preview.assertTextContains(expectedDate)
-        preview.assertTextContains(
+        listOf(
+            holiday.name,
+            expectedDate,
             compose.activity.getString(
                 R.string.calendar_holiday_applies_in,
                 "Berlin, Brandenburg",
             ),
-        )
+        ).forEach { text ->
+            compose.onNode(
+                hasText(text) and hasAnyAncestor(hasTestTag("holiday-preview")),
+                useUnmergedTree = true,
+            ).assertIsDisplayed()
+        }
         preview.performTouchInput { click() }
         preview.assertIsDisplayed()
         compose.runOnIdle {
@@ -400,13 +419,21 @@ class WeekEventPreviewTest {
         dialogTitle.assertDoesNotExist()
 
         compose.onNodeWithText("+1 more", useUnmergedTree = true).performClick()
+        val overflowDialog = requireNotNull(ShadowDialog.getLatestDialog())
         compose.onNodeWithTag("overflow-task-${task.id}", useUnmergedTree = true)
             .performTouchInput { longClick() }
         compose.onNodeWithTag("task-preview").assertIsDisplayed()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle {
+            val previewDialog = requireNotNull(ShadowDialog.getLatestDialog())
+            previewDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            previewDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
         compose.onNodeWithTag("task-preview").assertDoesNotExist()
         dialogTitle.assertIsDisplayed()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle {
+            overflowDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            overflowDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
         dialogTitle.assertDoesNotExist()
     }
 
