@@ -62,6 +62,9 @@ import com.timeleaf.data.network.NotificationPreferencesDto
 import com.timeleaf.data.network.NotificationPushPreferencesDto
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.repository.OfflineCachedOptions
+import com.timeleaf.data.repository.OfflineCollaborationRepository
+import com.timeleaf.data.repository.OfflinePersonDetails
 import com.timeleaf.data.preferences.MonthDensity
 import com.timeleaf.data.preferences.UserPreferencesRepository
 import com.timeleaf.data.preferences.UserFormatPrefs
@@ -131,6 +134,29 @@ class SettingsFlowsTest {
         every { any<Context>().uiDeps() } returns deps
         every { deps.api() } returns api
         every { deps.pushRegistration() } returns PushRegistration(compose.activity.applicationContext)
+        val offline = mockk<OfflineCollaborationRepository>(relaxed = true)
+        every { deps.offlineCollaborationRepository() } returns offline
+        coEvery { offline.people() } coAnswers {
+            OfflineCachedOptions(api.getPeople().requiredData(), false, null)
+        }
+        coEvery { offline.groups() } coAnswers {
+            OfflineCachedOptions(api.getGroups().requiredData(), false, null)
+        }
+        coEvery { offline.groupMembers(any()) } coAnswers {
+            OfflineCachedOptions(api.getGroupMembers(firstArg()).requiredData(), false, null)
+        }
+        coEvery { offline.personDetails(any()) } coAnswers {
+            val id = firstArg<String>()
+            OfflineCachedOptions(
+                OfflinePersonDetails(
+                    id,
+                    api.getPersonShares(id).requiredData(),
+                    api.getPersonManagers(id).requiredData(),
+                ),
+                false,
+                null,
+            )
+        }
         compose.runOnUiThread {
             val window = compose.activity.window
             WindowCompat.setDecorFitsSystemWindows(window, false)

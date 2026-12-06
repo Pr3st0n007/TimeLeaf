@@ -9,7 +9,12 @@ import com.timeleaf.data.db.entity.CachedPersonEntity
 import com.timeleaf.data.db.entity.PendingAttendeeMutationEntity
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class CollaborationDaoTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
