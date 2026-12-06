@@ -307,8 +307,6 @@
     <string name="calendar_data_may_be_stale">Daten möglicherweise veraltet</string>
     <string name="conflict_title">Konflikt erkannt</string>
     <string name="conflict_body">Dieser Eintrag wurde von jemand anderem geändert.</string>
-    <string name="conflict_your_changes">Deine Änderungen</string>
-    <string name="conflict_server_state">Serverstand</string>
     <string name="conflict_keep_mine">Meine Änderungen behalten</string>
     <string name="conflict_accept_server">Serverversion übernehmen</string>
     <string name="conflict_later">Später entscheiden</string>

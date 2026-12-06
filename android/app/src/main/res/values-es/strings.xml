@@ -309,8 +309,6 @@
     <string name="calendar_data_may_be_stale">Los datos pueden estar desactualizados</string>
     <string name="conflict_title">Conflicto detectado</string>
     <string name="conflict_body">Otra persona modificó este elemento.</string>
-    <string name="conflict_your_changes">Tus cambios</string>
-    <string name="conflict_server_state">Estado del servidor</string>
     <string name="conflict_keep_mine">Conservar los míos</string>
     <string name="conflict_accept_server">Aceptar versión del servidor</string>
     <string name="conflict_later">Decidir más tarde</string>

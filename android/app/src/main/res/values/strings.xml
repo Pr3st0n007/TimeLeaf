@@ -307,8 +307,6 @@
     <string name="calendar_data_may_be_stale">Data may be out of date</string>
     <string name="conflict_title">Conflict detected</string>
     <string name="conflict_body">This item was modified by someone else.</string>
-    <string name="conflict_your_changes">Your changes</string>
-    <string name="conflict_server_state">Server state</string>
     <string name="conflict_keep_mine">Keep mine</string>
     <string name="conflict_accept_server">Accept server</string>
     <string name="conflict_later">Decide later</string>
