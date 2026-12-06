@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HexColorSchema } from "./color.schema.js";
+import { GroupMemberSchema, GroupSchema, PersonManagerSchema, PersonSchema, PersonShareSchema } from "./people.schema.js";
 
 export const EventStatusSchema = z.enum(["confirmed", "tentative", "cancelled"]);
 const ReminderOffsetsSchema = z.array(z.number().int().min(0)).max(3);
@@ -137,3 +138,120 @@ export const UpdateEventAttendeeSchema = z.object({
 export const UpdateAttendeeResponseSchema = z.object({
   response_status: z.enum(["accepted", "declined", "tentative"]),
 });
+
+/**
+ * A snapshot request is intentionally capped to the same request-shape bound
+ * used by existing person/event selection APIs. The bound is a contract, not a
+ * performance estimate.
+ */
+export const OFFLINE_COLLABORATION_EVENT_IDS_MAX = 100;
+
+export const OfflineCollaborationSnapshotRequestSchema = z.object({
+  event_ids: z.array(z.string().uuid()).max(OFFLINE_COLLABORATION_EVENT_IDS_MAX),
+  include_metadata: z.boolean(),
+}).strict().superRefine((value, ctx) => {
+  if (new Set(value.event_ids).size !== value.event_ids.length) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["event_ids"],
+      message: "event_ids must not contain duplicates",
+    });
+  }
+});
+
+export const EventAttendeeRosterEntrySchema = z.object({
+  user_id: z.string().uuid(),
+  response_status: z.enum(["accepted", "declined", "tentative", "pending"]).nullable(),
+  is_optional: z.boolean(),
+}).strict();
+
+export const OfflineCollaborationGroupMemberSchema = z.object({
+  id: z.string().uuid(),
+  group_id: z.string().uuid(),
+  person_id: z.string().uuid(),
+  display_name: z.string(),
+  role: z.enum(["admin", "member"]),
+  calendar_role: z.enum(["editor", "reader"]),
+  accepted_at: z.string().datetime().nullable(),
+}).strict();
+
+export const OfflineCollaborationPersonShareSchema = z.object({
+  person_id: z.string().uuid(),
+  recipient_id: z.string().uuid(),
+  visibility: z.enum(["none", "busy", "title", "full"]),
+}).strict();
+
+export const OfflineCollaborationPersonManagerSchema = z.object({
+  person_id: z.string().uuid(),
+  manager_id: z.string().uuid(),
+  display_name: z.string(),
+  can_revoke: z.boolean(),
+}).strict();
+
+export const OfflineCalendarInviteesSchema = z.object({
+  calendar_id: z.string().uuid(),
+  person_ids: z.array(z.string().uuid()),
+}).strict();
+
+export const OfflineCollaborationSnapshotSchema = z.object({
+  people: z.array(PersonSchema),
+  groups: z.array(GroupSchema),
+  person_details: z.array(z.object({
+    person_id: z.string().uuid(),
+    shares: z.array(PersonShareSchema),
+    managers: z.array(PersonManagerSchema),
+  }).strict()),
+  group_members: z.array(z.object({
+    group_id: z.string().uuid(),
+    members: z.array(GroupMemberSchema),
+  }).strict()),
+  calendar_invitees: z.array(z.object({
+    calendar_id: z.string().uuid(),
+    people: z.array(PersonSchema),
+  }).strict()),
+  event_attendees: z.array(z.object({
+    event_id: z.string().uuid(),
+    attendees: z.array(EventAttendeeSchema),
+  }).strict()),
+  unavailable_event_ids: z.array(z.string().uuid()),
+}).strict();
+
+export const EventAttendeeRosterReplaySchema = z.object({
+  expected_attendees: z.array(EventAttendeeRosterEntrySchema),
+  additions: z.array(AddAttendeeSchema),
+  removals: z.array(z.string().uuid()),
+}).strict().superRefine((value, ctx) => {
+  const unique = (items: string[]) => new Set(items).size === items.length;
+  const expectedIds = value.expected_attendees.map((attendee) => attendee.user_id);
+  const additionIds = value.additions.map((attendee) => attendee.user_id);
+  if (!unique(expectedIds)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expected_attendees"], message: "Expected attendees must be unique" });
+  }
+  if (!unique(additionIds)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["additions"], message: "Additions must be unique" });
+  }
+  if (!unique(value.removals)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["removals"], message: "Removals must be unique" });
+  }
+  for (const additionId of additionIds) {
+    if (expectedIds.includes(additionId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["additions"], message: "Additions must not already exist in expected_attendees" });
+    }
+    if (value.removals.includes(additionId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["additions"], message: "A person cannot be both added and removed" });
+    }
+  }
+  for (const removalId of value.removals) {
+    if (!expectedIds.includes(removalId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["removals"], message: "Removals must exist in expected_attendees" });
+    }
+  }
+});
+
+export const EventAttendeeRosterReplayResultSchema = z.array(EventAttendeeSchema);
+
+export type OfflineCollaborationSnapshotRequest = z.infer<typeof OfflineCollaborationSnapshotRequestSchema>;
+export type OfflineCollaborationSnapshot = z.infer<typeof OfflineCollaborationSnapshotSchema>;
+export type EventAttendeeRosterEntry = z.infer<typeof EventAttendeeRosterEntrySchema>;
+export type EventAttendeeRosterReplay = z.infer<typeof EventAttendeeRosterReplaySchema>;
+export type EventAttendeeRosterReplayResult = z.infer<typeof EventAttendeeRosterReplayResultSchema>;

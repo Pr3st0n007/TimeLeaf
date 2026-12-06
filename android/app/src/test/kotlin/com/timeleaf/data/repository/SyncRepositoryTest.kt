@@ -10,6 +10,8 @@ import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.db.TimeLeafDatabase
 import com.timeleaf.data.db.dao.NotificationDao
+import com.timeleaf.data.network.ApiResponse
+import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.data.sync.ConflictEventBus
 import com.timeleaf.data.sync.ConflictSessionBoundary
@@ -17,6 +19,7 @@ import com.timeleaf.data.sync.TaskConflictEvent
 import com.timeleaf.ui.widgets.MonthCalendarWidget
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.capture
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -269,6 +272,58 @@ class SyncRepositoryTest {
         coVerify(exactly = 0) { events.upsertAll(any()) }
         coVerify(exactly = 0) { events.delete("event") }
         coVerify(exactly = 0) { reminders.cancel("event", listOf(15)) }
+    }
+
+    @Test
+    fun `offline collaboration preload is bounded and only uses local synced event ids`() = runTest {
+        ConflictSessionBoundary.activate()
+        val context = mockk<Context>()
+        every { context.getSharedPreferences(any(), Context.MODE_PRIVATE) } returns
+            mockk<SharedPreferences>(relaxed = true)
+        val events = mockk<EventDao>()
+        val rows = (1..205).map { index ->
+            mockk<EventEntity>().also {
+                every { it.id } returns "event-$index"
+                every { it.isDeleted } returns false
+                every { it.visibility } returns "full"
+            }
+        }
+        coEvery { events.getSyncedEvents() } returns rows
+        val api = mockk<TimeLeafApi>()
+        val requests = mutableListOf<com.timeleaf.data.network.OfflineCacheRequest>()
+        coEvery { api.getOfflineCollaborationCache(capture(requests)) } returns ApiResponse(
+            com.timeleaf.data.network.OfflineCollaborationSnapshotDto(
+                people = emptyList(),
+                groups = emptyList(),
+                personDetails = emptyList(),
+                groupMembers = emptyList(),
+                calendarInvitees = emptyList(),
+                eventAttendees = emptyList(),
+                unavailableEventIds = emptyList(),
+            ),
+            null,
+        )
+        val collaboration = mockk<OfflineCollaborationRepository>(relaxed = true)
+        val repository = SyncRepository(
+            context,
+            api,
+            mockk(relaxed = true),
+            events,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            collaboration,
+        )
+
+        repository.primeOfflineCollaboration()
+
+        assertThat(requests.map { it.eventIds.size }).containsExactly(100, 100, 5).inOrder()
+        assertThat(requests.map { it.includeMetadata }).containsExactly(true, false, false).inOrder()
+        coVerify(exactly = 0) { api.getEventAttendees(any()) }
     }
 
 }

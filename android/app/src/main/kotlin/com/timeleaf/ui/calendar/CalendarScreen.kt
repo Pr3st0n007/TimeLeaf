@@ -61,7 +61,6 @@ import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.network.EventDto
 import com.timeleaf.data.network.EventAttendeeDto
-import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.PersonDto
 import com.timeleaf.data.network.germanStatesForProfile
 import com.timeleaf.data.repository.EventDeleteResult
@@ -429,9 +428,8 @@ fun CalendarScreen(
                 batch.map { eventId ->
                     async {
                         val result = try {
-                            val response = deps.api().getEventAttendees(eventId)
-                            response.error?.let { throw ApiFailureException(it.code) }
-                            val attendees = checkNotNull(response.data)
+                            val attendees = deps.offlineCollaborationRepository()
+                                .eventAttendees(eventId).values
                             // Keeps the roster available to the editor when the event is opened offline.
                             withContext(Dispatchers.IO) {
                                 deps.eventRepository().cacheParticipantSelection(eventId, attendees)

@@ -1,5 +1,13 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { CreateEventSchema, UpdateEventSchema, AddAttendeeSchema, UpdateAttendeeResponseSchema, UpdateEventAttendeeSchema, ErrorCodes } from '@timeleaf/shared';
+import {
+  CreateEventSchema,
+  UpdateEventSchema,
+  AddAttendeeSchema,
+  UpdateAttendeeResponseSchema,
+  UpdateEventAttendeeSchema,
+  EventAttendeeRosterReplaySchema,
+  ErrorCodes,
+} from '@timeleaf/shared';
 import { authenticate } from '../middleware/authenticate.js';
 import * as service from './events.service.js';
 import { AppError, ConflictError } from '@timeleaf/shared';
@@ -382,6 +390,53 @@ export const eventsRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(201).send({ data: attendee, error: null });
     } catch (err) {
       if (err instanceof AppError) return reply.status(err.statusCode).send({ data: null, error: { code: err.code, message: err.message } });
+      throw err;
+    }
+  });
+
+  fastify.post<{ Params: { id: string } }>("/api/v1/events/:id/attendees/mutations", async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = EventAttendeeRosterReplaySchema.parse(request.body);
+    try {
+      const before = await service.getEvent(id, request.user.sub);
+      const previousRecipients = (await eventRecipients(before)).keys();
+      const attendees = await service.replayEventAttendeeRoster(id, request.user.sub, body);
+      const event = await service.getEvent(id, request.user.sub);
+      if (body.additions.length === 0 && body.removals.length === 0) {
+        return reply.send({ data: attendees, error: null });
+      }
+      const addedPersonIds = body.additions.map((addition) => addition.user_id);
+      const addedUsers = addedPersonIds.length > 0
+        ? await getDb()<Array<{ user_id: string }>>`
+            SELECT user_id FROM persons
+            WHERE id = ANY(${addedPersonIds}::uuid[]) AND user_id IS NOT NULL AND deleted_at IS NULL
+          `
+        : [];
+      await notifyEventParticipants(event, request.user.sub, 'new_event', {
+        onlyUserIds: addedUsers.map((person) => person.user_id),
+      }).catch(() => undefined);
+      await notifyEventAccessChange(event, request.user.sub, previousRecipients, 'event_update', {
+        excludeUserIds: addedUsers.map((person) => person.user_id),
+      }).catch(() => undefined);
+      void broadcastEventUpdate(event.calendar_id, null);
+      return reply.send({ data: attendees, error: null });
+    } catch (err) {
+      if (err instanceof ConflictError) {
+        return reply.status(409).send({
+          data: null,
+          error: {
+            code: ErrorCodes.CONFLICT,
+            message: err.message,
+            details: err.conflictDetails,
+          },
+        });
+      }
+      if (err instanceof AppError) {
+        return reply.status(err.statusCode).send({
+          data: null,
+          error: { code: err.code, message: err.message },
+        });
+      }
       throw err;
     }
   });

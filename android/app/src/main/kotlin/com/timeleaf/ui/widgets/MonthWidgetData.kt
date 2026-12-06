@@ -19,6 +19,7 @@ import com.google.gson.Gson
 import com.timeleaf.BuildConfig
 import com.timeleaf.data.auth.SessionStore
 import com.timeleaf.data.db.entity.EventEntity
+import com.timeleaf.data.db.entity.CachedEventAttendeeEntity
 import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.EventAttendeeDto
@@ -128,6 +129,35 @@ internal object MonthWidgetStore {
     fun clear(context: Context, widgetId: Int) {
         // Invalidate the persisted projection before a later render can read it.
         preferences(context).edit(commit = true) { remove("snapshot_$widgetId") }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    @Synchronized
+    fun seedSelection(
+        context: Context,
+        widgetId: Int,
+        selectedPeople: List<MonthWidgetPerson>,
+        selectedCalendars: List<String>,
+        selectedCalendarNames: List<String>,
+        zone: ZoneId,
+    ) {
+        val owner = owner(context) ?: return
+        val snapshot = MonthWidgetSnapshot(
+            owner = owner,
+            month = LocalDate.now(zone).withDayOfMonth(1).toString(),
+            zone = zone.id,
+            selectedPeople = selectedPeople.map { it.id },
+            people = selectedPeople,
+            entries = emptyList(),
+            syncedAt = 0,
+            selectedCalendars = selectedCalendars,
+            calendarNames = selectedCalendarNames,
+        )
+        preferences(context).edit(commit = true) {
+            putString("snapshot_$widgetId", gson.toJson(snapshot))
+            remove(projectionBlockedKey(widgetId))
+            remove(connectionFailuresKey(widgetId))
+        }
     }
 
     @SuppressLint("ApplySharedPref")
@@ -379,6 +409,7 @@ internal fun projectMonthWidgetRoomEvents(
     from: Instant,
     to: Instant,
     calendarNames: Map<String, String> = emptyMap(),
+    cachedAttendees: Map<String, List<CachedEventAttendeeEntity>> = emptyMap(),
 ): List<MonthWidgetEntry> {
     val overriddenStarts = events.filter { it.parentEventId != null }
         .groupBy { it.parentEventId }
@@ -418,9 +449,11 @@ internal fun projectMonthWidgetRoomEvents(
                 .filterNot { it in overriddenStarts[event.id].orEmpty() }
                 .map { start ->
                     val busy = event.visibility == "busy"
-                    val matchedPeople = if (busy || event.visibility != "full") emptyList() else
+                    val matchedRoster = if (busy || event.visibility != "full") emptyList() else
                         event.filterPersonIds.filter { it in selectedPeople }.mapNotNull { id ->
-                            people.firstOrNull { it.id == id }?.name
+                            val name = people.firstOrNull { it.id == id }?.name ?: return@mapNotNull null
+                            val attendee = cachedAttendees[event.id].orEmpty().firstOrNull { it.userId == id }
+                            name + if (attendee?.responseStatus == "pending") " (Offen)" else ""
                         }
                     MonthWidgetEntry(
                         id = event.id,
@@ -431,8 +464,10 @@ internal fun projectMonthWidgetRoomEvents(
                         color = if (busy || event.visibility != "full") null
                             else calendarColors[event.calendarId],
                         busy = busy,
-                        people = if (matchedPeople.size > 1) matchedPeople.joinToString(" · ") else "",
-                        pending = event.isDirty,
+                        people = if (matchedRoster.size > 1) matchedRoster.joinToString(" · ") else "",
+                        pending = event.isDirty ||
+                            cachedAttendees[event.id].orEmpty().filter { it.userId in selectedPeople }
+                                .takeIf { it.isNotEmpty() }?.all { it.responseStatus == "pending" } == true,
                         pinned = !busy && event.pinned,
                         labelColor = if (busy || event.visibility != "full") null else event.labelColor,
                         calendarName = if (event.calendarId in selectedCalendars && event.visibility == "full")

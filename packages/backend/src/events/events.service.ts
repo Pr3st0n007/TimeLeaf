@@ -3,11 +3,17 @@ import { AppError, ErrorCodes, ConflictError } from '@timeleaf/shared';
 import * as repo from './events.repo.js';
 import { findMemberByCalendarAndUser, listCalendarsForUser, findCalendarById } from '../calendars/calendars.repo.js';
 import * as accessRepo from './event-access.repo.js';
-import { assertVisiblePerson, assertManage, listPeople } from '../people/people.service.js';
+import { assertVisiblePerson, listPeople } from '../people/people.service.js';
 import type { Visibility } from './event-policy.js';
+import * as peopleRepo from '../people/people.repo.js';
 import { canManage } from '../people/people.repo.js';
 import { addGroupEventAttendees } from '../people/group-assignments.repo.js';
 import { getDb } from '../db/index.js';
+import type {
+  EventAttendeeRosterEntry,
+  EventAttendeeRosterReplay,
+} from '@timeleaf/shared';
+import type postgres from 'postgres';
 
 function parseRuleWithDtstart(ruleString: string, dtstart: Date): RRule {
   // RRule.fromString silently defaults dtstart to `new Date()` ("today") when the
@@ -31,12 +37,42 @@ export async function setEventAttendeeOptional(
   attendeeUserId: string,
   isOptional: boolean,
 ) {
-  const event = await getEvent(eventId, userId);
-  if (!event.can_edit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
-  await assertVisiblePerson(userId, attendeeUserId);
-  const attendee = await repo.setAttendeeOptional(event.parent_event_id ?? event.id, attendeeUserId, isOptional);
-  if (!attendee) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Attendee not found', 404);
-  return attendee;
+  return getDb().begin(async (tx) => {
+    const { event, rosterEvent } = await repo.lockEventRosterTarget(eventId, tx);
+    const access = await assertRosterEventAccess(userId, event, rosterEvent, tx);
+    if (!access.canEdit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
+    await assertVisiblePersonInTransaction(userId, attendeeUserId, tx);
+    const attendee = await repo.setAttendeeOptional(rosterEvent!.id, attendeeUserId, isOptional, tx);
+    if (!attendee) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Attendee not found', 404);
+    return attendee;
+  });
+}
+
+async function assertRosterEventAccess(
+  userId: string,
+  event: repo.DbEvent | null,
+  rosterEvent: repo.DbEvent | null,
+  tx: postgres.TransactionSql,
+) {
+  if (!event || event.deleted_at || !rosterEvent || rosterEvent.deleted_at) {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
+  }
+  const access = (await accessRepo.eventAccess(userId, [event], true, tx)).get(event.id);
+  if (!access || access.visibility === 'none') {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
+  }
+  return access;
+}
+
+async function assertVisiblePersonInTransaction(
+  actorId: string,
+  personId: string,
+  tx: postgres.TransactionSql,
+) {
+  const people = await peopleRepo.listPeople(actorId, tx);
+  if (!people.some((person) => person.id === personId)) {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
+  }
 }
 
 export async function assertEventEdit(event: repo.DbEvent, userId: string) {
@@ -318,21 +354,31 @@ export async function listEventAttendees(eventId: string, userId: string) {
 }
 
 export async function addEventAttendee(eventId: string, userId: string, attendeeUserId: string, isOptional = true) {
-  const event = await getEvent(eventId, userId);
-  if (!event.can_edit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
-  await assertVisiblePerson(userId, attendeeUserId);
-  if (!(await repo.listCalendarInviteeIds(event.calendar_id)).includes(attendeeUserId)) {
-    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
-  }
-  return repo.addAttendee({ event_id: event.parent_event_id ?? event.id, user_id: attendeeUserId, is_optional: isOptional });
+  return getDb().begin(async (tx) => {
+    const { event, rosterEvent } = await repo.lockEventRosterTarget(eventId, tx);
+    const access = await assertRosterEventAccess(userId, event, rosterEvent, tx);
+    if (!access.canEdit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
+    await assertVisiblePersonInTransaction(userId, attendeeUserId, tx);
+    if (!(await repo.listCalendarInviteeIds(event!.calendar_id, tx)).includes(attendeeUserId)) {
+      throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Person not found', 404);
+    }
+    return repo.addAttendee({
+      event_id: rosterEvent!.id,
+      user_id: attendeeUserId,
+      is_optional: isOptional,
+    }, tx);
+  });
 }
 
 export async function removeEventAttendee(eventId: string, userId: string, attendeeUserId: string) {
-  const event = await getEvent(eventId, userId);
-  if (!event.can_edit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
-  await assertVisiblePerson(userId, attendeeUserId);
-  await repo.removeAttendee(event.parent_event_id ?? event.id, attendeeUserId);
-  return { success: true };
+  return getDb().begin(async (tx) => {
+    const { event, rosterEvent } = await repo.lockEventRosterTarget(eventId, tx);
+    const access = await assertRosterEventAccess(userId, event, rosterEvent, tx);
+    if (!access.canEdit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
+    await assertVisiblePersonInTransaction(userId, attendeeUserId, tx);
+    await repo.removeAttendee(rosterEvent!.id, attendeeUserId, tx);
+    return { success: true };
+  });
 }
 
 export async function updateOwnEventAttendance(
@@ -340,19 +386,200 @@ export async function updateOwnEventAttendance(
   userId: string,
   responseStatus: string,
 ) {
-  await getEvent(eventId, userId);
-  const event = await repo.findEventById(eventId);
-  const attendee = await repo.updateAttendeeResponse(event?.parent_event_id ?? eventId, userId, responseStatus);
-  if (!attendee) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Attendee not found", 404);
-  return attendee;
+  return getDb().begin(async (tx) => {
+    const { event, rosterEvent } = await repo.lockEventRosterTarget(eventId, tx);
+    await assertRosterEventAccess(userId, event, rosterEvent, tx);
+    const attendee = await repo.updateAttendeeResponse(rosterEvent!.id, userId, responseStatus, tx);
+    if (!attendee) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "Attendee not found", 404);
+    return attendee;
+  });
 }
 
 export async function updateManagedAttendance(eventId: string, userId: string, personId: string, responseStatus: string) {
-  await assertManage(userId, personId);
-  const event = await getEvent(eventId, userId);
-  const attendee = await repo.updateAttendeeResponse(event.parent_event_id ?? eventId, personId, responseStatus);
-  if (!attendee) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Attendee not found', 404);
-  return attendee;
+  return getDb().begin(async (tx) => {
+    const { event, rosterEvent } = await repo.lockEventRosterTarget(eventId, tx);
+    await assertRosterEventAccess(userId, event, rosterEvent, tx);
+    if (!await peopleRepo.canManageWithSql(userId, personId, tx)) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'Person management required', 403);
+    }
+    const attendee = await repo.updateAttendeeResponse(rosterEvent!.id, personId, responseStatus, tx);
+    if (!attendee) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Attendee not found', 404);
+    return attendee;
+  });
+}
+
+function rosterSignature(attendees: EventAttendeeRosterEntry[]) {
+  return [...attendees]
+    .sort((left, right) => left.user_id.localeCompare(right.user_id))
+    .map((attendee) => ({
+      user_id: attendee.user_id,
+      response_status: attendee.response_status,
+      is_optional: attendee.is_optional,
+    }));
+}
+
+function rosterEntries(attendees: Array<{ user_id: string; response_status: string; is_optional: boolean }>) {
+  return attendees.map((attendee) => ({
+    user_id: attendee.user_id,
+    response_status: attendee.response_status as EventAttendeeRosterEntry['response_status'],
+    is_optional: attendee.is_optional,
+  }));
+}
+
+export async function replayEventAttendeeRoster(
+  eventId: string,
+  userId: string,
+  mutation: EventAttendeeRosterReplay,
+) {
+  return getDb().begin(async (tx) => {
+    const { event, rosterEvent } = await repo.lockEventRosterTarget(eventId, tx);
+    const access = await assertRosterEventAccess(userId, event, rosterEvent, tx);
+    if (!access.canEdit) throw new AppError(ErrorCodes.FORBIDDEN, 'Event editing permission required', 403);
+
+    const current = rosterEntries(await repo.listAttendeesByEvent(rosterEvent!.id, tx));
+    if (JSON.stringify(rosterSignature(current)) !== JSON.stringify(rosterSignature(mutation.expected_attendees))) {
+      throw new ConflictError('The event attendee roster changed after the offline mutation was queued', {
+        reason: 'attendee_roster_conflict',
+        current_attendees: current,
+        your_changes: {
+          additions: mutation.additions,
+          removals: mutation.removals,
+        },
+        current_server_state: { event_id: eventId, attendees: current },
+      });
+    }
+
+    const visiblePeople = await peopleRepo.listPeople(userId, tx);
+    const visiblePersonIds = new Set(visiblePeople.map((person) => person.id));
+    const inviteeIds = new Set(await repo.listCalendarInviteeIds(event!.calendar_id, tx));
+    for (const attendeeId of [...mutation.additions.map((item) => item.user_id), ...mutation.removals]) {
+      if (!visiblePersonIds.has(attendeeId)) {
+        throw new AppError(ErrorCodes.ATTENDEE_NOT_FOUND, 'Person not found or no longer visible', 404);
+      }
+    }
+    for (const addition of mutation.additions) {
+      if (!inviteeIds.has(addition.user_id)) {
+        throw new AppError(ErrorCodes.ATTENDEE_NOT_FOUND, 'Person is no longer an invitee', 404);
+      }
+    }
+
+    return repo.applyAttendeeRosterMutations(
+      rosterEvent!.id,
+      mutation.additions,
+      mutation.removals,
+      tx,
+    );
+  });
+}
+
+export async function getOfflineCollaborationSnapshot(
+  userId: string,
+  eventIds: string[],
+  includeMetadata: boolean,
+) {
+  const requestedEvents = await repo.findEventsByIds(eventIds);
+  const eventById = new Map(requestedEvents.map((event) => [event.id, event]));
+  const availableCandidates = eventIds
+    .map((eventId) => eventById.get(eventId))
+    .filter((event): event is repo.DbEvent => Boolean(event && !event.deleted_at));
+  const access = await accessRepo.eventAccess(userId, availableCandidates);
+  const visibleEvents = availableCandidates.filter((event) => {
+    const visibility = access.get(event.id)?.visibility;
+    return Boolean(visibility && visibility !== 'none');
+  });
+  const fullEvents = visibleEvents.filter((event) => access.get(event.id)?.visibility === 'full');
+  const fullIds = new Set(fullEvents.map((event) => event.id));
+  const unavailableEventIds = eventIds.filter((eventId) => !fullIds.has(eventId));
+  const rosterEventIds = [...new Set(fullEvents.map((event) => event.parent_event_id ?? event.id))];
+  const rosterRows = await repo.listAttendeesByEvents(rosterEventIds);
+  const rosterByEvent = new Map<string, repo.DbEventAttendee[]>();
+  for (const attendee of rosterRows) {
+    const rows = rosterByEvent.get(attendee.event_id) ?? [];
+    rows.push(attendee);
+    rosterByEvent.set(attendee.event_id, rows);
+  }
+  const eventAttendees = fullEvents.map((event) => ({
+    event_id: event.id,
+    attendees: (rosterByEvent.get(event.parent_event_id ?? event.id) ?? []).map((attendee) => ({
+      ...attendee,
+      event_id: event.id,
+    })),
+  }));
+
+  const emptyMetadata = {
+    people: [],
+    groups: [],
+    person_details: [],
+    group_members: [],
+    calendar_invitees: [],
+  };
+  if (!includeMetadata) {
+    return { ...emptyMetadata, event_attendees: eventAttendees, unavailable_event_ids: unavailableEventIds };
+  }
+
+  const people = await peopleRepo.listPeople(userId);
+  const authorizedCalendars = await listCalendarsForUser(userId);
+  const authorizedCalendarIds = authorizedCalendars.map((calendar) => calendar.id);
+  const [groups, manageablePeopleIds, calendarInviteeRows] = await Promise.all([
+    peopleRepo.listGroups(userId),
+    Promise.resolve(people.filter((person) => person.can_manage).map((person) => person.id)),
+    repo.listCalendarInviteeIdsByCalendars(authorizedCalendarIds),
+  ]);
+  const acceptedGroups = groups.filter((group) => group.accepted_at !== null);
+  const [members, shares, managers] = await Promise.all([
+    peopleRepo.listAcceptedGroupMembersByGroups(acceptedGroups.map((group) => group.id)),
+    peopleRepo.listOfflineShares(manageablePeopleIds),
+    peopleRepo.listOfflineManagers(manageablePeopleIds),
+  ]);
+  const peopleById = new Map(people.map((person) => [person.id, person]));
+  const memberRowsByGroup = new Map<string, Array<Omit<(typeof members)[number], 'group_id'>>>();
+  for (const member of members) {
+    const { group_id, ...memberDto } = member;
+    const rows = memberRowsByGroup.get(group_id) ?? [];
+    rows.push(memberDto);
+    memberRowsByGroup.set(group_id, rows);
+  }
+  const sharesByPerson = new Map<string, Array<{ recipient_id: string; visibility: typeof shares[number]['visibility'] }>>();
+  const managersByPerson = new Map<string, Array<Omit<typeof managers[number], 'person_id'>>>();
+  for (const share of shares) {
+    const rows = sharesByPerson.get(share.person_id) ?? [];
+    rows.push({ recipient_id: share.recipient_id, visibility: share.visibility });
+    sharesByPerson.set(share.person_id, rows);
+  }
+  for (const manager of managers) {
+    const { person_id, ...managerDto } = manager;
+    const rows = managersByPerson.get(person_id) ?? [];
+    rows.push(managerDto);
+    managersByPerson.set(person_id, rows);
+  }
+  const inviteesByCalendar = new Map<string, typeof people>();
+  for (const row of calendarInviteeRows) {
+    const person = peopleById.get(row.person_id);
+    if (!person) continue;
+    const rows = inviteesByCalendar.get(row.calendar_id) ?? [];
+    rows.push(person);
+    inviteesByCalendar.set(row.calendar_id, rows);
+  }
+
+  return {
+    people,
+    groups,
+    person_details: manageablePeopleIds.map((personId) => ({
+      person_id: personId,
+      shares: sharesByPerson.get(personId) ?? [],
+      managers: managersByPerson.get(personId) ?? [],
+    })),
+    group_members: acceptedGroups.map((group) => ({
+      group_id: group.id,
+      members: memberRowsByGroup.get(group.id) ?? [],
+    })),
+    calendar_invitees: authorizedCalendarIds.map((calendarId) => ({
+      calendar_id: calendarId,
+      people: inviteesByCalendar.get(calendarId) ?? [],
+    })),
+    event_attendees: eventAttendees,
+    unavailable_event_ids: unavailableEventIds,
+  };
 }
 
 async function assertPolicyOwner(eventId: string, userId: string) {
@@ -536,7 +763,13 @@ export async function updateEvent(
   }
   const updateOptionalAttendees = async (eventId: string) => {
     if (!Array.isArray(optionalAttendeeIds)) return;
-    await repo.setEventOptionalAttendees(eventId, optionalAttendeeIds as string[]);
+    await getDb().begin(async (tx) => {
+      const { rosterEvent } = await repo.lockEventRosterTarget(eventId, tx);
+      if (!rosterEvent || rosterEvent.deleted_at) {
+        throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
+      }
+      await repo.setEventOptionalAttendees(rosterEvent.id, optionalAttendeeIds as string[], tx);
+    });
   };
   const targetCalendarId = typeof params.calendar_id === "string" ? params.calendar_id : undefined;
   const effectiveCalendarId = targetCalendarId ?? existing.calendar_id;

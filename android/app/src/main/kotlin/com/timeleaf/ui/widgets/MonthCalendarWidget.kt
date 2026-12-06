@@ -1064,6 +1064,12 @@ internal object MonthWidgetDataSource {
         val from = gridStart.atStartOfDay(zone).toInstant()
         val to = gridStart.plusDays(42).atStartOfDay(zone).toInstant()
         val events = dependencies.eventDao().getEventsBetween(from, to, 2_000)
+        val cachedAttendees = SessionStore.userId(context)?.let { userId ->
+            dependencies.collaborationDao().eventAttendeesForEvents(
+                userId,
+                events.map { it.id },
+            ).groupBy { it.eventId }
+        }.orEmpty()
         val eventEntries = projectMonthWidgetRoomEvents(
             events,
             selectedPeople,
@@ -1073,6 +1079,7 @@ internal object MonthWidgetDataSource {
             from,
             to,
             calendars.filter { it.id in selectedCalendars }.associate { it.id to it.name },
+            cachedAttendees,
         )
         val taskEntries = projectMonthWidgetRoomTasks(
             dependencies.taskDao().getActiveTasks(),

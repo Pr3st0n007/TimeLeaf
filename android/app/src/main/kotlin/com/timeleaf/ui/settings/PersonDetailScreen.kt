@@ -59,12 +59,14 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val api = remember(context) { context.uiDeps().api() }
+    val repository = remember(context) { context.uiDeps().offlineCollaborationRepository() }
     val guard = LocalUnsavedChangesGuard.current
     val runner = rememberOperationRunner()
 
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var managers by remember { mutableStateOf<List<PersonManagerDto>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
+    var usingCache by remember { mutableStateOf(false) }
     var nameBaseline by remember { mutableStateOf("") }
     var nameDraft by remember { mutableStateOf("") }
     var privacyBaseline by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -77,19 +79,22 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
     val selfPersonId = remember(people) { people.firstOrNull { it.userId == SessionStore.userId(context) }?.id }
 
     suspend fun refresh() {
-        val nextPeople = api.getPeople().requiredData()
+        val peopleResult = repository.people()
+        val nextPeople = peopleResult.values
         val nextPerson = nextPeople.firstOrNull { it.id == personId }
-        val details = loadPersonManagementDetails(api, nextPerson)
+        val detailsResult = nextPerson?.takeIf { it.canManage }?.let { repository.personDetails(it.id) }
+        val details = detailsResult?.values
+        usingCache = peopleResult.isCached || detailsResult?.isCached == true
         val nextName = nextPerson?.displayName.orEmpty()
         val nextPrivacy = nextPeople.filter { it.id != personId }
-            .associate { recipient -> recipient.id to (details.shares.firstOrNull { it.recipientId == recipient.id }?.visibility ?: "none") }
+            .associate { recipient -> recipient.id to (details?.shares?.firstOrNull { it.recipientId == recipient.id }?.visibility ?: "none") }
         // Keep edits the user made while a refresh was running.
         if (nameDraft == nameBaseline) nameDraft = nextName
         privacyDraft = nextPrivacy.mapValues { (id, value) -> privacyDraft[id]?.takeIf { it != privacyBaseline[id] } ?: value }
         nameBaseline = nextName
         privacyBaseline = nextPrivacy
         people = nextPeople
-        managers = details.managers
+        managers = details?.managers.orEmpty()
         loaded = true
     }
     fun load() = runner.run(retry = ::load) { refresh() }
@@ -142,7 +147,7 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
     DisposableEffect(guard, personId) { onDispose { guard.unregister() } }
 
     val goBack = { guard.requestLeave { navController.popBackStack() } }
-    val editable = loaded && !runner.busy
+    val editable = loaded && !runner.busy && !usingCache
 
     SettingsScaffold(
         title = person?.displayName ?: stringResource(R.string.people_management_person),
@@ -158,6 +163,12 @@ fun PersonDetailScreen(navController: NavController, personId: String) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (runner.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (usingCache) Text(
+                stringResource(R.string.offline_cached_data),
+                modifier = Modifier.padding(horizontal = 12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             LeavePendingBanner(guard, Modifier.padding(horizontal = 12.dp))
             SettingsStatusBanner(runner.status, Modifier.padding(horizontal = 12.dp))
             if (person == null) {

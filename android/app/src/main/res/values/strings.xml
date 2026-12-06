@@ -1066,6 +1066,9 @@
     <string name="event_private_note_hint">Only visible to you.</string>
     <string name="event_private_note_reset">Reset</string>
     <string name="event_collaboration_error">Participation and sharing could not be loaded or saved. Check your connection and try again.</string>
+    <string name="offline_cached_data">Showing saved data; it may be out of date. Offline edits to people and groups are unavailable.</string>
+    <string name="event_attendee_sync_pending">Participant change pending synchronization</string>
+    <string name="event_attendee_sync_failed">Participant change could not be synchronized; it is retained for retry.</string>
     <string name="event_participation">Participation and sharing</string>
     <string name="event_detail_back">Back</string>
     <string name="event_detail_open_link">Open link</string>

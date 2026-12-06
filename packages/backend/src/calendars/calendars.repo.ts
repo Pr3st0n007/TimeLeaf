@@ -1,5 +1,7 @@
 import { getDb } from '../db/index.js';
 import type postgres from 'postgres';
+import { eventAccess } from '../events/event-access.repo.js';
+import type { DbEvent } from '../events/events.repo.js';
 
 export interface DbCalendar {
   id: string;
@@ -302,6 +304,13 @@ export async function removeMember(memberId: string): Promise<void> {
       FOR UPDATE OF cm
     `;
     if (!member) return;
+    const events = member.accepted_at
+      ? await tx<DbEvent[]>`
+          SELECT * FROM events
+          WHERE calendar_id = ${member.calendar_id} AND deleted_at IS NULL
+        `
+      : [];
+    const before = await eventAccess(member.user_id, events, true, tx);
     await tx`
       INSERT INTO calendar_access_revocations (calendar_id, user_id, revoked_at)
       VALUES (${member.calendar_id}, ${member.user_id}, now())
@@ -330,6 +339,29 @@ export async function removeMember(memberId: string): Promise<void> {
         AND payload ->> 'member_id' = ${memberId}
     `;
     await tx`DELETE FROM calendar_members WHERE id = ${memberId}`;
+    const after = await eventAccess(member.user_id, events, true, tx);
+    const lostEvents = events.filter((event) =>
+      before.get(event.id)?.visibility !== 'none' && after.get(event.id)?.visibility === 'none');
+    const lostDetails = events.filter((event) =>
+      before.get(event.id)?.visibility === 'full' && after.get(event.id)?.visibility !== 'full');
+    const staleIds = [...new Set([...lostEvents, ...lostDetails].map((event) => event.id))];
+    if (staleIds.length > 0) {
+      await tx`
+        DELETE FROM notifications
+        WHERE user_id = ${member.user_id}
+          AND reference_type = 'event'
+          AND reference_id = ANY(${staleIds}::uuid[])
+      `;
+    }
+    for (const event of lostEvents) {
+      await tx`
+        INSERT INTO notifications (user_id, reference_type, reference_id, type, channel, payload, trigger_at)
+        VALUES (${member.user_id}, 'event', ${event.id}, 'event_unavailable', 'browser', ${tx.json({})}, now())
+        ON CONFLICT (user_id, reference_id)
+          WHERE reference_type = 'event' AND type = 'event_unavailable'
+          DO NOTHING
+      `;
+    }
     if (member.personal_calendar_id) {
       await tx`
         UPDATE users SET

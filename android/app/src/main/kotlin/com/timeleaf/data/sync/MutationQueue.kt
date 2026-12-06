@@ -11,6 +11,8 @@ import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.ExplicitJsonNull
 import com.timeleaf.data.repository.toEntity
 import com.timeleaf.data.repository.restoredFromBase
+import com.timeleaf.data.repository.OfflineCollaborationRepository
+import com.timeleaf.data.repository.PendingAttendeeMutation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,10 +30,12 @@ class MutationQueue @Inject constructor(
     private val calendarDao: com.timeleaf.data.db.dao.CalendarDao,
     private val conflictResolver: ConflictResolver,
     private val conflictEventBus: ConflictEventBus,
+    private val offlineCollaborationRepository: OfflineCollaborationRepository? = null,
     @ApplicationContext private val context: Context? = null,
 ) {
     private val taskMutex = Mutex()
     private val eventMutex = Mutex()
+    private val attendeeMutex = Mutex()
 
     internal suspend fun <T> withEventMutation(action: suspend () -> T): T =
         eventMutex.withLock { action() }
@@ -44,6 +48,8 @@ class MutationQueue @Inject constructor(
         if (!ConflictSessionBoundary.isCurrent(generation)) return
         flushCalendars(generation)
         if (!ConflictSessionBoundary.isCurrent(generation)) return
+        flushAttendeeMutations(generation)
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
         flushEvents(generation)
         replayTasks(null, null, generation)
         if (!ConflictSessionBoundary.isCurrent(generation)) return
@@ -53,6 +59,7 @@ class MutationQueue @Inject constructor(
     suspend fun hasPendingChanges(): Boolean =
         calendarDao.getDirtyCalendars().isNotEmpty() ||
             eventDao.getDirtyEvents().isNotEmpty() ||
+            offlineCollaborationRepository?.pendingAttendeeMutations()?.isNotEmpty() == true ||
             taskDao.getDirtyTasks().isNotEmpty() ||
             context?.let { appContext ->
                 SessionStore.userId(appContext)?.let { notificationDao.getDirty(it).isNotEmpty() }
@@ -179,6 +186,11 @@ class MutationQueue @Inject constructor(
         for (event in dirty) {
             if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock
             if (event.permissionBlocked) continue
+            if (event.attendeeSyncPending &&
+                event.pendingEventBaseValues == null &&
+                !event.isDeleted &&
+                offlineCollaborationRepository?.pendingAttendeeMutation(event.id) != null
+            ) continue
             val existingConflict = conflictEventBus.eventConflict(event.id)
             if (existingConflict != null && existingConflict != retryConflict) continue
             try {
@@ -359,7 +371,9 @@ class MutationQueue @Inject constructor(
                                 }
                             }
                         }
-                        if (synced && event.attendeeSyncPending) {
+                        if (synced && event.attendeeSyncPending &&
+                            offlineCollaborationRepository?.pendingAttendeeMutation(event.id) == null
+                        ) {
                             val attendeeEvent = eventDao.getEventByIdIncludingDeleted(response.data.id)
                                 ?: eventDao.getEventByIdIncludingDeleted(event.id)
                             if (attendeeEvent != null && syncEventAttendees(attendeeEvent, generation) && retryConflict != null) {
@@ -721,7 +735,177 @@ class MutationQueue @Inject constructor(
         (envelope["error"] as? Map<String, Any?>)?.get("details") as? Map<String, Any?>
     }.getOrNull()
 
+    private fun parseEventErrorCode(failure: HttpException): String? = runCatching {
+        val type = object : com.google.gson.reflect.TypeToken<Map<String, Any?>>() {}.type
+        val envelope: Map<String, Any?> = com.google.gson.Gson().fromJson(
+            failure.response()?.errorBody()?.string(), type,
+        )
+        @Suppress("UNCHECKED_CAST")
+        (envelope["error"] as? Map<String, Any?>)?.get("code") as? String
+    }.getOrNull()
+
+    internal suspend fun flushAttendeeMutations(
+        generation: Long = ConflictSessionBoundary.capture(),
+    ) = attendeeMutex.withLock {
+        if (ConflictSessionBoundary.isCurrent(generation)) {
+            val collaboration = offlineCollaborationRepository
+            if (collaboration != null) {
+                for (mutation in collaboration.pendingAttendeeMutations()) {
+                    if (!ConflictSessionBoundary.isCurrent(generation)) break
+                    if (conflictEventBus.eventConflict(mutation.eventId) == null) {
+                        flushAttendeeMutation(mutation, generation)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun flushAttendeeMutation(
+        mutation: PendingAttendeeMutation,
+        generation: Long,
+    ): Boolean {
+        if (!ConflictSessionBoundary.isCurrent(generation)) return false
+        val collaboration = offlineCollaborationRepository ?: return false
+        val request = collaboration.attendeeMutationRequestFor(mutation)
+        try {
+            val response = api.mutateEventAttendees(mutation.eventId, request)
+            if (!ConflictSessionBoundary.isCurrent(generation)) return false
+            if (response.data != null && response.error == null) {
+                collaboration.acknowledgeAttendeeMutation(mutation, response.data)
+                conflictEventBus.eventConflict(mutation.eventId)?.let {
+                    conflictEventBus.clearEventConflict(it, generation)
+                }
+                conflictEventBus.clearEventPermissionError(mutation.eventId, generation)
+                return true
+            }
+            return handleAttendeeMutationError(
+                mutation,
+                response.error?.code ?: "UNKNOWN",
+                response.error?.message,
+                response.error?.details,
+                generation,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: HttpException) {
+            val details = if (failure.code() == 409) parseEventConflictDetails(failure) else null
+            val code = if (failure.code() == 409) "CONFLICT" else {
+                parseEventErrorCode(failure) ?: failure.code().toString()
+            }
+            return handleAttendeeMutationError(
+                mutation,
+                code,
+                failure.message(),
+                details,
+                generation,
+            )
+        } catch (failure: Exception) {
+            if (ConflictSessionBoundary.isCurrent(generation)) {
+                collaboration.recordAttendeeMutationFailure(
+                    mutation,
+                    "RETRY",
+                    failure.message,
+                )
+            }
+            return false
+        }
+    }
+
+    private suspend fun handleAttendeeMutationError(
+        mutation: PendingAttendeeMutation,
+        code: String,
+        message: String?,
+        details: Map<String, Any?>?,
+        generation: Long,
+    ): Boolean {
+        if (!ConflictSessionBoundary.isCurrent(generation)) return false
+        val collaboration = offlineCollaborationRepository ?: return false
+        collaboration.recordAttendeeMutationFailure(mutation, code, message)
+        when (code) {
+            "CONFLICT" -> {
+                val current = attendeeDtosFromConflict(details?.get("current_attendees"))
+                if (current != null) emitAttendeeConflict(mutation, current, generation)
+            }
+            "403", "FORBIDDEN" -> {
+                collaboration.retainAfterAuthorizationFailure(mutation.eventId)
+                conflictEventBus.rejectEventPermission(mutation.eventId, mutation.eventId, generation)
+            }
+            "404", "RESOURCE_NOT_FOUND", "NOT_FOUND" -> {
+                collaboration.retainAfterAuthorizationFailure(mutation.eventId)
+                conflictEventBus.reportEventTargetDeleted(mutation.eventId, mutation.eventId, generation)
+            }
+        }
+        return false
+    }
+
+    private suspend fun emitAttendeeConflict(
+        mutation: PendingAttendeeMutation,
+        current: List<com.timeleaf.data.network.EventAttendeeDto>,
+        generation: Long,
+    ) {
+        val event = eventDao.getEventByIdIncludingDeleted(mutation.eventId)
+        if (event == null) {
+            offlineCollaborationRepository?.retainAfterAuthorizationFailure(mutation.eventId)
+            conflictEventBus.reportEventTargetDeleted(mutation.eventId, mutation.eventId, generation)
+            return
+        }
+        val expectedIds = mutation.expectedAttendees.mapTo(mutableSetOf()) { it.userId }
+        val desiredIds = mutation.desiredAttendees.mapTo(mutableSetOf()) { it.userId }
+        conflictEventBus.emitEventConflict(
+            EventConflictEvent(
+                eventId = mutation.eventId,
+                localEvent = event,
+                serverEvent = event.copy(
+                    participantIds = current.map { it.userId },
+                    optionalParticipantIds = current.filter { it.isOptional }.map { it.userId },
+                    attendeesLoaded = true,
+                ),
+                serverVersion = event.version,
+                serverDeleted = false,
+                localChanges = mapOf(
+                    "attendee_roster_additions" to (desiredIds - expectedIds).sorted(),
+                    "attendee_roster_removals" to (expectedIds - desiredIds).sorted(),
+                ),
+                serverState = mapOf(
+                    "attendee_roster_conflict" to true,
+                    "current_attendees" to current,
+                ),
+                serverSnapshotAvailable = true,
+            ),
+            generation,
+        )
+    }
+
+    private fun attendeeDtosFromConflict(value: Any?): List<com.timeleaf.data.network.EventAttendeeDto>? {
+        if (value == null) return null
+        return runCatching {
+            val json = com.google.gson.Gson().toJson(value)
+            com.google.gson.Gson().fromJson<List<com.timeleaf.data.network.EventAttendeeDto>>(
+                json,
+                object : com.google.gson.reflect.TypeToken<List<com.timeleaf.data.network.EventAttendeeDto>>() {}.type,
+            )
+        }.getOrNull()
+    }
+
     suspend fun resolveEventConflict(event: EventConflictEvent, serverWins: Boolean): Boolean {
+        if (event.serverState["attendee_roster_conflict"] == true) {
+            val collaboration = offlineCollaborationRepository ?: return false
+            val generation = ConflictSessionBoundary.capture()
+            if (event.sessionGeneration != generation || conflictEventBus.eventConflict(event.eventId) != event) {
+                return false
+            }
+            val mutation = collaboration.pendingAttendeeMutation(event.eventId) ?: return false
+            val server = attendeeDtosFromConflict(event.serverState["current_attendees"]) ?: return false
+            if (serverWins) {
+                collaboration.acceptServerAttendeeConflict(mutation, server)
+                conflictEventBus.clearEventConflict(event, generation)
+                return true
+            }
+            collaboration.rebaseAttendeeMutation(mutation, server)
+            conflictEventBus.clearEventConflict(event, generation)
+            val rebased = collaboration.pendingAttendeeMutation(event.eventId) ?: return false
+            return attendeeMutex.withLock { flushAttendeeMutation(rebased, generation) }
+        }
         val generation = ConflictSessionBoundary.capture()
         var retryConflict: EventConflictEvent? = null
         var retryTargetId = event.eventId

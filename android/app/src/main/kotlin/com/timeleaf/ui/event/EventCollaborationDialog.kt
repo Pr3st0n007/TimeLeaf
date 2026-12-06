@@ -17,12 +17,25 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.timeleaf.R
 import com.timeleaf.data.network.*
+import com.timeleaf.data.repository.CachedOptions
+import com.timeleaf.data.repository.OfflineCachedOptions
 import com.timeleaf.ui.settings.SettingChoice
 import com.timeleaf.ui.settings.requiredData
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.ui.util.userFacingErrorMessage
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import retrofit2.HttpException
+import java.io.IOException
+
+private data class CollaborationEventState(
+    val id: String,
+    val calendarId: String,
+    val createdBy: String,
+    val visibility: String,
+    val canEdit: Boolean,
+    val canManagePermissions: Boolean,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -32,7 +45,7 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
     val api = deps.api()
     val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf(false) }
-    var event by remember { mutableStateOf<EventDto?>(null) }
+    var event by remember { mutableStateOf<CollaborationEventState?>(null) }
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var invitees by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var attendees by remember { mutableStateOf<List<EventAttendeeDto>>(emptyList()) }
@@ -43,15 +56,54 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
     var recipientId by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var usingCache by remember { mutableStateOf(false) }
+    var attendeeMutationPending by remember { mutableStateOf(false) }
+    var attendeeMutationError by remember { mutableStateOf<String?>(null) }
     suspend fun refresh() {
-        val loadedEvent = api.getEvent(eventId).requiredData()
+        val loadedEvent = try {
+            val remote = api.getEvent(eventId).requiredData()
+            CollaborationEventState(
+                remote.id,
+                remote.calendarId,
+                remote.createdBy,
+                remote.visibility ?: "full",
+                remote.canEdit,
+                remote.canManagePermissions,
+            ).also { usingCache = false }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: IOException) {
+            val local = deps.eventDao().getEventById(eventId) ?: throw failure
+            usingCache = true
+            CollaborationEventState(
+                local.id,
+                local.calendarId,
+                local.createdBy,
+                local.visibility,
+                local.canEdit,
+                false,
+            )
+        }
         event = loadedEvent
         // Permission changes while open must not reveal cached private data.
-        if ((loadedEvent.visibility ?: "full") != "full") { loaded = false; return }
-        people = api.getPeople().requiredData()
-        attendees = api.getEventAttendees(eventId).requiredData()
-        invitees = if (loadedEvent.canEdit) api.getEventInvitees(loadedEvent.calendarId).requiredData() else emptyList()
-        permissions = if (event?.canManagePermissions == true) api.getEventPermissions(eventId).requiredData() else emptyList()
+        if (loadedEvent.visibility != "full") { loaded = false; return }
+        val peopleResult = deps.offlineCollaborationRepository().people()
+        val attendeesResult = deps.offlineCollaborationRepository().eventAttendees(eventId)
+        val inviteesResult = if (loadedEvent.canEdit) {
+            deps.calendarOptionsRepository().invitees(loadedEvent.calendarId)
+        } else CachedOptions<List<PersonDto>>(emptyList(), false)
+        val permissionsResult = if (event?.canManagePermissions == true) {
+            deps.offlineCollaborationRepository().eventPermissions(eventId)
+        } else OfflineCachedOptions<List<EventPermissionDto>>(emptyList(), usingCache, null)
+        people = peopleResult.values
+        attendees = attendeesResult.values
+        invitees = inviteesResult.values
+        permissions = permissionsResult.values
+        val pendingMutation = deps.offlineCollaborationRepository().pendingAttendeeMutation(eventId)
+        attendeeMutationPending = pendingMutation != null
+        attendeeMutationError = pendingMutation?.lastErrorCode
+        usingCache = usingCache || peopleResult.isCached || attendeesResult.isCached ||
+            inviteesResult.isCached || permissionsResult.isCached
         loaded = true
     }
     fun run(operation: suspend () -> Unit) {
@@ -60,7 +112,11 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
             try { operation(); refresh(); deps.syncRepository().pullAll(force = false) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: HttpException) {
-                if (failure.code() == 403 || failure.code() == 404) { loaded = false; event = null }
+                if (failure.code() == 403 || failure.code() == 404) {
+                    loaded = false
+                    event = null
+                    deps.offlineCollaborationRepository().retainAfterAuthorizationFailure(eventId)
+                }
                 error = context.userFacingErrorMessage(failure)
             }
             catch (failure: Exception) { error = context.userFacingErrorMessage(failure) }
@@ -89,8 +145,14 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                     Text(it, color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { run {} }, enabled = !busy) { Text(stringResource(R.string.event_file_retry)) }
                 }
-                if (event != null && (event?.visibility ?: "full") != "full") Text(stringResource(R.string.event_visibility_limited))
-                if (loaded && (event?.visibility ?: "full") == "full") {
+                if (usingCache) Text(stringResource(R.string.offline_cached_data), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (attendeeMutationError != null) {
+                    Text(stringResource(R.string.event_attendee_sync_failed), color = MaterialTheme.colorScheme.error)
+                } else if (attendeeMutationPending) {
+                    Text(stringResource(R.string.event_attendee_sync_pending), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (event != null && event?.visibility != "full") Text(stringResource(R.string.event_visibility_limited))
+                if (loaded && event?.visibility == "full") {
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.event_attendees), style = MaterialTheme.typography.titleMedium)
@@ -109,17 +171,36 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    if (!compact) AttendeeResponse(attendee, person?.canManage == true, !busy) { id, response ->
+                                    if (!compact) AttendeeResponse(attendee, person?.canManage == true && !usingCache, !busy) { id, response ->
                                         run { api.respondEvent(eventId, id, mapOf("response_status" to response)).requiredData() }
                                     }
                                 }
-                                if (compact) AttendeeResponse(attendee, person?.canManage == true, !busy) { id, response ->
+                                if (compact) AttendeeResponse(attendee, person?.canManage == true && !usingCache, !busy) { id, response ->
                                     run { api.respondEvent(eventId, id, mapOf("response_status" to response)).requiredData() }
                                 }
                                 if (event?.canEdit == true) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            enabled = !busy,
+                                            onClick = {
+                                                run {
+                                                    deps.offlineCollaborationRepository().stageParticipantSelection(
+                                                        eventId,
+                                                        attendees.map { it.userId }.toSet() - attendee.userId,
+                                                        attendees.filter { it.isOptional }
+                                                            .map { it.userId }.toSet() - attendee.userId,
+                                                    )
+                                                    deps.mutationQueue().flush()
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = stringResource(R.string.event_invitee_remove, person?.displayName ?: attendee.displayName ?: attendee.userId),
+                                            )
+                                        }
                                         Text(stringResource(R.string.event_optional), style = MaterialTheme.typography.bodySmall)
-                                        Checkbox(checked = attendee.isOptional, enabled = !busy, onCheckedChange = { isOptional ->
+                                        Checkbox(checked = attendee.isOptional, enabled = !busy && !usingCache, onCheckedChange = { isOptional ->
                                             run { api.respondEvent(eventId, attendee.userId, mapOf("is_optional" to isOptional)).requiredData() }
                                         })
                                     }
@@ -172,7 +253,13 @@ fun EventCollaborationDialog(eventId: String, onDismiss: () -> Unit) {
                         TextButton(enabled = !busy && selectedInvitees.isNotEmpty(), onClick = {
                             val ids = selectedInvitees.toList()
                             run {
-                                ids.forEach { id -> api.inviteEventPerson(eventId, mapOf("user_id" to id, "is_optional" to (id in optionalInvitees))).requiredData() }
+                                deps.offlineCollaborationRepository().stageParticipantSelection(
+                                    eventId,
+                                    attendees.map { it.userId }.toSet() + ids,
+                                    attendees.filter { it.isOptional }.map { it.userId }.toSet() +
+                                        optionalInvitees.intersect(ids.toSet()),
+                                )
+                                deps.mutationQueue().flush()
                                 selectedInvitees = emptySet()
                                 optionalInvitees = emptySet()
                             }

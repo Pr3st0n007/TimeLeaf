@@ -12,8 +12,10 @@ import com.timeleaf.data.db.MIGRATION_16_17
 import com.timeleaf.data.db.MIGRATION_17_18
 import com.timeleaf.data.db.MIGRATION_18_19
 import com.timeleaf.data.db.MIGRATION_19_20
+import com.timeleaf.data.db.MIGRATION_20_21
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.CalendarInviteeDao
+import com.timeleaf.data.db.dao.CollaborationDao
 import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.SubtaskDao
 import com.timeleaf.data.db.dao.TaskDao
@@ -36,7 +38,7 @@ object DatabaseModule {
             TimeLeafDatabase::class.java,
             TimeLeafDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
+            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
             .fallbackToDestructiveMigration(true)
             .build()
 
@@ -54,4 +56,7 @@ object DatabaseModule {
 
     @Provides
     fun provideSubtaskDao(db: TimeLeafDatabase): SubtaskDao = db.subtaskDao()
+
+    @Provides
+    fun provideCollaborationDao(db: TimeLeafDatabase): CollaborationDao = db.collaborationDao()
 }

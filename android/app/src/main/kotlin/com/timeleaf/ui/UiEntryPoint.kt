@@ -3,10 +3,13 @@ package com.timeleaf.ui
 import android.content.Context
 import com.timeleaf.data.db.dao.CalendarDao
 import com.timeleaf.data.db.dao.CalendarInviteeDao
+import com.timeleaf.data.db.dao.CollaborationDao
+import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.attachments.EventAttachmentRepository
 import com.timeleaf.data.repository.EventRepository
 import com.timeleaf.data.repository.CalendarOptionsRepository
+import com.timeleaf.data.repository.OfflineCollaborationRepository
 import com.timeleaf.data.repository.SubtaskRepository
 import com.timeleaf.data.repository.SyncRepository
 import com.timeleaf.data.repository.TaskRepository
@@ -40,8 +43,11 @@ interface UiEntryPoint {
     fun taskRepository(): TaskRepository
     fun subtaskRepository(): SubtaskRepository
     fun calendarDao(): CalendarDao
+    fun eventDao(): EventDao
     fun calendarInviteeDao(): CalendarInviteeDao
     fun calendarOptionsRepository(): CalendarOptionsRepository
+    fun offlineCollaborationRepository(): OfflineCollaborationRepository
+    fun collaborationDao(): CollaborationDao
     fun pushRegistration(): PushRegistration
 }
 

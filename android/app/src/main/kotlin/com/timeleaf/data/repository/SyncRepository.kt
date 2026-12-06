@@ -56,6 +56,7 @@ class SyncRepository @Inject constructor(
     private val commentsRepository: CommentsRepository,
     private val reactionsRepository: ReactionsRepository,
     private val notificationRepository: NotificationRepository,
+    private val offlineCollaborationRepository: OfflineCollaborationRepository? = null,
 ) : SseRemoteSink {
     private val gson = Gson()
     private val prefs: SharedPreferences =
@@ -145,6 +146,7 @@ class SyncRepository @Inject constructor(
             calendarResponse.error?.let { throw IllegalStateException(it.message) }
             val calendarSnapshot = calendarResponse.data
                 ?: throw IllegalStateException("Calendar refresh returned no data")
+            offlineCollaborationRepository?.markCalendarSnapshotLoaded()
             if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock
 
             if (changes.eventSnapshot) {
@@ -182,6 +184,8 @@ class SyncRepository @Inject constructor(
 
             notificationRepository.sync()
             if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock
+            primeOfflineCollaboration()
+            if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock
             prefs.edit { putString(KEY_CURSOR, Instant.now().toString()) }
 
             // After every pull the upcoming-7-day window is re-armed so newly
@@ -189,6 +193,32 @@ class SyncRepository @Inject constructor(
             reminderScheduler.rescheduleNext7Days()
             reminderScheduler.rescheduleTaskRemindersNext7Days()
             com.timeleaf.ui.widgets.MonthCalendarWidget.refreshAll(context)
+        }
+
+        internal suspend fun primeOfflineCollaboration() {
+            if (offlineCollaborationRepository == null) return
+            val eventIds = eventDao.getSyncedEvents()
+                .asSequence()
+                .filterNot { it.isDeleted || it.visibility != "full" }
+                .map { it.id }
+                .distinct()
+                .toList()
+            if (eventIds.isEmpty()) {
+                primeOfflineCollaborationChunk(emptyList(), includeMetadata = true)
+                return
+            }
+            eventIds.chunked(OFFLINE_CACHE_EVENT_BATCH_SIZE).forEachIndexed { index, batch ->
+                primeOfflineCollaborationChunk(batch, includeMetadata = index == 0)
+            }
+        }
+
+        private suspend fun primeOfflineCollaborationChunk(eventIds: List<String>, includeMetadata: Boolean) {
+            val response = api.getOfflineCollaborationCache(
+                com.timeleaf.data.network.OfflineCacheRequest(eventIds, includeMetadata),
+            )
+            response.error?.let { throw IllegalStateException(it.message) }
+            val snapshot = response.data ?: throw IllegalStateException("Offline collaboration sync returned no data")
+            offlineCollaborationRepository?.applySnapshot(snapshot, includeMetadata)
         }
     }
 
@@ -356,6 +386,7 @@ class SyncRepository @Inject constructor(
         private const val PREFS_NAME = "timeleaf_sync"
         private const val KEY_CURSOR = "sync_cursor"
         const val EPOCH = "1970-01-01T00:00:00Z"
+        private const val OFFLINE_CACHE_EVENT_BATCH_SIZE = 100
     }
 }
 

@@ -325,3 +325,130 @@ val MIGRATION_19_20: Migration = object : Migration(19, 20) {
         db.execSQL("ALTER TABLE events ADD COLUMN pendingEventBaseValues TEXT")
     }
 }
+
+val MIGRATION_20_21: Migration = object : Migration(20, 21) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE offline_cache_snapshots (
+                ownerUserId TEXT NOT NULL,
+                cacheKey TEXT NOT NULL,
+                loadedAt INTEGER NOT NULL,
+                PRIMARY KEY(ownerUserId, cacheKey)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE cached_people (
+                ownerUserId TEXT NOT NULL,
+                id TEXT NOT NULL,
+                userId TEXT,
+                displayName TEXT NOT NULL,
+                canManage INTEGER NOT NULL,
+                canRelease INTEGER NOT NULL,
+                PRIMARY KEY(ownerUserId, id)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE cached_groups (
+                ownerUserId TEXT NOT NULL,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                role TEXT NOT NULL,
+                acceptedAt TEXT,
+                PRIMARY KEY(ownerUserId, id)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE cached_group_members (
+                ownerUserId TEXT NOT NULL,
+                groupId TEXT NOT NULL,
+                id TEXT NOT NULL,
+                personId TEXT NOT NULL,
+                displayName TEXT NOT NULL,
+                role TEXT NOT NULL,
+                calendarRole TEXT NOT NULL,
+                acceptedAt TEXT,
+                PRIMARY KEY(ownerUserId, groupId, id)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX index_cached_group_members_ownerUserId_groupId ON cached_group_members(ownerUserId, groupId)")
+        db.execSQL(
+            """
+            CREATE TABLE cached_person_shares (
+                ownerUserId TEXT NOT NULL,
+                personId TEXT NOT NULL,
+                recipientId TEXT NOT NULL,
+                visibility TEXT NOT NULL,
+                PRIMARY KEY(ownerUserId, personId, recipientId)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX index_cached_person_shares_ownerUserId_personId ON cached_person_shares(ownerUserId, personId)")
+        db.execSQL(
+            """
+            CREATE TABLE cached_person_managers (
+                ownerUserId TEXT NOT NULL,
+                personId TEXT NOT NULL,
+                managerId TEXT NOT NULL,
+                displayName TEXT NOT NULL,
+                canRevoke INTEGER NOT NULL,
+                PRIMARY KEY(ownerUserId, personId, managerId)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX index_cached_person_managers_ownerUserId_personId ON cached_person_managers(ownerUserId, personId)")
+        db.execSQL(
+            """
+            CREATE TABLE cached_event_attendees (
+                ownerUserId TEXT NOT NULL,
+                eventId TEXT NOT NULL,
+                attendeeId TEXT NOT NULL,
+                userId TEXT NOT NULL,
+                responseStatus TEXT,
+                displayName TEXT,
+                isOptional INTEGER NOT NULL,
+                PRIMARY KEY(ownerUserId, eventId, userId)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX index_cached_event_attendees_ownerUserId_eventId ON cached_event_attendees(ownerUserId, eventId)")
+        db.execSQL(
+            """
+            CREATE TABLE cached_event_permissions (
+                ownerUserId TEXT NOT NULL,
+                eventId TEXT NOT NULL,
+                personId TEXT NOT NULL,
+                visibility TEXT,
+                canEdit INTEGER,
+                PRIMARY KEY(ownerUserId, eventId, personId)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX index_cached_event_permissions_ownerUserId_eventId ON cached_event_permissions(ownerUserId, eventId)")
+        db.execSQL(
+            """
+            CREATE TABLE pending_attendee_mutations (
+                ownerUserId TEXT NOT NULL,
+                eventId TEXT NOT NULL,
+                baseAttendeesJson TEXT NOT NULL,
+                expectedAttendeesJson TEXT NOT NULL,
+                desiredAttendeesJson TEXT NOT NULL,
+                queuedAt INTEGER NOT NULL,
+                attemptCount INTEGER NOT NULL DEFAULT 0,
+                lastErrorCode TEXT,
+                lastErrorMessage TEXT,
+                PRIMARY KEY(ownerUserId, eventId)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX index_pending_attendee_mutations_queuedAt ON pending_attendee_mutations(queuedAt)")
+        db.execSQL("CREATE INDEX index_pending_attendee_mutations_ownerUserId_eventId ON pending_attendee_mutations(ownerUserId, eventId)")
+    }
+}

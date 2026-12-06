@@ -464,7 +464,10 @@ describe('personal calendar and membership access rules', () => {
     expect(retainedAttendee).toEqual([{ user_id: member.id }]);
     expect(retainedTask[0].assigned_to).toBe(member.id);
     expect(deletedReminders[0].count).toBe(0);
-    expect(deletedNotifications[0].count).toBe(0);
+    expect(deletedNotifications[0].count).toBe(1);
+    expect((await sql<{ type: string }[]>`
+      SELECT type FROM notifications WHERE user_id = ${member.id} AND reference_id = ${event.id}
+    `)[0].type).toBe('event_unavailable');
 
     const reinvite = await app.inject({
       method: 'POST',

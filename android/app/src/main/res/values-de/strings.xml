@@ -1066,6 +1066,9 @@
     <string name="event_private_note_hint">Nur für dich sichtbar.</string>
     <string name="event_private_note_reset">Zurücksetzen</string>
     <string name="event_collaboration_error">Teilnahme und Freigaben konnten nicht geladen oder gespeichert werden. Verbindung prüfen und erneut versuchen.</string>
+    <string name="offline_cached_data">Gespeicherte Daten werden angezeigt und sind möglicherweise veraltet. Personen und Gruppen können offline nicht bearbeitet werden.</string>
+    <string name="event_attendee_sync_pending">Änderung der Beteiligten wartet auf Synchronisierung</string>
+    <string name="event_attendee_sync_failed">Änderung der Beteiligten konnte nicht synchronisiert werden und bleibt zur erneuten Übertragung erhalten.</string>
     <string name="event_participation">Teilnahme und Freigaben</string>
     <string name="event_detail_back">Zurück</string>
     <string name="event_detail_open_link">Link öffnen</string>

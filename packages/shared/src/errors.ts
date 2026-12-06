@@ -2,6 +2,7 @@ export const ErrorCodes = {
   UNAUTHORIZED: 'UNAUTHORIZED',
   FORBIDDEN: 'FORBIDDEN',
   RESOURCE_NOT_FOUND: 'RESOURCE_NOT_FOUND',
+  ATTENDEE_NOT_FOUND: 'ATTENDEE_NOT_FOUND',
   VALIDATION_ERROR: 'VALIDATION_ERROR',
   CONFLICT: 'CONFLICT',
   RATE_LIMITED: 'RATE_LIMITED',
@@ -24,7 +25,12 @@ export interface ApiResponse<T> {
 export interface ConflictDetails extends Record<string, unknown> {
   your_changes: Record<string, unknown>;
   current_server_state: Record<string, unknown>;
-  reason?: 'field_conflict' | 'target_deleted' | 'occurrence_identity_ambiguous';
+  reason?: 'field_conflict' | 'target_deleted' | 'occurrence_identity_ambiguous' | 'attendee_roster_conflict';
+  current_attendees?: Array<{
+    user_id: string;
+    response_status: 'accepted' | 'declined' | 'tentative' | 'pending' | null;
+    is_optional: boolean;
+  }>;
   conflicting_fields?: string[];
   occurrence_start?: string;
   base_values?: Record<string, unknown> | null;

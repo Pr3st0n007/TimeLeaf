@@ -286,6 +286,152 @@ class EventMutationQueueTest {
     }
 
     @Test
+    fun `attendee roster conflict retains durable mutation for explicit resolution`() = runTest {
+        val collaboration = mockk<com.timeleaf.data.repository.OfflineCollaborationRepository>(relaxed = true)
+        val expected = attendee("old", optional = false)
+        val mutation = com.timeleaf.data.repository.PendingAttendeeMutation(
+            eventId = "event",
+            baseAttendees = listOf(expected),
+            expectedAttendees = listOf(expected),
+            desiredAttendees = emptyList(),
+            queuedAt = 1,
+            attemptCount = 0,
+            lastErrorCode = null,
+            lastErrorMessage = null,
+        )
+        val queue = MutationQueue(
+            api,
+            eventDao,
+            mockk<TaskDao>(relaxed = true),
+            mockk<NotificationDao>(relaxed = true),
+            mockk<CalendarDao>(relaxed = true),
+            mockk<ConflictResolver>(relaxed = true),
+            bus,
+            collaboration,
+        )
+        local = event(version = 2, isDirty = true).copy(
+            participantIds = emptyList(),
+            attendeesLoaded = true,
+            attendeeSyncPending = true,
+        )
+        coEvery { collaboration.pendingAttendeeMutations() } returns listOf(mutation)
+        coEvery { collaboration.attendeeMutationRequestFor(mutation) } returns
+            com.timeleaf.data.network.EventAttendeeMutationRequest(
+                expectedAttendees = listOf(
+                    com.timeleaf.data.network.ExpectedEventAttendeeDto("old", "pending", false),
+                ),
+                additions = emptyList(),
+                removals = listOf("old"),
+            )
+        coEvery { api.mutateEventAttendees("event", any()) } returns ApiResponse(
+            null,
+            ApiError(
+                "CONFLICT",
+                "Roster changed",
+                mapOf(
+                    "reason" to "attendee_roster_conflict",
+                    "current_attendees" to listOf(expected.copy(responseStatus = "accepted")),
+                ),
+            ),
+        )
+
+        queue.flushAttendeeMutations()
+
+        val conflict = bus.eventConflict("event")
+        assertThat(conflict).isNotNull()
+        assertThat(conflict?.serverState?.get("attendee_roster_conflict")).isEqualTo(true)
+        assertThat(conflict?.localChanges?.get("attendee_roster_removals")).isEqualTo(listOf("old"))
+        coVerify(exactly = 0) { collaboration.acknowledgeAttendeeMutation(any(), any()) }
+        coVerify { collaboration.recordAttendeeMutationFailure(mutation, "CONFLICT", "Roster changed") }
+    }
+
+    @Test
+    fun `permission revocation hides event data but retains attendee mutation intent`() = runTest {
+        val collaboration = mockk<com.timeleaf.data.repository.OfflineCollaborationRepository>(relaxed = true)
+        val mutation = com.timeleaf.data.repository.PendingAttendeeMutation(
+            eventId = "event",
+            baseAttendees = listOf(attendee("old")),
+            expectedAttendees = listOf(attendee("old")),
+            desiredAttendees = emptyList(),
+            queuedAt = 1,
+            attemptCount = 0,
+            lastErrorCode = null,
+            lastErrorMessage = null,
+        )
+        val queue = MutationQueue(
+            api,
+            eventDao,
+            mockk<TaskDao>(relaxed = true),
+            mockk<NotificationDao>(relaxed = true),
+            mockk<CalendarDao>(relaxed = true),
+            mockk<ConflictResolver>(relaxed = true),
+            bus,
+            collaboration,
+        )
+        coEvery { collaboration.pendingAttendeeMutations() } returns listOf(mutation)
+        coEvery { collaboration.attendeeMutationRequestFor(mutation) } returns
+            com.timeleaf.data.network.EventAttendeeMutationRequest(
+                expectedAttendees = listOf(
+                    com.timeleaf.data.network.ExpectedEventAttendeeDto("old", "pending", true),
+                ),
+                additions = emptyList(),
+                removals = listOf("old"),
+            )
+        coEvery { api.mutateEventAttendees("event", any()) } returns ApiResponse(
+            null,
+            ApiError("FORBIDDEN", "Access revoked", null),
+        )
+
+        queue.flushAttendeeMutations()
+
+        coVerify {
+            collaboration.retainAfterAuthorizationFailure("event")
+            collaboration.recordAttendeeMutationFailure(mutation, "FORBIDDEN", "Access revoked")
+        }
+        coVerify(exactly = 0) { collaboration.acknowledgeAttendeeMutation(any(), any()) }
+        assertThat(bus.eventPermissionErrors.value).containsKey("event")
+    }
+
+    @Test
+    fun `invalid queued person is an error without deleting the event`() = runTest {
+        val collaboration = mockk<com.timeleaf.data.repository.OfflineCollaborationRepository>(relaxed = true)
+        val mutation = pendingTestMutation()
+        val queue = MutationQueue(
+            api,
+            eventDao,
+            mockk<TaskDao>(relaxed = true),
+            mockk<NotificationDao>(relaxed = true),
+            mockk<CalendarDao>(relaxed = true),
+            mockk<ConflictResolver>(relaxed = true),
+            bus,
+            collaboration,
+        )
+        coEvery { collaboration.pendingAttendeeMutations() } returns listOf(mutation)
+        coEvery { collaboration.attendeeMutationRequestFor(mutation) } returns
+            com.timeleaf.data.network.EventAttendeeMutationRequest(emptyList(), emptyList(), emptyList())
+        coEvery { api.mutateEventAttendees("event", any()) } returns ApiResponse(
+            null,
+            ApiError("ATTENDEE_NOT_FOUND", "No longer inviteable", null),
+        )
+
+        queue.flushAttendeeMutations()
+
+        coVerify(exactly = 0) { collaboration.retainAfterAuthorizationFailure(any()) }
+        coVerify { collaboration.recordAttendeeMutationFailure(mutation, "ATTENDEE_NOT_FOUND", "No longer inviteable") }
+    }
+
+    private fun pendingTestMutation() = com.timeleaf.data.repository.PendingAttendeeMutation(
+        eventId = "event",
+        baseAttendees = emptyList(),
+        expectedAttendees = emptyList(),
+        desiredAttendees = listOf(attendee("new")),
+        queuedAt = 1,
+        attemptCount = 0,
+        lastErrorCode = null,
+        lastErrorMessage = null,
+    )
+
+    @Test
     fun `scoped recurring deletion replay preserves the series and records the exception`() = runTest {
         val occurrence = instant.plusSeconds(86_400)
         local = event(version = 3, isDirty = true).copy(

@@ -46,6 +46,50 @@ data class PersonManagerDto(
     @field:SerializedName("display_name") val displayName: String,
     @field:SerializedName("can_revoke") val canRevoke: Boolean,
 )
+data class OfflinePersonDetailsDto(
+    @field:SerializedName("person_id") val personId: String,
+    val shares: List<PersonShareDto>,
+    val managers: List<PersonManagerDto>,
+)
+data class OfflineGroupMembersDto(
+    @field:SerializedName("group_id") val groupId: String,
+    val members: List<GroupMemberDto>,
+)
+data class OfflineCalendarInviteesDto(
+    @field:SerializedName("calendar_id") val calendarId: String,
+    val people: List<PersonDto>,
+)
+data class OfflineEventAttendeesDto(
+    @field:SerializedName("event_id") val eventId: String,
+    val attendees: List<EventAttendeeDto>,
+)
+data class OfflineCollaborationSnapshotDto(
+    val people: List<PersonDto>,
+    val groups: List<GroupDto>,
+    @field:SerializedName("person_details") val personDetails: List<OfflinePersonDetailsDto>,
+    @field:SerializedName("group_members") val groupMembers: List<OfflineGroupMembersDto>,
+    @field:SerializedName("calendar_invitees") val calendarInvitees: List<OfflineCalendarInviteesDto>,
+    @field:SerializedName("event_attendees") val eventAttendees: List<OfflineEventAttendeesDto>,
+    @field:SerializedName("unavailable_event_ids") val unavailableEventIds: List<String>,
+)
+data class OfflineCacheRequest(
+    @field:SerializedName("event_ids") val eventIds: List<String>,
+    @field:SerializedName("include_metadata") val includeMetadata: Boolean,
+)
+data class ExpectedEventAttendeeDto(
+    @field:SerializedName("user_id") val userId: String,
+    @field:SerializedName("response_status") val responseStatus: String?,
+    @field:SerializedName("is_optional") val isOptional: Boolean,
+)
+data class EventAttendeeAdditionDto(
+    @field:SerializedName("user_id") val userId: String,
+    @field:SerializedName("is_optional") val isOptional: Boolean,
+)
+data class EventAttendeeMutationRequest(
+    @field:SerializedName("expected_attendees") val expectedAttendees: List<ExpectedEventAttendeeDto>,
+    val additions: List<EventAttendeeAdditionDto>,
+    val removals: List<String>,
+)
 data class EventAttendeeDto(
     val id: String,
     @field:SerializedName("event_id") val eventId: String,
@@ -617,6 +661,12 @@ interface TimeLeafApi {
     @GET("api/v1/events/{id}/attendees")
     suspend fun getEventAttendees(@Path("id") id: String): ApiResponse<List<EventAttendeeDto>>
 
+    @POST("api/v1/events/{id}/attendees/mutations")
+    suspend fun mutateEventAttendees(
+        @Path("id") id: String,
+        @Body body: EventAttendeeMutationRequest,
+    ): ApiResponse<List<EventAttendeeDto>>
+
     @POST("api/v1/events/{id}/attendees")
     suspend fun inviteEventPerson(@Path("id") id: String, @Body body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<EventAttendeeDto>
 
@@ -629,6 +679,11 @@ interface TimeLeafApi {
 
     @GET("api/v1/events/{id}/permissions")
     suspend fun getEventPermissions(@Path("id") id: String): ApiResponse<List<EventPermissionDto>>
+
+    @POST("api/v1/sync/offline-cache")
+    suspend fun getOfflineCollaborationCache(
+        @Body body: OfflineCacheRequest,
+    ): ApiResponse<OfflineCollaborationSnapshotDto>
 
     @PUT("api/v1/events/{id}/permissions")
     suspend fun setEventPermission(@Path("id") id: String, @Body body: Map<String, @JvmSuppressWildcards Any?>): ApiResponse<EventPermissionDto>

@@ -61,20 +61,23 @@ fun PeopleGroupsScreen(navController: NavController) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val api = remember(context) { context.uiDeps().api() }
+    val repository = remember(context) { context.uiDeps().offlineCollaborationRepository() }
     val guard = LocalUnsavedChangesGuard.current
     val runner = rememberOperationRunner()
 
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var groups by remember { mutableStateOf<List<GroupDto>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
+    var usingCache by remember { mutableStateOf(false) }
     var createTarget by remember { mutableStateOf<CreateTarget?>(null) }
     var createName by remember { mutableStateOf("") }
 
     suspend fun refresh() {
-        val nextPeople = api.getPeople().requiredData()
-        val nextGroups = api.getGroups().requiredData()
-        people = nextPeople
-        groups = nextGroups
+        val nextPeople = repository.people()
+        val nextGroups = repository.groups()
+        people = nextPeople.values
+        groups = nextGroups.values
+        usingCache = nextPeople.isCached || nextGroups.isCached
         loaded = true
     }
     fun load() = runner.run(retry = ::load) { refresh() }
@@ -112,6 +115,12 @@ fun PeopleGroupsScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (runner.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (usingCache) Text(
+                stringResource(R.string.offline_cached_data),
+                modifier = Modifier.padding(horizontal = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
             LeavePendingBanner(guard, Modifier.padding(horizontal = 12.dp))
             SettingsStatusBanner(runner.status, Modifier.padding(horizontal = 12.dp))
 
@@ -128,12 +137,12 @@ fun PeopleGroupsScreen(navController: NavController) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(enabled = !runner.busy, onClick = {
+                                Button(enabled = !runner.busy && !usingCache, onClick = {
                                     runner.run(resources.getString(R.string.people_management_invitation_accepted), refresh = ::refresh) {
                                         api.respondGroup(invitation.id, mapOf("accept" to true)).requiredData()
                                     }
                                 }) { Text(stringResource(R.string.people_management_accept)) }
-                                TextButton(enabled = !runner.busy, onClick = {
+                                TextButton(enabled = !runner.busy && !usingCache, onClick = {
                                     runner.run(resources.getString(R.string.people_management_invitation_declined), refresh = ::refresh) {
                                         api.respondGroup(invitation.id, mapOf("accept" to false)).requiredData()
                                     }
@@ -168,7 +177,7 @@ fun PeopleGroupsScreen(navController: NavController) {
                 }
                 HorizontalDivider()
                 FilledTonalButton(
-                    enabled = !runner.busy,
+                    enabled = !runner.busy && !usingCache,
                     onClick = { createTarget = CreateTarget.PERSON },
                     modifier = Modifier.padding(16.dp).heightIn(min = 48.dp),
                 ) {
@@ -197,7 +206,7 @@ fun PeopleGroupsScreen(navController: NavController) {
                 }
                 HorizontalDivider()
                 FilledTonalButton(
-                    enabled = !runner.busy,
+                    enabled = !runner.busy && !usingCache,
                     onClick = { createTarget = CreateTarget.GROUP },
                     modifier = Modifier.padding(16.dp).heightIn(min = 48.dp),
                 ) {

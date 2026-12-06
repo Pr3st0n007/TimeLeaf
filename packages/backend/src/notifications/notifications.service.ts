@@ -71,9 +71,13 @@ export async function projectNotifications(notifications: repo.DbNotification[],
       ? [notification.reference_id]
       : [],
   ))];
-  const [invitationRows, deletedCalendarIds] = await Promise.all([
+  const eventIds = [...new Set(notifications.flatMap((notification) =>
+    notification.reference_type === 'event' ? [notification.reference_id] : [],
+  ))];
+  const [invitationRows, deletedCalendarIds, explicitlyRevokedEventIds] = await Promise.all([
     repo.listCalendarInvitationStates(userId, invitationIds),
     repo.listDeletedCalendarIds(calendarIds),
+    repo.listExplicitlyRevokedEventIds(userId, eventIds),
   ]);
   const invitationStates = new Map(invitationRows.map((state) => [state.invitation_id, state]));
   const projected = [];
@@ -147,6 +151,7 @@ export async function projectNotifications(notifications: repo.DbNotification[],
       ? await getEvent(notification.reference_id, userId).catch(() => null)
       : await getTask(notification.reference_id, userId).catch(() => null);
     if (!target) {
+      if (notification.type === 'reminder' && explicitlyRevokedEventIds.has(notification.reference_id)) continue;
       projected.push({
         ...notification,
         payload: {},

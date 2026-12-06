@@ -1093,6 +1093,9 @@
     <string name="event_private_note_hint">Solo visible para ti.</string>
     <string name="event_private_note_reset">Restablecer</string>
     <string name="event_collaboration_error">No se pudo cargar o guardar la participación y el uso compartido. Comprueba tu conexión e inténtalo de nuevo.</string>
+    <string name="offline_cached_data">Se muestran datos guardados que pueden estar desactualizados. Las personas y los grupos no se pueden editar sin conexión.</string>
+    <string name="event_attendee_sync_pending">El cambio de participantes está pendiente de sincronización</string>
+    <string name="event_attendee_sync_failed">No se pudo sincronizar el cambio de participantes; se conserva para volver a intentarlo.</string>
     <string name="event_participation">Participación y uso compartido</string>
     <string name="event_detail_back">Atrás</string>
     <string name="event_detail_open_link">Abrir enlace</string>
