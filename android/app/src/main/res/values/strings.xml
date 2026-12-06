@@ -685,7 +685,6 @@
     <string name="widget_sync_retrying">Retrying</string>
     <string name="widget_sync_failed">Sync failed</string>
     <string name="widget_sync_cached">Showing saved data; it may be out of date.</string>
-    <string name="widget_sync_cached_failed">Showing saved data; sync failed.</string>
     <string name="widget_sync_time">Updated: %1$s</string>
     <string name="widget_sync_time_offline">Updated: %1$s (offline)</string>
     <string name="widget_sync_time_status">%1$s · %2$s</string>

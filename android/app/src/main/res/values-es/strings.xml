@@ -697,7 +697,6 @@
     <string name="widget_sync_retrying">Reintentando</string>
     <string name="widget_sync_failed">Error de sync</string>
     <string name="widget_sync_cached">Datos guardados; podrían estar desactualizados.</string>
-    <string name="widget_sync_cached_failed">Datos guardados; no se pudo sincronizar.</string>
     <string name="widget_sync_time">Actualizado: %1$s</string>
     <string name="widget_sync_time_offline">Actualizado: %1$s (sin conexión)</string>
     <string name="widget_sync_time_status">%1$s · %2$s</string>

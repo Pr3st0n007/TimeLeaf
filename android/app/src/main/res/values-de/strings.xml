@@ -685,7 +685,6 @@
     <string name="widget_sync_retrying">Erneuter Versuch</string>
     <string name="widget_sync_failed">Sync fehlgeschlagen</string>
     <string name="widget_sync_cached">Gespeicherte Daten; sie sind möglicherweise veraltet.</string>
-    <string name="widget_sync_cached_failed">Gespeicherte Daten; Synchronisierung fehlgeschlagen.</string>
     <string name="widget_sync_time">Stand: %1$s</string>
     <string name="widget_sync_time_offline">Stand: %1$s (offline)</string>
     <string name="widget_sync_time_status">%1$s · %2$s</string>
