@@ -2603,6 +2603,10 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(null to "🎉", reaction) }
         detailNode(hasText(compose.activity.getString(R.string.event_detail_section_comments))).assertIsDisplayed()
         detailNode(hasText(comment.body)).assertIsDisplayed()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("comment_avatar_comment_image").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithTag("comment_avatar_own-comment_image").fetchSemanticsNodes().isNotEmpty()
+        }
         detailNode(hasTestTag("comment_avatar_comment_image")).assertIsDisplayed()
         detailNode(hasTestTag("comment_avatar_own-comment_image")).assertIsDisplayed()
         detailNode(hasTestTag("comment_avatar_unnamed-comment_fallback")).assertExists()
