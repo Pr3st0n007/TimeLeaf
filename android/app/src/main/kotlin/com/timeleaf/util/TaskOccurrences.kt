@@ -121,6 +121,10 @@ fun withTaskCompletion(tasks: List<Task>): List<Task> {
     }
 }
 
+/** Same-day tasks are shown oldest-created first; the id keeps equal timestamps stable. */
+val taskCreationOrder: Comparator<Task> =
+    compareBy<Task> { it.dueDate?.toEpochDay() ?: Long.MIN_VALUE }.thenBy { it.createdAt }.thenBy { it.id }
+
 fun expandTaskOccurrences(tasks: List<Task>, from: LocalDate, to: LocalDate): List<Task> {
     val eligible = withTaskCompletion(tasks)
     return eligible.flatMap { task ->
@@ -139,5 +143,5 @@ fun expandTaskOccurrences(tasks: List<Task>, from: LocalDate, to: LocalDate): Li
                         canComplete = task.canComplete && date == first)
                 }
         }
-    }
+    }.sortedWith(taskCreationOrder)
 }

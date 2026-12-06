@@ -21,6 +21,7 @@ import com.timeleaf.data.network.NotificationDto
 import com.timeleaf.data.network.TaskDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.requireEventSnapshot
+import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.data.sync.SseRemoteSink
 import com.timeleaf.data.sync.SyncWorker
 import com.timeleaf.data.sync.ConflictSessionBoundary
@@ -57,11 +58,19 @@ class SyncRepository @Inject constructor(
     private val reactionsRepository: ReactionsRepository,
     private val notificationRepository: NotificationRepository,
     private val offlineCollaborationRepository: OfflineCollaborationRepository? = null,
+    private val mutationQueue: MutationQueue? = null,
 ) : SseRemoteSink {
     private val gson = Gson()
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val localStateMutex = Mutex()
+
+    /**
+     * Remote task rows must not land while a local create awaits its server reply:
+     * the server row has a different id and would show next to the local one.
+     */
+    private suspend fun <T> awaitingTaskCreates(block: suspend () -> T): T =
+        mutationQueue?.withTaskMutation(block) ?: block()
 
     fun schedulePeriodicSync() {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
@@ -112,14 +121,16 @@ class SyncRepository @Inject constructor(
 
             // Remove tasks deleted on the server (deleted_at set). Skip dirty rows
             // so pending offline edits are not clobbered.
-            changes.tasks
-                .filter { it.deletedAt != null }
-                .forEach { taskDao.deleteRemoteIfClean(it.id) }
+            val entities = awaitingTaskCreates {
+                changes.tasks
+                    .filter { it.deletedAt != null }
+                    .forEach { taskDao.deleteRemoteIfClean(it.id) }
 
-            val entities = changes.tasks
-                .filter { it.deletedAt == null }
-                .map { dto -> dto.toEntity(syncedAt = now) }
-                .filter { taskDao.upsertRemoteIfClean(it) }
+                changes.tasks
+                    .filter { it.deletedAt == null }
+                    .map { dto -> dto.toEntity(syncedAt = now) }
+                    .filter { taskDao.upsertRemoteIfClean(it) }
+            }
             if (entities.isNotEmpty()) {
                 // Schedule reminders for updated tasks
                 reminderScheduler.scheduleTaskReminders(entities)
@@ -175,8 +186,10 @@ class SyncRepository @Inject constructor(
             }
 
             val (deletedTasks, activeTasks) = changes.tasks.partition { it.deletedAt != null }
-            deletedTasks.forEach { taskDao.deleteRemoteIfClean(it.id) }
-            val activeTaskEntities = activeTasks.map { it.toEntity() }.filter { taskDao.upsertRemoteIfClean(it) }
+            val activeTaskEntities = awaitingTaskCreates {
+                deletedTasks.forEach { taskDao.deleteRemoteIfClean(it.id) }
+                activeTasks.map { it.toEntity() }.filter { taskDao.upsertRemoteIfClean(it) }
+            }
             if (activeTaskEntities.isNotEmpty()) {
                 // Schedule reminders for all pulled tasks
                 reminderScheduler.scheduleTaskReminders(activeTaskEntities)
@@ -289,7 +302,7 @@ class SyncRepository @Inject constructor(
         val generation = ConflictSessionBoundary.capture()
         if (!ConflictSessionBoundary.isCurrent(generation)) return
         localStateMutex.withLock {
-            if (ConflictSessionBoundary.isCurrent(generation)) taskDao.upsertRemoteIfClean(dto.toEntity())
+            if (ConflictSessionBoundary.isCurrent(generation)) awaitingTaskCreates { taskDao.upsertRemoteIfClean(dto.toEntity()) }
         }
     }
 
