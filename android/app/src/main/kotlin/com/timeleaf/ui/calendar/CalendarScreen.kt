@@ -333,12 +333,13 @@ fun CalendarScreen(
     var people by remember { mutableStateOf<List<PersonDto>>(emptyList()) }
     var selectedPeople by remember { mutableStateOf(CalendarFilterPrefs.getSelectedPeople(context)) }
     var personEvents by remember { mutableStateOf<List<Event>>(emptyList()) }
+    var personEventsCached by remember { mutableStateOf(false) }
     var peopleError by remember { mutableStateOf<String?>(null) }
     var peopleOptionsCached by remember { mutableStateOf(false) }
     var calendarDataLoading by remember { mutableStateOf(false) }
-    var calendarDataMessage by remember { mutableStateOf<String?>(null) }
-    var calendarDataFailed by remember { mutableStateOf(false) }
-    var calendarDataRetryAvailable by remember { mutableStateOf(false) }
+    var calendarDataIncomplete by remember { mutableStateOf(false) }
+    var calendarDataFailure by remember { mutableStateOf<Throwable?>(null) }
+    var calendarOptionsCached by remember { mutableStateOf(false) }
     var calendarFiltersExpanded by rememberSaveable { mutableStateOf(true) }
 
     // Calendars observed from the local DB so events from every calendar can be
@@ -493,6 +494,7 @@ fun CalendarScreen(
     LaunchedEffect(dataWindow, refreshTick, selectedPeople, localEventsKey) {
         if (selectedPeople.isEmpty()) {
             personEvents = emptyList()
+            personEventsCached = false
             return@LaunchedEffect
         }
         try {
@@ -500,15 +502,13 @@ fun CalendarScreen(
                 selectedPeople, dataWindow.first, dataWindow.second, "any",
             )
             personEvents = result.events
+            personEventsCached = result.isCached
             peopleError = null
-            if (result.isCached && !calendarDataRetryAvailable) {
-                calendarDataMessage = resources.getString(R.string.calendar_data_may_be_stale)
-                calendarDataFailed = false
-            }
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
             peopleError = context.userFacingErrorMessage(failure)
+            personEventsCached = personEvents.isNotEmpty()
         }
     }
     val selectedPersonIds = selectedPeople.takeIf { it.isNotEmpty() }
@@ -522,7 +522,12 @@ fun CalendarScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val calendarRefreshTracker = remember { CalendarRefreshTracker() }
     val refreshGeneration = remember { intArrayOf(0) }
-    var calendarOptionsCached by remember { mutableStateOf(false) }
+    val calendarDataPresentation = calendarRefreshPresentation(
+        incomplete = calendarDataIncomplete,
+        mayBeStale = calendarOptionsCached || peopleOptionsCached || personEventsCached,
+        failure = calendarDataFailure,
+    )
+    val calendarDataMessage = calendarDataPresentation.messageResource?.let { resources.getString(it) }
     LaunchedEffect(deps) {
         deps.visibleCalendarRefreshBus().requests.collect {
             refreshTick++
@@ -557,14 +562,8 @@ fun CalendarScreen(
                     }
                     if (!full && ((monthMode && months.isEmpty()) || (weekMode && weeks.isEmpty()))) {
                         calendarDataLoading = false
-                        val presentation = calendarRefreshPresentation(
-                            incomplete = false,
-                            mayBeStale = calendarOptionsCached || peopleOptionsCached,
-                            failure = null,
-                        )
-                        calendarDataMessage = presentation.messageResource?.let { resources.getString(it) }
-                        calendarDataFailed = presentation.isFailure
-                        calendarDataRetryAvailable = presentation.retryAvailable
+                        calendarDataIncomplete = false
+                        calendarDataFailure = null
                         break
                     }
                     calendarDataLoading = firstAttempt && when {
@@ -572,7 +571,6 @@ fun CalendarScreen(
                         weekMode -> !calendarRefreshTracker.isWeekPrepared(visibleWeekStart, refreshTick)
                         else -> true
                     }
-                    if (calendarDataLoading) calendarDataRetryAvailable = false
                     firstAttempt = false
                     var failure: Exception? = null
                     var incomplete = false
@@ -637,14 +635,8 @@ fun CalendarScreen(
                         incomplete = true
                     }
                     calendarDataLoading = false
-                    val presentation = calendarRefreshPresentation(
-                        incomplete = incomplete,
-                        mayBeStale = calendarOptionsCached || peopleOptionsCached,
-                        failure = failure,
-                    )
-                    calendarDataMessage = presentation.messageResource?.let { resources.getString(it) }
-                    calendarDataFailed = presentation.isFailure
-                    calendarDataRetryAvailable = presentation.retryAvailable
+                    calendarDataIncomplete = incomplete
+                    calendarDataFailure = failure
                     if (!incomplete) break
                     delay(retryDelay.milliseconds)
                     retryDelay = (retryDelay * 2).coerceAtMost(CALENDAR_REFRESH_RETRY_MAX_MS)
@@ -776,11 +768,18 @@ fun CalendarScreen(
                     {
                         CalendarRefreshStatus(
                             message = message,
-                            isFailure = calendarDataFailed,
-                            retryAvailable = calendarDataRetryAvailable,
-                            retryLabel = stringResource(R.string.calendar_retry),
+                            isFailure = calendarDataPresentation.isFailure,
+                            retryAvailable = calendarDataPresentation.retryAvailable,
+                            retryLabel = stringResource(
+                                if (calendarDataPresentation.isFailure) {
+                                    R.string.calendar_retry
+                                } else {
+                                    R.string.calendar_refresh
+                                },
+                            ),
                             onRetry = { refreshTick++ },
                             compact = true,
+                            isLoading = calendarDataLoading,
                         )
                     }
                 },
@@ -859,10 +858,17 @@ fun CalendarScreen(
                 calendarDataMessage?.let { message ->
                     CalendarRefreshStatus(
                         message = message,
-                        isFailure = calendarDataFailed,
-                        retryAvailable = calendarDataRetryAvailable,
-                        retryLabel = stringResource(R.string.calendar_retry),
+                        isFailure = calendarDataPresentation.isFailure,
+                        retryAvailable = calendarDataPresentation.retryAvailable,
+                        retryLabel = stringResource(
+                            if (calendarDataPresentation.isFailure) {
+                                R.string.calendar_retry
+                            } else {
+                                R.string.calendar_refresh
+                            },
+                        ),
                         onRetry = { refreshTick++ },
+                        isLoading = calendarDataLoading,
                     )
                 }
             }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,7 +25,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.timeleaf.R
-import com.timeleaf.ui.util.userFacingErrorResource
 
 internal data class CalendarRefreshPresentation(
     @StringRes val messageResource: Int?,
@@ -45,7 +45,7 @@ internal fun calendarRefreshPresentation(
     mayBeStale -> CalendarRefreshPresentation(
         messageResource = R.string.calendar_data_may_be_stale,
         isFailure = false,
-        retryAvailable = false,
+        retryAvailable = true,
     )
     else -> CalendarRefreshPresentation(
         messageResource = null,
@@ -55,15 +55,9 @@ internal fun calendarRefreshPresentation(
 }
 
 @StringRes
-internal fun calendarRefreshFailureResource(failure: Throwable?): Int {
-    if (failure == null) return R.string.calendar_refresh_failed
-    val resource = userFacingErrorResource(failure)
-    return if (resource == R.string.common_error_generic) {
-        R.string.calendar_refresh_failed
-    } else {
-        resource
-    }
-}
+internal fun calendarRefreshFailureResource(
+    @Suppress("UNUSED_PARAMETER") failure: Throwable?,
+): Int = R.string.calendar_refresh_failed
 
 @Composable
 internal fun CalendarRefreshStatus(
@@ -73,6 +67,7 @@ internal fun CalendarRefreshStatus(
     retryLabel: String,
     onRetry: () -> Unit,
     compact: Boolean = false,
+    isLoading: Boolean = false,
 ) {
     Box(
         modifier = Modifier
@@ -80,39 +75,40 @@ internal fun CalendarRefreshStatus(
             .testTag("calendar-data-status")
             .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
-        if (!compact) {
-            CalendarDataStatus(
-                message = message,
-                retryAvailable = retryAvailable,
-                retryLabel = retryLabel,
-                onRetry = onRetry,
-            )
-        } else {
-            Row(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = if (compact) 16.dp else 12.dp)
+                .then(if (compact) Modifier.testTag("calendar-data-status-compact") else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = if (isFailure) Icons.Outlined.ErrorOutline else Icons.Outlined.Info,
+                contentDescription = null,
+                tint = if (isFailure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .padding(start = 16.dp, end = 4.dp)
-                    .testTag("calendar-data-status-compact"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = if (isFailure) Icons.Outlined.ErrorOutline else Icons.Outlined.Info,
-                    contentDescription = null,
-                    tint = if (isFailure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .testTag(if (isFailure) "calendar-data-status-failed" else "calendar-data-status-stale"),
-                )
-                Text(
-                    text = message,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isFailure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (retryAvailable) {
-                    TextButton(onClick = onRetry) { Text(retryLabel) }
+                    .size(18.dp)
+                    .testTag(if (isFailure) "calendar-data-status-failed" else "calendar-data-status-stale"),
+            )
+            Text(
+                text = message,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isFailure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (retryAvailable) {
+                TextButton(onClick = onRetry, enabled = !isLoading) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .testTag("calendar-data-status-loading"),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                    Text(retryLabel)
                 }
             }
         }

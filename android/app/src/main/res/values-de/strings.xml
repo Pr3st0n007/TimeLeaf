@@ -303,6 +303,7 @@
     <string name="calendar_view_menu_description">Kalenderansicht: %1$s</string>
     <string name="calendar_view_selected">Ausgewählt</string>
     <string name="calendar_retry">Erneut versuchen</string>
+    <string name="calendar_refresh">Aktualisieren</string>
     <string name="calendar_refresh_failed">Aktualisierung fehlgeschlagen</string>
     <string name="calendar_data_may_be_stale">Daten möglicherweise veraltet</string>
     <string name="conflict_title">Konflikt erkannt</string>
