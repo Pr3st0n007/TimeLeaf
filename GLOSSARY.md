@@ -99,8 +99,9 @@ A single dated instance in a recurring event series.
 **Event Edit Scope (Bearbeitungsumfang)**:
 The selection of which occurrence or occurrences in a recurring event series an edit applies to: one occurrence, that occurrence and later ones, or the entire series.
 
-**Event Conflict (Terminkonflikt)**:
-Concurrent changes to an event conflict when they cannot be combined without losing or contradicting an intended change. Changes to independent fields can be combined.
+**Sync Conflict (Synchronisierungskonflikt)**:
+Concurrent changes to an event or a task conflict when they cannot be combined without losing or contradicting an intended change. Changes to independent fields can be combined. Changes with the same outcome, such as both sides deleting the item or setting identical values, are not a conflict.
+_Avoid_: Event Conflict (Terminkonflikt) for anything other than a sync conflict on an event
 
 **Public Holiday (Gesetzlicher Feiertag)**:
 A date designated by law as a public holiday in a jurisdiction. Its applicability may vary by jurisdiction.
