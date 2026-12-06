@@ -6,11 +6,18 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
@@ -23,9 +30,13 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import com.timeleaf.R
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Event
@@ -413,13 +424,11 @@ class WeekEventPreviewTest {
 
         compose.onNodeWithTag("overflow-event-${event.id}", useUnmergedTree = true).performClick()
         compose.runOnIdle { assertEquals(1, eventOpens) }
-        dialogTitle.assertDoesNotExist()
-        compose.onNodeWithText("+1 more", useUnmergedTree = true).performClick()
+        dialogTitle.assertIsDisplayed()
         compose.onNodeWithTag("overflow-task-${task.id}", useUnmergedTree = true).performClick()
         compose.runOnIdle { assertEquals(1, taskOpens) }
-        dialogTitle.assertDoesNotExist()
+        dialogTitle.assertIsDisplayed()
 
-        compose.onNodeWithText("+1 more", useUnmergedTree = true).performClick()
         lateinit var overflowDialog: Dialog
         compose.runOnIdle {
             overflowDialog = requireNotNull(ShadowDialog.getLatestDialog())
@@ -441,6 +450,172 @@ class WeekEventPreviewTest {
             overflowDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
         }
         dialogTitle.assertDoesNotExist()
+    }
+
+    @Test
+    fun `overflow entries expose distinct localized item type icons without visible labels`() {
+        val event = event(
+            id = "typed-event",
+            title = "Typed event",
+            start = LocalTime.MIDNIGHT,
+            end = LocalTime.MIDNIGHT,
+            allDay = true,
+        ).copy(endAt = day.plusDays(1).atStartOfDay(zone).toInstant())
+        val holiday = GermanPublicHoliday(day, "Typed holiday", setOf("BE"))
+        val task = Task(
+            id = "typed-task",
+            calendarId = "family",
+            createdBy = "alex",
+            assignedTo = "alex",
+            title = "Typed task",
+            description = null,
+            priority = TaskPriority.MEDIUM,
+            dueDate = day,
+            status = TaskStatus.OPEN,
+            version = 1,
+        )
+        content(events = listOf(event), tasks = listOf(task), holidays = listOf(holiday))
+
+        compose.onNodeWithText("+2 more", useUnmergedTree = true).performClick()
+        listOf(
+            "overflow-event-${event.id}" to R.string.calendar_item_type_event,
+            "overflow-holiday-${holiday.date}-${holiday.name}" to
+                R.string.calendar_item_type_public_holiday,
+            "overflow-task-${task.id}" to R.string.calendar_item_type_task,
+        ).forEach { (tag, descriptionResource) ->
+            val description = compose.activity.getString(descriptionResource)
+            compose.onNodeWithTag("$tag-icon", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assertContentDescriptionEquals(description)
+            compose.onAllNodesWithText(description, useUnmergedTree = true).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun `event detail return restores the overflow day and scroll position`() {
+        val events = (1..10).map { index ->
+            event(
+                id = "navigation-event-$index",
+                title = "Navigation event $index",
+                start = LocalTime.MIDNIGHT,
+                end = LocalTime.MIDNIGHT,
+                allDay = true,
+            ).copy(endAt = day.plusDays(1).atStartOfDay(zone).toInstant())
+        }
+        compose.setContent {
+            MaterialTheme {
+                val controller = rememberNavController()
+                NavHost(controller, startDestination = "calendar") {
+                    composable("calendar") {
+                        WeekView(
+                            currentDate = day,
+                            eventsLoader = { events },
+                            tasks = emptyList(),
+                            calendarsById = mapOf("family" to calendar),
+                            fallbackColor = MaterialTheme.colorScheme.primary,
+                            onWeekChanged = {},
+                            onEventClick = { controller.navigate("event-detail") },
+                            onTaskClick = {},
+                            onCreateAt = { _, _ -> },
+                        )
+                    }
+                    composable("event-detail") {
+                        TextButton(onClick = { controller.popBackStack() }) {
+                            androidx.compose.material3.Text("Return from event details")
+                        }
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithText("+7 more", useUnmergedTree = true).performClick()
+        val target = compose.onNodeWithTag(
+            "overflow-event-navigation-event-9",
+            useUnmergedTree = true,
+        )
+        target.performScrollTo()
+        val topBeforeNavigation = target.fetchSemanticsNode().boundsInRoot.top
+        target.performClick()
+        compose.onNodeWithText("Return from event details").performClick()
+
+        compose.onNodeWithText(day.toString(), useUnmergedTree = true).assertIsDisplayed()
+        target.assertIsDisplayed()
+        assertTrue(
+            "overflow scroll position should survive event navigation",
+            kotlin.math.abs(target.fetchSemanticsNode().boundsInRoot.top - topBeforeNavigation) < 1f,
+        )
+    }
+
+    @Test
+    fun `task editor close paths restore the overflow day and scroll position`() {
+        val tasks = (1..10).map { index ->
+            Task(
+                id = "navigation-task-$index",
+                calendarId = "family",
+                createdBy = "alex",
+                assignedTo = "alex",
+                title = "Navigation task $index",
+                description = null,
+                priority = TaskPriority.MEDIUM,
+                dueDate = day,
+                status = TaskStatus.OPEN,
+                version = 1,
+            )
+        }
+        compose.setContent {
+            MaterialTheme {
+                var editingTask by remember { mutableStateOf<Task?>(null) }
+                Box(Modifier.fillMaxSize()) {
+                    WeekView(
+                        currentDate = day,
+                        eventsLoader = { emptyList() },
+                        tasks = tasks,
+                        calendarsById = mapOf("family" to calendar),
+                        fallbackColor = MaterialTheme.colorScheme.primary,
+                        onWeekChanged = {},
+                        onEventClick = {},
+                        onTaskClick = { editingTask = it },
+                        onCreateAt = { _, _ -> },
+                    )
+                    editingTask?.let {
+                        AlertDialog(
+                            onDismissRequest = { editingTask = null },
+                            title = { androidx.compose.material3.Text("Task editor") },
+                            confirmButton = {
+                                TextButton(onClick = { editingTask = null }) {
+                                    androidx.compose.material3.Text("Save task")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { editingTask = null }) {
+                                    androidx.compose.material3.Text("Cancel task")
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithText("+7 more", useUnmergedTree = true).performClick()
+        val target = compose.onNodeWithTag(
+            "overflow-task-navigation-task-9",
+            useUnmergedTree = true,
+        )
+        target.performScrollTo()
+        val initialTop = target.fetchSemanticsNode().boundsInRoot.top
+        target.performClick()
+        compose.onNodeWithText("Cancel task").performClick()
+        assertOverflowScrollRestored(target, initialTop)
+
+        target.performClick()
+        compose.onNodeWithText("Save task").performClick()
+        assertOverflowScrollRestored(target, initialTop)
+
+        target.performClick()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Task editor").assertDoesNotExist()
+        assertOverflowScrollRestored(target, initialTop)
     }
 
     @Test
@@ -493,6 +668,18 @@ class WeekEventPreviewTest {
 
     private fun dismiss() {
         compose.onNodeWithTag("event-preview-scrim").performTouchInput { click(Offset(1f, 1f)) }
+    }
+
+    private fun assertOverflowScrollRestored(
+        target: androidx.compose.ui.test.SemanticsNodeInteraction,
+        expectedTop: Float,
+    ) {
+        compose.onNodeWithText(day.toString(), useUnmergedTree = true).assertIsDisplayed()
+        target.assertIsDisplayed()
+        assertTrue(
+            "overflow scroll position should survive closing the task editor",
+            kotlin.math.abs(target.fetchSemanticsNode().boundsInRoot.top - expectedTop) < 1f,
+        )
     }
 
     private fun event(
