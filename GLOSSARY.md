@@ -108,6 +108,9 @@ _Avoid_: Serientermin when the series and an individual occurrence need to be di
 **Event Occurrence (Termin-Vorkommen)**:
 A single dated instance in a recurring event series.
 
+**Individually Edited Occurrence (Individuell bearbeitetes Termin-Vorkommen)**:
+An event occurrence with changes made specifically to that occurrence rather than to the whole series.
+
 **Event Edit Scope (Bearbeitungsumfang)**:
 The selection of which occurrence or occurrences in a recurring event series an edit applies to: one occurrence, that occurrence and later ones, or the entire series.
 
