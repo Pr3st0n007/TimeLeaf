@@ -123,6 +123,7 @@ class OfflineCollaborationRepositoryTest {
         coEvery { dao.eventAttendees("owner", "event") } returns emptyList()
         coEvery { api.getEventAttendees("event") } throws IOException("offline")
         coEvery { eventDao.getEventById("event") } returns event
+        coEvery { eventDao.getEventByIdIncludingDeleted("event") } returns event
         coEvery { dao.eventAttendees("owner", "event") } returns listOf(base.let {
             com.timeleaf.data.db.entity.CachedEventAttendeeEntity(
                 "owner", "event", it.id, it.userId, it.responseStatus, it.displayName, it.isOptional,
