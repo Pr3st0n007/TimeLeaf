@@ -622,6 +622,47 @@ class EventMutationQueueTest {
         coVerify(exactly = 2) { api.createEvent(any()) }
     }
 
+    @Test
+    fun `offline series-wide edit from an edited occurrence settles that occurrence`() = runTest {
+        local = event(version = 2, title = "Own title", isDirty = true).copy(
+            parentEventId = "series",
+            location = "Room B",
+            pendingScope = "all",
+            pendingOccurrenceStart = instant,
+            pendingEventBaseValues = """{"location":null}""",
+        )
+        val payload = io.mockk.slot<Map<String, Any?>>()
+        coEvery { api.updateEvent("event", "all", instant.toString(), capture(payload)) } returns ApiResponse(
+            event(version = 4, title = "Series").copy(id = "series", recurrenceRule = "FREQ=DAILY;COUNT=5", location = "Room B").toDto(),
+            null,
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(
+            event(version = 3, title = "Own title").copy(location = "Room B").toDto().copy(parentEventId = "series"),
+            null,
+        )
+        val stored = mutableMapOf<String, EventEntity>()
+        coEvery { eventDao.applySyncedSeriesEdit(any(), any()) } coAnswers {
+            if (local != firstArg()) false else {
+                secondArg<List<EventEntity>>().forEach { stored[it.id] = it }
+                local = stored.getValue("event")
+                true
+            }
+        }
+
+        queue.flushEvents()
+
+        assertThat(payload.captured["location"]).isEqualTo("Room B")
+        assertThat(local.isDirty).isFalse()
+        assertThat(local.title).isEqualTo("Own title")
+        assertThat(local.location).isEqualTo("Room B")
+        assertThat(local.parentEventId).isEqualTo("series")
+        assertThat(local.pendingScope).isEqualTo("this")
+        assertThat(stored.getValue("series").location).isEqualTo("Room B")
+        assertThat(stored.getValue("series").recurrenceRule).isEqualTo("FREQ=DAILY;COUNT=5")
+        queue.flushEvents()
+        coVerify(exactly = 1) { api.updateEvent(any(), any(), any(), any()) }
+    }
+
     private fun event(
         version: Int,
         title: String = "Local",

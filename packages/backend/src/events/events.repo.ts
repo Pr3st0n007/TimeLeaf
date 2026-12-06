@@ -466,6 +466,75 @@ export async function reparentOverrides(
   `;
 }
 
+export interface SeriesContentChanges {
+  title?: string;
+  description?: string | null;
+  location?: string | null;
+  url?: string | null;
+  label_color?: string | null;
+  status?: string;
+  pinned?: boolean;
+}
+
+/**
+ * Writes explicitly changed content fields to every live row of a recurring
+ * series (individually edited occurrences and split-off segments) except
+ * `excludedIds`. With `fromOccurrence`, only rows whose occurrence starts at
+ * or after it are changed. Other individual changes on those rows remain.
+ */
+export async function applySeriesContentChanges(
+  seriesId: string,
+  excludedIds: string[],
+  fromOccurrence: Date | null,
+  changes: SeriesContentChanges,
+): Promise<string[]> {
+  const sql = getDb();
+  const has = (field: keyof SeriesContentChanges) => Object.prototype.hasOwnProperty.call(changes, field);
+  const rows = await sql<{ id: string }[]>`
+    UPDATE events SET
+      title = CASE WHEN ${has('title')}::boolean THEN ${changes.title ?? null} ELSE title END,
+      description = CASE WHEN ${has('description')}::boolean THEN ${changes.description ?? null} ELSE description END,
+      location = CASE WHEN ${has('location')}::boolean THEN ${changes.location ?? null} ELSE location END,
+      url = CASE WHEN ${has('url')}::boolean THEN ${changes.url ?? null} ELSE url END,
+      label_color = CASE WHEN ${has('label_color')}::boolean THEN ${changes.label_color ?? null} ELSE label_color END,
+      status = CASE WHEN ${has('status')}::boolean THEN ${changes.status ?? null} ELSE status END,
+      pinned = CASE WHEN ${has('pinned')}::boolean THEN ${changes.pinned ?? false} ELSE pinned END,
+      version = version + 1,
+      updated_at = now()
+    WHERE recurrence_series_id = ${seriesId}
+      AND deleted_at IS NULL
+      AND NOT (id = ANY(${excludedIds}::uuid[]))
+      AND (${fromOccurrence}::timestamptz IS NULL OR COALESCE(occurrence_start, start_at) >= ${fromOccurrence}::timestamptz)
+      AND (
+        (${has('title')}::boolean AND title IS DISTINCT FROM ${changes.title ?? null})
+        OR (${has('description')}::boolean AND description IS DISTINCT FROM ${changes.description ?? null})
+        OR (${has('location')}::boolean AND location IS DISTINCT FROM ${changes.location ?? null})
+        OR (${has('url')}::boolean AND url IS DISTINCT FROM ${changes.url ?? null})
+        OR (${has('label_color')}::boolean AND label_color IS DISTINCT FROM ${changes.label_color ?? null})
+        OR (${has('status')}::boolean AND status IS DISTINCT FROM ${changes.status ?? null})
+        OR (${has('pinned')}::boolean AND pinned IS DISTINCT FROM ${changes.pinned ?? false})
+      )
+    RETURNING id
+  `;
+  return rows.map((row) => row.id);
+}
+
+export async function listSeriesEventIds(
+  seriesId: string,
+  excludedIds: string[],
+  fromOccurrence: Date | null,
+): Promise<string[]> {
+  const sql = getDb();
+  const rows = await sql<{ id: string }[]>`
+    SELECT id FROM events
+    WHERE recurrence_series_id = ${seriesId}
+      AND deleted_at IS NULL
+      AND NOT (id = ANY(${excludedIds}::uuid[]))
+      AND (${fromOccurrence}::timestamptz IS NULL OR COALESCE(occurrence_start, start_at) >= ${fromOccurrence}::timestamptz)
+  `;
+  return rows.map((row) => row.id);
+}
+
 /**
  * Remove EXDATE entries from `recurrence_exceptions` that fall within the
  * (inclusive) [from, to] window. Either bound may be omitted to extend the

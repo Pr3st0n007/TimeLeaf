@@ -679,6 +679,130 @@ class EventRepositoryTest {
     }
 
     @Test
+    fun `series-wide edit from an edited occurrence refreshes that occurrence and keeps its own fields`() = runTest {
+        dao.storage["series"] = entity("series", version = 3, recurrenceRule = "FREQ=WEEKLY;COUNT=6")
+        dao.storage["ov"] = entity("ov", version = 2, parentEventId = "series").copy(title = "Own title")
+        api.updateResponse = ApiResponse(
+            eventDto("series", "T", 4).copy(recurrenceRule = "FREQ=WEEKLY;COUNT=6", location = "Room B"),
+            null,
+        )
+        api.event = { id ->
+            assertEquals("ov", id)
+            ApiResponse(eventDto("ov", "Own title", 3).copy(parentEventId = "series", location = "Room B"), null)
+        }
+
+        repo.updateEvent(
+            "ov",
+            draft("Own title").copy(location = "Room B"),
+            EventEditScope.ALL,
+            Instant.parse("2026-05-14T10:00:00Z"),
+        )
+
+        val occurrence = dao.storage["ov"]!!
+        assertFalse(occurrence.isDirty)
+        assertEquals("Own title", occurrence.title)
+        assertEquals("Room B", occurrence.location)
+        assertEquals("series", occurrence.parentEventId)
+        assertEquals("this", occurrence.pendingScope)
+        assertEquals("Room B", dao.storage["series"]!!.location)
+        assertEquals("FREQ=WEEKLY;COUNT=6", dao.storage["series"]!!.recurrenceRule)
+    }
+
+    @Test
+    fun `future edit from an edited occurrence keeps the earlier segment unchanged`() = runTest {
+        val occurrence = Instant.parse("2026-05-28T10:00:00Z")
+        dao.storage["series"] = entity("series", version = 3, recurrenceRule = "FREQ=WEEKLY;COUNT=6")
+        dao.storage["ov"] = entity("ov", version = 2, parentEventId = "series").copy(
+            startAt = occurrence,
+            endAt = occurrence.plusSeconds(3600),
+        )
+        api.updateResponse = ApiResponse(
+            eventDto("future", "T", 1).copy(recurrenceRule = "FREQ=WEEKLY;COUNT=4", url = "https://new.example"),
+            null,
+        )
+        api.event = { id ->
+            when (id) {
+                "ov" -> ApiResponse(
+                    eventDto("ov", "T", 3).copy(parentEventId = "future", url = "https://new.example"),
+                    null,
+                )
+                "series" -> ApiResponse(
+                    eventDto("series", "T", 4).copy(
+                        recurrenceRule = "FREQ=WEEKLY;COUNT=2",
+                        recurrenceUntil = "2026-05-28T09:59:59.999Z",
+                    ),
+                    null,
+                )
+                else -> error("Unexpected event $id")
+            }
+        }
+
+        repo.updateEvent(
+            "ov",
+            draft("T").copy(url = "https://new.example"),
+            EventEditScope.THIS_AND_FUTURE,
+            occurrence,
+        )
+
+        assertFalse(dao.storage["ov"]!!.isDirty)
+        assertEquals("https://new.example", dao.storage["ov"]!!.url)
+        assertEquals("future", dao.storage["ov"]!!.parentEventId)
+        assertEquals("https://new.example", dao.storage["future"]!!.url)
+        val earlier = dao.storage["series"]!!
+        assertNull(earlier.url)
+        assertEquals(Instant.parse("2026-05-28T09:59:59.999Z"), earlier.recurrenceUntil)
+    }
+
+    @Test
+    fun `series-wide edit opened on a later occurrence keeps the series start`() = runTest {
+        val master = entity("series", recurrenceRule = "FREQ=WEEKLY;COUNT=6")
+        dao.storage["series"] = master
+        api.failUpdate = true
+        val shown = Instant.parse("2026-05-28T10:00:00Z")
+        val shownValues = master.copy(startAt = shown, endAt = shown.plusSeconds(3600)).toApiValues()
+
+        repo.updateEvent(
+            "series",
+            draft("T").copy(
+                startAt = shown,
+                endAt = shown.plusSeconds(3600),
+                location = "Room B",
+                recurrenceRule = master.recurrenceRule,
+                baseValues = shownValues,
+            ),
+            EventEditScope.ALL,
+            shown,
+        )
+
+        val stored = dao.storage["series"]!!
+        assertEquals(master.startAt, stored.startAt)
+        assertEquals(master.endAt, stored.endAt)
+        assertEquals("Room B", stored.location)
+        assertTrue(stored.isDirty)
+    }
+
+    @Test
+    fun `rejected event update restores the row and reports the failure`() = runTest {
+        val existing = entity("e1", recurrenceRule = "FREQ=WEEKLY;COUNT=6")
+        dao.storage["e1"] = existing
+        api.update = { _, _, _, _ ->
+            throw HttpException(
+                Response.error<EventDto>(
+                    400,
+                    """{"error":{"code":"VALIDATION_ERROR","message":"bad"}}""".toResponseBody("application/json".toMediaType()),
+                ),
+            )
+        }
+
+        val failure = runCatching {
+            repo.updateEvent("e1", draft("T").copy(url = "not a url"), EventEditScope.ALL)
+        }.exceptionOrNull()
+
+        assertTrue(failure is HttpException)
+        assertEquals(existing, dao.storage["e1"])
+    }
+
+    @Test
     fun `updateEvent populates recurrenceUntil from rule when not explicit`() = runTest {
         dao.storage["e1"] = entity("e1")
         api.failUpdate = true

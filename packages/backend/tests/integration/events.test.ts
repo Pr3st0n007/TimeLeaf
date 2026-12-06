@@ -1203,3 +1203,152 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
     expect(reloaded.json().data.recurrence_rule).toBe("FREQ=WEEKLY");
   });
 });
+
+describe("Recurring series edits keep scoped field changes (#270)", () => {
+  type Row = { start_at: string; title: string; location: string | null; url: string | null };
+
+  async function setup() {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: ["Bearer", token].join(" ") };
+    const calendarId = await createCalendar(token, "Series");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers,
+      payload: {
+        calendar_id: calendarId,
+        title: "Weekly",
+        start_at: "2026-09-01T10:00:00.000Z",
+        end_at: "2026-09-01T11:00:00.000Z",
+        recurrence_rule: "FREQ=WEEKLY",
+        location: "Old room",
+        url: "https://old.example",
+      },
+    });
+    const master = created.json().data;
+    return { headers, calendarId, master };
+  }
+
+  // Android sends its complete form; base_values are the values of the opened occurrence.
+  function androidPayload(event: Record<string, unknown>, startAt: string, version: number, changes: Record<string, unknown>) {
+    const endAt = new Date(new Date(startAt).getTime() + 3_600_000).toISOString();
+    const base = {
+      calendar_id: event.calendar_id, title: event.title, description: event.description ?? null,
+      start_at: startAt, end_at: endAt, all_day: event.all_day, location: event.location ?? null,
+      url: event.url ?? null, label_color: event.label_color ?? null, recurrence_rule: event.recurrence_rule ?? null,
+      recurrence_until: null, reminder_offsets: [], pinned: event.pinned, status: event.status,
+      attendee_group_id: event.attendee_group_id ?? null,
+    };
+    return { ...base, ...changes, version, base_values: base };
+  }
+
+  async function editOccurrenceTitle(headers: Record<string, string>, masterId: string, occurrence: string, title: string) {
+    const master = (await app.inject({ method: "GET", url: `/api/v1/events/${masterId}`, headers })).json().data;
+    const response = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${masterId}?scope=this&occurrence_start=${encodeURIComponent(occurrence)}`,
+      headers,
+      payload: androidPayload(master, occurrence, master.version, { title }),
+    });
+    expect(response.statusCode).toBe(200);
+    return response.json().data;
+  }
+
+  async function occurrences(headers: Record<string, string>, calendarId: string): Promise<Record<string, Row>> {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/events?calendar_id=${calendarId}&start=2026-08-25T00:00:00Z&end=2026-09-30T00:00:00Z`,
+      headers,
+    });
+    expect(response.statusCode).toBe(200);
+    return Object.fromEntries((response.json().data as Row[]).map((row) => [
+      new Date(row.start_at).toISOString(),
+      { start_at: row.start_at, title: row.title, location: row.location, url: row.url },
+    ]));
+  }
+
+  it.each(["all", "this_and_future"])(
+    "applies an Android %s edit to individually edited occurrences without moving the series",
+    async (scope) => {
+      const { headers, calendarId, master } = await setup();
+      await editOccurrenceTitle(headers, master.id, "2026-09-01T10:00:00.000Z", "First special");
+      await editOccurrenceTitle(headers, master.id, "2026-09-22T10:00:00.000Z", "Later special");
+      const current = (await app.inject({ method: "GET", url: `/api/v1/events/${master.id}`, headers })).json().data;
+      const selected = "2026-09-08T10:00:00.000Z";
+      const query = scope === "all" ? "scope=all" : `scope=this_and_future&occurrence_start=${encodeURIComponent(selected)}`;
+
+      const response = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/events/${master.id}?${query}`,
+        headers,
+        payload: androidPayload(current, selected, current.version, { location: "New room", url: null }),
+      });
+      expect(response.statusCode).toBe(200);
+
+      const rows = await occurrences(headers, calendarId);
+      const firstChanged = scope === "all";
+      expect(rows["2026-09-01T10:00:00.000Z"]).toMatchObject({
+        title: "First special",
+        location: firstChanged ? "New room" : "Old room",
+        url: firstChanged ? null : "https://old.example",
+      });
+      expect(rows["2026-09-08T10:00:00.000Z"]).toMatchObject({ title: "Weekly", location: "New room", url: null });
+      expect(rows["2026-09-15T10:00:00.000Z"]).toMatchObject({ title: "Weekly", location: "New room", url: null });
+      expect(rows["2026-09-22T10:00:00.000Z"]).toMatchObject({ title: "Later special", location: "New room", url: null });
+      expect(rows["2026-09-29T10:00:00.000Z"]).toMatchObject({ title: "Weekly", location: "New room", url: null });
+    },
+  );
+
+  it("applies a series edit opened from an individually edited occurrence to that occurrence", async () => {
+    const { headers, calendarId, master } = await setup();
+    const override = await editOccurrenceTitle(headers, master.id, "2026-09-15T10:00:00.000Z", "Special");
+
+    // Android targets the override row itself.
+    const androidEdit = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${override.id}?scope=all`,
+      headers,
+      payload: androidPayload(override, override.start_at, override.version, { url: "https://new.example" }),
+    });
+    expect(androidEdit.statusCode).toBe(200);
+
+    // Web targets the series and uses the series values as baseline.
+    const series = (await app.inject({ method: "GET", url: `/api/v1/events/${master.id}`, headers })).json().data;
+    const webEdit = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${master.id}?scope=all`,
+      headers,
+      payload: { location: null, base_values: { location: series.location }, version: series.version },
+    });
+    expect(webEdit.statusCode).toBe(200);
+
+    const rows = await occurrences(headers, calendarId);
+    expect(rows["2026-09-01T10:00:00.000Z"]).toMatchObject({ title: "Weekly", location: null, url: "https://new.example" });
+    expect(rows["2026-09-15T10:00:00.000Z"]).toMatchObject({ title: "Special", location: null, url: "https://new.example" });
+  });
+
+  it("applies an all-occurrences edit to earlier segments of a split series", async () => {
+    const { headers, calendarId, master } = await setup();
+    const split = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${master.id}?scope=this_and_future&occurrence_start=${encodeURIComponent("2026-09-15T10:00:00.000Z")}`,
+      headers,
+      payload: { title: "Renamed", base_values: { title: "Weekly" }, version: master.version },
+    });
+    expect(split.statusCode).toBe(200);
+    const future = split.json().data;
+
+    const response = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/events/${future.id}?scope=all`,
+      headers,
+      payload: { location: "Added room", base_values: { location: "Old room" }, version: future.version },
+    });
+    expect(response.statusCode).toBe(200);
+
+    const rows = await occurrences(headers, calendarId);
+    expect(rows["2026-09-01T10:00:00.000Z"]).toMatchObject({ title: "Weekly", location: "Added room" });
+    expect(rows["2026-09-29T10:00:00.000Z"]).toMatchObject({ title: "Renamed", location: "Added room" });
+  });
+});
