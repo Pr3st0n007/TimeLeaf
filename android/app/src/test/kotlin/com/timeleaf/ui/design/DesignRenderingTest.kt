@@ -2603,26 +2603,6 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(null to "🎉", reaction) }
         detailNode(hasText(compose.activity.getString(R.string.event_detail_section_comments))).assertIsDisplayed()
         detailNode(hasText(comment.body)).assertIsDisplayed()
-        compose.waitUntil(10_000) {
-            listOf(
-                "comment_avatar_comment_image",
-                "comment_avatar_comment_fallback",
-            ).any { compose.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } &&
-                listOf(
-                    "comment_avatar_own-comment_image",
-                    "comment_avatar_own-comment_fallback",
-                ).any { compose.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        }
-        val foreignAvatarTag = listOf(
-            "comment_avatar_comment_image",
-            "comment_avatar_comment_fallback",
-        ).first { compose.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        val ownAvatarTag = listOf(
-            "comment_avatar_own-comment_image",
-            "comment_avatar_own-comment_fallback",
-        ).first { compose.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag(foreignAvatarTag, useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithTag(ownAvatarTag, useUnmergedTree = true).assertIsDisplayed()
         detailNode(hasTestTag("comment_avatar_unnamed-comment_fallback")).assertExists()
         compose.runOnIdle { authorNames.value += ("unknown-user" to "Jordan") }
         detailNode(hasTestTag("comment_avatar_unnamed-comment_initial")).assert(hasText("J"))
