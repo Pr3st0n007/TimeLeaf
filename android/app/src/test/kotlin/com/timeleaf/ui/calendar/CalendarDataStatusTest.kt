@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -66,43 +67,48 @@ class CalendarDataStatusTest {
     }
 
     @Test
-    fun `retry is omitted when no failure can be retried`() {
+    fun `stale data can be refreshed`() {
+        var refreshes = 0
         compose.setContent {
             MaterialTheme {
                 CalendarRefreshStatus(
                     message = "Showing saved data; it may be out of date.",
                     isFailure = false,
-                    retryAvailable = false,
-                    retryLabel = "Retry",
-                    onRetry = {},
+                    retryAvailable = true,
+                    retryLabel = "Refresh",
+                    onRetry = { refreshes++ },
                     compact = true,
                 )
             }
         }
 
-        compose.onNodeWithText("Retry").assertDoesNotExist()
         compose.onNodeWithTag("calendar-data-status-stale").assertIsDisplayed()
         compose.onNodeWithText("Showing saved data; it may be out of date.").assertIsDisplayed()
+        compose.onNodeWithText("Refresh").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, refreshes) }
     }
 
     @Test
-    fun `compact status remains visible across calendar views and survives filter collapse`() {
+    fun `both statuses remain consistent across calendar views and filter states`() {
         var expanded by mutableStateOf(true)
         var mode by mutableStateOf(ViewMode.MONTH)
+        var failed by mutableStateOf(true)
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
                     Column {
+                        val message = if (failed) "Refresh failed" else "Data may be out of date"
+                        val action = if (failed) "Retry" else "Refresh"
                         CalendarSelectionPanel(
                             expanded = expanded,
                             onExpandedChange = { expanded = it },
                             collapsedSummary = "2 people · 1 calendar",
                             expandedStatus = {
                                 CalendarRefreshStatus(
-                                    message = "Refresh failed",
-                                    isFailure = true,
+                                    message = message,
+                                    isFailure = failed,
                                     retryAvailable = true,
-                                    retryLabel = "Retry",
+                                    retryLabel = action,
                                     onRetry = {},
                                     compact = true,
                                 )
@@ -112,10 +118,10 @@ class CalendarDataStatusTest {
                         }
                         if (!expanded) {
                             CalendarRefreshStatus(
-                                message = "Refresh failed",
-                                isFailure = true,
+                                message = message,
+                                isFailure = failed,
                                 retryAvailable = true,
-                                retryLabel = "Retry",
+                                retryLabel = action,
                                 onRetry = {},
                             )
                         }
@@ -131,22 +137,33 @@ class CalendarDataStatusTest {
                                 ViewMode.DAY -> ViewMode.MONTH
                             }
                         }) { Text("Next view") }
+                        Button(onClick = { failed = !failed }) { Text("Toggle status") }
                     }
                 }
             }
         }
 
-        repeat(3) {
-            compose.onNodeWithText("Refresh failed").assertIsDisplayed()
-            compose.onNodeWithTag("calendar-data-status-failed").assertIsDisplayed()
-            compose.onNodeWithText("Next view").performClick()
+        repeat(2) {
+            val failure = if (it == 0) "calendar-data-status-failed" else "calendar-data-status-stale"
+            val message = if (it == 0) "Refresh failed" else "Data may be out of date"
+            val action = if (it == 0) "Retry" else "Refresh"
+            repeat(3) {
+                compose.onNodeWithText(message).assertIsDisplayed()
+                compose.onNodeWithTag(failure).assertIsDisplayed()
+                compose.onNodeWithText(action).assertIsDisplayed()
+                compose.onNodeWithText("Next view").performClick()
+            }
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.calendar_filters_hide))
+                .performClick()
+            compose.onNodeWithTag("calendar-data-status-compact").assertDoesNotExist()
+            compose.onNodeWithTag("calendar-data-status").assertIsDisplayed()
+            compose.onNodeWithTag(failure).assertIsDisplayed()
+            compose.onNodeWithText(message).assertIsDisplayed()
+            compose.onNodeWithText(action).assertIsDisplayed()
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.calendar_filters_show))
+                .performClick()
+            compose.onNodeWithText("Toggle status").performClick()
         }
-        compose.onNodeWithContentDescription(compose.activity.getString(R.string.calendar_filters_hide))
-            .performClick()
-        compose.onNodeWithTag("calendar-data-status-compact").assertDoesNotExist()
-        compose.onNodeWithTag("calendar-data-status").assertIsDisplayed()
-        compose.onNodeWithText("Refresh failed").assertIsDisplayed()
-        compose.onNodeWithText("Retry").assertIsDisplayed()
     }
 
     @Test
@@ -208,13 +225,13 @@ class CalendarDataStatusTest {
     }
 
     @Test
-    fun `ordinary failures are summarized while actionable errors are preserved`() {
+    fun `all refresh failures use the general message`() {
         assertEquals(
             R.string.calendar_refresh_failed,
             calendarRefreshFailureResource(IOException("offline")),
         )
         assertEquals(
-            R.string.api_error_unauthorized,
+            R.string.calendar_refresh_failed,
             calendarRefreshFailureResource(
                 HttpException(Response.error<Any>(401, "".toResponseBody())),
             ),
@@ -245,7 +262,61 @@ class CalendarDataStatusTest {
         assertEquals(null, successfulEmpty.messageResource)
         assertEquals(R.string.calendar_data_may_be_stale, stale.messageResource)
         assertEquals(false, stale.isFailure)
-        assertEquals(false, stale.retryAvailable)
+        assertEquals(true, stale.retryAvailable)
+    }
+
+    @Test
+    fun `refresh keeps stale status while loading then resolves to success or failure`() {
+        var incomplete by mutableStateOf(false)
+        var stale by mutableStateOf(true)
+        var loading by mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme {
+                val presentation = calendarRefreshPresentation(
+                    incomplete = incomplete,
+                    mayBeStale = stale,
+                    failure = null,
+                )
+                Column {
+                    presentation.messageResource?.let { resource ->
+                        CalendarRefreshStatus(
+                            message = compose.activity.getString(resource),
+                            isFailure = presentation.isFailure,
+                            retryAvailable = presentation.retryAvailable,
+                            retryLabel = compose.activity.getString(
+                                if (presentation.isFailure) R.string.calendar_retry else R.string.calendar_refresh,
+                            ),
+                            onRetry = {},
+                            isLoading = loading,
+                        )
+                    }
+                    Button(onClick = { loading = true }) { Text("Start") }
+                    Button(onClick = {
+                        loading = false
+                        stale = false
+                    }) { Text("Succeed") }
+                    Button(onClick = {
+                        loading = false
+                        incomplete = true
+                    }) { Text("Fail") }
+                }
+            }
+        }
+
+        compose.onNodeWithText("Refresh").performClick()
+        compose.onNodeWithText("Start").performClick()
+        compose.onNodeWithText("Data may be out of date").assertIsDisplayed()
+        compose.onNodeWithText("Refresh").assertIsNotEnabled()
+        compose.onNodeWithTag("calendar-data-status-loading").assertIsDisplayed()
+
+        compose.onNodeWithText("Succeed").performClick()
+        compose.onNodeWithTag("calendar-data-status").assertDoesNotExist()
+
+        compose.runOnIdle { stale = true }
+        compose.onNodeWithText("Fail").performClick()
+        compose.onNodeWithText("Refresh failed").assertIsDisplayed()
+        compose.onNodeWithTag("calendar-data-status-failed").assertIsDisplayed()
+        compose.onNodeWithText("Retry").assertIsDisplayed()
     }
 
     @Test
@@ -262,9 +333,12 @@ class CalendarDataStatusTest {
 
         assertEquals("Refresh failed", english.getString(R.string.calendar_refresh_failed))
         assertEquals("Data may be out of date", english.getString(R.string.calendar_data_may_be_stale))
+        assertEquals("Refresh", english.getString(R.string.calendar_refresh))
         assertEquals("Aktualisierung fehlgeschlagen", german.getString(R.string.calendar_refresh_failed))
         assertEquals("Daten möglicherweise veraltet", german.getString(R.string.calendar_data_may_be_stale))
+        assertEquals("Aktualisieren", german.getString(R.string.calendar_refresh))
         assertEquals("No se pudo actualizar", spanish.getString(R.string.calendar_refresh_failed))
         assertEquals("Los datos pueden estar desactualizados", spanish.getString(R.string.calendar_data_may_be_stale))
+        assertEquals("Actualizar", spanish.getString(R.string.calendar_refresh))
     }
 }
