@@ -30,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,17 +56,23 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.timeleaf.R
 import com.timeleaf.data.db.entity.CalendarEntity
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.GermanPublicHoliday
+import com.timeleaf.domain.model.GermanFederalStates
 import com.timeleaf.domain.model.Task
+import com.timeleaf.domain.model.TaskPriority
+import com.timeleaf.domain.model.TaskStatus
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.DayOfWeek
 import java.time.Duration
@@ -87,21 +92,42 @@ private val ALL_DAY_ROW_HEIGHT_DP = 22.dp
 private const val ALL_DAY_MAX_ROWS = 3
 private const val MINUTES_PER_DAY = 24 * 60
 
-private data class WeekEventPreview(
-    val event: Event,
+private sealed interface WeekPreviewItem {
+    data class Event(val event: com.timeleaf.domain.model.Event) : WeekPreviewItem
+    data class Task(val task: com.timeleaf.domain.model.Task) : WeekPreviewItem
+    data class Holiday(val holiday: GermanPublicHoliday) : WeekPreviewItem
+}
+
+private data class WeekItemPreview(
+    val item: WeekPreviewItem,
     val anchorBounds: Rect,
+    val fromOverflow: Boolean,
 )
 
-private sealed interface AllDayDayItem {
+internal sealed interface AllDayDayItem {
     data class Holiday(val holiday: GermanPublicHoliday) : AllDayDayItem
     data class Task(val task: com.timeleaf.domain.model.Task) : AllDayDayItem
     data class Overflow(val count: Int) : AllDayDayItem
 }
 
-private data class PositionedAllDayDayItem(
+internal data class PositionedAllDayDayItem(
     val row: Int,
     val item: AllDayDayItem,
 )
+
+private fun Modifier.previewLongClickable(
+    label: String,
+    onLongClick: () -> Unit,
+): Modifier = this
+    .pointerInput(label, onLongClick) {
+        detectTapGestures(onLongPress = { onLongClick() })
+    }
+    .semantics {
+        onLongClick(label = label) {
+            onLongClick()
+            true
+        }
+    }
 
 // Anchor Monday: 1969-12-29 is a Monday close to the epoch. Weeks before this
 // give negative indices, which is exactly what we want for a bidirectional pager.
@@ -260,7 +286,7 @@ fun WeekView(
 ) {
     val zone = com.timeleaf.ui.settings.LocalUserPreferences.current.displayZone()
     val haptics = LocalHapticFeedback.current
-    var preview by remember { mutableStateOf<WeekEventPreview?>(null) }
+    var preview by remember { mutableStateOf<WeekItemPreview?>(null) }
     var hostBounds by remember { mutableStateOf(Rect.Zero) }
     val previewAction = stringResource(R.string.event_preview_action)
     // Anchored bidirectional pager from zero through Int.MAX_VALUE, with the center page
@@ -272,9 +298,9 @@ fun WeekView(
         pageCount = { Int.MAX_VALUE },
     )
     val dismissPreview = { preview = null }
-    val showPreview: (Event, Rect) -> Unit = { event, bounds ->
+    val showPreview: (WeekPreviewItem, Rect, Boolean) -> Unit = { item, bounds, fromOverflow ->
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        preview = WeekEventPreview(event, bounds)
+        preview = WeekItemPreview(item, bounds, fromOverflow)
     }
 
     // When the parent changes [currentDate] (e.g. via header navigation), jump
@@ -307,7 +333,7 @@ fun WeekView(
     LaunchedEffect(windowSize) {
         dismissPreview()
     }
-    BackHandler(enabled = preview != null, onBack = dismissPreview)
+    BackHandler(enabled = preview?.fromOverflow == false, onBack = dismissPreview)
 
     Box(
         modifier = Modifier
@@ -341,14 +367,15 @@ fun WeekView(
                 onTaskClick = onTaskClick,
                 onCreateAt = onCreateAt,
                 holidays = holidays,
-                onEventPreview = showPreview,
+                preview = preview,
+                onItemPreview = showPreview,
                 previewAction = previewAction,
                 onPreviewDismiss = dismissPreview,
             )
         }
 
-        preview?.let { active ->
-            EventPreviewOverlay(
+        preview?.takeUnless { it.fromOverflow }?.let { active ->
+            WeekItemPreviewOverlay(
                 preview = active,
                 hostBounds = hostBounds,
                 zone = zone,
@@ -356,13 +383,178 @@ fun WeekView(
                 fallbackColor = fallbackColor,
                 onOpen = {
                     preview = null
-                    onEventClick(active.event)
+                    when (val item = active.item) {
+                        is WeekPreviewItem.Event -> onEventClick(item.event)
+                        is WeekPreviewItem.Task -> onTaskClick(item.task)
+                        is WeekPreviewItem.Holiday -> Unit
+                    }
                 },
                 onDismiss = dismissPreview,
             )
         }
     }
 }
+
+@Composable
+private fun TaskPreviewCard(
+    task: Task,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onOpen: () -> Unit,
+) {
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+    val calendar = calendarsById[task.calendarId]?.takeUnless { it.isDeleted }
+    val accentColor = parseHexColor(calendar?.color, fallbackColor)
+    val date = task.dueDate?.format(
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale),
+    ) ?: stringResource(R.string.tasks_due_filter_no_due_date)
+    Surface(
+        modifier = Modifier
+            .testTag("task-preview")
+            .heightIn(max = 440.dp)
+            .combinedClickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClickLabel = stringResource(R.string.tasks_edit),
+                onClick = onOpen,
+            ),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, accentColor.copy(alpha = 0.6f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                        .testTag("task-preview-accent"),
+                )
+                Text(
+                    task.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Text(
+                "${stringResource(R.string.tasks_field_due_date)}: $date",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "${stringResource(R.string.tasks_field_status)}: ${weekTaskStatusLabel(task.status)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "${stringResource(R.string.tasks_field_priority)}: ${weekTaskPriorityLabel(task.priority)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HolidayPreviewCard(holiday: GermanPublicHoliday) {
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+    val date = holiday.date.format(
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale),
+    )
+    val jurisdiction = when {
+        holiday.applicableStates.isEmpty() || holiday.isNationwide ->
+            stringResource(R.string.calendar_holiday_nationwide)
+        else -> {
+            val names = GermanFederalStates.all
+                .filter { it.code in holiday.applicableStates }
+                .joinToString { it.name }
+            stringResource(R.string.calendar_holiday_applies_in, names)
+        }
+    }
+    Surface(
+        modifier = Modifier
+            .testTag("holiday-preview")
+            .heightIn(max = 440.dp)
+            .pointerInput(holiday) {
+                detectTapGestures(onTap = {})
+            },
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.tertiary)
+                        .testTag("holiday-preview-accent"),
+                )
+                Text(
+                    holiday.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Text(
+                date,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                jurisdiction,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun weekTaskPriorityLabel(priority: TaskPriority): String = stringResource(
+    when (priority) {
+        TaskPriority.LOW -> R.string.tasks_priority_low
+        TaskPriority.MEDIUM -> R.string.tasks_priority_medium
+        TaskPriority.HIGH -> R.string.tasks_priority_high
+        TaskPriority.URGENT -> R.string.tasks_priority_urgent
+    },
+)
+
+@Composable
+private fun weekTaskStatusLabel(status: TaskStatus): String = stringResource(
+    when (status) {
+        TaskStatus.OPEN -> R.string.tasks_filter_open
+        TaskStatus.IN_PROGRESS -> R.string.tasks_filter_in_progress
+        TaskStatus.DONE -> R.string.tasks_filter_done
+        TaskStatus.CANCELLED -> R.string.tasks_filter_cancelled
+    },
+)
 
 @Composable
 private fun WeekPage(
@@ -376,7 +568,8 @@ private fun WeekPage(
     onTaskClick: (Task) -> Unit,
     onCreateAt: (LocalDate, LocalTime) -> Unit,
     holidays: List<GermanPublicHoliday>,
-    onEventPreview: (Event, Rect) -> Unit,
+    preview: WeekItemPreview?,
+    onItemPreview: (WeekPreviewItem, Rect, Boolean) -> Unit,
     previewAction: String,
     onPreviewDismiss: () -> Unit,
 ) {
@@ -444,8 +637,10 @@ private fun WeekPage(
             onEventClick = onEventClick,
             onTaskClick = onTaskClick,
             holidays = holidays,
-            onEventPreview = onEventPreview,
+            preview = preview,
+            onItemPreview = onItemPreview,
             previewAction = previewAction,
+            onPreviewDismiss = onPreviewDismiss,
         )
 
         // Hourly grid + positioned event blocks.
@@ -460,7 +655,9 @@ private fun WeekPage(
             onSurfaceVariant = onSurfaceVariant,
             onEventClick = onEventClick,
             onCreateAt = onCreateAt,
-            onEventPreview = onEventPreview,
+            onEventPreview = { event, bounds ->
+                onItemPreview(WeekPreviewItem.Event(event), bounds, false)
+            },
             previewAction = previewAction,
             onPreviewDismiss = onPreviewDismiss,
         )
@@ -478,8 +675,10 @@ private fun AllDayStrip(
     onEventClick: (Event) -> Unit,
     onTaskClick: (Task) -> Unit,
     holidays: List<GermanPublicHoliday>,
-    onEventPreview: (Event, Rect) -> Unit,
+    preview: WeekItemPreview?,
+    onItemPreview: (WeekPreviewItem, Rect, Boolean) -> Unit,
     previewAction: String,
+    onPreviewDismiss: () -> Unit,
 ) {
     val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val untitledLabel = stringResource(R.string.event_preview_untitled)
@@ -519,19 +718,13 @@ private fun AllDayStrip(
         }
         val overflow =
             hiddenEvents + dayTasks.size - visibleTasks.size + dayHolidays.size - visibleHolidays.size
-        val occupiedRows = eventLanes
-        val positioned = mutableListOf<PositionedAllDayDayItem>()
-
-        fun place(item: AllDayDayItem, minRow: Int = 0) {
-            val row = generateSequence(minRow) { it + 1 }.first { it !in occupiedRows }
-            occupiedRows += row
-            positioned += PositionedAllDayDayItem(row, item)
-        }
-
-        visibleHolidays.forEach { place(AllDayDayItem.Holiday(it)) }
-        visibleTasks.forEach { place(AllDayDayItem.Task(it), eventRows) }
-        if (overflow > 0) place(AllDayDayItem.Overflow(overflow), eventRows)
-        positioned.associateBy { it.row }
+        positionAllDayDayItems(
+            eventLanes = eventLanes,
+            holidays = visibleHolidays,
+            tasks = visibleTasks,
+            overflow = overflow,
+            overflowMinRow = eventRows,
+        ).associateBy { it.row }
     }
     val stripRows = max(
         eventRows,
@@ -552,7 +745,9 @@ private fun AllDayStrip(
                     metrics = MonthChipMetrics(11f, 16f, 0f, 0f),
                     compact = true,
                     eventTitle = { weekEventDisplayTitle(it, untitledLabel, busyLabel) },
-                    onLongClick = onEventPreview,
+                    onLongClick = { event, bounds ->
+                        onItemPreview(WeekPreviewItem.Event(event), bounds, false)
+                    },
                     longClickLabel = previewAction,
                 )
             }
@@ -566,36 +761,91 @@ private fun AllDayStrip(
                     ) {
                         repeat(stripRows) { row ->
                             when (val item = itemsByDay[dayIndex][row]?.item) {
-                                is AllDayDayItem.Holiday -> PublicHolidayLabel(
-                                    holiday = item.holiday,
-                                    clipHeight = ALL_DAY_ROW_HEIGHT_DP,
-                                    centerContent = true,
-                                )
-
-                                is AllDayDayItem.Task -> Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(ALL_DAY_ROW_HEIGHT_DP)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .testTag("week-task-chip-${item.task.id}")
-                                        .clickable { onTaskClick(item.task) }
-                                        .semantics { contentDescription = item.task.title },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        "\u2611 ${item.task.title}",
-                                        modifier = Modifier.fillMaxWidth().padding(
-                                            start = 5.dp,
-                                            end = 5.dp,
-                                        ),
-                                        textAlign = TextAlign.Center,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
+                                is AllDayDayItem.Holiday -> {
+                                    var anchorBounds by remember {
+                                        mutableStateOf<Rect?>(null)
+                                    }
+                                    PublicHolidayLabel(
+                                        holiday = item.holiday,
+                                        modifier = Modifier
+                                            .previewLongClickable(
+                                                label = previewAction,
+                                                onLongClick = {
+                                                    anchorBounds?.let {
+                                                        onItemPreview(
+                                                            WeekPreviewItem.Holiday(item.holiday),
+                                                            it,
+                                                            false,
+                                                        )
+                                                    }
+                                                },
+                                                onClick = {},
+                                            )
+                                            .onGloballyPositioned { coordinates ->
+                                                val position = coordinates.positionInWindow()
+                                                anchorBounds = Rect(
+                                                    position.x,
+                                                    position.y,
+                                                    position.x + coordinates.size.width,
+                                                    position.y + coordinates.size.height,
+                                                )
+                                            },
+                                        clipHeight = ALL_DAY_ROW_HEIGHT_DP,
+                                        centerContent = true,
                                     )
+                                }
+
+                                is AllDayDayItem.Task -> {
+                                    var anchorBounds by remember {
+                                        mutableStateOf<Rect?>(null)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(ALL_DAY_ROW_HEIGHT_DP)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .testTag("week-task-chip-${item.task.id}")
+                                            .combinedClickable(
+                                                role = androidx.compose.ui.semantics.Role.Button,
+                                                onLongClickLabel = previewAction,
+                                                onLongClick = {
+                                                    anchorBounds?.let {
+                                                        onItemPreview(
+                                                            WeekPreviewItem.Task(item.task),
+                                                            it,
+                                                            false,
+                                                        )
+                                                    }
+                                                },
+                                                onClick = { onTaskClick(item.task) },
+                                            )
+                                            .onGloballyPositioned { coordinates ->
+                                                val position = coordinates.positionInWindow()
+                                                anchorBounds = Rect(
+                                                    position.x,
+                                                    position.y,
+                                                    position.x + coordinates.size.width,
+                                                    position.y + coordinates.size.height,
+                                                )
+                                            }
+                                            .semantics { contentDescription = item.task.title },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            "\u2611 ${item.task.title}",
+                                            modifier = Modifier.fillMaxWidth().padding(
+                                                start = 5.dp,
+                                                end = 5.dp,
+                                            ),
+                                            textAlign = TextAlign.Center,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
 
                                 is AllDayDayItem.Overflow -> Box(
@@ -622,22 +872,151 @@ private fun AllDayStrip(
     }
     overflowDay?.let { day ->
         AlertDialog(
-            onDismissRequest = { overflowDay = null },
+            onDismissRequest = {
+                overflowDay = null
+                if (preview?.fromOverflow == true) onPreviewDismiss()
+            },
             title = { Text(day.toString()) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     spans.filter { days.indexOf(day) in it.startDay until it.endDayExclusive }.forEach { span ->
-                        TextButton(onClick = { overflowDay = null; onEventClick(span.item) }) { Text(span.item.title) }
+                        OverflowPreviewRow(
+                            text = span.item.title,
+                            tag = "overflow-event-${span.item.id}",
+                            previewAction = previewAction,
+                            onClick = {
+                                overflowDay = null
+                                onEventClick(span.item)
+                            },
+                            onPreview = { bounds ->
+                                onItemPreview(
+                                    WeekPreviewItem.Event(span.item),
+                                    bounds,
+                                    true,
+                                )
+                            },
+                        )
                     }
-                    holidaysByDay[day].orEmpty().forEach { holiday -> Text(holiday.name) }
+                    holidaysByDay[day].orEmpty().forEach { holiday ->
+                        OverflowPreviewRow(
+                            text = holiday.name,
+                            tag = "overflow-holiday-${holiday.date}-${holiday.name}",
+                            previewAction = previewAction,
+                            onClick = null,
+                            onPreview = { bounds ->
+                                onItemPreview(
+                                    WeekPreviewItem.Holiday(holiday),
+                                    bounds,
+                                    true,
+                                )
+                            },
+                        )
+                    }
                     tasksByDay[day].orEmpty().forEach { task ->
-                        TextButton(onClick = { overflowDay = null; onTaskClick(task) }) { Text(task.title) }
+                        OverflowPreviewRow(
+                            text = task.title,
+                            tag = "overflow-task-${task.id}",
+                            previewAction = previewAction,
+                            onClick = {
+                                overflowDay = null
+                                onTaskClick(task)
+                            },
+                            onPreview = { bounds ->
+                                onItemPreview(
+                                    WeekPreviewItem.Task(task),
+                                    bounds,
+                                    true,
+                                )
+                            },
+                        )
                     }
                 }
             },
             confirmButton = {},
         )
+        preview?.takeIf { it.fromOverflow }?.let { active ->
+            OverflowItemPreviewDialog(
+                preview = active,
+                zone = zone,
+                calendarsById = calendarsById,
+                fallbackColor = fallbackColor,
+                onOpen = {
+                    onPreviewDismiss()
+                    overflowDay = null
+                    when (val item = active.item) {
+                        is WeekPreviewItem.Event -> onEventClick(item.event)
+                        is WeekPreviewItem.Task -> onTaskClick(item.task)
+                        is WeekPreviewItem.Holiday -> Unit
+                    }
+                },
+                onDismiss = onPreviewDismiss,
+            )
+        }
     }
+}
+
+@Composable
+private fun OverflowPreviewRow(
+    text: String,
+    tag: String,
+    previewAction: String,
+    onClick: (() -> Unit)?,
+    onPreview: (Rect) -> Unit,
+) {
+    var anchorBounds by remember { mutableStateOf<Rect?>(null) }
+    val clickModifier = if (onClick != null) {
+        Modifier.combinedClickable(
+            role = androidx.compose.ui.semantics.Role.Button,
+            onLongClickLabel = previewAction,
+            onLongClick = { anchorBounds?.let(onPreview) },
+            onClick = onClick,
+        )
+    } else {
+        Modifier.previewLongClickable(
+            label = previewAction,
+            onLongClick = { anchorBounds?.let(onPreview) },
+        )
+    }
+    Text(
+        text = text,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag)
+            .then(clickModifier)
+            .onGloballyPositioned { coordinates ->
+                val position = coordinates.positionInWindow()
+                anchorBounds = Rect(
+                    position.x,
+                    position.y,
+                    position.x + coordinates.size.width,
+                    position.y + coordinates.size.height,
+                )
+            }
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+}
+
+internal fun positionAllDayDayItems(
+    eventLanes: Set<Int>,
+    holidays: List<GermanPublicHoliday>,
+    tasks: List<Task>,
+    overflow: Int,
+    overflowMinRow: Int,
+): List<PositionedAllDayDayItem> {
+    val occupiedRows = eventLanes.toMutableSet()
+    val positioned = mutableListOf<PositionedAllDayDayItem>()
+
+    fun place(item: AllDayDayItem, minRow: Int = 0) {
+        val row = generateSequence(minRow) { it + 1 }.first { it !in occupiedRows }
+        occupiedRows += row
+        positioned += PositionedAllDayDayItem(row, item)
+    }
+
+    holidays.forEach { place(AllDayDayItem.Holiday(it)) }
+    tasks.forEach { place(AllDayDayItem.Task(it)) }
+    if (overflow > 0) place(AllDayDayItem.Overflow(overflow), overflowMinRow)
+    return positioned
 }
 
 @Composable
@@ -967,14 +1346,15 @@ internal fun eventPreviewDateTimeLabel(
 }
 
 @Composable
-private fun EventPreviewOverlay(
-    preview: WeekEventPreview,
+private fun WeekItemPreviewOverlay(
+    preview: WeekItemPreview,
     hostBounds: Rect,
     zone: ZoneId,
     calendarsById: Map<String, CalendarEntity>,
     fallbackColor: Color,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
+    centered: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Box(modifier = Modifier.fillMaxSize()) {
@@ -997,8 +1377,8 @@ private fun EventPreviewOverlay(
         Layout(
             modifier = Modifier.fillMaxSize(),
             content = {
-                EventPreviewCard(
-                    event = preview.event,
+                WeekItemPreviewCard(
+                    item = preview.item,
                     zone = zone,
                     calendarsById = calendarsById,
                     fallbackColor = fallbackColor,
@@ -1016,24 +1396,86 @@ private fun EventPreviewOverlay(
                     maxHeight = maxHeight,
                 ),
             )
-            val anchorLeft = preview.anchorBounds.left - hostBounds.left
-            val anchorTop = preview.anchorBounds.top - hostBounds.top
-            val anchorBottom = preview.anchorBounds.bottom - hostBounds.top
-            val x = anchorLeft.coerceIn(
-                margin.toFloat(),
-                (constraints.maxWidth - margin - placeable.width).coerceAtLeast(margin).toFloat(),
-            ).toInt()
-            val below = anchorBottom + margin
-            val above = anchorTop - margin - placeable.height
-            val desiredY = if (below + placeable.height <= constraints.maxHeight - margin) below else above
-            val y = desiredY.coerceIn(
-                margin.toFloat(),
-                (constraints.maxHeight - margin - placeable.height).coerceAtLeast(margin).toFloat(),
-            ).toInt()
+            val x: Int
+            val y: Int
+            if (centered) {
+                x = ((constraints.maxWidth - placeable.width) / 2).coerceAtLeast(margin)
+                y = ((constraints.maxHeight - placeable.height) / 2).coerceAtLeast(margin)
+            } else {
+                val anchorLeft = preview.anchorBounds.left - hostBounds.left
+                val anchorTop = preview.anchorBounds.top - hostBounds.top
+                val anchorBottom = preview.anchorBounds.bottom - hostBounds.top
+                x = anchorLeft.coerceIn(
+                    margin.toFloat(),
+                    (constraints.maxWidth - margin - placeable.width).coerceAtLeast(margin).toFloat(),
+                ).toInt()
+                val below = anchorBottom + margin
+                val above = anchorTop - margin - placeable.height
+                val desiredY = if (below + placeable.height <= constraints.maxHeight - margin) below else above
+                y = desiredY.coerceIn(
+                    margin.toFloat(),
+                    (constraints.maxHeight - margin - placeable.height).coerceAtLeast(margin).toFloat(),
+                ).toInt()
+            }
             layout(constraints.maxWidth, constraints.maxHeight) {
                 placeable.placeRelative(x, y)
             }
         }
+    }
+}
+
+@Composable
+private fun OverflowItemPreviewDialog(
+    preview: WeekItemPreview,
+    zone: ZoneId,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        WeekItemPreviewOverlay(
+            preview = preview,
+            hostBounds = Rect.Zero,
+            zone = zone,
+            calendarsById = calendarsById,
+            fallbackColor = fallbackColor,
+            onOpen = onOpen,
+            onDismiss = onDismiss,
+            centered = true,
+        )
+    }
+}
+
+@Composable
+private fun WeekItemPreviewCard(
+    item: WeekPreviewItem,
+    zone: ZoneId,
+    calendarsById: Map<String, CalendarEntity>,
+    fallbackColor: Color,
+    onOpen: () -> Unit,
+) {
+    when (item) {
+        is WeekPreviewItem.Event -> EventPreviewCard(
+            event = item.event,
+            zone = zone,
+            calendarsById = calendarsById,
+            fallbackColor = fallbackColor,
+            onOpen = onOpen,
+        )
+        is WeekPreviewItem.Task -> TaskPreviewCard(
+            task = item.task,
+            calendarsById = calendarsById,
+            fallbackColor = fallbackColor,
+            onOpen = onOpen,
+        )
+        is WeekPreviewItem.Holiday -> HolidayPreviewCard(holiday = item.holiday)
     }
 }
 
@@ -1125,6 +1567,7 @@ private fun EventPreviewCard(
                         )
                     }
                 }
+
                 event.location?.takeIf(String::isNotBlank)?.let { location ->
                     Text(
                         location,
