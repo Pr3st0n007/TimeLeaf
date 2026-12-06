@@ -599,6 +599,21 @@ class EventRepositoryTest {
     }
 
     @Test
+    fun `deleteEvent treats an event the server no longer has as deleted`() = runTest {
+        dao.storage["e1"] = entity("e1")
+        val notFound = HttpException(
+            Response.error<Map<String, String>>(404, "".toResponseBody("text/plain".toMediaType())),
+        )
+        api.deleteFailure = notFound
+        api.event = { throw notFound }
+
+        val result = repo.deleteEvent("e1")
+
+        assertEquals(EventDeleteResult.SERVER_CONFIRMED, result)
+        assertNull(dao.storage["e1"])
+    }
+
+    @Test
     fun `deleteEvent leaves dirty soft-deleted row when api fails`() = runTest {
         dao.storage["e1"] = entity("e1")
         api.failDelete = true

@@ -206,6 +206,99 @@ class TaskConflictQueueTest {
         assertThat(local.isDirty).isFalse()
     }
 
+    private var localRemoved = false
+
+    private fun trackLocalRemoval() {
+        coEvery { dao.deleteIfUnchanged(any()) } coAnswers {
+            if (local != firstArg()) false else {
+                local = local.copy(isDirty = false)
+                localRemoved = true
+                true
+            }
+        }
+    }
+
+    private fun plainLocal(title: String) = dto.toEntity().copy(title = title, version = 3, isDirty = true)
+
+    @Test
+    fun `repeated delete of a task the server no longer has is settled silently`() = runTest {
+        local = plainLocal("Server").copy(isDeleted = true, pendingScope = "all")
+        setup()
+        trackLocalRemoval()
+        coEvery { api.deleteTask(any(), any(), any(), any()) } throws
+            HttpException(Response.error<Any>(404, "".toResponseBody()))
+
+        queue.flushTasks()
+
+        assertThat(localRemoved).isTrue()
+        assertThat(bus.taskConflict("task")).isNull()
+        assertThat(bus.taskAssignmentErrors.value).isEmpty()
+    }
+
+    @Test
+    fun `task deleted on both sides is not a conflict`() = runTest {
+        local = plainLocal("Server").copy(isDeleted = true, pendingScope = "all")
+        setup()
+        trackLocalRemoval()
+        coEvery { api.getTasks(any(), any(), any(), any()) } returns ApiResponse(emptyList(), null)
+        coEvery { api.deleteTask(any(), any(), any(), any()) } throws deletedConflictException()
+
+        queue.flushTasks()
+
+        assertThat(localRemoved).isTrue()
+        assertThat(bus.taskConflict("task")).isNull()
+    }
+
+    @Test
+    fun `identical task values on both sides adopt the server version without a conflict`() = runTest {
+        local = plainLocal("Server")
+        setup()
+        coEvery { api.updateTask(any(), any(), any(), any()) } throws conflictException()
+
+        queue.flushTasks()
+
+        assertThat(bus.taskConflict("task")).isNull()
+        assertThat(local.version).isEqualTo(4)
+        assertThat(local.isDirty).isFalse()
+    }
+
+    @Test
+    fun `different task values for the same field remain a conflict`() = runTest {
+        local = plainLocal("Local")
+        setup()
+        coEvery { api.updateTask(any(), any(), any(), any()) } throws conflictException()
+
+        queue.flushTasks()
+
+        assertThat(bus.taskConflict("task")!!.localChanges["title"]).isEqualTo("Local")
+        assertThat(local.version).isEqualTo(3)
+        assertThat(local.isDirty).isTrue()
+    }
+
+    @Test
+    fun `pending task deleted on both sides conflict is cleared silently by the next sync`() = runTest {
+        local = plainLocal("Server").copy(isDeleted = true, pendingScope = "all")
+        setup()
+        trackLocalRemoval()
+        bus.emitTaskConflict(
+            TaskConflictEvent(
+                localChanges = mapOf("delete" to true),
+                serverState = mapOf("deleted" to true),
+                taskId = "task",
+                serverVersion = 4,
+                localTask = local,
+                serverSnapshotAvailable = true,
+            ),
+            ConflictSessionBoundary.capture(),
+        )
+
+        queue.flushTasks()
+
+        assertThat(localRemoved).isTrue()
+        assertThat(bus.taskConflict("task")).isNull()
+        coVerify(exactly = 0) { api.deleteTask(any(), any(), any(), any()) }
+    }
+
     @Test
     fun `server choice restores deleted task only after matching full snapshot`() = runTest {
         local = local.copy(isDeleted = true)

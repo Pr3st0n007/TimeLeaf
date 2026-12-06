@@ -1020,10 +1020,20 @@ export async function deleteEvent(
   occurrenceStart?: string,
   version?: number,
 ) {
-  const event = await repo.findEventById(id);
-  if (!event) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
-  await assertEventEdit(event, userId);
   const conflictParams = { delete: true, scope, occurrence_start: occurrenceStart, version };
+  const event = await repo.findEventById(id);
+  if (!event) {
+    const deleted = await repo.findEventByIdIncludingDeleted(id);
+    if (deleted) {
+      await assertEventEdit(deleted, userId);
+      throwEventConflict(conflictParams, deleted, {
+        reason: 'target_deleted',
+        conflicting_fields: [],
+      });
+    }
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, 'Event not found', 404);
+  }
+  await assertEventEdit(event, userId);
   const deleteWithVersionCheck = async (target: repo.DbEvent) => {
     const deleted = version === undefined
       ? (await repo.softDeleteEvent(target.id), target)

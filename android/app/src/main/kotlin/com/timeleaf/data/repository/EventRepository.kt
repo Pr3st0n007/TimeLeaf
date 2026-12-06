@@ -602,11 +602,26 @@ class EventRepository @Inject constructor(
         )
         if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation EventDeleteResult.PENDING_SYNC
         eventDao.upsert(staged)
+        // Room stores timestamps with millisecond precision, so acknowledge against the stored row.
+        val persisted = eventDao.getEventByIdIncludingDeleted(eventId) ?: staged
         reminderScheduler.cancel(eventId, existing.reminderOffsets)
         suspend fun restoreAfterRejection(permissionDenied: Boolean = false) {
             val restored = if (permissionDenied) existing.copy(isDirty = false, canEdit = false) else existing
             eventDao.upsert(restored)
             reminderScheduler.schedule(restored, Instant.now())
+        }
+        // A rejected delete is either a same-outcome deletion, settled silently, or a sync conflict.
+        suspend fun reconcileRejectedDelete(details: Map<String, Any?>?): EventDeleteResult {
+            try {
+                mutationQueue.reportEventConflict(eventId, details, generation)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // MutationQueue will retry.
+            }
+            return if (eventDao.getEventByIdIncludingDeleted(eventId)?.isDirty == true) {
+                EventDeleteResult.PENDING_SYNC
+            } else EventDeleteResult.SERVER_CONFIRMED
         }
 
         val response = try {
@@ -622,8 +637,10 @@ class EventRepository @Inject constructor(
                 restoreAfterRejection(permissionDenied = true)
                 throw ApiFailureException("FORBIDDEN")
             }
-            if (failure.code() == 409) return@withEventMutation EventDeleteResult.PENDING_SYNC
-            if (failure.code() == 404) return@withEventMutation EventDeleteResult.PENDING_SYNC
+            if (failure.code() == 409) {
+                return@withEventMutation reconcileRejectedDelete(parseApiErrorDetails(failure))
+            }
+            if (failure.code() == 404) return@withEventMutation reconcileRejectedDelete(null)
             restoreAfterRejection()
             throw IllegalStateException(failure.message(), failure)
         } catch (_: Exception) {
@@ -633,7 +650,7 @@ class EventRepository @Inject constructor(
         if (!ConflictSessionBoundary.isCurrent(generation)) return@withEventMutation EventDeleteResult.PENDING_SYNC
         response.error?.let { error ->
             if (error.code in setOf("CONFLICT", "RESOURCE_NOT_FOUND", "NOT_FOUND")) {
-                return@withEventMutation EventDeleteResult.PENDING_SYNC
+                return@withEventMutation reconcileRejectedDelete(error.details)
             }
             restoreAfterRejection(permissionDenied = error.code == "FORBIDDEN")
             throw ApiFailureException(error.code)
@@ -643,7 +660,7 @@ class EventRepository @Inject constructor(
             val master = eventDao.getEventByIdIncludingDeleted(existing.parentEventId)
             if (master != null) {
                 eventDao.applySyncedOverrideDelete(
-                    staged,
+                    persisted,
                     master.copy(
                         recurrenceExceptions = if (scope == EventEditScope.THIS) {
                             (master.recurrenceExceptions + occurrence.toString()).distinct()
@@ -661,10 +678,10 @@ class EventRepository @Inject constructor(
                     ),
                 )
             } else {
-                eventDao.deleteIfUnchanged(staged)
+                eventDao.deleteIfUnchanged(persisted)
             }
         } else if (existing.recurrenceRule != null && scope != EventEditScope.ALL) {
-            val synced = staged.copy(
+            val synced = persisted.copy(
                 isDeleted = false,
                 isDirty = false,
                 pendingScope = "this",
@@ -682,11 +699,11 @@ class EventRepository @Inject constructor(
                 version = existing.version + 1,
                 syncedAt = Instant.now(),
             )
-            if (eventDao.replaceIfUnchanged(staged, synced)) {
+            if (eventDao.replaceIfUnchanged(persisted, synced)) {
                 reminderScheduler.schedule(synced, Instant.now())
             }
         } else {
-            eventDao.deleteIfUnchanged(staged)
+            eventDao.deleteIfUnchanged(persisted)
         }
         EventDeleteResult.SERVER_CONFIRMED
         }

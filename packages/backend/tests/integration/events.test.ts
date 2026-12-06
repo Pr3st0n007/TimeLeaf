@@ -1110,6 +1110,50 @@ describe("Event reminders, attendees, and scoped optimistic locking", () => {
     });
   });
 
+  it("reports a repeated delete of a deleted event as target_deleted to editors only", async () => {
+    const user = await createTestUser();
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const headers = { authorization: ["Bearer", token].join(" ") };
+    const outsider = await createTestUser();
+    const outsiderToken = await loginAndGetToken(app, outsider.username, outsider.password);
+    const calId = await createCalendar(token, "Repeated delete");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/events",
+      headers,
+      payload: {
+        calendar_id: calId,
+        title: "Delete twice",
+        start_at: "2026-08-20T10:00:00Z",
+        end_at: "2026-08-20T11:00:00Z",
+      },
+    });
+    const event = created.json().data;
+    const url = `/api/v1/events/${event.id}?version=${event.version}`;
+    expect((await app.inject({ method: "DELETE", url, headers })).statusCode).toBe(200);
+
+    const repeated = await app.inject({ method: "DELETE", url, headers });
+    expect(repeated.statusCode).toBe(409);
+    expect(repeated.json().error).toMatchObject({
+      code: "CONFLICT",
+      details: { reason: "target_deleted", current_server_state: { id: event.id } },
+    });
+    expect(repeated.json().error.details.current_server_state.deleted_at).not.toBeNull();
+
+    const unauthorized = await app.inject({
+      method: "DELETE",
+      url,
+      headers: { authorization: ["Bearer", outsiderToken].join(" ") },
+    });
+    expect(unauthorized.statusCode).toBe(403);
+    const unknown = await app.inject({
+      method: "DELETE",
+      url: "/api/v1/events/00000000-0000-4000-8000-000000000000",
+      headers,
+    });
+    expect(unknown.statusCode).toBe(404);
+  });
+
   it("merges an occurrence title after an independent recurrence-rule change", async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);

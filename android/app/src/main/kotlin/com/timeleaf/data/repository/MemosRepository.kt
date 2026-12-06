@@ -42,7 +42,8 @@ class MemosRepository @Inject constructor(
 
     suspend fun delete(id: String) {
         val response = api.deleteMemo(id)
-        if (!response.isSuccessful) {
+        // A calendar memo that is already gone has the outcome the user asked for.
+        if (!response.isSuccessful && response.code() != 404) {
             throw IllegalStateException("Failed to delete memo (HTTP ${response.code()})")
         }
     }
