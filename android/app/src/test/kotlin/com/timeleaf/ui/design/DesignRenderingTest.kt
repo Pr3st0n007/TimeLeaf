@@ -2456,7 +2456,8 @@ class DesignRenderingTest {
                     event = event, offline = true, onRetryEvent = { eventRetries++ },
                     attachments = listOf(detailFile()), attachmentsLoading = false,
                     comments = listOf(comment, ownComment, unnamedComment), calendarName = "Family calendar",
-                    currentUserId = "alex", attendees = attendees, manageablePeople = setOf("person-1"),
+                    currentUserId = "alex", attendees = attendees, attendeesCached = true,
+                    manageablePeople = setOf("person-1"),
                     commentAuthorNames = authorNames.value,
                     commentAuthorAvatarUrls = authorAvatarUrls,
                     onRespond = { personId, status -> response = personId to status },
@@ -2503,7 +2504,9 @@ class DesignRenderingTest {
         assertDetailTextFits(width)
         // Capture the opening surface BEFORE scrolling into metadata/discussion.
         screenshot("event-details-top", dark, width, height, fontScale)
-        detailNode(hasText(compose.activity.getString(R.string.event_offline))).assertIsDisplayed()
+        val offlineNotice = compose.activity.getString(R.string.event_offline)
+        detailNode(hasText(offlineNotice)).assertIsDisplayed()
+        compose.onAllNodesWithText(offlineNotice).assertCountEquals(1)
         detailNode(hasText(compose.activity.getString(R.string.event_file_retry))).performClick()
         compose.runOnIdle { assertEquals(1, eventRetries) }
         detailNode(hasText(compose.activity.getString(R.string.event_read_only))).assertIsDisplayed()
@@ -2520,6 +2523,38 @@ class DesignRenderingTest {
         compose.runOnIdle { assertEquals(1, participation); assertEquals(1, reminders) }
         screenshot("event-details-metadata", dark, width, height, fontScale)
         detailNode(hasTestTag("attendee_person-1")).assertIsDisplayed()
+        val attendeeHeader = detailNode(hasTestTag("event_attendees"))
+        val attendeeHeading = compose.onNode(
+            hasText(compose.activity.getString(R.string.event_attendees)) and
+                hasAnyAncestor(hasTestTag("event_attendees")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        val manageAttendees = compose.onNode(
+            hasContentDescription(compose.activity.getString(R.string.event_attendees_manage)) and
+                hasAnyAncestor(hasTestTag("event_attendees")),
+        ).assertIsDisplayed().assertHasClickAction()
+        val attendeeHeadingBounds = attendeeHeading.fetchSemanticsNode().boundsInRoot
+        val manageAttendeesBounds = manageAttendees.fetchSemanticsNode().boundsInRoot
+        val attendeeHeadingLayouts = mutableListOf<TextLayoutResult>()
+        attendeeHeading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            it(attendeeHeadingLayouts)
+        }
+        assertTrue(
+            "Attendee heading stays on one line without clipping at width $width and font scale $fontScale",
+            attendeeHeadingLayouts.isNotEmpty() &&
+                attendeeHeadingLayouts.all { it.lineCount == 1 && detailTextFits(it) },
+        )
+        assertTrue("Attendee heading and edit action share the header row",
+            attendeeHeadingBounds.right <= manageAttendeesBounds.left &&
+                attendeeHeadingBounds.top < manageAttendeesBounds.bottom &&
+                attendeeHeadingBounds.bottom > manageAttendeesBounds.top)
+        assertTrue("Attendee header remains within the viewport",
+            attendeeHeadingBounds.left >= attendeeHeader.fetchSemanticsNode().boundsInRoot.left &&
+                manageAttendeesBounds.right <= attendeeHeader.fetchSemanticsNode().boundsInRoot.right)
+        compose.onAllNodesWithText(compose.activity.getString(R.string.offline_cached_data))
+            .assertCountEquals(0)
+        manageAttendees.performClick()
+        compose.runOnIdle { assertEquals(2, participation) }
         val editableResponse = detailNode(hasTestTag("attendee_response_person-1")).assertHasClickAction()
         assertTrue("Editable response target is at least 48dp high", editableResponse.fetchSemanticsNode().boundsInRoot.height >= 48f)
         val name = compose.onNodeWithTag("attendee_name_person-1", useUnmergedTree = true)

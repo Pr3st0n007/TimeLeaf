@@ -1078,11 +1078,6 @@ private fun EventAttendees(
             if (canEdit) IconButton(onClick = onManage) {
                 Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.event_attendees_manage))
             }
-            if (cached) Text(
-                stringResource(R.string.offline_cached_data),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextMid,
-            )
             if (pending && syncError == null) Text(
                 stringResource(R.string.event_attendee_sync_pending),
                 style = MaterialTheme.typography.bodySmall,
