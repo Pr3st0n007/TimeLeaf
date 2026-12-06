@@ -337,7 +337,9 @@ fun CalendarScreen(
     var peopleOptionsCached by remember { mutableStateOf(false) }
     var calendarDataLoading by remember { mutableStateOf(false) }
     var calendarDataMessage by remember { mutableStateOf<String?>(null) }
+    var calendarDataFailed by remember { mutableStateOf(false) }
     var calendarDataRetryAvailable by remember { mutableStateOf(false) }
+    var calendarFiltersExpanded by rememberSaveable { mutableStateOf(true) }
 
     // Calendars observed from the local DB so events from every calendar can be
     // shown in their own color. The DB is populated by the refresh effect below.
@@ -499,7 +501,10 @@ fun CalendarScreen(
             )
             personEvents = result.events
             peopleError = null
-            if (result.isCached) calendarDataMessage = resources.getString(R.string.widget_sync_cached)
+            if (result.isCached && !calendarDataRetryAvailable) {
+                calendarDataMessage = resources.getString(R.string.calendar_data_may_be_stale)
+                calendarDataFailed = false
+            }
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
@@ -552,10 +557,14 @@ fun CalendarScreen(
                     }
                     if (!full && ((monthMode && months.isEmpty()) || (weekMode && weeks.isEmpty()))) {
                         calendarDataLoading = false
-                        calendarDataMessage = if (calendarOptionsCached || peopleOptionsCached) {
-                            resources.getString(R.string.widget_sync_cached)
-                        } else null
-                        calendarDataRetryAvailable = false
+                        val presentation = calendarRefreshPresentation(
+                            incomplete = false,
+                            mayBeStale = calendarOptionsCached || peopleOptionsCached,
+                            failure = null,
+                        )
+                        calendarDataMessage = presentation.messageResource?.let { resources.getString(it) }
+                        calendarDataFailed = presentation.isFailure
+                        calendarDataRetryAvailable = presentation.retryAvailable
                         break
                     }
                     calendarDataLoading = firstAttempt && when {
@@ -628,23 +637,14 @@ fun CalendarScreen(
                         incomplete = true
                     }
                     calendarDataLoading = false
-                    val visibleIncomplete = incomplete
-                    calendarDataMessage = when {
-                        visibleIncomplete -> {
-                            val hasCachedEvents = withContext(Dispatchers.IO) {
-                                deps.eventRepository().getEventsInRange(dataWindow.first, dataWindow.second)
-                                    .first().isNotEmpty()
-                            }
-                            when {
-                                hasCachedEvents -> resources.getString(R.string.widget_sync_cached_failed)
-                                failure != null -> context.userFacingErrorMessage(failure)
-                                else -> resources.getString(R.string.event_offline)
-                            }
-                        }
-                        calendarOptionsCached || peopleOptionsCached -> resources.getString(R.string.widget_sync_cached)
-                        else -> null
-                    }
-                    calendarDataRetryAvailable = visibleIncomplete
+                    val presentation = calendarRefreshPresentation(
+                        incomplete = incomplete,
+                        mayBeStale = calendarOptionsCached || peopleOptionsCached,
+                        failure = failure,
+                    )
+                    calendarDataMessage = presentation.messageResource?.let { resources.getString(it) }
+                    calendarDataFailed = presentation.isFailure
+                    calendarDataRetryAvailable = presentation.retryAvailable
                     if (!incomplete) break
                     delay(retryDelay.milliseconds)
                     retryDelay = (retryDelay * 2).coerceAtMost(CALENDAR_REFRESH_RETRY_MAX_MS)
@@ -764,12 +764,26 @@ fun CalendarScreen(
                 .padding(paddingValues)
         ) {
             CalendarSelectionPanel(
+                expanded = calendarFiltersExpanded,
+                onExpandedChange = { calendarFiltersExpanded = it },
                 collapsedSummary = stringResource(
                     R.string.calendar_filters_summary,
                     selectedPeople.size,
                     hiddenCalendarIds.size,
                     stringResource(if (showTasks) R.string.calendar_filter_enabled else R.string.calendar_filter_disabled),
                 ),
+                expandedStatus = calendarDataMessage?.let { message ->
+                    {
+                        CalendarRefreshStatus(
+                            message = message,
+                            isFailure = calendarDataFailed,
+                            retryAvailable = calendarDataRetryAvailable,
+                            retryLabel = stringResource(R.string.calendar_retry),
+                            onRetry = { refreshTick++ },
+                            compact = true,
+                        )
+                    }
+                },
             ) {
                 if (people.isNotEmpty()) Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -841,13 +855,16 @@ fun CalendarScreen(
             Box(modifier = Modifier.fillMaxWidth().height(4.dp)) {
                 if (calendarDataLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            calendarDataMessage?.let { message ->
-                CalendarDataStatus(
-                    message = message,
-                    retryAvailable = calendarDataRetryAvailable,
-                    retryLabel = stringResource(R.string.calendar_retry),
-                    onRetry = { refreshTick++ },
-                )
+            if (!calendarFiltersExpanded) {
+                calendarDataMessage?.let { message ->
+                    CalendarRefreshStatus(
+                        message = message,
+                        isFailure = calendarDataFailed,
+                        retryAvailable = calendarDataRetryAvailable,
+                        retryLabel = stringResource(R.string.calendar_retry),
+                        onRetry = { refreshTick++ },
+                    )
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             when (viewMode) {
@@ -1172,28 +1189,70 @@ internal fun calendarEvents(
 
 @Composable
 internal fun CalendarSelectionPanel(
+    expanded: Boolean? = null,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
     collapsedSummary: String? = null,
+    expandedStatus: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(true) }
+    var rememberedExpanded by rememberSaveable { mutableStateOf(true) }
+    val isExpanded = expanded ?: rememberedExpanded
     val swipeThreshold = with(LocalDensity.current) { 24.dp.toPx() }
     val toggleLabel = stringResource(
-        if (expanded) R.string.calendar_filters_hide else R.string.calendar_filters_show,
+        if (isExpanded) R.string.calendar_filters_hide else R.string.calendar_filters_show,
     )
     val panelState = stringResource(
-        if (expanded) R.string.calendar_filters_expanded else R.string.calendar_filters_collapsed,
+        if (isExpanded) R.string.calendar_filters_expanded else R.string.calendar_filters_collapsed,
     )
+    fun setExpanded(value: Boolean) {
+        if (expanded == null) rememberedExpanded = value
+        onExpandedChange?.invoke(value)
+    }
     Column(
         modifier = Modifier.fillMaxWidth(),
     ) {
-        if (expanded) {
+        if (isExpanded) {
             Column(
                 modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                 content = content,
             )
         }
-        Box(
-            modifier = Modifier.fillMaxWidth().height(48.dp)
+        if (isExpanded && expandedStatus != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .semantics { stateDescription = panelState }
+                    .pointerInput(swipeThreshold) {
+                        var dragDistance = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { dragDistance = 0f },
+                            onVerticalDrag = { change, amount ->
+                                change.consume()
+                                dragDistance += amount
+                            },
+                            onDragEnd = {
+                                if (dragDistance <= -swipeThreshold) setExpanded(false)
+                                else if (dragDistance >= swipeThreshold) setExpanded(true)
+                                dragDistance = 0f
+                            },
+                            onDragCancel = { dragDistance = 0f },
+                        )
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) { expandedStatus() }
+                IconButton(onClick = { setExpanded(false) }) {
+                    Icon(
+                        Icons.Default.KeyboardArrowUp,
+                        contentDescription = toggleLabel,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 .semantics { stateDescription = panelState }
                 .pointerInput(swipeThreshold) {
                     var dragDistance = 0f
@@ -1204,38 +1263,41 @@ internal fun CalendarSelectionPanel(
                             dragDistance += amount
                         },
                         onDragEnd = {
-                            if (dragDistance <= -swipeThreshold) expanded = false
-                            else if (dragDistance >= swipeThreshold) expanded = true
+                            if (dragDistance <= -swipeThreshold) setExpanded(false)
+                            else if (dragDistance >= swipeThreshold) setExpanded(true)
                             dragDistance = 0f
                         },
                         onDragCancel = { dragDistance = 0f },
                     )
                 }
-                .clickable(onClickLabel = toggleLabel, role = Role.Button) { expanded = !expanded },
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .clickable(onClickLabel = toggleLabel, role = Role.Button) {
+                        setExpanded(!isExpanded)
+                    },
+                contentAlignment = Alignment.Center,
             ) {
-                if (!expanded && !collapsedSummary.isNullOrBlank()) {
-                    Text(
-                        collapsedSummary,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!isExpanded && !collapsedSummary.isNullOrBlank()) {
+                        Text(
+                            collapsedSummary,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Icon(
+                        if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = toggleLabel,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                } else {
-                    Spacer(Modifier.weight(1f))
                 }
-                Icon(
-                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = toggleLabel,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
