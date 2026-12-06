@@ -192,7 +192,12 @@ class MutationQueue @Inject constructor(
                 offlineCollaborationRepository?.pendingAttendeeMutation(event.id) != null
             ) continue
             val existingConflict = conflictEventBus.eventConflict(event.id)
-            if (existingConflict != null && existingConflict != retryConflict) continue
+            if (existingConflict != null && existingConflict != retryConflict) {
+                if (event.isDeleted && existingConflict.serverDeleted) {
+                    discardDeletedEventTarget(event, generation, targetItselfDeleted = true)
+                }
+                continue
+            }
             try {
                 if (event.isDeleted) {
                     if (event.syncedAt != null) {
@@ -208,7 +213,9 @@ class MutationQueue @Inject constructor(
                         }
                         if (response.error?.code == "CONFLICT") {
                             if (response.error.details?.get("reason") == "target_deleted") {
-                                discardDeletedEventTarget(event, generation)
+                                discardDeletedEventTarget(
+                                    event, generation, isEventItselfDeleted(event, response.error?.details),
+                                )
                             } else {
                                 emitEventConflict(event, response.error.details, generation)
                             }
@@ -347,7 +354,9 @@ class MutationQueue @Inject constructor(
                     if (response.error?.code == "FORBIDDEN") {
                         rejectEventPermission(event, generation)
                     } else if (response.error?.details?.get("reason") == "target_deleted") {
-                        discardDeletedEventTarget(event, generation)
+                        discardDeletedEventTarget(
+                            event, generation, isEventItselfDeleted(event, response.error?.details),
+                        )
                     } else if (response.error?.code == "CONFLICT") {
                         emitEventConflict(event, response.error.details, generation)
                     } else if (response.error?.code in setOf("RESOURCE_NOT_FOUND", "NOT_FOUND")) {
@@ -390,7 +399,7 @@ class MutationQueue @Inject constructor(
                 } else if (failure.code() == 409) {
                     val details = parseEventConflictDetails(failure)
                     if (details?.get("reason") == "target_deleted") {
-                        discardDeletedEventTarget(event, generation)
+                        discardDeletedEventTarget(event, generation, isEventItselfDeleted(event, details))
                     } else {
                         emitEventConflict(event, details, generation)
                     }
@@ -411,15 +420,26 @@ class MutationQueue @Inject constructor(
     ) {
         val event = eventDao.getEventByIdIncludingDeleted(eventId) ?: return
         if (details?.get("reason") == "target_deleted") {
-            discardDeletedEventTarget(event, generation)
+            discardDeletedEventTarget(event, generation, isEventItselfDeleted(event, details))
         } else {
             emitEventConflict(event, details, generation)
         }
     }
 
-    private suspend fun discardDeletedEventTarget(event: EventEntity, generation: Long) {
+    /** True when the server reports the event row itself, rather than one of its occurrences, as deleted. */
+    private fun isEventItselfDeleted(event: EventEntity, details: Map<String, Any?>?): Boolean {
+        val state = details?.get("current_server_state") as? Map<*, *> ?: return false
+        return state["id"] == event.id && state["deleted_at"] != null
+    }
+
+    private suspend fun discardDeletedEventTarget(
+        event: EventEntity,
+        generation: Long,
+        targetItselfDeleted: Boolean = false,
+    ) {
         if (!ConflictSessionBoundary.isCurrent(generation)) return
         if (event.isDeleted) {
+            // Deleted on both sides is the same outcome, not a sync conflict: settle it silently.
             val masterId = event.parentEventId
             val master = masterId?.let { eventDao.getEventByIdIncludingDeleted(it) }
             val occurrence = event.occurrenceStart ?: event.pendingOccurrenceStart ?: event.startAt
@@ -436,7 +456,7 @@ class MutationQueue @Inject constructor(
                         syncedAt = java.time.Instant.now(),
                     ),
                 )
-            } else if (event.recurrenceRule != null && event.pendingScope != "all") {
+            } else if (event.recurrenceRule != null && event.pendingScope != "all" && !targetItselfDeleted) {
                 eventDao.replaceIfUnchanged(
                     event,
                     event.restoredFromBase().copy(
@@ -451,7 +471,10 @@ class MutationQueue @Inject constructor(
             } else {
                 eventDao.deleteIfUnchanged(event)
             }
-            if (removed) conflictEventBus.reportEventTargetDeleted(event.id, event.title, generation)
+            if (removed) {
+                conflictEventBus.eventConflict(event.id)?.let { conflictEventBus.clearEventConflict(it, generation) }
+                conflictEventBus.clearEventPermissionError(event.id, generation)
+            }
             return
         }
         val remote = try {
@@ -575,6 +598,22 @@ class MutationQueue @Inject constructor(
             (response == null && detailsState == null)
         val serverEvent = detailsState?.let(::eventFromServerState)
             ?: remote?.toEntity(isDirty = false)
+        // Changes with the same outcome on both sides are not a sync conflict.
+        if (event.isDeleted && serverDeleted) {
+            discardDeletedEventTarget(event, generation, targetItselfDeleted = true)
+            return
+        }
+        if (!event.isDeleted && remote != null && remote.deletedAt == null && remote.id == event.id &&
+            event.pendingOccurrenceStart == null && event.hasSameValuesAs(remote.toEntity(isDirty = false))
+        ) {
+            if (acknowledgeQueuedUpdate(event, remote, generation) &&
+                eventDao.getEventByIdIncludingDeleted(event.id)?.isDirty != true
+            ) {
+                conflictEventBus.eventConflict(event.id)?.let { conflictEventBus.clearEventConflict(it, generation) }
+                conflictEventBus.clearEventPermissionError(event.id, generation)
+            }
+            return
+        }
         conflictEventBus.emitEventConflict(
             EventConflictEvent(
                 eventId = event.id,
@@ -590,6 +629,14 @@ class MutationQueue @Inject constructor(
             generation,
         )
     }
+
+    private fun EventEntity.hasSameValuesAs(server: EventEntity): Boolean =
+        calendarId == server.calendarId && title == server.title && description == server.description &&
+            startAt == server.startAt && endAt == server.endAt && allDay == server.allDay &&
+            location == server.location && url == server.url && labelColor == server.labelColor &&
+            recurrenceRule == server.recurrenceRule && recurrenceUntil == server.recurrenceUntil &&
+            reminderOffsets == server.reminderOffsets && pinned == server.pinned && status == server.status &&
+            attendeeGroupId == server.attendeeGroupId
 
     private suspend fun syncEventAttendees(event: EventEntity, generation: Long): Boolean {
         if (!event.attendeeSyncPending) return true
@@ -1104,6 +1151,10 @@ class MutationQueue @Inject constructor(
             if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock false
             val task = dirty[index++]
             val existingConflict = conflictEventBus.taskConflict(task.id)
+            if (existingConflict != null && task.isDeleted && existingConflict.serverDeleted()) {
+                discardTaskDeletedOnBothSides(task, generation)
+                continue
+            }
             if (existingConflict != null) {
                 if (existingConflict.localTask != task) {
                     conflictEventBus.emitTaskConflict(existingConflict.copy(
@@ -1124,6 +1175,10 @@ class MutationQueue @Inject constructor(
                             if (!ConflictSessionBoundary.isCurrent(generation)) return@withLock false
                             if (response.error?.code == "CONFLICT") {
                                 emitTaskDeletionConflict(task, response.error.details, generation)
+                                continue
+                            }
+                            if (response.error?.code in setOf("RESOURCE_NOT_FOUND", "NOT_FOUND")) {
+                                discardTaskDeletedOnBothSides(task, generation)
                                 continue
                             }
                             if (response.error != null) continue
@@ -1280,7 +1335,9 @@ class MutationQueue @Inject constructor(
                     }.getOrNull()
                     emitTaskConflict(task, details, generation)
                 }
-                if (failure is HttpException && failure.code() in setOf(400, 403, 404)) {
+                if (failure is HttpException && failure.code() == 404 && task.isDeleted && task.syncedAt != null) {
+                    discardTaskDeletedOnBothSides(task, generation)
+                } else if (failure is HttpException && failure.code() in setOf(400, 403, 404)) {
                     conflictEventBus.rejectTaskAssignment(task.id, task.title, generation)
                 }
             }
@@ -1309,6 +1366,23 @@ class MutationQueue @Inject constructor(
         val serverDeleted = state["deleted"] == true || state["deleted_at"] != null
         val serverVersion = if (state["id"] == null || state["id"] == task.id)
             (state["version"] as? Number)?.toInt()?.takeIf { it > 0 } else null
+        // Changes with the same outcome on both sides are not a sync conflict.
+        if (task.isDeleted && serverDeleted) {
+            discardTaskDeletedOnBothSides(task, generation)
+            return
+        }
+        if (!task.isDeleted && !serverDeleted && remote != null && remote.deletedAt == null &&
+            task.pendingTaskChanges == null
+        ) {
+            val server = remote.toEntity()
+            if (task.hasSameValuesAs(server)) {
+                if (taskDao.replaceIfUnchanged(task, server)) {
+                    conflictEventBus.taskConflict(task.id)?.let { conflictEventBus.clearTaskConflict(it, generation) }
+                    conflictEventBus.clearTaskAssignmentError(task.id, generation)
+                }
+                return
+            }
+        }
         conflictEventBus.emitTaskConflict(
             TaskConflictEvent(
                 localChanges = taskChanges(task),
@@ -1320,6 +1394,28 @@ class MutationQueue @Inject constructor(
             ),
             generation,
         )
+    }
+
+    private fun TaskConflictEvent.serverDeleted(): Boolean =
+        serverState["deleted"] == true || serverState["deleted_at"] != null
+
+    private fun TaskEntity.hasSameValuesAs(server: TaskEntity): Boolean =
+        calendarId == server.calendarId && title == server.title && description == server.description &&
+            priority == server.priority && status == server.status && dueDate == server.dueDate &&
+            assigneeIds.toSet() == server.assigneeIds.toSet() && assigneeGroupId == server.assigneeGroupId &&
+            recurrenceRule == server.recurrenceRule && recurrenceUntil == server.recurrenceUntil &&
+            parentTaskId == server.parentTaskId &&
+            (reminderOffsets.isEmpty() || reminderOffsets == server.reminderOffsets)
+
+    /** Deleted on both sides is the same outcome, not a sync conflict: settle it silently. */
+    private suspend fun discardTaskDeletedOnBothSides(task: TaskEntity, generation: Long) {
+        if (!ConflictSessionBoundary.isCurrent(generation)) return
+        if (!taskDao.deleteIfUnchanged(task)) return
+        conflictEventBus.taskConflict(task.id)?.let { conflictEventBus.clearTaskConflict(it, generation) }
+        conflictEventBus.clearTaskAssignmentError(task.id, generation)
+        if (task.recurrenceRule != null || task.parentTaskId != null || task.recurrenceSeriesId != null) {
+            refreshTaskFamily(task)
+        }
     }
 
     private suspend fun currentTaskSnapshot(taskId: String, generation: Long): com.timeleaf.data.network.TaskDto? {

@@ -15,6 +15,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.time.Instant
 import org.junit.Before
 import org.junit.Test
@@ -34,6 +35,7 @@ class EventMutationQueueTest {
     )
     private val instant = Instant.parse("2026-01-01T10:00:00Z")
     private var local = event(version = 3, isDirty = true)
+    private var localRemoved = false
 
     @Before
     fun startSession() {
@@ -197,6 +199,133 @@ class EventMutationQueueTest {
         assertThat(local.isDirty).isTrue()
         assertThat(bus.eventConflict("event")?.serverState?.get("title")).isEqualTo("Server title")
         coVerify(exactly = 1) { api.updateEvent(any(), any(), any(), any()) }
+    }
+
+    private fun notFound() = retrofit2.HttpException(
+        retrofit2.Response.error<Any>(404, "".toResponseBody()),
+    )
+
+    private fun trackLocalRemoval() {
+        coEvery { eventDao.deleteIfUnchanged(any()) } coAnswers {
+            if (local != firstArg()) false else {
+                local = local.copy(isDirty = false)
+                localRemoved = true
+                true
+            }
+        }
+    }
+
+    @Test
+    fun `repeated delete of an event the server no longer has is settled silently`() = runTest {
+        local = event(version = 3, isDirty = true).copy(isDeleted = true)
+        trackLocalRemoval()
+        coEvery { api.deleteEvent(any(), any(), any(), any()) } throws notFound()
+        coEvery { api.getEvent("event") } throws notFound()
+
+        queue.flushEvents()
+
+        assertThat(localRemoved).isTrue()
+        assertThat(bus.eventConflict("event")).isNull()
+        assertThat(bus.eventTargetDeletedNotices.value).isEmpty()
+    }
+
+    @Test
+    fun `repeated delete reported as target_deleted removes a scoped series deletion silently`() = runTest {
+        local = event(version = 3, isDirty = true).copy(
+            isDeleted = true,
+            recurrenceRule = "FREQ=DAILY;COUNT=3",
+            pendingScope = "this",
+            pendingOccurrenceStart = instant.plusSeconds(86_400),
+        )
+        trackLocalRemoval()
+        coEvery { api.deleteEvent(any(), any(), any(), any()) } returns ApiResponse(
+            null,
+            ApiError(
+                "CONFLICT",
+                "Version conflict",
+                mapOf(
+                    "reason" to "target_deleted",
+                    "current_server_state" to mapOf("id" to "event", "deleted_at" to instant.toString()),
+                ),
+            ),
+        )
+
+        queue.flushEvents()
+
+        assertThat(localRemoved).isTrue()
+        assertThat(bus.eventConflict("event")).isNull()
+        assertThat(bus.eventTargetDeletedNotices.value).isEmpty()
+    }
+
+    @Test
+    fun `identical values on both sides adopt the server version without a conflict`() = runTest {
+        local = event(version = 3, title = "Same", isDirty = true)
+        coEvery { api.updateEvent(any(), any(), any(), any()) } returns ApiResponse(
+            null,
+            ApiError("CONFLICT", "Version conflict", mapOf("current_server_state" to mapOf("version" to 4))),
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(event(version = 4, title = "Same").toDto(), null)
+
+        queue.flushEvents()
+
+        assertThat(bus.eventConflict("event")).isNull()
+        assertThat(local.version).isEqualTo(4)
+        assertThat(local.isDirty).isFalse()
+    }
+
+    @Test
+    fun `local edit of an event deleted on the server remains a conflict`() = runTest {
+        coEvery { api.updateEvent(any(), any(), any(), any()) } throws notFound()
+        coEvery { api.getEvent("event") } throws notFound()
+
+        queue.flushEvents()
+
+        assertThat(bus.eventConflict("event")?.serverDeleted).isTrue()
+        assertThat(local.isDirty).isTrue()
+    }
+
+    @Test
+    fun `local delete of an event edited on the server remains a conflict`() = runTest {
+        local = event(version = 3, isDirty = true).copy(isDeleted = true)
+        trackLocalRemoval()
+        coEvery { api.deleteEvent(any(), any(), any(), any()) } returns ApiResponse(
+            null,
+            ApiError("CONFLICT", "Version conflict", mapOf("current_server_state" to mapOf("version" to 4))),
+        )
+        coEvery { api.getEvent("event") } returns ApiResponse(event(version = 4, title = "Server").toDto(), null)
+
+        queue.flushEvents()
+
+        val conflict = bus.eventConflict("event")!!
+        assertThat(conflict.serverDeleted).isFalse()
+        assertThat(conflict.localChanges["delete"]).isEqualTo(true)
+        assertThat(localRemoved).isFalse()
+    }
+
+    @Test
+    fun `pending deleted on both sides conflict is cleared silently by the next sync`() = runTest {
+        local = event(version = 3, isDirty = true).copy(isDeleted = true)
+        trackLocalRemoval()
+        val generation = ConflictSessionBoundary.capture()
+        bus.emitEventConflict(
+            EventConflictEvent(
+                eventId = "event",
+                localEvent = local,
+                serverEvent = null,
+                serverVersion = null,
+                serverDeleted = true,
+                localChanges = mapOf("delete" to true),
+                serverState = mapOf("deleted" to true),
+                serverSnapshotAvailable = true,
+            ),
+            generation,
+        )
+
+        queue.flushEvents()
+
+        assertThat(localRemoved).isTrue()
+        assertThat(bus.eventConflict("event")).isNull()
+        coVerify(exactly = 0) { api.deleteEvent(any(), any(), any(), any()) }
     }
 
     @Test
