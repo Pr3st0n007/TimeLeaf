@@ -149,6 +149,7 @@ import com.timeleaf.ui.calendar.EventComposerDetails
 import com.timeleaf.ui.calendar.eventComposerFieldColors
 import com.timeleaf.ui.settings.LocalUserPreferences
 import com.timeleaf.ui.settings.SettingsScreen
+import com.timeleaf.ui.settings.requiredData
 import com.timeleaf.ui.shared.AccountAvatarImage
 import com.timeleaf.data.auth.ThemeMode
 import androidx.compose.runtime.collectAsState
@@ -1756,11 +1757,13 @@ class DesignRenderingTest {
         val deps = mockk<UiEntryPoint>()
         val repository = mockk<EventRepository>(relaxed = true)
         val optionsRepository = mockk<CalendarOptionsRepository>()
+        val offlineRepository = mockk<com.timeleaf.data.repository.OfflineCollaborationRepository>(relaxed = true)
         mockkStatic("com.timeleaf.ui.UiEntryPointKt")
         every { any<Context>().uiDeps() } returns deps
         every { deps.api() } returns api
         every { deps.eventRepository() } returns repository
         every { deps.calendarOptionsRepository() } returns optionsRepository
+        every { deps.offlineCollaborationRepository() } returns offlineRepository
         val calendar = CalendarDto(
             id = "family", ownerId = "alex", name = "Family calendar", color = "#227766",
             description = null, isDefault = true, createdAt = "2026-10-21T00:00:00Z", updatedAt = "2026-10-21T00:00:00Z",
@@ -1771,6 +1774,24 @@ class DesignRenderingTest {
         coEvery { api.getMe() } returns ApiResponse(null, null)
         coEvery { api.getEventInvitees("family") } returns ApiResponse(invitees, null)
         coEvery { api.getEventAttendees("editor-event") } returns ApiResponse(attendees, null)
+        coEvery { offlineRepository.people() } coAnswers {
+            com.timeleaf.data.repository.OfflineCachedOptions(api.getPeople().requiredData(), false, null)
+        }
+        coEvery { offlineRepository.eventAttendees(any()) } coAnswers {
+            com.timeleaf.data.repository.OfflineCachedOptions(
+                api.getEventAttendees(firstArg()).requiredData(),
+                false,
+                null,
+            )
+        }
+        coEvery { offlineRepository.eventPermissions(any()) } coAnswers {
+            com.timeleaf.data.repository.OfflineCachedOptions(
+                api.getEventPermissions(firstArg()).requiredData(),
+                false,
+                null,
+            )
+        }
+        coEvery { offlineRepository.pendingAttendeeMutation(any()) } returns null
         return deps
     }
 

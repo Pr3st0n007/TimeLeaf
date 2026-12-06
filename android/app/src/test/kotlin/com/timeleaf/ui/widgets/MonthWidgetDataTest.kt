@@ -84,7 +84,7 @@ class MonthWidgetDataTest {
 
     @Test
     fun `Room event projection shows cached participant response status`() {
-        val start = Instant.parse("2026-12-17T10:00:00Z")
+        val start = Instant.parse("2026-10-17T10:00:00Z")
         val cachedEvent = event(start = start.toString()).toEntity().copy(
             filterPersonIds = listOf("alex", "sam"),
         )
