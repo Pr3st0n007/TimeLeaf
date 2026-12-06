@@ -226,8 +226,10 @@ fun TaskBoardScreen(
 
             pendingConflict?.let { conflict ->
                 ConflictDialog(
+                    entityType = com.timeleaf.ui.conflict.ConflictEntityType.TASK,
                     yourChanges = conflict.localChanges,
                     serverState = conflict.serverState,
+                    calendarNames = uiState.calendars.associate { it.id to it.name },
                     onAcceptServer = { viewModel.resolveConflict(conflict, true) },
                     onKeepYours = { viewModel.resolveConflict(conflict, false) },
                     onDismiss = viewModel::clearPendingConflict,

@@ -985,8 +985,10 @@ fun CalendarScreen(
 
     pendingEventConflict?.let { conflict ->
         ConflictDialog(
+            entityType = com.timeleaf.ui.conflict.ConflictEntityType.EVENT,
             yourChanges = conflict.localChanges,
             serverState = conflict.serverState,
+            calendarNames = calendarsById.mapValues { it.value.name },
             onAcceptServer = { resolveEventConflict(conflict, true) },
             onKeepYours = { resolveEventConflict(conflict, false) },
             onDismiss = {
