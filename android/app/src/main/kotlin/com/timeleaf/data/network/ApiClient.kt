@@ -240,6 +240,29 @@ data class UserSearchPageDto(val items: List<UserSearchItemDto>)
 /** Body for `POST /events/:id/restore`; null bounds mean "unbounded". */
 data class RestoreOccurrencesRequest(val from: String?, val to: String?)
 
+data class EventReminderRuleDto(
+    val mode: String,
+    @field:SerializedName("reminder_offsets") val reminderOffsets: List<Int>,
+    @field:SerializedName("time_of_day") val timeOfDay: String,
+    @field:SerializedName("repeat_minutes") val repeatMinutes: Int?,
+)
+
+data class PersonalReminderOverrideDto(
+    val mode: String,
+    @field:SerializedName("reminder_offsets") val reminderOffsets: List<Int>,
+    @field:SerializedName("time_of_day") val timeOfDay: String,
+    @field:SerializedName("repeat_minutes") val repeatMinutes: Int?,
+)
+
+data class EffectiveEventReminderDto(
+    val mode: String,
+    @field:SerializedName("reminder_offsets") val reminderOffsets: List<Int>,
+    @field:SerializedName("time_of_day") val timeOfDay: String,
+    @field:SerializedName("repeat_minutes") val repeatMinutes: Int?,
+    @field:SerializedName("subscription_enabled") val subscriptionEnabled: Boolean,
+    val timezone: String? = null,
+)
+
 data class EventDto(
     val id: String,
     @field:SerializedName("calendar_id") val calendarId: String,
@@ -259,6 +282,9 @@ data class EventDto(
     @field:SerializedName("occurrence_start") val occurrenceStart: String? = null,
     @field:SerializedName("series_version") val seriesVersion: Int? = null,
     @field:SerializedName("reminder_offsets") val reminderOffsets: List<Int>?,
+    @field:SerializedName("event_reminder_default") val eventReminderDefault: EventReminderRuleDto? = null,
+    @field:SerializedName("personal_reminder_override") val personalReminderOverride: PersonalReminderOverrideDto? = null,
+    @field:SerializedName("effective_reminder") val effectiveReminder: EffectiveEventReminderDto? = null,
     val pinned: Boolean = false,
     val status: String,
     val version: Int,
@@ -437,7 +463,8 @@ data class NotificationPreferencesDto(val push: NotificationPushPreferencesDto)
 data class UnreadCountDto(val count: Int)
 
 data class CalendarReminderDefaultsDto(
-    @field:SerializedName("days_before") val daysBefore: Int?,
+    @field:SerializedName("days_before") val daysBefore: Int? = null,
+    @field:SerializedName("reminder_offsets") val reminderOffsets: List<Int> = emptyList(),
     @field:SerializedName("time_of_day") val timeOfDay: String,
     @field:SerializedName("repeat_minutes") val repeatMinutes: Int?,
 )
@@ -445,7 +472,8 @@ data class ReminderSubscriptionDto(val enabled: Boolean, val timezone: String)
 data class CalendarReminderSettingsDto(val defaults: CalendarReminderDefaultsDto, val subscription: ReminderSubscriptionDto)
 data class EventReminderPreferenceDto(
     val mode: String,
-    @field:SerializedName("days_before") val daysBefore: Int,
+    @field:SerializedName("days_before") val daysBefore: Int?,
+    @field:SerializedName("reminder_offsets") val reminderOffsets: List<Int> = emptyList(),
     @field:SerializedName("time_of_day") val timeOfDay: String,
     @field:SerializedName("repeat_minutes") val repeatMinutes: Int?,
 )

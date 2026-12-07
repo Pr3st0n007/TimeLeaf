@@ -2,10 +2,14 @@ package com.timeleaf.data.repository
 
 import com.google.gson.Gson
 import com.timeleaf.data.network.EventDto
+import com.timeleaf.domain.model.EventReminderRule
+import com.timeleaf.domain.model.EventStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.Instant
 
 class EventJsonContractTest {
     private val gson = Gson()
@@ -64,5 +68,53 @@ class EventJsonContractTest {
         assertEquals(4, entity.seriesVersion)
         assertEquals("series", entity.recurrenceSeriesId)
         assertEquals("2026-10-18T10:00:00Z", entity.occurrenceStart.toString())
+    }
+
+    @Test
+    fun `event response preserves shared and effective reminder rules`() {
+        val json = eventJson.dropLast(1) + """,
+          "visibility":"full",
+          "event_reminder_default":{"mode":"custom","reminder_offsets":[15,1440],"time_of_day":"09:00","repeat_minutes":60},
+          "personal_reminder_override":null,
+          "effective_reminder":{"mode":"custom","reminder_offsets":[15,1440],"time_of_day":"09:00","repeat_minutes":60,"subscription_enabled":true}
+        }""".replaceIndent()
+
+        val entity = gson.fromJson(json, EventDto::class.java).toEntity()
+
+        assertEquals(listOf(15, 1440), entity.eventReminderDefault?.reminderOffsets)
+        assertEquals(60, entity.effectiveReminder?.repeatMinutes)
+        assertTrue(entity.effectiveReminder?.subscriptionEnabled == true)
+    }
+
+    @Test
+    fun `shared reminder rules use the new API field instead of the legacy override field`() {
+        val rule = EventReminderRule("custom", listOf(15, 1440), "09:00", 60)
+        val payload = EventDraft(
+            calendarId = "calendar",
+            title = "Planning",
+            description = null,
+            startAt = Instant.parse("2026-10-17T10:00:00Z"),
+            endAt = Instant.parse("2026-10-17T11:00:00Z"),
+            allDay = false,
+            location = null,
+            url = null,
+            labelColor = null,
+            recurrenceRule = null,
+            recurrenceUntil = null,
+            reminderOffsets = rule.reminderOffsets,
+            status = EventStatus.CONFIRMED,
+            eventReminderDefault = rule,
+        ).toApiPayload()
+
+        assertFalse("reminder_offsets" in payload)
+        assertEquals(
+            mapOf(
+                "mode" to "custom",
+                "reminder_offsets" to listOf(15, 1440),
+                "time_of_day" to "09:00",
+                "repeat_minutes" to 60,
+            ),
+            payload["event_reminder_default"],
+        )
     }
 }

@@ -21,6 +21,9 @@ import com.timeleaf.data.network.NotificationDto
 import com.timeleaf.data.network.TaskDto
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.requireEventSnapshot
+import com.timeleaf.domain.model.EffectiveEventReminder
+import com.timeleaf.domain.model.EventReminderRule
+import com.timeleaf.domain.model.PersonalReminderOverride
 import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.data.sync.SseRemoteSink
 import com.timeleaf.data.sync.SyncWorker
@@ -426,6 +429,9 @@ internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boole
         occurrenceStart = occurrenceStart?.takeIf { it.isNotBlank() }?.let { parseInstant(it, syncedAt) },
         seriesVersion = seriesVersion,
         reminderOffsets = reminderOffsets ?: emptyList(),
+        eventReminderDefault = eventReminderDefault?.toDomain(),
+        personalReminderOverride = personalReminderOverride?.toDomain(),
+        effectiveReminder = effectiveReminder?.toDomain(),
         pinned = pinned,
         status = status,
         version = version,
@@ -440,6 +446,29 @@ internal fun EventDto.toEntity(syncedAt: Instant = Instant.now(), isDirty: Boole
         recurrenceExceptions = recurrenceExceptions.orEmpty(),
     )
 }
+
+internal fun com.timeleaf.data.network.EventReminderRuleDto.toDomain() = EventReminderRule(
+    mode = mode,
+    reminderOffsets = reminderOffsets,
+    timeOfDay = timeOfDay,
+    repeatMinutes = repeatMinutes,
+)
+
+internal fun com.timeleaf.data.network.PersonalReminderOverrideDto.toDomain() = PersonalReminderOverride(
+    mode = mode,
+    reminderOffsets = reminderOffsets,
+    timeOfDay = timeOfDay,
+    repeatMinutes = repeatMinutes,
+)
+
+internal fun com.timeleaf.data.network.EffectiveEventReminderDto.toDomain() = EffectiveEventReminder(
+    mode = mode,
+    reminderOffsets = reminderOffsets,
+    timeOfDay = timeOfDay,
+    repeatMinutes = repeatMinutes,
+    subscriptionEnabled = subscriptionEnabled,
+    timezone = timezone,
+)
 
 private fun parseInstant(value: String?, fallback: Instant): Instant {
     if (value.isNullOrBlank()) return fallback

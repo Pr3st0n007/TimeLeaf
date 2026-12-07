@@ -10,6 +10,7 @@ import com.timeleaf.data.db.entity.TaskEntity
 import com.timeleaf.data.network.TimeLeafApi
 import com.timeleaf.data.network.ExplicitJsonNull
 import com.timeleaf.data.repository.toEntity
+import com.timeleaf.data.repository.toDomain
 import com.timeleaf.data.repository.restoredFromBase
 import com.timeleaf.data.repository.acknowledgeSeriesEditFromOccurrence
 import com.timeleaf.data.repository.isIndividuallyEditedOccurrence
@@ -304,7 +305,9 @@ class MutationQueue @Inject constructor(
                             "optional_participant_ids" to event.optionalParticipantIds,
                             "attendee_group_id" to event.attendeeGroupId,
                             "client_request_id" to event.id,
-                        )
+                        ) + (event.eventReminderDefault?.let {
+                            mapOf("event_reminder_default" to it.toApiValue())
+                        } ?: emptyMap())
                     )
                     val created = response.data
                     if (created != null) {
@@ -314,6 +317,10 @@ class MutationQueue @Inject constructor(
                                 version = created.version,
                                 recurrenceSeriesId = created.recurrenceSeriesId ?: created.id,
                                 seriesVersion = created.seriesVersion,
+                                eventReminderDefault = created.eventReminderDefault?.toDomain()
+                                    ?: event.eventReminderDefault,
+                                personalReminderOverride = created.personalReminderOverride?.toDomain(),
+                                effectiveReminder = created.effectiveReminder?.toDomain(),
                                 syncedAt = java.time.Instant.now(),
                                 isDirty = false,
                                 createdAt = java.time.Instant.parse(created.createdAt),
@@ -348,6 +355,10 @@ class MutationQueue @Inject constructor(
                             "attendee_group_id" to event.attendeeGroupId,
                             "version" to event.version,
                         ).also { changes ->
+                            event.eventReminderDefault?.let {
+                                changes.remove("reminder_offsets")
+                                changes["event_reminder_default"] = it.toApiValue()
+                            }
                             event.pendingEventBaseValues?.let(::decodeEventBaseValues)?.let {
                                 changes["base_values"] = it
                             }
@@ -372,6 +383,7 @@ class MutationQueue @Inject constructor(
                                 if (retryConflict != null) conflictEventBus.clearEventConflict(retryConflict, generation)
                                 conflictEventBus.clearEventPermissionError(event.id, generation)
                             }
+
                         } else if (retryConflict != null) {
                             eventDao.getEventByIdIncludingDeleted(event.id)?.let { latest ->
                                 if (latest.isDirty && latest != retryConflict.localEvent) {
@@ -381,6 +393,7 @@ class MutationQueue @Inject constructor(
                                     )
                                 }
                             }
+
                         }
                         if (synced && event.attendeeSyncPending &&
                             offlineCollaborationRepository?.pendingAttendeeMutation(event.id) == null
@@ -1635,3 +1648,10 @@ class MutationQueue @Inject constructor(
         }
     }
 }
+
+private fun com.timeleaf.domain.model.EventReminderRule.toApiValue(): Map<String, Any?> = mapOf(
+    "mode" to mode,
+    "reminder_offsets" to reminderOffsets,
+    "time_of_day" to timeOfDay,
+    "repeat_minutes" to repeatMinutes,
+)

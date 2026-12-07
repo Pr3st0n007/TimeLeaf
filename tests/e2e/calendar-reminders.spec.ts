@@ -30,7 +30,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await page.getByRole('button', { name: 'Open settings', exact: true }).first().click();
     const settings = page.getByRole('region', { name: 'Calendar reminders', exact: true });
     await settings.getByRole('checkbox', { name: 'Default reminder for events' }).check();
-    await settings.getByRole('spinbutton', { name: 'Days before' }).fill('1');
+    await expect(settings.getByRole('checkbox', { name: '1 day before' })).toBeChecked();
     await settings.getByLabel('Time (all-day events)', { exact: true }).fill('00:00');
     await settings.getByRole('combobox', { name: 'Repeat until confirmed' }).selectOption('1440');
     const saved = page.waitForResponse((response) => response.url().endsWith('/reminders') && response.request().method() === 'PUT');
@@ -52,6 +52,12 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     } });
     expect(eventResponse.status()).toBe(201);
     const event = (await eventResponse.json()).data;
+    expect(event.event_reminder_default).toEqual({
+      mode: 'inherit',
+      reminder_offsets: [],
+      time_of_day: '09:00',
+      repeat_minutes: null,
+    });
     const attendees = await request.get(`/api/v1/events/${event.id}/attendees`, { headers });
     expect(attendees.status()).toBe(200);
     expect((await attendees.json()).data).toEqual([]);

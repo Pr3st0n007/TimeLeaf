@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { HexColorSchema } from "./color.schema.js";
 import { GroupMemberSchema, GroupSchema, PersonManagerSchema, PersonSchema, PersonShareSchema } from "./people.schema.js";
+import { PersonalReminderOverrideSchema, ReminderOffsetsSchema, ReminderRuleSchema, ReminderTimeOfDaySchema } from "./reminder.schema.js";
 
 export const EventStatusSchema = z.enum(["confirmed", "tentative", "cancelled"]);
-const ReminderOffsetsSchema = z.array(z.number().int().min(0)).max(3);
 
 function addEndAfterStartIssue(
   value: { start_at?: string; end_at?: string },
@@ -47,6 +47,15 @@ export const EventSchema = z.object({
   response_status: z.enum(['accepted', 'declined', 'tentative', 'pending']).nullable().optional(),
   private_note: z.string().optional(),
   reminder_offsets: ReminderOffsetsSchema.default([]),
+  event_reminder_default: ReminderRuleSchema.optional(),
+  personal_reminder_override: PersonalReminderOverrideSchema.nullable().optional(),
+  effective_reminder: z.object({
+    mode: z.enum(['off', 'custom']),
+    reminder_offsets: ReminderOffsetsSchema,
+    time_of_day: ReminderTimeOfDaySchema,
+    repeat_minutes: z.number().int().min(15).max(10080).nullable(),
+    subscription_enabled: z.boolean(),
+  }).optional(),
   filter_person_ids: z.array(z.string().uuid()).optional(),
   version: z.number().int().positive(),
   created_at: z.string().datetime(),
@@ -72,7 +81,8 @@ export const CreateEventSchema = z.object({
   recurrence_until: z.string().datetime().optional().nullable(),
   status: EventStatusSchema.optional().default("confirmed"),
   pinned: z.boolean().optional(),
-  reminder_offsets: ReminderOffsetsSchema.optional().default([]),
+  reminder_offsets: ReminderOffsetsSchema.optional(),
+  event_reminder_default: ReminderRuleSchema.optional(),
 }).superRefine((value, ctx) => {
   addEndAfterStartIssue(value, ctx);
   if (value.attendee_group_id && value.participant_ids?.length) {
@@ -103,6 +113,7 @@ const EventUpdateFieldsSchema = z.object({
   status: EventStatusSchema.optional(),
   pinned: z.boolean().optional(),
   reminder_offsets: ReminderOffsetsSchema.optional(),
+  event_reminder_default: ReminderRuleSchema.optional(),
 });
 
 export const UpdateEventSchema = EventUpdateFieldsSchema.extend({

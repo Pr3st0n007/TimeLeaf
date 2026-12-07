@@ -4,45 +4,42 @@ import type { CalendarReminderSettings, EventReminderPreference } from './calend
 
 export async function getSettings(calendarId: string) {
   const [settings] = await getDb()<CalendarReminderSettings[]>`
-    SELECT days_before, time_of_day, repeat_minutes FROM calendar_reminder_settings WHERE calendar_id = ${calendarId}
+    SELECT days_before, reminder_offsets, time_of_day, repeat_minutes
+    FROM calendar_reminder_settings WHERE calendar_id = ${calendarId}
   `;
-  return settings ?? { days_before: null, time_of_day: '09:00', repeat_minutes: null };
+  return settings ?? { days_before: null, reminder_offsets: [], time_of_day: '09:00', repeat_minutes: null };
 }
 
 export async function saveSettings(calendarId: string, settings: CalendarReminderSettings) {
-  await getDb()`INSERT INTO calendar_reminder_settings (calendar_id, days_before, time_of_day, repeat_minutes)
-    VALUES (${calendarId}, ${settings.days_before}, ${settings.time_of_day}, ${settings.repeat_minutes})
+  await getDb()`INSERT INTO calendar_reminder_settings (calendar_id, days_before, reminder_offsets, time_of_day, repeat_minutes)
+    VALUES (${calendarId}, ${settings.days_before}, ${settings.reminder_offsets}, ${settings.time_of_day}, ${settings.repeat_minutes})
     ON CONFLICT (calendar_id) DO UPDATE SET days_before = EXCLUDED.days_before,
+      reminder_offsets = EXCLUDED.reminder_offsets,
       time_of_day = EXCLUDED.time_of_day, repeat_minutes = EXCLUDED.repeat_minutes, updated_at = now()`;
 }
 
 export async function stoppedOccurrences(calendarId: string, userId?: string) {
   return getDb()<{
     id: string;
+    event_id: string;
+    user_id: string;
     occurrence_start: Date;
     all_day: boolean;
-    days_before: number;
-    time_of_day: string;
+    reminder_offset_min: number;
+    recurrence_rule: string | null;
+    recurrence_until: Date | null;
+    recurrence_exceptions: Date[] | null;
     timezone: string;
-  }[]>`SELECT n.id, n.occurrence_start, e.all_day,
-      CASE WHEN p.mode = 'custom' THEN p.days_before ELSE d.days_before END AS days_before,
-      CASE WHEN p.mode = 'custom' THEN p.time_of_day ELSE COALESCE(d.time_of_day, '09:00') END AS time_of_day,
-      s.timezone
+  }[]>`SELECT n.id, n.occurrence_start, n.user_id, e.all_day, e.id AS event_id,
+      n.reminder_offset_min, e.recurrence_rule, e.recurrence_until, e.recurrence_exceptions, s.timezone
     FROM notifications n
     JOIN events e ON e.id = n.reference_id AND e.calendar_id = ${calendarId}
       AND e.deleted_at IS NULL AND e.status <> 'cancelled'
     JOIN calendar_reminder_subscriptions s ON s.calendar_id = e.calendar_id AND s.user_id = n.user_id AND s.enabled
-    LEFT JOIN calendar_reminder_settings d ON d.calendar_id = e.calendar_id
-    LEFT JOIN calendar_event_reminder_preferences p ON p.event_id = e.id AND p.user_id = n.user_id
     WHERE n.calendar_reminder AND n.reminder_stopped AND n.confirmed_at IS NULL AND n.next_reminder_at IS NULL
       AND (${userId ?? null}::uuid IS NULL OR n.user_id = ${userId ?? null})
-      AND p.mode IS DISTINCT FROM 'off'
-      AND CASE WHEN p.mode = 'custom' THEN p.days_before ELSE d.days_before END IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM calendar_access_revocations r WHERE r.calendar_id = e.calendar_id AND r.user_id = n.user_id)
-      AND CASE WHEN e.all_day
-        THEN (n.occurrence_start AT TIME ZONE 'UTC')::date >= (now() AT TIME ZONE s.timezone)::date
-        ELSE n.occurrence_start > now()
-      END`;
+    ORDER BY n.id`;
 }
 
 export async function resumeOccurrence(id: string, trigger: Date) {
@@ -127,11 +124,19 @@ export async function dispatchConfigurations(
   return new Map<string, DispatchConfiguration>(rows.map(({ event_id, ...config }) => [event_id, config]));
 }
 
-export async function createOccurrence(userId: string, eventId: string, occurrence: Date, trigger: Date) {
+export async function createOccurrence(
+  userId: string,
+  eventId: string,
+  occurrence: Date,
+  trigger: Date,
+  reminderOffsetMinutes = 1440,
+) {
   await getDb()`INSERT INTO notifications (user_id, reference_type, reference_id, type, channel, trigger_at,
-      calendar_reminder, occurrence_start, next_reminder_at)
-    VALUES (${userId}, 'event', ${eventId}, 'reminder', 'push', ${trigger}, TRUE, ${occurrence}, ${trigger})
-    ON CONFLICT (user_id, reference_id, occurrence_start) WHERE calendar_reminder DO NOTHING`;
+      calendar_reminder, occurrence_start, reminder_offset_min, next_reminder_at, payload)
+    VALUES (${userId}, 'event', ${eventId}, 'reminder', 'push', ${trigger}, TRUE, ${occurrence},
+      ${reminderOffsetMinutes}, ${trigger}, ${getDb().json({ offset_min: reminderOffsetMinutes })})
+    ON CONFLICT (user_id, reference_id, occurrence_start, reminder_offset_min)
+      WHERE calendar_reminder DO NOTHING`;
 }
 
 export async function advanceScan(calendarId: string, userId: string, through: Date) {
@@ -140,12 +145,20 @@ export async function advanceScan(calendarId: string, userId: string, through: D
 }
 
 export async function claimDue() {
-  return getDb()<{ id: string; user_id: string; reference_id: string; occurrence_start: Date; trigger_at: Date; delivery_claimed_at: Date }[]>`
+  return getDb()<{
+    id: string;
+    user_id: string;
+    reference_id: string;
+    occurrence_start: Date;
+    reminder_offset_min: number;
+    trigger_at: Date;
+    delivery_claimed_at: Date;
+  }[]>`
     UPDATE notifications SET delivery_claimed_at = date_trunc('milliseconds', now()), delivery_attempts = delivery_attempts + 1
     WHERE id IN (SELECT id FROM notifications WHERE calendar_reminder AND confirmed_at IS NULL
       AND next_reminder_at <= now() AND (delivery_claimed_at IS NULL OR delivery_claimed_at < now() - interval '5 minutes')
       ORDER BY next_reminder_at LIMIT 100 FOR UPDATE SKIP LOCKED)
-    RETURNING id, user_id, reference_id, occurrence_start, trigger_at, delivery_claimed_at
+    RETURNING id, user_id, reference_id, occurrence_start, reminder_offset_min, trigger_at, delivery_claimed_at
   `;
 }
 
@@ -165,10 +178,19 @@ export async function stopDelivery(id: string, claimedAt?: Date, onlyIfDisabled 
         JOIN calendar_reminder_subscriptions s ON s.calendar_id = e.calendar_id
           AND s.user_id = n.user_id AND s.enabled
         LEFT JOIN calendar_reminder_settings d ON d.calendar_id = e.calendar_id
-        LEFT JOIN calendar_event_reminder_preferences p ON p.event_id = e.id AND p.user_id = n.user_id
+        LEFT JOIN event_reminder_defaults rd ON rd.event_id = e.id
+        LEFT JOIN event_reminder_defaults parent_rd ON parent_rd.event_id = e.parent_event_id
+        LEFT JOIN event_reminder_overrides o ON o.event_id = e.id AND o.user_id = n.user_id
         WHERE e.id = n.reference_id AND e.deleted_at IS NULL AND e.status <> 'cancelled'
-          AND p.mode IS DISTINCT FROM 'off'
-          AND CASE WHEN p.mode = 'custom' THEN p.days_before ELSE d.days_before END IS NOT NULL
+          AND COALESCE(
+            CASE WHEN o.event_id IS NOT NULL THEN
+              CASE WHEN o.mode = 'custom' THEN o.reminder_offsets ELSE '{}'::INTEGER[] END
+            WHEN COALESCE(rd.mode, parent_rd.mode, 'inherit') = 'inherit' THEN COALESCE(d.reminder_offsets, '{}'::INTEGER[])
+            WHEN COALESCE(rd.mode, parent_rd.mode) = 'custom'
+              THEN CASE WHEN rd.event_id IS NOT NULL THEN rd.reminder_offsets ELSE parent_rd.reminder_offsets END
+            ELSE '{}'::INTEGER[]
+            END, '{}'::INTEGER[]) @> ARRAY[n.reminder_offset_min]::INTEGER[]
+          AND NOT EXISTS (SELECT 1 FROM calendar_access_revocations r WHERE r.calendar_id = e.calendar_id AND r.user_id = n.user_id)
       ) THEN n.next_reminder_at ELSE NULL END,
       delivery_claimed_at = NULL,
       reminder_stopped = n.calendar_reminder AND NOT (${onlyIfDisabled} AND EXISTS (
@@ -176,10 +198,19 @@ export async function stopDelivery(id: string, claimedAt?: Date, onlyIfDisabled 
         JOIN calendar_reminder_subscriptions s ON s.calendar_id = e.calendar_id
           AND s.user_id = n.user_id AND s.enabled
         LEFT JOIN calendar_reminder_settings d ON d.calendar_id = e.calendar_id
-        LEFT JOIN calendar_event_reminder_preferences p ON p.event_id = e.id AND p.user_id = n.user_id
+        LEFT JOIN event_reminder_defaults rd ON rd.event_id = e.id
+        LEFT JOIN event_reminder_defaults parent_rd ON parent_rd.event_id = e.parent_event_id
+        LEFT JOIN event_reminder_overrides o ON o.event_id = e.id AND o.user_id = n.user_id
         WHERE e.id = n.reference_id AND e.deleted_at IS NULL AND e.status <> 'cancelled'
-          AND p.mode IS DISTINCT FROM 'off'
-          AND CASE WHEN p.mode = 'custom' THEN p.days_before ELSE d.days_before END IS NOT NULL
+          AND COALESCE(
+            CASE WHEN o.event_id IS NOT NULL THEN
+              CASE WHEN o.mode = 'custom' THEN o.reminder_offsets ELSE '{}'::INTEGER[] END
+            WHEN COALESCE(rd.mode, parent_rd.mode, 'inherit') = 'inherit' THEN COALESCE(d.reminder_offsets, '{}'::INTEGER[])
+            WHEN COALESCE(rd.mode, parent_rd.mode) = 'custom'
+              THEN CASE WHEN rd.event_id IS NOT NULL THEN rd.reminder_offsets ELSE parent_rd.reminder_offsets END
+            ELSE '{}'::INTEGER[]
+            END, '{}'::INTEGER[]) @> ARRAY[n.reminder_offset_min]::INTEGER[]
+          AND NOT EXISTS (SELECT 1 FROM calendar_access_revocations r WHERE r.calendar_id = e.calendar_id AND r.user_id = n.user_id)
       )), updated_at = now()
     WHERE n.id = ${id}
       AND (${claimedAt ?? null}::timestamptz IS NULL OR n.delivery_claimed_at = ${claimedAt ?? null})`;

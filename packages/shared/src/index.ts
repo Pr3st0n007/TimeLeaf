@@ -4,6 +4,7 @@ export * from './schemas/color.schema.js';
 export * from './schemas/people.schema.js';
 export * from './schemas/calendar.schema.js';
 export * from './schemas/event.schema.js';
+export * from './schemas/reminder.schema.js';
 export * from './schemas/attachment.schema.js';
 export * from './schemas/event-comment.schema.js';
 export * from './schemas/event-reaction.schema.js';

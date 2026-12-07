@@ -452,3 +452,11 @@ val MIGRATION_20_21: Migration = object : Migration(20, 21) {
         db.execSQL("CREATE INDEX index_pending_attendee_mutations_ownerUserId_eventId ON pending_attendee_mutations(ownerUserId, eventId)")
     }
 }
+
+val MIGRATION_21_22: Migration = object : Migration(21, 22) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE events ADD COLUMN eventReminderDefault TEXT")
+        db.execSQL("ALTER TABLE events ADD COLUMN personalReminderOverride TEXT")
+        db.execSQL("ALTER TABLE events ADD COLUMN effectiveReminder TEXT")
+    }
+}
