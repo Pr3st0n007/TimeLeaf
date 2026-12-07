@@ -58,6 +58,7 @@ import com.timeleaf.data.repository.EventTargetDeletedException
 import com.timeleaf.data.repository.toApiValues
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventEditScope
+import com.timeleaf.domain.model.EventReminderRule
 import com.timeleaf.domain.usecase.CreateEventParams
 import com.timeleaf.ui.uiDeps
 import com.timeleaf.util.RecurrenceRule
@@ -404,6 +405,9 @@ fun EventEditorDialog(
     var rangeInvalidNotice by formState.rangeInvalidNotice
     var pinned by formState.pinned
     var reminderOffsets by formState.reminderOffsets
+    var reminderMode by formState.reminderMode
+    var reminderTime by formState.reminderTime
+    var reminderRepeatMinutes by formState.reminderRepeatMinutes
     var useCustomColor by formState.useCustomColor
     var labelColor by formState.labelColor
     val startDate = schedule.startDate
@@ -643,6 +647,12 @@ fun EventEditorDialog(
         if (!end.isAfter(start)) {
             throw IllegalStateException(resources.getString(R.string.event_editor_end_before_start))
         }
+        if (reminderMode !in setOf("inherit", "off", "custom") ||
+            reminderMode == "custom" && (reminderOffsets.isEmpty() || reminderOffsets.size > 3) ||
+            !Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(reminderTime)
+        ) {
+            throw IllegalStateException(resources.getString(R.string.event_reminder_invalid))
+        }
 
         val effectiveScope = scopeSelection ?: EventEditScope.THIS
         val isRecurringRow = existingEvent != null &&
@@ -679,6 +689,12 @@ fun EventEditorDialog(
                         labelColor = effectiveEventLabelColor(useCustomColor, labelColor),
                         recurrenceRule = recurrenceRule,
                         reminderOffsets = reminderOffsets.sorted(),
+                        eventReminderDefault = EventReminderRule(
+                            mode = reminderMode,
+                            reminderOffsets = if (reminderMode == "custom") reminderOffsets.sorted() else emptyList(),
+                            timeOfDay = reminderTime,
+                            repeatMinutes = reminderRepeatMinutes,
+                        ),
                         pinned = pinned,
                         participantIds = participantIds.toList(),
                         optionalParticipantIds = optionalParticipantIds.toList(),
@@ -700,6 +716,12 @@ fun EventEditorDialog(
                 recurrenceRule = recurrenceRule,
                 recurrenceUntil = RecurrenceRule.parseOrNull(recurrenceRule)?.until,
                 reminderOffsets = reminderOffsets.sorted(),
+                eventReminderDefault = EventReminderRule(
+                    mode = reminderMode,
+                    reminderOffsets = if (reminderMode == "custom") reminderOffsets.sorted() else emptyList(),
+                    timeOfDay = reminderTime,
+                    repeatMinutes = reminderRepeatMinutes,
+                ),
                 status = existingEvent.status,
                 pinned = pinned,
                 participantIds = participantIds.toList(),
@@ -1079,19 +1101,72 @@ fun EventEditorDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
                         modifier = Modifier.heightIn(min = 48.dp),
-                        selected = reminderOffsets.isEmpty(),
-                        onClick = { reminderOffsets = emptySet() },
+                        selected = reminderMode == "inherit",
+                        onClick = { reminderMode = "inherit" },
+                        label = { Text(stringResource(R.string.reminder_inherit)) },
+                    )
+                    FilterChip(
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        selected = reminderMode == "off",
+                        onClick = { reminderMode = "off" },
                         label = { Text(stringResource(R.string.reminder_off)) },
                     )
+                    FilterChip(
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        selected = reminderMode == "custom",
+                        onClick = {
+                            reminderMode = "custom"
+                            if (reminderOffsets.isEmpty()) reminderOffsets = setOf(1440)
+                        },
+                        label = { Text(stringResource(R.string.reminder_custom)) },
+                    )
+                }
+                if (reminderMode == "custom") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     EVENT_REMINDER_OPTIONS.forEach { minutes ->
+                        val selected = minutes in reminderOffsets
+                        val limitReached = reminderOffsets.size >= 3 && !selected
                         FilterChip(
                             modifier = Modifier.heightIn(min = 48.dp),
-                            selected = minutes in reminderOffsets,
+                            selected = selected,
+                            enabled = !limitReached,
                             onClick = {
-                                reminderOffsets = if (minutes in reminderOffsets) reminderOffsets - minutes else reminderOffsets + minutes
+                                reminderOffsets = if (selected) reminderOffsets - minutes
+                                else reminderOffsets + minutes
                             },
                             label = { Text(reminderOffsetLabel(resources, minutes)) },
                         )
+                    }
+                    }
+                    if (reminderOffsets.size >= 3) {
+                        Text(stringResource(R.string.event_reminder_offset_limit), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (reminderOffsets.isEmpty()) {
+                        Text(stringResource(R.string.event_reminder_custom_requires_offset),
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedTextField(
+                        value = reminderTime,
+                        onValueChange = { reminderTime = it },
+                        label = { Text(stringResource(R.string.reminder_time)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(null, 60, 1440, 10080).forEach { repeat ->
+                            val label = when (repeat) {
+                                null -> stringResource(R.string.reminder_once)
+                                60 -> stringResource(R.string.reminder_hourly)
+                                1440 -> stringResource(R.string.reminder_daily)
+                                else -> stringResource(R.string.reminder_weekly)
+                            }
+                            FilterChip(
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                selected = reminderRepeatMinutes == repeat,
+                                onClick = { reminderRepeatMinutes = repeat },
+                                label = { Text(label) },
+                            )
+                        }
                     }
                 }
             }

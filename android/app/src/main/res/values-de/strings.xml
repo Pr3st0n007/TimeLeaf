@@ -589,7 +589,6 @@
     <string name="reminder_settings_title">Kalender-Erinnerungen</string>
     <string name="reminder_default_enabled">Standard-Erinnerung aktivieren</string>
     <string name="reminder_personal_enabled">Erinnerungen für mich aktivieren</string>
-    <string name="reminder_days_before">Tage vorher</string>
     <string name="reminder_time">Uhrzeit für ganztägige Termine (HH:mm)</string>
     <string name="reminder_repeat">Bis zur Bestätigung wiederholen</string>
     <string name="reminder_once">Nur einmal</string>
@@ -920,6 +919,9 @@
     <!-- Event editor: reminders -->
     <string name="event_reminders">Erinnerung</string>
     <string name="event_editor_reminders_hint">Du wirst vor Beginn des Termins benachrichtigt.</string>
+    <string name="event_reminder_offset_limit">Wähle bis zu drei Zeitpunkte.</string>
+    <string name="event_reminder_custom_requires_offset">Wähle mindestens einen Erinnerungszeitpunkt.</string>
+    <string name="event_reminder_invalid">Wähle eine gültige Erinnerungsregel und Uhrzeit.</string>
     <string name="event_reminder_at_start">Zur Startzeit</string>
     <string name="event_reminder_minutes_before">%1$d Min vorher</string>
     <plurals name="event_reminder_hours_before_plural">
@@ -1091,6 +1093,7 @@
     <string name="event_detail_back">Zurück</string>
     <string name="event_detail_open_link">Link öffnen</string>
     <string name="event_detail_reminders_menu">Erinnerungen</string>
+    <string name="event_reminder_subscription_off">Kalendererinnerungen sind für dein Konto deaktiviert.</string>
     <string name="event_detail_section_comments">Kommentare</string>
     <string name="event_detail_section_reactions">Reaktionen</string>
     <string name="event_detail_loading">Wird geladen…</string>

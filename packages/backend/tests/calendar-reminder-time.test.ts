@@ -1,8 +1,29 @@
 import { describe, it, expect } from '@jest/globals';
 import { formatInTimeZone } from 'date-fns-tz';
-import { calendarReminderTrigger, calendarReminderOccurrences } from '../src/notifications/calendar-reminder-time.js';
+import { calendarReminderTrigger, calendarReminderOccurrences, eventReminderTrigger } from '../src/notifications/calendar-reminder-time.js';
 
 describe('calendar reminder timing', () => {
+  it('uses elapsed minutes below one day and preserves timed-event wall-clock time for day offsets', () => {
+    const occurrence = new Date('2026-03-30T07:00:00Z');
+    const timing = { time_of_day: '09:00', timezone: 'Europe/Berlin' };
+
+    expect(eventReminderTrigger(occurrence, false, 720, timing).toISOString())
+      .toBe('2026-03-29T19:00:00.000Z');
+    expect(eventReminderTrigger(occurrence, false, 1440, timing).toISOString())
+      .toBe('2026-03-29T07:00:00.000Z');
+    expect(formatInTimeZone(eventReminderTrigger(occurrence, false, 10080, timing), timing.timezone, 'yyyy-MM-dd HH:mm'))
+      .toBe('2026-03-23 09:00');
+  });
+
+  it('uses the configured local time for all-day day offsets', () => {
+    const trigger = eventReminderTrigger(new Date('2026-04-10T00:00:00Z'), true, 1440, {
+      time_of_day: '09:00',
+      timezone: 'Europe/Berlin',
+    });
+
+    expect(formatInTimeZone(trigger, 'Europe/Berlin', 'yyyy-MM-dd HH:mm')).toBe('2026-04-09 09:00');
+  });
+
   it('uses the preceding calendar day at the personal local time across DST', () => {
     const timing = { days_before: 1, time_of_day: '09:00', timezone: 'Europe/Berlin' };
     expect(calendarReminderTrigger(new Date('2026-10-26T00:00:00Z'), true, timing).toISOString())

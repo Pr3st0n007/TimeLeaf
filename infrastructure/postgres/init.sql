@@ -745,11 +745,14 @@ ALTER TABLE notifications ADD COLUMN IF NOT EXISTS delivery_claimed_at TIMESTAMP
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS delivery_attempts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS calendar_reminder BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS occurrence_start TIMESTAMPTZ;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS reminder_offset_min INTEGER;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS next_reminder_at TIMESTAMPTZ;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS reminder_stopped BOOLEAN NOT NULL DEFAULT FALSE;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_notifications_calendar_occurrence
-  ON notifications (user_id, reference_id, occurrence_start) WHERE calendar_reminder;
+DROP INDEX IF EXISTS uq_notifications_calendar_occurrence;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_notifications_calendar_occurrence_offset
+  ON notifications (user_id, reference_id, occurrence_start, reminder_offset_min)
+  WHERE calendar_reminder AND reminder_offset_min IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_notifications_calendar_reminder_due
   ON notifications (next_reminder_at) WHERE calendar_reminder AND confirmed_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_notifications_due_unclaimed

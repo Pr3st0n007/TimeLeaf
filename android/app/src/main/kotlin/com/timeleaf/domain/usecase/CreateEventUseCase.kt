@@ -8,6 +8,7 @@ import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 import com.timeleaf.data.repository.toEntity
+import com.timeleaf.domain.model.EventReminderRule
 import kotlinx.coroutines.CancellationException
 import retrofit2.HttpException
 import java.io.IOException
@@ -28,6 +29,7 @@ data class CreateEventParams(
     val participantIds: List<String> = emptyList(),
     val optionalParticipantIds: List<String> = emptyList(),
     val attendeeGroupId: String? = null,
+    val eventReminderDefault: EventReminderRule? = null,
 )
 
 class CreateEventUseCase @Inject constructor(
@@ -51,6 +53,7 @@ class CreateEventUseCase @Inject constructor(
             labelColor = params.labelColor,
             recurrenceRule = params.recurrenceRule,
             reminderOffsets = params.reminderOffsets,
+            eventReminderDefault = params.eventReminderDefault,
             parentEventId = null,
             pinned = params.pinned,
             status = "confirmed",
@@ -69,8 +72,7 @@ class CreateEventUseCase @Inject constructor(
         eventDao.upsert(entity)
 
         val response = try {
-            api.createEvent(
-                mapOf(
+            val payload = linkedMapOf<String, Any?>(
                     "calendar_id" to params.calendarId,
                     "title" to params.title,
                     "description" to params.description,
@@ -88,7 +90,16 @@ class CreateEventUseCase @Inject constructor(
                     "attendee_group_id" to params.attendeeGroupId,
                     "client_request_id" to tempId,
                 )
-            )
+            params.eventReminderDefault?.let { rule ->
+                payload.remove("reminder_offsets")
+                payload["event_reminder_default"] = mapOf(
+                        "mode" to rule.mode,
+                        "reminder_offsets" to rule.reminderOffsets,
+                        "time_of_day" to rule.timeOfDay,
+                        "repeat_minutes" to rule.repeatMinutes,
+                    )
+            }
+            api.createEvent(payload)
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: HttpException) {

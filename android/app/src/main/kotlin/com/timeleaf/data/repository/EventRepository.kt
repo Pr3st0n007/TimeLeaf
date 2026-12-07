@@ -11,6 +11,7 @@ import com.timeleaf.data.sync.ConflictSessionBoundary
 import com.timeleaf.data.sync.MutationQueue
 import com.timeleaf.domain.model.Event
 import com.timeleaf.domain.model.EventEditScope
+import com.timeleaf.domain.model.EventReminderRule
 import com.timeleaf.domain.model.EventStatus
 import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.util.RecurrenceRule
@@ -53,6 +54,7 @@ data class EventDraft(
     val attendeeSelectionLoaded: Boolean = false,
     val attendeeGroupId: String? = null,
     val baseValues: Map<String, Any?>? = null,
+    val eventReminderDefault: EventReminderRule? = null,
 )
 
 enum class EventDeleteResult { SERVER_CONFIRMED, PENDING_SYNC }
@@ -276,6 +278,7 @@ class EventRepository @Inject constructor(
                     ?: RecurrenceRule.parseOrNull(draft.recurrenceRule)?.until,
                 parentEventId = null,
                 reminderOffsets = draft.reminderOffsets,
+                eventReminderDefault = draft.eventReminderDefault,
                 pinned = draft.pinned,
                 status = draft.status.apiValue(),
                 version = 1,
@@ -384,6 +387,11 @@ class EventRepository @Inject constructor(
             recurrenceUntil = draft.recurrenceUntil
                 ?: RecurrenceRule.parseOrNull(draft.recurrenceRule)?.until,
             reminderOffsets = draft.reminderOffsets,
+            eventReminderDefault = draft.eventReminderDefault ?: existing.eventReminderDefault,
+            effectiveReminder = if (
+                draft.eventReminderDefault != null &&
+                draft.eventReminderDefault != existing.eventReminderDefault
+            ) null else participantState.effectiveReminder,
             pinned = draft.pinned,
             status = draft.status.apiValue(),
             participantIds = if (draft.attendeeSelectionLoaded) draft.participantIds.distinct() else existing.participantIds,
@@ -746,6 +754,9 @@ class EventRepository @Inject constructor(
         recurrenceSeriesId = recurrenceSeriesId,
         seriesVersion = seriesVersion,
         reminderOffsets = reminderOffsets,
+        eventReminderDefault = eventReminderDefault,
+        personalReminderOverride = personalReminderOverride,
+        effectiveReminder = effectiveReminder,
         pinned = pinned,
         status = when (status) {
             "tentative" -> EventStatus.TENTATIVE
@@ -798,6 +809,10 @@ internal fun EventDraft.toApiPayload(
         },
         "attendee_group_id" to attendeeGroupId,
     )
+    eventReminderDefault?.let {
+        payload.remove("reminder_offsets")
+        payload["event_reminder_default"] = it.toApiValue()
+    }
     if (version != null) payload["version"] = version
     if (baseValues != null) payload["base_values"] = baseValues
     return payload
@@ -819,6 +834,15 @@ internal fun EventEntity.toApiValues(): Map<String, Any?> = linkedMapOf(
     "pinned" to pinned,
     "status" to status,
     "attendee_group_id" to attendeeGroupId,
+).apply {
+    eventReminderDefault?.let { this["event_reminder_default"] = it.toApiValue() }
+}
+
+private fun EventReminderRule.toApiValue(): Map<String, Any?> = mapOf(
+    "mode" to mode,
+    "reminder_offsets" to reminderOffsets,
+    "time_of_day" to timeOfDay,
+    "repeat_minutes" to repeatMinutes,
 )
 
 private fun EventEntity.hasEditableChanges(draft: EventDraft): Boolean {
@@ -828,6 +852,7 @@ private fun EventEntity.hasEditableChanges(draft: EventDraft): Boolean {
         EventStatus.CANCELLED -> "cancelled"
     }
     return calendarId != draft.calendarId ||
+        (draft.eventReminderDefault != null && eventReminderDefault != draft.eventReminderDefault) ||
         title != draft.title ||
         description != draft.description ||
         startAt != draft.startAt ||

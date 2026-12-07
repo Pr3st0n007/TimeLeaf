@@ -11,12 +11,14 @@ import com.timeleaf.data.db.dao.EventDao
 import com.timeleaf.data.db.dao.TaskDao
 import com.timeleaf.data.db.entity.EventEntity
 import com.timeleaf.data.db.entity.TaskEntity
+import com.timeleaf.domain.model.EffectiveEventReminder
 import com.timeleaf.util.RecurrenceRule
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -56,14 +58,20 @@ class ReminderScheduler @Inject constructor(
      * future re-plan so bulk scheduling stays within the alarm quota.
      */
     fun schedule(event: EventEntity, now: Instant = Instant.now(), armUntil: Instant? = null) {
-        cancelAllKnownOffsets(event.id, event.reminderOffsets + DEFAULT_PRESETS)
+        val effectiveOffsets = schedulableReminderOffsets(event.effectiveReminder)
+        val reminderTime = event.effectiveReminder?.timeOfDay ?: "09:00"
+        val zoneId = event.effectiveReminder?.timezone?.let(ZoneId::of) ?: ZoneId.systemDefault()
+        cancelAllKnownOffsets(event.id, event.reminderOffsets + effectiveOffsets + DEFAULT_PRESETS)
         if (event.isDeleted || event.status == "cancelled" || event.visibility != "full") return
         val targets = computeEventReminderTargets(
             startsAt = event.startAt,
             recurrenceRule = event.recurrenceRule,
             recurrenceExceptions = event.recurrenceExceptions,
-            offsets = event.reminderOffsets,
+            offsets = effectiveOffsets,
             now = now,
+            zoneId = zoneId,
+            allDay = event.allDay,
+            timeOfDay = reminderTime,
         )
         val owner = SessionStore.userId(context)
         for (target in targets) {
@@ -243,7 +251,7 @@ class ReminderScheduler @Inject constructor(
         const val EXTRA_OCCURRENCE_START = "occurrence_start"
 
         /** Default offsets we always cancel for, to clean up legacy alarms. */
-        val DEFAULT_PRESETS: List<Int> = listOf(0, 5, 15, 30, 60, 120, 1440)
+        val DEFAULT_PRESETS: List<Int> = listOf(0, 5, 15, 30, 60, 120, 1440, 10080)
 
         private val ARM_WINDOW: Duration = Duration.ofDays(7)
         private val LOOKAHEAD: Duration = Duration.ofDays(35)
@@ -259,12 +267,15 @@ class ReminderScheduler @Inject constructor(
             startsAt: Instant,
             offsets: List<Int>,
             now: Instant,
+            zoneId: ZoneId = ZoneId.systemDefault(),
+            allDay: Boolean = false,
+            timeOfDay: String = "09:00",
         ): List<Pair<Int, Instant>> {
             return offsets
                 .asSequence()
                 .filter { it >= 0 }
                 .distinct()
-                .map { offset -> offset to startsAt.minus(Duration.ofMinutes(offset.toLong())) }
+                .map { offset -> offset to reminderTriggerAt(startsAt, offset, zoneId, allDay, timeOfDay) }
                 .filter { (_, triggerAt) -> triggerAt.isAfter(now) }
                 .sortedBy { it.second }
                 .toList()
@@ -282,9 +293,11 @@ class ReminderScheduler @Inject constructor(
             offsets: List<Int>,
             now: Instant,
             zoneId: ZoneId = ZoneId.systemDefault(),
+            allDay: Boolean = false,
+            timeOfDay: String = "09:00",
         ): List<ReminderTarget> {
             val rule = RecurrenceRule.parseOrNull(recurrenceRule)
-                ?: return computeReminderTimes(startsAt, offsets, now)
+                ?: return computeReminderTimes(startsAt, offsets, now, zoneId, allDay, timeOfDay)
                     .map { (offset, triggerAt) -> ReminderTarget(offset, startsAt, triggerAt) }
             val exceptions = recurrenceExceptions
                 .mapNotNull { value -> runCatching { Instant.parse(value) }.getOrNull() }
@@ -298,9 +311,10 @@ class ReminderScheduler @Inject constructor(
                 .filter { it >= 0 }
                 .distinct()
                 .mapNotNull { offset ->
-                    val lead = Duration.ofMinutes(offset.toLong())
-                    occurrences.firstOrNull { it.minus(lead).isAfter(now) }
-                        ?.let { ReminderTarget(offset, it, it.minus(lead)) }
+                    occurrences.firstNotNullOfOrNull { occurrence ->
+                        val triggerAt = reminderTriggerAt(occurrence, offset, zoneId, allDay, timeOfDay)
+                        if (triggerAt.isAfter(now)) ReminderTarget(offset, occurrence, triggerAt) else null
+                    }
                 }
                 .sortedBy { it.triggerAt }
                 .toList()
@@ -334,5 +348,29 @@ class ReminderScheduler @Inject constructor(
          */
         fun taskRequestCode(taskId: String, offset: Int): Int =
             "task:$taskId|$offset".hashCode()
+
+        private fun reminderTriggerAt(
+            startsAt: Instant,
+            offset: Int,
+            zoneId: ZoneId,
+            allDay: Boolean,
+            timeOfDay: String,
+        ): Instant {
+            if (allDay && offset >= 1440) {
+                val daysBefore = offset / 1440
+                val date = startsAt.atZone(ZoneOffset.UTC).toLocalDate().minusDays(daysBefore.toLong())
+                val time = runCatching { java.time.LocalTime.parse(timeOfDay) }.getOrDefault(java.time.LocalTime.of(9, 0))
+                return date.atTime(time).atZone(zoneId).toInstant()
+            }
+            val start = startsAt.atZone(zoneId)
+            return if (offset >= 1440) {
+                start.minusDays((offset / 1440).toLong()).toInstant()
+            } else {
+                startsAt.minus(Duration.ofMinutes(offset.toLong()))
+            }
+        }
     }
 }
+
+internal fun schedulableReminderOffsets(reminder: EffectiveEventReminder?): List<Int> =
+    reminder?.takeIf { it.subscriptionEnabled && it.mode == "custom" }?.reminderOffsets.orEmpty()

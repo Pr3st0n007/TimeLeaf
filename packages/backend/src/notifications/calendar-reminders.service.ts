@@ -4,11 +4,12 @@ import { getEvent, projectEvents } from '../events/events.service.js';
 import { broadcastToUser } from '../sync/sse.js';
 import { dispatchPushToUser } from './ntfy.js';
 import { formatInTimeZone } from 'date-fns-tz';
-import { calendarReminderOccurrences, calendarReminderTrigger } from './calendar-reminder-time.js';
+import { calendarReminderOccurrences, eventReminderTrigger } from './calendar-reminder-time.js';
 import * as repo from './calendar-reminders.repo.js';
 import type { CalendarReminderSettings, EventReminderPreference } from './calendar-reminders.schema.js';
 import { notificationPushTags } from './notification-target.js';
 import { shouldDispatchPush } from './notifications.service.js';
+import * as eventReminderRepo from '../events/event-reminders.repo.js';
 
 async function assertCalendar(calendarId: string, userId: string, owner = false) {
   const calendar = (await listCalendarsForUser(userId)).find((item) => item.id === calendarId);
@@ -39,20 +40,30 @@ export async function subscribe(calendarId: string, userId: string, enabled: boo
 export async function preference(eventId: string, userId: string, value?: EventReminderPreference) {
   const event = await getEvent(eventId, userId);
   await assertCalendar(event.calendar_id, userId);
+  if (event.visibility !== 'full') {
+    throw new AppError(ErrorCodes.FORBIDDEN, 'Full event details required', 403);
+  }
   if (value) {
-    await repo.savePreference(eventId, userId, value);
+    await eventReminderRepo.saveOverride(eventId, userId, value.mode === 'inherit' ? null : {
+      mode: value.mode,
+      reminder_offsets: value.reminder_offsets,
+      time_of_day: value.time_of_day,
+      repeat_minutes: value.repeat_minutes,
+    });
     await resumeStoppedOccurrences(event.calendar_id, userId);
   }
-  return repo.getPreference(eventId, userId);
-}
-
-async function effective(eventId: string, calendarId: string, userId: string) {
-  const subscription = await repo.getSubscription(calendarId, userId);
-  if (!subscription.enabled) return null;
-  const override = await repo.getPreference(eventId, userId);
-  if (override.mode === 'off') return null;
-  const settings = override.mode === 'custom' ? override : await repo.getSettings(calendarId);
-  return settings.days_before === null ? null : { ...settings, days_before: settings.days_before, timezone: subscription.timezone };
+  const updated = (await eventReminderRepo.projections([eventId], userId)).get(eventId);
+  const override = updated?.personal_reminder_override;
+  const reminderOffsets = override?.reminder_offsets ?? [];
+  return {
+    mode: override?.mode ?? 'inherit',
+    days_before: reminderOffsets[0] !== undefined && reminderOffsets[0] % 1440 === 0
+      ? reminderOffsets[0] / 1440
+      : null,
+    reminder_offsets: reminderOffsets,
+    time_of_day: override?.time_of_day ?? updated?.effective_reminder.time_of_day ?? '09:00',
+    repeat_minutes: override?.repeat_minutes ?? null,
+  };
 }
 
 function changed(userId: string) {
@@ -61,10 +72,28 @@ function changed(userId: string) {
 
 async function resumeStoppedOccurrences(calendarId: string, userId?: string) {
   const occurrences = await repo.stoppedOccurrences(calendarId, userId);
+  const projectionsByUser = new Map(await Promise.all(
+    [...new Set(occurrences.map((occurrence) => occurrence.user_id))].map(async (occurrenceUserId) => [
+      occurrenceUserId,
+      await eventReminderRepo.projections(
+        occurrences.filter((occurrence) => occurrence.user_id === occurrenceUserId).map((occurrence) => occurrence.event_id),
+        occurrenceUserId,
+      ),
+    ] as const),
+  ));
+  const now = new Date();
   for (const occurrence of occurrences) {
-    const trigger = calendarReminderTrigger(occurrence.occurrence_start, occurrence.all_day, {
-      days_before: occurrence.days_before,
-      time_of_day: occurrence.time_of_day,
+    const effective = projectionsByUser.get(occurrence.user_id)?.get(occurrence.event_id)?.effective_reminder;
+    if (!effective?.subscription_enabled
+      || effective.mode !== 'custom'
+      || !new Set<number>(effective.reminder_offsets).has(occurrence.reminder_offset_min)) continue;
+    const occurrenceIsUpcoming = occurrence.all_day
+      ? formatInTimeZone(occurrence.occurrence_start, occurrence.timezone, 'yyyy-MM-dd')
+        >= formatInTimeZone(now, occurrence.timezone, 'yyyy-MM-dd')
+      : occurrence.occurrence_start > now;
+    if (!occurrenceIsUpcoming) continue;
+    const trigger = eventReminderTrigger(occurrence.occurrence_start, occurrence.all_day, occurrence.reminder_offset_min, {
+      time_of_day: effective.time_of_day,
       timezone: occurrence.timezone,
     });
     await repo.resumeOccurrence(occurrence.id, trigger);
@@ -102,7 +131,7 @@ export async function dispatchCalendarReminders() {
   const candidateTo = new Date(now.getTime() + 367 * 86_400_000);
   const candidateFromByCalendar = new Map<string, Date>();
   for (const subscription of eligibleSubscriptions) {
-    const from = new Date(subscription.scanned_through.getTime() - 2 * 86_400_000);
+    const from = new Date(subscription.scanned_through.getTime() - 9 * 86_400_000);
     const current = candidateFromByCalendar.get(subscription.calendar_id);
     if (!current || from < current) candidateFromByCalendar.set(subscription.calendar_id, from);
   }
@@ -112,30 +141,34 @@ export async function dispatchCalendarReminders() {
   ] as const)));
 
   for (const subscription of eligibleSubscriptions) {
-    const from = new Date(subscription.scanned_through.getTime() - 2 * 86_400_000);
+    const from = new Date(subscription.scanned_through.getTime() - 9 * 86_400_000);
     const events = (eventsByCalendar.get(subscription.calendar_id) ?? []).filter((event) =>
       event.recurrence_rule !== null || (event.start_at >= from && event.start_at <= candidateTo));
     const [visibleEvents, configurations] = await Promise.all([
       projectEvents(events, subscription.user_id),
-      repo.dispatchConfigurations(subscription.calendar_id, subscription.user_id, events.map((event) => event.id)),
+      eventReminderRepo.projections(events.map((event) => event.id), subscription.user_id),
     ]);
     const visibleIds = new Set(visibleEvents.map((event) => event.id));
     for (const event of events) {
       if (!visibleIds.has(event.id)) continue;
-      const timing = configurations.get(event.id);
-      if (!timing) continue;
-      const to = new Date(now.getTime() + (timing.days_before + 2) * 86_400_000);
+      const timing = configurations.get(event.id)?.effective_reminder;
+      if (!timing?.subscription_enabled || timing.mode !== 'custom' || timing.reminder_offsets.length === 0) continue;
       let occurrences: Date[];
-      try { occurrences = calendarReminderOccurrences(event, from, to); } catch { continue; }
+      try { occurrences = calendarReminderOccurrences(event, from, candidateTo); } catch { continue; }
       for (const occurrence of occurrences) {
-        const originalTrigger = calendarReminderTrigger(occurrence, event.all_day, timing);
-        const upcomingAtActivation = event.all_day
-          ? formatInTimeZone(occurrence, timing.timezone, 'yyyy-MM-dd') >= formatInTimeZone(subscription.activated_at, timing.timezone, 'yyyy-MM-dd')
-          : occurrence >= subscription.activated_at;
-        const trigger = originalTrigger < subscription.activated_at && upcomingAtActivation
-          ? subscription.activated_at : originalTrigger;
-        if (trigger <= now && trigger >= subscription.activated_at) {
-          await repo.createOccurrence(subscription.user_id, event.id, occurrence, trigger);
+        for (const offsetMinutes of timing.reminder_offsets) {
+          const originalTrigger = eventReminderTrigger(occurrence, event.all_day, offsetMinutes, {
+            time_of_day: timing.time_of_day,
+            timezone: subscription.timezone,
+          });
+          const upcomingAtActivation = event.all_day
+            ? formatInTimeZone(occurrence, subscription.timezone, 'yyyy-MM-dd') >= formatInTimeZone(subscription.activated_at, subscription.timezone, 'yyyy-MM-dd')
+            : occurrence >= subscription.activated_at;
+          const trigger = originalTrigger < subscription.activated_at && upcomingAtActivation
+            ? subscription.activated_at : originalTrigger;
+          if (trigger <= now && trigger >= subscription.activated_at) {
+            await repo.createOccurrence(subscription.user_id, event.id, occurrence, trigger, offsetMinutes);
+          }
         }
       }
     }
@@ -149,8 +182,12 @@ export async function dispatchCalendarReminders() {
         await repo.stopDelivery(notification.id, notification.delivery_claimed_at);
         continue;
       }
-      const timing = await effective(event.id, event.calendar_id, notification.user_id);
-      if (!timing) { await repo.stopDelivery(notification.id, notification.delivery_claimed_at, true); continue; }
+      const timing = (await eventReminderRepo.projections([event.id], notification.user_id)).get(event.id)?.effective_reminder;
+      if (!timing?.subscription_enabled || timing.mode !== 'custom'
+        || !new Set<number>(timing.reminder_offsets).has(notification.reminder_offset_min)) {
+        await repo.stopDelivery(notification.id, notification.delivery_claimed_at, true);
+        continue;
+      }
       if (calendarReminderOccurrences(event, notification.occurrence_start, notification.occurrence_start).length === 0) {
         await repo.stopDelivery(notification.id, notification.delivery_claimed_at);
         continue;
