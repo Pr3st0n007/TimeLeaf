@@ -600,7 +600,6 @@
     <string name="reminder_settings_title">Recordatorios del calendario</string>
     <string name="reminder_default_enabled">Activar recordatorio predeterminado</string>
     <string name="reminder_personal_enabled">Activar recordatorios para mí</string>
-    <string name="reminder_days_before">Días antes</string>
     <string name="reminder_time">Hora para eventos de todo el día (HH:mm)</string>
     <string name="reminder_repeat">Repetir hasta confirmar</string>
     <string name="reminder_once">Solo una vez</string>
@@ -942,6 +941,9 @@
     <!-- Event editor: reminders -->
     <string name="event_reminders">Recordatorios</string>
     <string name="event_editor_reminders_hint">Se te avisará antes de que empiece el evento.</string>
+    <string name="event_reminder_offset_limit">Elige hasta tres anticipaciones.</string>
+    <string name="event_reminder_custom_requires_offset">Elige al menos una anticipación.</string>
+    <string name="event_reminder_invalid">Elige una regla y hora de recordatorio válidas.</string>
     <string name="event_reminder_at_start">A la hora de inicio</string>
     <string name="event_reminder_minutes_before">%1$d min antes</string>
     <plurals name="event_reminder_hours_before_plural">
@@ -1118,6 +1120,7 @@
     <string name="event_detail_back">Atrás</string>
     <string name="event_detail_open_link">Abrir enlace</string>
     <string name="event_detail_reminders_menu">Recordatorios</string>
+    <string name="event_reminder_subscription_off">Los recordatorios del calendario están desactivados para tu cuenta.</string>
     <string name="event_detail_section_comments">Comentarios</string>
     <string name="event_detail_section_reactions">Reacciones</string>
     <string name="event_detail_loading">Cargando…</string>

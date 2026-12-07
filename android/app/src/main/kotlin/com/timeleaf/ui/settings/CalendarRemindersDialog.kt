@@ -2,14 +2,12 @@ package com.timeleaf.ui.settings
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -19,8 +17,13 @@ import com.timeleaf.data.network.ApiResponse
 import com.timeleaf.data.network.ApiFailureException
 import com.timeleaf.data.network.ReminderSubscriptionDto
 import com.timeleaf.data.network.TimeLeafApi
+import com.timeleaf.data.db.dao.EventDao
+import com.timeleaf.data.repository.toEntity
+import com.timeleaf.notifications.ReminderScheduler
 import com.timeleaf.ui.shared.LocalUnsavedChangesGuard
 import com.timeleaf.ui.util.userFacingErrorResource
+import com.timeleaf.ui.calendar.EVENT_REMINDER_OPTIONS
+import com.timeleaf.ui.calendar.reminderOffsetLabel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,13 +40,17 @@ data class ReminderSettingsState(
     val defaultEnabled: Boolean = false,
     val personalEnabled: Boolean = false,
     val mode: String = "inherit",
-    val days: String = "1",
+    val offsets: Set<Int> = setOf(1440),
     val time: String = "09:00",
     val repeatMinutes: Int? = null,
 )
 
 @HiltViewModel
-class ReminderSettingsViewModel @Inject constructor(private val api: TimeLeafApi) : ViewModel() {
+class ReminderSettingsViewModel @Inject constructor(
+    private val api: TimeLeafApi,
+    private val eventDao: EventDao,
+    private val reminderScheduler: ReminderScheduler,
+) : ViewModel() {
     private val mutableState = MutableStateFlow(ReminderSettingsState())
     val state = mutableState.asStateFlow()
 
@@ -56,13 +63,13 @@ class ReminderSettingsViewModel @Inject constructor(private val api: TimeLeafApi
                 if (eventId != null) {
                     val preference = requireData(api.getEventCalendarReminder(eventId))
                     mutableState.value = ReminderSettingsState(loading = false, loaded = true, mode = preference.mode,
-                        days = preference.daysBefore.toString(), time = preference.timeOfDay, repeatMinutes = preference.repeatMinutes)
+                        offsets = preference.reminderOffsets.toSet(), time = preference.timeOfDay, repeatMinutes = preference.repeatMinutes)
                 } else if (calendarId != null) {
                     val settings = requireData(api.getCalendarReminders(calendarId))
                     mutableState.value = ReminderSettingsState(loading = false, loaded = true,
-                        defaultEnabled = settings.defaults.daysBefore != null,
+                        defaultEnabled = settings.defaults.reminderOffsets.isNotEmpty(),
                         personalEnabled = settings.subscription.enabled,
-                        days = (settings.defaults.daysBefore ?: 1).toString(), time = settings.defaults.timeOfDay,
+                        offsets = settings.defaults.reminderOffsets.toSet().ifEmpty { setOf(1440) }, time = settings.defaults.timeOfDay,
                         repeatMinutes = settings.defaults.repeatMinutes)
                 }
             } catch (failure: Exception) {
@@ -77,15 +84,34 @@ class ReminderSettingsViewModel @Inject constructor(private val api: TimeLeafApi
         viewModelScope.launch {
             mutableState.update { it.copy(saving = true, error = null) }
             try {
-                val body = mapOf<String, Any?>("days_before" to value.days.toInt(), "time_of_day" to value.time,
+                val offsets = value.offsets.sorted()
+                val body = mapOf<String, Any?>("reminder_offsets" to offsets, "time_of_day" to value.time,
                     "repeat_minutes" to value.repeatMinutes)
                 if (eventId != null) {
-                    requireData(api.saveEventCalendarReminder(eventId, body + ("mode" to value.mode)))
+                    requireData(api.saveEventCalendarReminder(eventId, body + mapOf(
+                        "mode" to value.mode,
+                        "reminder_offsets" to if (value.mode == "custom") offsets else emptyList<Int>(),
+                    )))
+                    val event = requireData(api.getEvent(eventId)).toEntity()
+                    eventDao.upsert(event)
+                    reminderScheduler.schedule(event)
                 } else if (calendarId != null) {
-                    if (isOwner) requireData(api.saveCalendarReminders(calendarId, body + ("days_before" to if (value.defaultEnabled) value.days.toInt() else null)))
+                    if (isOwner) requireData(api.saveCalendarReminders(calendarId, body + mapOf(
+                        "reminder_offsets" to if (value.defaultEnabled) offsets else emptyList<Int>(),
+                    )))
                     val user = requireData(api.getMe())
                     val timezone = if (user.useBrowserTimezone) ZoneId.systemDefault().id else user.timezone
                     requireData(api.subscribeCalendarReminders(calendarId, ReminderSubscriptionDto(value.personalEnabled, timezone)))
+                    eventDao.getEventsForCalendar(calendarId).forEach { event ->
+                        val updated = event.copy(
+                            effectiveReminder = event.effectiveReminder?.copy(
+                                subscriptionEnabled = value.personalEnabled,
+                                timezone = timezone,
+                            ),
+                        )
+                        eventDao.upsert(updated)
+                        reminderScheduler.schedule(updated)
+                    }
                 }
                 onDone()
             } catch (failure: Exception) {
@@ -115,7 +141,9 @@ fun CalendarRemindersDialog(calendarId: String? = null, eventId: String? = null,
     val requestDismiss = { unsavedChangesGuard.requestLeave(onDismiss) }
     val editable = eventId != null || isOwner
     val showFields = if (eventId != null) state.mode == "custom" else state.defaultEnabled
-    val valid = state.days.toIntOrNull() in 0..365 && Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(state.time)
+    val valid = state.offsets.size <= 3 &&
+        (eventId == null || state.mode != "custom" || state.offsets.isNotEmpty()) &&
+        Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(state.time)
     val canSave = state.loaded && !state.loading && !state.saving && valid
     fun save(): Boolean {
         if (!canSave) return false
@@ -157,9 +185,11 @@ fun CalendarRemindersDialog(calendarId: String? = null, eventId: String? = null,
                         Switch(checked = state.defaultEnabled, onCheckedChange = { viewModel.change(state.copy(defaultEnabled = it)) }, enabled = isOwner && !state.saving)
                     }
                     if (showFields) {
-                        OutlinedTextField(value = state.days, onValueChange = { viewModel.change(state.copy(days = it)) },
-                            label = { Text(stringResource(R.string.reminder_days_before)) }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), enabled = editable && !state.saving)
+                        ReminderOffsetSelector(
+                            selected = state.offsets,
+                            enabled = editable && !state.saving,
+                            onChange = { viewModel.change(state.copy(offsets = it)) },
+                        )
                         OutlinedTextField(value = state.time, onValueChange = { viewModel.change(state.copy(time = it)) },
                             label = { Text(stringResource(R.string.reminder_time)) }, singleLine = true, enabled = editable && !state.saving)
                         ReminderOption(stringResource(R.string.reminder_repeat), (state.repeatMinutes ?: 0).toString(),
@@ -184,4 +214,32 @@ fun CalendarRemindersDialog(calendarId: String? = null, eventId: String? = null,
 @Composable
 private fun ReminderOption(label: String, value: String, choices: List<Pair<String, String>>, enabled: Boolean, onChange: (String) -> Unit) {
     SettingChoice(label, value, choices, enabled, onChange)
+}
+
+@Composable
+private fun ReminderOffsetSelector(
+    selected: Set<Int>,
+    enabled: Boolean,
+    onChange: (Set<Int>) -> Unit,
+) {
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.event_reminders), style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            EVENT_REMINDER_OPTIONS.forEach { minutes ->
+                val isSelected = minutes in selected
+                FilterChip(
+                    selected = isSelected,
+                    enabled = enabled && (selected.size < 3 || isSelected),
+                    onClick = {
+                        onChange(if (isSelected) selected - minutes else selected + minutes)
+                    },
+                    label = { Text(reminderOffsetLabel(resources, minutes)) },
+                )
+            }
+        }
+        if (selected.size >= 3) {
+            Text(stringResource(R.string.event_reminder_offset_limit), style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }

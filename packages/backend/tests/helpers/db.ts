@@ -16,6 +16,11 @@ export async function bootstrapTestDbSchema(): Promise<void> {
 
   const sql = getTestDb();
   await sql.unsafe(fs.readFileSync(resolveMigrationsDir(), 'utf8'));
+  const eventReminderMigration = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/db/migrations/20261207_00_issue_271_event_reminder_rules.sql'),
+    'utf8',
+  );
+  await sql.unsafe(eventReminderMigration.split('-- down:')[0].replace('-- up:', ''));
 
   await sql`
     INSERT INTO app_settings (id)

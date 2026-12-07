@@ -78,7 +78,7 @@ describe('personal calendar reminders', () => {
     const { headers, calendar } = await fixture();
     const response = await app.inject({ method: 'PUT', url: `/api/v1/calendars/${calendar.id}/reminders`, headers, payload: { time_of_day: '09:00' } });
     expect(response.statusCode).toBe(200);
-    expect(response.json().data).toEqual({ days_before: null, time_of_day: '09:00', repeat_minutes: null });
+    expect(response.json().data).toEqual({ days_before: null, reminder_offsets: [], time_of_day: '09:00', repeat_minutes: null });
     await dispatchCalendarReminders();
     expect(await inbox(headers)).toHaveLength(0);
   });
@@ -109,6 +109,30 @@ describe('personal calendar reminders', () => {
     expect(notifications[0]).toMatchObject({ reference_id: event.id, calendar_reminder: true, payload: { title: 'Birthday', calendar_reminder: true } });
     const attendees = await getTestDb()`SELECT id FROM event_attendees WHERE event_id = ${event.id}`;
     expect(attendees).toHaveLength(0);
+  });
+
+  it('creates an independent reminder occurrence for each configured offset', async () => {
+    const { headers, calendar, user } = await fixture();
+    const start = new Date(Date.now() + 29 * 60_000);
+    const [event] = await getTestDb()<{ id: string }[]>`INSERT INTO events
+      (calendar_id, created_by, title, start_at, end_at)
+      VALUES (${calendar.id}, ${user.id}, 'Multiple offsets', ${start}, ${new Date(start.getTime() + 3_600_000)})
+      RETURNING id`;
+    const saved = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/calendars/${calendar.id}/reminders`,
+      headers,
+      payload: { days_before: null, reminder_offsets: [30, 60], time_of_day: '09:00', repeat_minutes: null },
+    });
+    expect(saved.statusCode).toBe(200);
+
+    await dispatchCalendarReminders();
+
+    const reminders = await getTestDb()<{ reminder_offset_min: number }[]>`
+      SELECT reminder_offset_min FROM notifications
+      WHERE user_id = ${user.id} AND reference_id = ${event.id} AND calendar_reminder
+      ORDER BY reminder_offset_min`;
+    expect(reminders.map(({ reminder_offset_min }) => reminder_offset_min)).toEqual([30, 60]);
   });
 
   it('read-all is not confirmation; snooze persists and confirmation cannot be undone by stale snooze', async () => {

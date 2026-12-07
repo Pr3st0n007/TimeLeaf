@@ -3,6 +3,9 @@ package com.timeleaf.data.db.entity
 import androidx.room.Entity
 import androidx.room.ColumnInfo
 import androidx.room.PrimaryKey
+import com.timeleaf.domain.model.EffectiveEventReminder
+import com.timeleaf.domain.model.EventReminderRule
+import com.timeleaf.domain.model.PersonalReminderOverride
 import java.time.Instant
 
 @Entity(tableName = "events")
@@ -32,6 +35,9 @@ data class EventEntity(
     val seriesVersion: Int? = null,
     /** Minute offsets at which a reminder should fire before [startAt]. */
     val reminderOffsets: List<Int> = emptyList(),
+    val eventReminderDefault: EventReminderRule? = null,
+    val personalReminderOverride: PersonalReminderOverride? = null,
+    val effectiveReminder: EffectiveEventReminder? = null,
     /** Pinned events sort first in day cells and the day sheet (T-E1). */
     val pinned: Boolean = false,
     val status: String,

@@ -589,7 +589,6 @@
     <string name="reminder_settings_title">Calendar reminders</string>
     <string name="reminder_default_enabled">Enable default reminder</string>
     <string name="reminder_personal_enabled">Enable reminders for me</string>
-    <string name="reminder_days_before">Days before</string>
     <string name="reminder_time">Time for all-day events (HH:mm)</string>
     <string name="reminder_repeat">Repeat until confirmed</string>
     <string name="reminder_once">Only once</string>
@@ -920,6 +919,9 @@
     <!-- Event editor: reminders -->
     <string name="event_reminders">Reminders</string>
     <string name="event_editor_reminders_hint">You will be notified before the event starts.</string>
+    <string name="event_reminder_offset_limit">Choose up to three offsets.</string>
+    <string name="event_reminder_custom_requires_offset">Choose at least one reminder offset.</string>
+    <string name="event_reminder_invalid">Choose a valid reminder rule and time.</string>
     <string name="event_reminder_at_start">At start time</string>
     <string name="event_reminder_minutes_before">%1$d min before</string>
     <plurals name="event_reminder_hours_before_plural">
@@ -1091,6 +1093,7 @@
     <string name="event_detail_back">Back</string>
     <string name="event_detail_open_link">Open link</string>
     <string name="event_detail_reminders_menu">Reminders</string>
+    <string name="event_reminder_subscription_off">Calendar reminders are disabled for your account.</string>
     <string name="event_detail_section_comments">Comments</string>
     <string name="event_detail_section_reactions">Reactions</string>
     <string name="event_detail_loading">Loading…</string>

@@ -2,6 +2,7 @@ package com.timeleaf.notifications
 
 import com.timeleaf.notifications.ReminderScheduler.Companion.computeReminderTimes
 import com.timeleaf.notifications.ReminderScheduler.Companion.requestCode
+import com.timeleaf.domain.model.EffectiveEventReminder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -50,6 +51,36 @@ class ReminderSchedulerTest {
     }
 
     @Test
+    fun `day offsets preserve local wall clock across daylight saving time`() {
+        val startsAt = Instant.parse("2026-03-08T13:00:00Z")
+        val trigger = computeReminderTimes(
+            startsAt,
+            listOf(60, 1440, 2880),
+            Instant.parse("2026-03-06T00:00:00Z"),
+            java.time.ZoneId.of("America/New_York"),
+        ).toMap()
+
+        assertEquals(Instant.parse("2026-03-08T12:00:00Z"), trigger.getValue(60))
+        assertEquals(Instant.parse("2026-03-07T14:00:00Z"), trigger.getValue(1440))
+        assertEquals(Instant.parse("2026-03-06T14:00:00Z"), trigger.getValue(2880))
+    }
+
+    @Test
+    fun `all day reminder uses configured local time on the calendar day before`() {
+        val startsAt = Instant.parse("2026-03-08T00:00:00Z")
+        val trigger = computeReminderTimes(
+            startsAt,
+            listOf(1440),
+            Instant.parse("2026-03-06T00:00:00Z"),
+            java.time.ZoneId.of("America/New_York"),
+            allDay = true,
+            timeOfDay = "09:00",
+        )
+
+        assertEquals(Instant.parse("2026-03-07T14:00:00Z"), trigger.single().second)
+    }
+
+    @Test
     fun `request code is deterministic`() {
         val a = requestCode("event-123", 15)
         val b = requestCode("event-123", 15)
@@ -74,6 +105,21 @@ class ReminderSchedulerTest {
     fun `startsAt in past yields empty target list`() {
         val past = now.minus(Duration.ofHours(1))
         assertTrue(computeReminderTimes(past, listOf(0, 5, 15), now).isEmpty())
+    }
+
+    @Test
+    fun `event reminders are scheduled only when the calendar subscription is enabled`() {
+        val reminder = EffectiveEventReminder(
+            mode = "custom",
+            reminderOffsets = listOf(15, 1440),
+            subscriptionEnabled = false,
+        )
+
+        assertTrue(schedulableReminderOffsets(reminder).isEmpty())
+        assertEquals(
+            listOf(15, 1440),
+            schedulableReminderOffsets(reminder.copy(subscriptionEnabled = true)),
+        )
     }
 
     @Test

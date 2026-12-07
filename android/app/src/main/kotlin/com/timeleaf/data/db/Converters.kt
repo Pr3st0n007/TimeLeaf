@@ -1,6 +1,9 @@
 package com.timeleaf.data.db
 
 import androidx.room.TypeConverter
+import com.timeleaf.domain.model.EffectiveEventReminder
+import com.timeleaf.domain.model.EventReminderRule
+import com.timeleaf.domain.model.PersonalReminderOverride
 import java.time.Instant
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -27,4 +30,25 @@ class Converters {
     fun toIntList(value: String?): List<Int> =
         if (value.isNullOrBlank()) emptyList()
         else value.split(",").mapNotNull { it.trim().toIntOrNull() }
+
+    @TypeConverter
+    fun fromEventReminderRule(value: EventReminderRule?): String? = value?.let { Gson().toJson(it) }
+
+    @TypeConverter
+    fun toEventReminderRule(value: String?): EventReminderRule? =
+        value?.let { Gson().fromJson(it, EventReminderRule::class.java) }
+
+    @TypeConverter
+    fun fromPersonalReminderOverride(value: PersonalReminderOverride?): String? = value?.let { Gson().toJson(it) }
+
+    @TypeConverter
+    fun toPersonalReminderOverride(value: String?): PersonalReminderOverride? =
+        value?.let { Gson().fromJson(it, PersonalReminderOverride::class.java) }
+
+    @TypeConverter
+    fun fromEffectiveEventReminder(value: EffectiveEventReminder?): String? = value?.let { Gson().toJson(it) }
+
+    @TypeConverter
+    fun toEffectiveEventReminder(value: String?): EffectiveEventReminder? =
+        value?.let { Gson().fromJson(it, EffectiveEventReminder::class.java) }
 }

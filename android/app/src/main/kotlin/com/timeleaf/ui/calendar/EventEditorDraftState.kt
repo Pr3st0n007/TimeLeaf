@@ -22,6 +22,9 @@ internal class EventEditorDraftState {
     val rangeInvalidNotice = mutableStateOf(false)
     val pinned = mutableStateOf(false)
     val reminderOffsets = mutableStateOf<Set<Int>>(emptySet())
+    val reminderMode = mutableStateOf("inherit")
+    val reminderTime = mutableStateOf("09:00")
+    val reminderRepeatMinutes = mutableStateOf<Int?>(null)
     val useCustomColor = mutableStateOf(false)
     val labelColor = mutableStateOf(EVENT_LABEL_COLORS.first())
     val selectedCalendarId = mutableStateOf<String?>(null)
@@ -71,6 +74,9 @@ internal class EventEditorDraftState {
                     putBoolean("rangeInvalidNotice", state.rangeInvalidNotice.value)
                     putBoolean("pinned", state.pinned.value)
                     putIntArray("reminderOffsets", state.reminderOffsets.value.toIntArray())
+                    putString("reminderMode", state.reminderMode.value)
+                    putString("reminderTime", state.reminderTime.value)
+                    putInt("reminderRepeatMinutes", state.reminderRepeatMinutes.value ?: -1)
                     putBoolean("useCustomColor", state.useCustomColor.value)
                     putString("labelColor", state.labelColor.value)
                     putString("calendarId", state.selectedCalendarId.value)
@@ -109,6 +115,9 @@ internal class EventEditorDraftState {
                     description.value = bundle.getString("description").orEmpty()
                     pinned.value = bundle.getBoolean("pinned")
                     reminderOffsets.value = bundle.getIntArray("reminderOffsets")?.toSet().orEmpty()
+                    reminderMode.value = bundle.getString("reminderMode") ?: "inherit"
+                    reminderTime.value = bundle.getString("reminderTime") ?: "09:00"
+                    reminderRepeatMinutes.value = bundle.getInt("reminderRepeatMinutes", -1).takeIf { it >= 0 }
                     useCustomColor.value = bundle.getBoolean("useCustomColor")
                     labelColor.value = bundle.getString("labelColor") ?: EVENT_LABEL_COLORS.first()
                     selectedCalendarId.value = bundle.getString("calendarId")
@@ -190,7 +199,11 @@ internal fun createEventEditorDraftState(
         schedule.value = initialSchedule
         rangeInvalidNotice.value = !initialSchedule.isValid
         pinned.value = existingEvent?.pinned ?: false
-        reminderOffsets.value = existingEvent?.reminderOffsets?.toSet().orEmpty()
+        val reminderDefault = existingEvent?.eventReminderDefault
+        reminderOffsets.value = reminderDefault?.reminderOffsets?.toSet().orEmpty()
+        reminderMode.value = reminderDefault?.mode ?: "inherit"
+        reminderTime.value = reminderDefault?.timeOfDay ?: "09:00"
+        reminderRepeatMinutes.value = reminderDefault?.repeatMinutes
         useCustomColor.value = existingEvent?.labelColor != null
         labelColor.value = existingEvent?.labelColor ?: EVENT_LABEL_COLORS.first()
         selectedCalendarId.value = existingEvent?.calendarId ?: sharedDraft?.calendarId
@@ -217,7 +230,7 @@ internal fun createEventEditorDraftState(
         urlVisible.value = !existingEvent?.url.isNullOrBlank()
         descriptionVisible.value = !existingEvent?.description.isNullOrBlank()
         recurrenceVisible.value = isRecurringEdit
-        remindersVisible.value = !existingEvent?.reminderOffsets.isNullOrEmpty()
+        remindersVisible.value = reminderDefault?.mode != null && reminderDefault.mode != "inherit"
         colorVisible.value = existingEvent?.labelColor != null
     }
 }

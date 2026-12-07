@@ -67,6 +67,19 @@ async function applyInitSql(sql: ReturnType<typeof postgres>): Promise<void> {
   await sql.unsafe(fileContents);
 }
 
+async function applyEventReminderMigration(sql: ReturnType<typeof postgres>): Promise<void> {
+  const candidates = [
+    path.resolve(process.cwd(), 'src/db/migrations/20261207_00_issue_271_event_reminder_rules.sql'),
+    path.resolve(process.cwd(), 'packages/backend/dist/db/migrations/20261207_00_issue_271_event_reminder_rules.sql'),
+  ];
+  const migrationPath = candidates.find((candidate) => fs.existsSync(candidate));
+  if (!migrationPath) {
+    throw new Error('Event reminder migration is missing from the backend runtime.');
+  }
+  const fileContents = fs.readFileSync(migrationPath, 'utf8');
+  await sql.unsafe(fileContents.split('-- down:')[0].replace('-- up:', ''));
+}
+
 async function assertBaseSchema(sql: ReturnType<typeof postgres>): Promise<void> {
   const rows = await sql<{ regclass: string | null }[]>`
     SELECT to_regclass('public.users') AS regclass
@@ -85,6 +98,7 @@ export async function ensureSchemaCompatibility(): Promise<void> {
 
   const sql = getDb();
   await applyInitSql(sql);
+  await applyEventReminderMigration(sql);
   await assertBaseSchema(sql);
 
   _schemaEnsured = true;

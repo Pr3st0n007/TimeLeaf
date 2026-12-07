@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { getApiClient, resolveApiBaseUrl } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
-import type { ApiResponse, ConflictDetails, EventAttendee, EventAttachment, EventScope, Person } from "@timeleaf/shared";
+import { REMINDER_OFFSETS, type ApiResponse, type ConflictDetails, type EventAttendee, type EventAttachment, type EventScope, type Person, type ReminderRule } from "@timeleaf/shared";
 import { ConflictDialog } from "@/components/ConflictDialog";
 import { RecurrenceScopeDialog } from './RecurrenceScopeDialog';
 import { SeriesEditorDialog } from './SeriesEditorDialog';
@@ -114,6 +114,7 @@ interface EventData {
   status?: string;
   pinned?: boolean;
   reminder_offsets?: number[];
+  event_reminder_default?: ReminderRule;
   version?: number;
   series_version?: number;
   recurrence_series_id?: string | null;
@@ -318,11 +319,25 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
   const [useLabelColor, setUseLabelColor] = useState(Boolean(event?.label_color));
   const [labelColor, setLabelColor] = useState(colorForDisplay(event?.label_color));
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(event?.recurrence_rule ?? null);
-  const [reminderOffset, setReminderOffset] = useState(() => {
-    const offset = event?.reminder_offsets?.[0];
-    return offset === undefined ? "" : String(offset);
-  });
+  const [reminderMode, setReminderMode] = useState<ReminderRule['mode']>(
+    () => event?.event_reminder_default?.mode ?? 'inherit',
+  );
+  const [reminderOffsets, setReminderOffsets] = useState<ReminderRule['reminder_offsets']>(
+    () => event?.event_reminder_default?.reminder_offsets ?? [],
+  );
+  const [reminderTime, setReminderTime] = useState(
+    () => event?.event_reminder_default?.time_of_day ?? '09:00',
+  );
+  const [reminderRepeat, setReminderRepeat] = useState<number | null>(
+    () => event?.event_reminder_default?.repeat_minutes ?? null,
+  );
   const [reminderChanged, setReminderChanged] = useState(false);
+  const reminderDefault: ReminderRule = {
+    mode: reminderMode,
+    reminder_offsets: reminderMode === 'custom' ? [...reminderOffsets].sort((a, b) => a - b) : [],
+    time_of_day: reminderTime,
+    repeat_minutes: reminderRepeat,
+  };
   // When editing a recurring event we ask the user to choose the scope
   // (this / this_and_future / all). `scopePrompt` controls which dialog is
   // active. `null` means no scope dialog is open.
@@ -414,7 +429,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           label_color: useLabelColor ? labelColor : null,
           recurrence_rule: recurrenceRule || null,
           pinned,
-          ...(reminderChanged && { reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [] }),
+          ...(reminderChanged && { event_reminder_default: reminderDefault }),
         };
         const originalValues: Record<string, unknown> = {
           calendar_id: event.calendar_id,
@@ -431,7 +446,12 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
           label_color: event.label_color ?? null,
           recurrence_rule: event.recurrence_rule ?? null,
           pinned: event.pinned ?? false,
-          reminder_offsets: event.reminder_offsets ?? [],
+          event_reminder_default: event.event_reminder_default ?? {
+            mode: 'inherit',
+            reminder_offsets: [],
+            time_of_day: '09:00',
+            repeat_minutes: null,
+          },
         };
         const { changes, baseValues: displayedBaseValues } = changedEventValues(
           desiredValues,
@@ -457,7 +477,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
               label_color: seriesEvent.data.label_color ?? null,
               recurrence_rule: seriesEvent.data.recurrence_rule ?? null,
               pinned: seriesEvent.data.pinned ?? false,
-              reminder_offsets: seriesEvent.data.reminder_offsets ?? [],
+              event_reminder_default: seriesEvent.data.event_reminder_default ?? originalValues.event_reminder_default,
             }
           : originalValues;
         const baseValues = Object.fromEntries(
@@ -500,7 +520,7 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
         label_color: useLabelColor ? labelColor : null,
         recurrence_rule: recurrenceRule || null,
         pinned,
-        reminder_offsets: reminderOffset ? [parseInt(reminderOffset, 10)] : [],
+        event_reminder_default: reminderDefault,
       });
       const savedEvent = requireApiData(response);
       if (!savedEvent.id) {
@@ -1311,28 +1331,67 @@ export function EventEditorDialog({ event, defaultStart, defaultEnd, defaultCale
             />
           )}
 
-          <div>
+          <div className="space-y-3 border-t border-gray-200 pt-3">
             {event?.id && <EventCalendarReminder eventId={event.id} />}
-            <label className="block text-xs font-medium text-gray-600 mb-1">Reminder</label>
-            <select
-              value={reminderOffset}
-              onChange={(e) => { setReminderOffset(e.target.value); setReminderChanged(true); }}
-              className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-            >
-              <option value="">None</option>
-              <option value="5">5 minutes before</option>
-              <option value="15">15 minutes before</option>
-              <option value="30">30 minutes before</option>
-              <option value="60">1 hour before</option>
-              <option value="1440">1 day before</option>
-              <option value="10080">1 week before</option>
-            </select>
+            <label className="flex flex-col gap-1 text-xs font-medium text-gray-600">
+              {tr('reminders.shared')}
+              <select value={reminderMode} onChange={(change) => {
+                const mode = change.target.value;
+                if (mode !== 'inherit' && mode !== 'off' && mode !== 'custom') return;
+                setReminderMode(mode);
+                if (mode === 'custom' && reminderOffsets.length === 0) setReminderOffsets([1440]);
+                setReminderChanged(true);
+              }} className="rounded border border-gray-300 px-2 py-2 text-sm">
+                <option value="inherit">{tr('reminders.inherit')}</option>
+                <option value="off">{tr('reminders.disabled')}</option>
+                <option value="custom">{tr('reminders.custom')}</option>
+              </select>
+            </label>
+            {reminderMode === 'custom' && <fieldset className="space-y-3 text-xs text-gray-600">
+              <legend className="font-medium">{tr('reminders.offsets')}</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {REMINDER_OFFSETS.map((offset) => {
+                  const selected = reminderOffsets.includes(offset);
+                  const limitReached = reminderOffsets.length >= 3 && !selected;
+                  return <label key={offset} className="flex items-center gap-2">
+                    <input type="checkbox" checked={selected} disabled={limitReached}
+                      onChange={() => {
+                        setReminderOffsets((current) => current.includes(offset)
+                          ? current.filter((value) => value !== offset)
+                          : [...current, offset].sort((left, right) => left - right));
+                        setReminderChanged(true);
+                      }} />
+                    {tr(`reminders.offset${offset}`)}
+                  </label>;
+                })}
+              </div>
+              {reminderOffsets.length >= 3 && <p>{tr('reminders.offsetLimit')}</p>}
+              {reminderOffsets.length === 0 && <p role="alert" className="text-red-600">{tr('reminders.customRequiresOffset')}</p>}
+              <label className="flex flex-col gap-1">{tr('reminders.time')}
+                <input type="time" value={reminderTime} onChange={(change) => {
+                  setReminderTime(change.target.value);
+                  setReminderChanged(true);
+                }} className="rounded border border-gray-300 px-2 py-2" />
+              </label>
+              <label className="flex flex-col gap-1">{tr('reminders.repeat')}
+                <select value={reminderRepeat ?? ''} onChange={(change) => {
+                  setReminderRepeat(change.target.value ? Number(change.target.value) : null);
+                  setReminderChanged(true);
+                }} className="rounded border border-gray-300 px-2 py-2">
+                  <option value="">{tr('reminders.once')}</option>
+                  <option value={60}>{tr('reminders.hourly')}</option>
+                  <option value={1440}>{tr('reminders.daily')}</option>
+                  <option value={10080}>{tr('reminders.weekly')}</option>
+                </select>
+              </label>
+              {reminderRepeat !== null && <p>{tr('reminders.untilConfirmed')}</p>}
+            </fieldset>}
           </div>
 
           <div className="flex gap-2 pt-2">
             <button
               type="submit"
-              disabled={saveMut.isPending || retryingAttachments || (!isEdit && (invitees.isFetching || !!invitees.error || !invitees.data)) || (isEdit && optionalAttendeesTouched && eventAttendees.isFetching)}
+              disabled={saveMut.isPending || retryingAttachments || (reminderMode === 'custom' && reminderOffsets.length === 0) || (!isEdit && (invitees.isFetching || !!invitees.error || !invitees.data)) || (isEdit && optionalAttendeesTouched && eventAttendees.isFetching)}
               className="flex-1 bg-green-600 text-white py-2 rounded text-sm hover:bg-green-700 disabled:opacity-50"
             >
               {retryingAttachments

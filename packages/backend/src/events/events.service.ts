@@ -8,6 +8,8 @@ import type { Visibility } from './event-policy.js';
 import * as peopleRepo from '../people/people.repo.js';
 import { canManage } from '../people/people.repo.js';
 import { addGroupEventAttendees } from '../people/group-assignments.repo.js';
+import * as reminderRepo from './event-reminders.repo.js';
+import { ReminderOffsetsSchema, ReminderRuleSchema, type ReminderRule } from '@timeleaf/shared';
 import { getDb } from '../db/index.js';
 import type {
   EventAttendeeRosterEntry,
@@ -90,6 +92,7 @@ export async function assertEventDetails(eventId: string, userId: string) {
 
 export async function projectEvents(events: repo.DbEvent[], userId: string) {
   const permissions = await accessRepo.eventAccess(userId, events);
+  const reminderProjections = await reminderRepo.projections(events.map((event) => event.id), userId);
   const attendees = await repo.listAttendeeIdsForEvents(events.map((event) => event.id));
   const parents = new Map(
     (await repo.findEventsByIds([...new Set(
@@ -120,11 +123,19 @@ export async function projectEvents(events: repo.DbEvent[], userId: string) {
     const seriesVersion = event.parent_event_id
       ? parents.get(event.parent_event_id)?.version ?? event.version
       : event.version;
+    const reminder = reminderProjections.get(event.id);
     result.push({ ...projected, filter_person_ids: filterPersonIds, can_edit: access.canEdit, visibility: access.visibility,
       can_manage_permissions: access.canManagePermissions,
       participant: access.participant,
       private_note: access.private_note, response_status: access.response_status,
-      reminder_offsets: access.visibility === 'full' ? access.reminder_offsets : [],
+      reminder_offsets: access.visibility === 'full'
+        ? reminder?.effective_reminder.reminder_offsets ?? access.reminder_offsets
+        : [],
+      ...(access.visibility === 'full' && reminder ? {
+        event_reminder_default: reminder.event_reminder_default,
+        personal_reminder_override: reminder.personal_reminder_override,
+        effective_reminder: reminder.effective_reminder,
+      } : {}),
       recurrence_series_id: event.recurrence_series_id ?? event.id,
       occurrence_start: event.occurrence_start,
       series_version: seriesVersion,
@@ -167,6 +178,7 @@ const MERGEABLE_EVENT_FIELDS = [
   'status',
   'pinned',
   'reminder_offsets',
+  'event_reminder_default',
   'optional_attendee_ids',
 ] as const;
 
@@ -235,15 +247,44 @@ async function propagateSeriesChanges(
     }
   }
   const reminderOffsets = Array.isArray(changes.reminder_offsets)
-    ? changes.reminder_offsets as number[]
+    ? ReminderOffsetsSchema.parse(changes.reminder_offsets)
     : null;
+  const reminderDefault = changes.event_reminder_default === undefined
+    ? null
+    : ReminderRuleSchema.parse(changes.event_reminder_default);
   if (Object.keys(contentChanges).length > 0) {
     await repo.applySeriesContentChanges(seriesId, excludedEventIds, fromOccurrence, contentChanges);
   }
-  if (!reminderOffsets) return;
-  for (const eventId of await repo.listSeriesEventIds(seriesId, excludedEventIds, fromOccurrence)) {
-    await repo.upsertEventReminders(eventId, userId, reminderOffsets);
+  if (!reminderOffsets && !reminderDefault) return;
+  const eventIds = await repo.listSeriesEventIds(seriesId, excludedEventIds, fromOccurrence);
+  for (const eventId of eventIds) {
+    if (reminderOffsets) await saveLegacyPersonalReminderOffsets(eventId, userId, reminderOffsets);
+    if (reminderDefault) await reminderRepo.saveDefault(eventId, reminderDefault);
   }
+}
+
+async function saveLegacyPersonalReminderOffsets(
+  eventId: string,
+  userId: string,
+  offsets: ReminderRule['reminder_offsets'],
+): Promise<void> {
+  const projection = (await reminderRepo.projections([eventId], userId)).get(eventId);
+  const timeOfDay = projection?.personal_reminder_override?.time_of_day
+    ?? projection?.effective_reminder.time_of_day
+    ?? '09:00';
+  await reminderRepo.saveOverride(eventId, userId, {
+    mode: offsets.length > 0 ? 'custom' : 'off',
+    reminder_offsets: offsets,
+    time_of_day: timeOfDay,
+    repeat_minutes: null,
+  });
+  await repo.upsertEventReminders(eventId, userId, offsets);
+}
+
+async function copyPersonalReminderOverride(sourceEventId: string, targetEventId: string, userId: string): Promise<void> {
+  const override = (await reminderRepo.projections([sourceEventId], userId))
+    .get(sourceEventId)?.personal_reminder_override;
+  if (override) await reminderRepo.saveOverride(targetEventId, userId, override);
 }
 
 async function mergeEventChanges(
@@ -259,7 +300,9 @@ async function mergeEventChanges(
   const merged: Record<string, unknown> = {};
   const currentValues: Record<string, unknown> = { ...existing };
   if (params.reminder_offsets !== undefined && userId) {
-    currentValues.reminder_offsets = await repo.listEventReminderOffsets(existing.id, userId);
+    currentValues.reminder_offsets = (await reminderRepo.projections([existing.id], userId))
+      .get(existing.id)?.effective_reminder.reminder_offsets
+      ?? await repo.listEventReminderOffsets(existing.id, userId);
   }
   if (params.optional_attendee_ids !== undefined) {
     currentValues.optional_attendee_ids = (await repo.listAttendeesByEvent(existing.parent_event_id ?? existing.id))
@@ -712,6 +755,7 @@ export async function createEvent(userId: string, params: {
   status?: string;
   pinned?: boolean;
   reminder_offsets?: number[];
+  event_reminder_default?: ReminderRule;
   participant_ids?: string[];
   optional_participant_ids?: string[];
 }) {
@@ -775,6 +819,13 @@ export async function createEvent(userId: string, params: {
   });
   const event = result.event;
   if (!result.created) return withReminderOffsets(event, userId);
+  const defaultRule = params.event_reminder_default ?? {
+    mode: 'inherit' as const,
+    reminder_offsets: [],
+    time_of_day: '09:00',
+    repeat_minutes: null,
+  };
+  await reminderRepo.saveDefault(event.id, defaultRule);
   for (const personId of participantIds) {
     await repo.addAttendee({ event_id: event.id, user_id: personId, is_optional: optionalParticipantIds.has(personId) });
     if (personId === userId || (calendar?.owner_id === personId && await canManage(userId, personId))) {
@@ -783,8 +834,8 @@ export async function createEvent(userId: string, params: {
   }
   if (attendeeGroupId) await addGroupEventAttendees(sql, event.id, attendeeGroupId, userId);
   if (attendeeGroupId) await addGroupEventAttendees(sql, event.id, attendeeGroupId, userId);
-  if (params.reminder_offsets && params.reminder_offsets.length > 0) {
-    await repo.upsertEventReminders(event.id, userId, params.reminder_offsets);
+  if (params.reminder_offsets !== undefined) {
+    await saveLegacyPersonalReminderOffsets(event.id, userId, ReminderOffsetsSchema.parse(params.reminder_offsets));
   }
   return withReminderOffsets(event, userId);
 }
@@ -986,10 +1037,16 @@ export async function updateEvent(
       );
       if (!createdResult) throwEventConflict(params, await repo.findEventById(id));
       const created = createdResult.event;
-      const offsets = Array.isArray(mergedParams.reminder_offsets)
-        ? mergedParams.reminder_offsets as number[]
-        : await repo.listEventReminderOffsets(existing.id, userId);
-      await repo.upsertEventReminders(created.id, userId, offsets);
+      if (mergedParams.event_reminder_default !== undefined) {
+        await reminderRepo.saveDefault(created.id, ReminderRuleSchema.parse(mergedParams.event_reminder_default));
+      } else {
+        await reminderRepo.copyDefault(existing.id, created.id);
+      }
+      if (Array.isArray(mergedParams.reminder_offsets)) {
+        await saveLegacyPersonalReminderOffsets(created.id, userId, ReminderOffsetsSchema.parse(mergedParams.reminder_offsets));
+      } else {
+        await copyPersonalReminderOverride(existing.id, created.id, userId);
+      }
       await updateOptionalAttendees(existing.id);
       return withReminderOffsets(created, userId);
     }
@@ -1034,10 +1091,16 @@ export async function updateEvent(
       await accessRepo.copyParticipation(existing.id, created.id);
       await updateOptionalAttendees(created.id);
       await repo.reparentOverrides(id, created.id, originalOccurrence);
-      const offsets = Array.isArray(mergedParams.reminder_offsets)
-        ? mergedParams.reminder_offsets as number[]
-        : await repo.listEventReminderOffsets(existing.id, userId);
-      await repo.upsertEventReminders(created.id, userId, offsets);
+      if (mergedParams.event_reminder_default !== undefined) {
+        await reminderRepo.saveDefault(created.id, ReminderRuleSchema.parse(mergedParams.event_reminder_default));
+      } else {
+        await reminderRepo.copyDefault(existing.id, created.id);
+      }
+      if (Array.isArray(mergedParams.reminder_offsets)) {
+        await saveLegacyPersonalReminderOffsets(created.id, userId, ReminderOffsetsSchema.parse(mergedParams.reminder_offsets));
+      } else {
+        await copyPersonalReminderOverride(existing.id, created.id, userId);
+      }
       await propagateSeriesChanges(
         existing.recurrence_series_id ?? existing.id,
         [id, created.id],
@@ -1078,8 +1141,11 @@ export async function updateEvent(
     await addGroupEventAttendees(getDb(), updated.id, updated.attendee_group_id, updated.created_by);
   }
   await updateOptionalAttendees(existing.parent_event_id ?? updated.id);
+  if (mergedParams.event_reminder_default !== undefined) {
+    await reminderRepo.saveDefault(updated.id, ReminderRuleSchema.parse(mergedParams.event_reminder_default));
+  }
   if (Array.isArray(mergedParams.reminder_offsets)) {
-    await repo.upsertEventReminders(updated.id, userId, mergedParams.reminder_offsets as number[]);
+    await saveLegacyPersonalReminderOffsets(updated.id, userId, ReminderOffsetsSchema.parse(mergedParams.reminder_offsets));
   }
   if (scope === "all" && existing.recurrence_rule) {
     await propagateSeriesChanges(

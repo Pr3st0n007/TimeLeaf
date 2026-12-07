@@ -511,7 +511,10 @@ fun EventDetailScreen(
             dismissButton = { TextButton(onClick = { deleteAttachment = null }) { Text(stringResource(R.string.event_cancel)) } },
         )
     }
-    if (showReminderSettings && event?.visibility == "full") CalendarRemindersDialog(eventId = eventId, onDismiss = { showReminderSettings = false })
+    if (showReminderSettings && event?.visibility == "full") CalendarRemindersDialog(eventId = eventId, onDismiss = {
+        showReminderSettings = false
+        viewModel.reload()
+    })
     if (event?.visibility == "full") reactionPeople?.let { people ->
         ReactionPeopleSheet(people, viewModel::dismissReactionPeople, viewModel::loadReactionPeople)
     }
@@ -1035,8 +1038,21 @@ private fun LazyListScope.eventDetails(
     item("settings") {
         Column(Modifier.fillMaxWidth()) {
             HorizontalDivider()
-            EventMetadataRow(Icons.Default.NotificationsNone, stringResource(R.string.event_detail_reminders_menu),
-                onClick = onOpenReminders, tag = "event_detail_reminders")
+            val reminder = event.effectiveReminder
+            EventMetadataRow(
+                Icons.Default.NotificationsNone,
+                stringResource(R.string.event_detail_reminders_menu),
+                onClick = onOpenReminders,
+                tag = "event_detail_reminders",
+            )
+            if (reminder?.subscriptionEnabled == false) {
+                Text(
+                    stringResource(R.string.event_reminder_subscription_off),
+                    modifier = Modifier.padding(start = 52.dp, end = 16.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             HorizontalDivider(Modifier.padding(start = 52.dp))
             EventMetadataRow(Icons.Default.Lock, stringResource(R.string.event_privacy),
                 onClick = onOpenCollaboration, tag = "event_detail_participation")

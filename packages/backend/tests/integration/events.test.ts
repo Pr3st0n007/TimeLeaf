@@ -33,6 +33,142 @@ async function createCalendar(token: string, name: string): Promise<string> {
 }
 
 describe('Events', () => {
+  it('shares an event reminder default while allowing a full reader to keep a personal override', async () => {
+    const creator = await createTestUser({ username: 'shared_reminder_creator' });
+    const reader = await createTestUser({ username: 'shared_reminder_reader' });
+    const creatorToken = await loginAndGetToken(app, creator.username, creator.password);
+    const readerToken = await loginAndGetToken(app, reader.username, reader.password);
+    const creatorHeaders = { authorization: `Bearer ${creatorToken}` };
+    const readerHeaders = { authorization: `Bearer ${readerToken}` };
+    const [calendar] = await getTestDb()<{ id: string }[]>`
+      SELECT default_event_calendar_id AS id FROM users WHERE id = ${creator.id}
+    `;
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/events',
+      headers: creatorHeaders,
+      payload: {
+        calendar_id: calendar.id,
+        title: 'Shared reminder',
+        start_at: '2026-04-10T09:00:00Z',
+        end_at: '2026-04-10T10:00:00Z',
+        event_reminder_default: {
+          mode: 'custom',
+          reminder_offsets: [5, 15],
+          time_of_day: '09:00',
+          repeat_minutes: 60,
+        },
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const event = created.json().data;
+    await getTestDb()`INSERT INTO calendar_members (calendar_id, user_id, role, accepted_at)
+      VALUES (${calendar.id}, ${reader.id}, 'reader', now())`;
+    await getTestDb()`INSERT INTO calendar_reminder_subscriptions (calendar_id, user_id, enabled, timezone)
+      VALUES (${calendar.id}, ${reader.id}, TRUE, 'America/New_York')`;
+    await getTestDb()`INSERT INTO event_permissions (event_id, person_id, visibility, can_edit)
+      VALUES (${event.id}, ${reader.id}, 'full', FALSE)`;
+
+    const initial = await app.inject({
+      method: 'GET',
+      url: `/api/v1/events/${event.id}`,
+      headers: readerHeaders,
+    });
+    expect(initial.json().data).toMatchObject({
+      can_edit: false,
+      event_reminder_default: {
+        mode: 'custom',
+        reminder_offsets: [5, 15],
+        time_of_day: '09:00',
+        repeat_minutes: 60,
+      },
+      personal_reminder_override: null,
+      effective_reminder: { reminder_offsets: [5, 15], timezone: 'America/New_York' },
+    });
+
+    const savedOverride = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/events/${event.id}/calendar-reminder`,
+      headers: readerHeaders,
+      payload: {
+        mode: 'custom',
+        reminder_offsets: [30],
+        time_of_day: '09:00',
+        repeat_minutes: null,
+      },
+    });
+    expect(savedOverride.statusCode).toBe(200);
+    const overridden = await app.inject({
+      method: 'GET',
+      url: `/api/v1/events/${event.id}`,
+      headers: readerHeaders,
+    });
+    expect(overridden.json().data).toMatchObject({
+      event_reminder_default: { reminder_offsets: [5, 15] },
+      personal_reminder_override: { mode: 'custom', reminder_offsets: [30] },
+      effective_reminder: { reminder_offsets: [30] },
+    });
+
+    const deniedDefaultChange = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/events/${event.id}`,
+      headers: readerHeaders,
+      payload: {
+        event_reminder_default: {
+          mode: 'custom',
+          reminder_offsets: [60],
+          time_of_day: '09:00',
+          repeat_minutes: null,
+        },
+        version: event.version,
+      },
+    });
+    expect(deniedDefaultChange.statusCode).toBe(403);
+
+    const clearedOverride = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/events/${event.id}/calendar-reminder`,
+      headers: readerHeaders,
+      payload: { mode: 'inherit' },
+    });
+    expect(clearedOverride.statusCode).toBe(200);
+    const restored = await app.inject({
+      method: 'GET',
+      url: `/api/v1/events/${event.id}`,
+      headers: readerHeaders,
+    });
+    expect(restored.json().data).toMatchObject({
+      personal_reminder_override: null,
+      effective_reminder: { reminder_offsets: [5, 15] },
+    });
+  });
+
+  it('rejects event reminder offsets outside the six supported values or more than three selections', async () => {
+    const user = await createTestUser({ username: 'invalid_reminder_rule' });
+    const token = await loginAndGetToken(app, user.username, user.password);
+    const [calendar] = await getTestDb()<{ id: string }[]>`
+      SELECT default_event_calendar_id AS id FROM users WHERE id = ${user.id}
+    `;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/events',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        calendar_id: calendar.id,
+        title: 'Invalid reminder',
+        start_at: '2026-04-10T09:00:00Z',
+        end_at: '2026-04-10T10:00:00Z',
+        event_reminder_default: {
+          mode: 'custom',
+          reminder_offsets: [5, 15, 30, 60],
+          time_of_day: '09:00',
+          repeat_minutes: null,
+        },
+      },
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
   it('uses the user event-calendar default when calendar_id is omitted', async () => {
     const user = await createTestUser();
     const token = await loginAndGetToken(app, user.username, user.password);

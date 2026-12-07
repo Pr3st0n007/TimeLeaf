@@ -2,6 +2,29 @@ package com.timeleaf.domain.model
 
 import java.time.Instant
 
+data class EventReminderRule(
+    val mode: String = "inherit",
+    val reminderOffsets: List<Int> = emptyList(),
+    val timeOfDay: String = "09:00",
+    val repeatMinutes: Int? = null,
+)
+
+data class PersonalReminderOverride(
+    val mode: String,
+    val reminderOffsets: List<Int> = emptyList(),
+    val timeOfDay: String = "09:00",
+    val repeatMinutes: Int? = null,
+)
+
+data class EffectiveEventReminder(
+    val mode: String,
+    val reminderOffsets: List<Int> = emptyList(),
+    val timeOfDay: String = "09:00",
+    val repeatMinutes: Int? = null,
+    val subscriptionEnabled: Boolean = false,
+    val timezone: String? = null,
+)
+
 data class Event(
     val id: String,
     val calendarId: String,
@@ -20,6 +43,9 @@ data class Event(
     val recurrenceSeriesId: String? = null,
     val seriesVersion: Int? = null,
     val reminderOffsets: List<Int> = emptyList(),
+    val eventReminderDefault: EventReminderRule? = null,
+    val personalReminderOverride: PersonalReminderOverride? = null,
+    val effectiveReminder: EffectiveEventReminder? = null,
     /** Pinned events sort first in day cells and the day sheet (T-E1). */
     val pinned: Boolean = false,
     val status: EventStatus,

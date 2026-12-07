@@ -1,4 +1,4 @@
-import { fromZonedTime } from 'date-fns-tz';
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { RRule } from 'rrule';
 
 const MAX_CALENDAR_REMINDER_OCCURRENCES = 5_000;
@@ -7,6 +7,32 @@ export interface CalendarReminderTiming {
   days_before: number;
   time_of_day: string;
   timezone: string;
+}
+
+export interface EventReminderTiming {
+  time_of_day: string;
+  timezone: string;
+}
+
+export function eventReminderTrigger(
+  occurrence: Date,
+  allDay: boolean,
+  offsetMinutes: number,
+  timing: EventReminderTiming,
+): Date {
+  if (offsetMinutes < 1440) {
+    return new Date(occurrence.getTime() - offsetMinutes * 60_000);
+  }
+
+  const localDate = allDay
+    ? occurrence.toISOString().slice(0, 10)
+    : formatInTimeZone(occurrence, timing.timezone, 'yyyy-MM-dd');
+  const localTime = allDay
+    ? `${timing.time_of_day}:00`
+    : formatInTimeZone(occurrence, timing.timezone, 'HH:mm:ss');
+  const reminderDate = new Date(`${localDate}T00:00:00.000Z`);
+  reminderDate.setUTCDate(reminderDate.getUTCDate() - offsetMinutes / 1440);
+  return fromZonedTime(`${reminderDate.toISOString().slice(0, 10)}T${localTime}`, timing.timezone);
 }
 
 export function calendarReminderTrigger(occurrence: Date, allDay: boolean, timing: CalendarReminderTiming): Date {
