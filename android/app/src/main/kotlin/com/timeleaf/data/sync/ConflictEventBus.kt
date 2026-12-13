@@ -91,6 +91,7 @@ class ConflictEventBus private constructor(private val discardedEditNotices: Dis
     /** In-memory only; for tests. */
     constructor() : this(null)
 
+    /** Titles of tasks whose assignment the server rejected, by task id; the UI words the message. */
     private val _taskAssignmentErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     val taskAssignmentErrors = _taskAssignmentErrors.asStateFlow()
 
@@ -130,7 +131,7 @@ class ConflictEventBus private constructor(private val discardedEditNotices: Dis
 
     fun rejectTaskAssignment(taskId: String, title: String, generation: Long) {
         ConflictSessionBoundary.ifCurrent(generation) {
-            _taskAssignmentErrors.update { it + (taskId to "Could not sync \"$title\". Calendar membership changed. Reopen the task and correct its people or calendar.") }
+            _taskAssignmentErrors.update { it + (taskId to title) }
         }
     }
 

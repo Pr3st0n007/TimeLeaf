@@ -224,6 +224,14 @@ fun TaskBoardScreen(
                 )
             }
 
+            uiState.assignmentErrorTitles.forEach { title ->
+                Text(
+                    stringResource(R.string.task_assignment_sync_error, title),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+
             pendingConflict?.let { conflict ->
                 ConflictDialog(
                     entityType = com.timeleaf.ui.conflict.ConflictEntityType.TASK,

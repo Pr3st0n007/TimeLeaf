@@ -289,6 +289,17 @@ class TaskListViewModelTest {
     }
 
     @Test
+    fun `rejected task assignments surface with the task title`() = runTest(testDispatcher) {
+        every { conflictEventBus.taskAssignmentErrors } returns MutableStateFlow(mapOf("t1" to "Buy milk"))
+
+        val vm = TaskListViewModel(taskRepository, syncRepository, conflictEventBus, calendarDao)
+        advanceUntilIdle()
+
+        assertThat(vm.uiState.value.assignmentErrorTitles).containsExactly("Buy milk")
+        assertThat(vm.uiState.value.error).isNull()
+    }
+
+    @Test
     fun `clearError resets error state`() = runTest(testDispatcher) {
         coEvery { taskRepository.observeTasks(any(), any()) } throws IllegalStateException("boom")
 

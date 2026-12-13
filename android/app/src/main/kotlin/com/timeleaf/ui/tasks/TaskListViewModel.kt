@@ -94,6 +94,8 @@ data class TaskListUiState(
     val query: String = "",
     val isLoading: Boolean = true,
     val error: Int? = null,
+    /** Titles of tasks that could not be synced because their people or calendar no longer fit. */
+    val assignmentErrorTitles: List<String> = emptyList(),
 ) {
     val hasActiveFilters: Boolean
         get() = filter != setOf(TaskStatus.OPEN) || dueDateFilter != TaskDueDateFilter.ALL ||
@@ -168,7 +170,7 @@ class TaskListViewModel @Inject constructor(
     private val dueDateFilterAndLoading = combine(dueDateFilter, customRange, isLoading, ::Triple)
     private val scopeFilters = combine(priorityFilter, calendarFilter, calendars, ::Triple)
     private val visibleError = combine(error, conflictEventBus.taskAssignmentErrors) { failure, assignments ->
-        failure ?: if (assignments.isNotEmpty()) R.string.common_error_generic else null
+        failure to assignments.values.toList()
     }
 
     val uiState: StateFlow<TaskListUiState> = combine(
@@ -195,7 +197,8 @@ class TaskListViewModel @Inject constructor(
             calendars = currentCalendars,
             query = currentQuery,
             isLoading = loading,
-            error = err,
+            error = err.first,
+            assignmentErrorTitles = err.second,
         )
     }.stateIn(
         scope = viewModelScope,

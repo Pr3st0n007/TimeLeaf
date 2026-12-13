@@ -148,7 +148,7 @@ class TaskRepositoryTest {
                 Mockito.mock(com.timeleaf.data.sync.ConflictResolver::class.java), bus,
             )
             queue.enqueueTaskUpdate(existing)
-            assertTrue(bus.taskAssignmentErrors.value[existing.id]!!.contains("Reopen the task"))
+            assertEquals(existing.title, bus.taskAssignmentErrors.value[existing.id])
             assertTrue(Mockito.mockingDetails(dao).invocations.none { it.method.name in listOf("upsert", "delete") })
             rejected = false
             queue.enqueueTaskUpdate(existing)

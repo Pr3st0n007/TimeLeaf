@@ -320,6 +320,7 @@
     <string name="conflict_task_deleted">This task was deleted on the server. Accept the server state to remove the local copy.</string>
     <string name="conflict_event_deleted_locally">You deleted this event, but it was changed on the server. Choose which version to keep.</string>
     <string name="conflict_task_deleted_locally">You deleted this task, but it was changed on the server. Choose which version to keep.</string>
+    <string name="task_assignment_sync_error">Could not sync “%1$s”. Calendar membership changed. Reopen the task and correct its people or calendar.</string>
     <string name="conflict_retry_error">Could not resolve this conflict. Your changes are still saved; review and try again.</string>
     <string name="conflict_version_unavailable">Full server state unavailable. Accept server to refresh the comparison, or decide later.</string>
     <string name="conflict_no_visible_changes">The conflict could not be compared because complete details are unavailable.</string>
