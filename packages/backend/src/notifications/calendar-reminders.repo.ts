@@ -136,7 +136,7 @@ export async function createOccurrence(
     VALUES (${userId}, 'event', ${eventId}, 'reminder', 'push', ${trigger}, TRUE, ${occurrence},
       ${reminderOffsetMinutes}, ${trigger}, ${getDb().json({ offset_min: reminderOffsetMinutes })})
     ON CONFLICT (user_id, reference_id, occurrence_start, reminder_offset_min)
-      WHERE calendar_reminder DO NOTHING`;
+      WHERE calendar_reminder AND reminder_offset_min IS NOT NULL DO NOTHING`;
 }
 
 export async function advanceScan(calendarId: string, userId: string, through: Date) {
